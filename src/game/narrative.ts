@@ -10,24 +10,67 @@ export function getDialogueNode(
 
   if (characterId === 'bode') {
     switch (nodeId) {
-      case 'bode_intro':
+      case 'bode_intro': {
+        const rt = world.dramaturgia.sceneRuntime;
+        const activeEp = world.dramaturgia.activeEpisodeId;
+        const isFirstCoffeePending = !rt.scene001FirstCoffeeServed && !world.currentDrink;
+
+        let introText =
+          'A chuva continua insistindo lá fora. A mesa continua disposta. O que você deseja preparar ou observar?';
+        let introWhisper = 'Ele ajusta a alça de sua lamparina sem pressa.';
+
+        if (!world.hasMetBode || isFirstCoffeePending) {
+          introText =
+            'O sino acima da porta silencia e a chuva torna-se abafada. O anfitrião ergue os olhos escuros por cima da xícara rachada e pergunta apenas: — Café? Sou aquilo que você aprendeu a temer antes de conhecer.';
+          introWhisper = 'Não havia placa na fachada. Ainda assim, a luz estava acesa.';
+        } else if (rt.scene001SteamStairsObserved && !rt.cellarDoorDiscovered) {
+          introText =
+            '— O vapor na mesa subiu em degraus, não subiu? Olhe com calma para a parede escura ao fundo desta sala. A porta já estava ali.';
+          introWhisper = 'Uma corrente fria e mineral atravessa o chão perto dos fundos.';
+        } else if (activeEp === '002' && !rt.scene002ReflectionsCompared) {
+          introText =
+            '— Máscara também brilha quando está bem polida. Na mesa, compare o rosto no café com o sorriso na colher — e use o pano se a claridade branca ofuscar demais.';
+          introWhisper = 'A lâmpada sobre a mesa redonda parece mais clara e fria hoje.';
+        } else if (activeEp === '003' && !rt.scene003MedoNamed) {
+          introText =
+            '— Os frascos da bancada estão sem rótulo há tempo demais. Abra devagar. Quando algo voltar no quadro negro, dê a ele o nome que já tem.';
+          introWhisper = 'Atrás do balcão, o quadro negro guarda marcas tênues de giz apagado.';
+        }
+
         return {
           id: 'bode_intro',
           speaker: 'O Bode',
           characterId: 'bode',
-          text: world.hasMetBode
-            ? 'A chuva continua insistindo lá fora. A mesa continua disposta. O que você deseja preparar ou observar?'
-            : 'O sino acima da porta silencia e a chuva torna-se abafada. O anfitrião ergue os olhos escuros por cima da xícara fumegante e pergunta apenas: — Café?',
-          whisper: world.hasMetBode
-            ? 'Ele ajusta a alça de sua lamparina sem pressa.'
-            : 'Não havia placa na fachada. Ainda assim, a luz estava acesa.',
+          text: introText,
+          whisper: introWhisper,
           choices: [
-            {
-              id: 'bode_accept_coffee',
-              label: '— Sim, por favor. Onde preparo?',
-              nextNodeId: 'bode_bancada_hint',
-              effect: 'welcome_jardineira',
-            },
+            ...(isFirstCoffeePending
+              ? [
+                  {
+                    id: 'bode_accept_first_coffee',
+                    label: '— Sim, por favor. (Aceitar a primeira xícara)',
+                    nextNodeId: 'bode_first_coffee_served',
+                    effect: 'receive_first_coffee' as const,
+                  },
+                ]
+              : [
+                  {
+                    id: 'bode_accept_coffee',
+                    label: '— Quero passar outro café na Bancada.',
+                    nextNodeId: 'bode_bancada_hint',
+                    effect: 'welcome_jardineira' as const,
+                  },
+                ]),
+            ...(rt.scene001SteamStairsObserved && !rt.cellarDoorDiscovered
+              ? [
+                  {
+                    id: 'bode_notice_door_talk',
+                    label: '— O vapor desenhou uma escada... há uma porta ao fundo.',
+                    nextNodeId: 'bode_cellar_door_found',
+                    effect: 'discover_cellar_door' as const,
+                  },
+                ]
+              : []),
             ...(world.currentDrink
               ? [
                   {
@@ -43,11 +86,11 @@ export function getDialogueNode(
               label: '— Há algo estranho na colher sobre a mesa.',
               nextNodeId: 'bode_spoon_reply',
             },
-            ...(world.journalEntries.length > 0
+            ...(rt.cellarDoorDiscovered || world.journalEntries.length > 0
               ? [
                   {
                     id: 'bode_ask_limiar',
-                    label: '— Aquela porta aberta leva ao porão?',
+                    label: '— Aquela porta estreita leva ao porão?',
                     nextNodeId: 'bode_limiar_reply',
                     effect: 'open_limiar' as const,
                   },
@@ -60,13 +103,70 @@ export function getDialogueNode(
             },
           ],
         };
+      }
+
+      case 'bode_first_coffee_served':
+        return {
+          id: 'bode_first_coffee_served',
+          speaker: 'O Bode',
+          characterId: 'bode',
+          text: 'O Bode desliza a xícara rachada e fumegante na direção da mesa redonda. — Beba devagar ou apenas olhe o vapor subir. Às vezes o que está quente desenha o caminho antes que a gente faça perguntas.',
+          whisper: 'O calor escuro do café já aguarda na Mesa Viva.',
+          choices: [
+            {
+              id: 'bode_go_mesa_first',
+              label: 'Sentar-se à Mesa Viva e observar o vapor',
+              nextNodeId: 'CLOSE',
+              effect: 'go_mesa',
+            },
+            {
+              id: 'bode_go_bancada_first',
+              label: 'Conhecer a Bancada de preparo',
+              nextNodeId: 'CLOSE',
+              effect: 'go_bancada',
+            },
+            {
+              id: 'bode_stay_sala_first',
+              label: 'Permanecer na sala por um instante',
+              nextNodeId: 'CLOSE',
+            },
+          ],
+        };
+
+      case 'bode_cellar_door_found':
+        return {
+          id: 'bode_cellar_door_found',
+          speaker: 'O Bode',
+          characterId: 'bode',
+          text: '— Ela sempre esteve ali, mas ninguém enxerga o porão enquanto está com pressa. Não precisa descer hoje. Basta saber que a porta existe.',
+          whisper: 'A porta estreita nos fundos permanece nítida na penumbra.',
+          choices: [
+            {
+              id: 'bode_view_limiar_after_001',
+              label: 'Olhar a porta do porão de perto',
+              nextNodeId: 'CLOSE',
+              effect: 'go_limiar',
+            },
+            {
+              id: 'bode_return_table_after_001',
+              label: 'Voltar à Mesa Viva',
+              nextNodeId: 'CLOSE',
+              effect: 'go_mesa',
+            },
+            {
+              id: 'bode_stay_after_001',
+              label: 'Permanecer na sala',
+              nextNodeId: 'CLOSE',
+            },
+          ],
+        };
 
       case 'bode_bancada_hint':
         return {
           id: 'bode_bancada_hint',
           speaker: 'O Bode',
           characterId: 'bode',
-          text: '— A bancada está pronta. O cobre já está quente, o sifão espera. Mas não tenha pressa: o café é a hospitalidade. A mesa é onde as coisas começam a conversar entre si.',
+          text: '— A bancada está pronta. O cobre já está quente, os frascos aguardam na prateleira. Mas não tenha pressa: o café é a hospitalidade. A mesa é onde as coisas começam a conversar entre si.',
           whisper: 'O sino da porta toca ao longe — uma visitante entra trazendo cheiro de terra molhada.',
           choices: [
             {

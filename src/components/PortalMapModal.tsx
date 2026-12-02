@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import {
-  getEpisode,
-  getPortalForEpisode,
-  PORTALS,
-} from '../game/dramaturgia';
-import { EpisodeId, PortalId } from '../game/types';
+import { getEpisode, getPortalForEpisode, PORTALS } from '../game/dramaturgia';
+import { EpisodeId, EpisodeOutcomeMode, PortalId } from '../game/types';
 
 interface PortalMapModalProps {
   activeEpisodeId: EpisodeId;
   completedEpisodes: EpisodeId[];
+  episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
   onSelectEpisode: (episodeId: EpisodeId) => void;
   onClose: () => void;
 }
@@ -32,6 +29,7 @@ const LOOP_STEPS = [
 export const PortalMapModal: React.FC<PortalMapModalProps> = ({
   activeEpisodeId,
   completedEpisodes,
+  episodeOutcomes,
   onSelectEpisode,
   onClose,
 }) => {
@@ -44,7 +42,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Livro I — Nigredo · Dramaturgia Jogável"
+      aria-label="Mapa Completo das Xícaras — Ferramenta de Testes"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#070504]/86"
     >
       <div className="relative w-full max-w-5xl max-h-[88vh] flex flex-col rounded-sm overflow-hidden border border-[#c8964e]/45 shadow-[0_28px_72px_rgba(0,0,0,0.94)] bg-[#140d08] text-[#ede2cc]">
@@ -52,20 +50,20 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
         <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 bg-[#1b120c] border-b border-[#c8964e]/30">
           <div>
             <p className="text-xs tracking-[0.2em] text-[#bfa888]">
-              Livro I — Nigredo · 36 Xícaras · 2 Rupturas · 3 Portais
+              Ferramenta de Testes e Percurso · Livro I — Nigredo (001–036 · 2 Rupturas)
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f5e8d0] mt-0.5">
-              A Dramaturgia Jogável
+              Mapa Completo das Xícaras
             </h2>
             <p className="text-xs text-[#cbb899] mt-1 max-w-2xl">
-              A sequência literária organiza os acontecimentos principais — não é um calendário nem
-              uma lista de tarefas. Escolha qualquer xícara ou câmara liminar para vivê-la.
+              Use este mapa para saltar livremente a qualquer xícara ou câmara liminar durante testes.
+              Na experiência principal, os acontecimentos desdobram-se diretamente dentro dos cenários.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar Mapa de Nigredo"
+            aria-label="Fechar Mapa de Testes"
             className="flex items-center justify-center w-9 h-9 text-[#d9c7aa] hover:bg-[#2c1d13] rounded-sm transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
@@ -143,12 +141,22 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
               const ep = getEpisode(epId);
               const isActive = epId === activeEpisodeId;
               const isDone = completedEpisodes.includes(epId);
+              const outcome = episodeOutcomes[epId];
               const isRupture = ep.kind === 'ruptura';
+
+              const statusText = isDone
+                ? outcome === 'observed'
+                  ? ' · Contemplada em silêncio'
+                  : ' · Vivida na cena'
+                : isActive
+                  ? ' · Em curso'
+                  : '';
 
               return (
                 <button
                   key={epId}
                   type="button"
+                  data-testid={`map-ep-${epId}`}
                   onClick={() => onSelectEpisode(epId)}
                   className={`text-left p-4 rounded-sm border transition-colors cursor-pointer flex flex-col justify-between gap-2.5 ${
                     isRupture ? 'md:col-span-2 lg:col-span-3' : ''
@@ -169,7 +177,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
                       </span>
                       <span>
                         {PERSPECTIVE_LABELS[ep.perspective]}
-                        {isDone ? ' · Vestígio conservado' : isActive ? ' · Em curso' : ''}
+                        {statusText}
                       </span>
                     </div>
                     <h4 className="font-display text-lg font-semibold text-[#f4e7cf] mt-1 leading-snug">

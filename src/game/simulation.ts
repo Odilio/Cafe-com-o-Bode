@@ -28,6 +28,9 @@ export const TABLE_OBJECT_IDS: TableObjectId[] = [
   'planta',
 ];
 
+/** Flat objects can slide underneath or alongside vessels without solid collision blocking */
+const FLAT_TABLE_OBJECTS = new Set<TableObjectId>(['papel', 'pano']);
+
 export const MANIFESTATION_CATALOG: Record<
   ManifestationId,
   { title: string; family: string; hint: string; journalNote: string }
@@ -132,7 +135,7 @@ export function createInitialTableObjects(): Record<TableObjectId, TableObjectSt
       name: 'Colher de Prata',
       subtitle: 'Duas sombras',
       material: 'silver',
-      x: 535,
+      x: 545,
       y: 425,
       angle: -24,
       radius: 40,
@@ -217,6 +220,66 @@ export function clampToTable(x: number, y: number): { x: number; y: number } {
 
 export function distanceBetween(a: { x: number; y: number }, b: { x: number; y: number }): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/**
+ * Resolves solid-vessel overlaps on the tabletop while allowing flat sheets
+ * (papel, pano) to glide underneath/alongside objects naturally.
+ */
+export function resolveTableOverlap(
+  objects: Record<TableObjectId, TableObjectState>,
+  movedId: TableObjectId,
+  rawX: number,
+  rawY: number
+): { x: number; y: number } {
+  let pos = clampToTable(rawX, rawY);
+  if (FLAT_TABLE_OBJECTS.has(movedId)) {
+    return pos;
+  }
+
+  const moved = objects[movedId];
+  const maxIterations = 8;
+
+  for (let iter = 0; iter < maxIterations; iter++) {
+    let pushed = false;
+    for (const otherId of TABLE_OBJECT_IDS) {
+      if (otherId === movedId || FLAT_TABLE_OBJECTS.has(otherId)) continue;
+      const other = objects[otherId];
+      const minDist = (moved.radius + other.radius) * 0.86;
+      const dx = pos.x - other.x;
+      const dy = pos.y - other.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < minDist) {
+        const angle = dist > 0.5 ? Math.atan2(dy, dx) : (iter * 0.9 + 0.4);
+        const pushDist = minDist - dist + 1.5;
+        pos = clampToTable(pos.x + Math.cos(angle) * pushDist, pos.y + Math.sin(angle) * pushDist);
+        pushed = true;
+      }
+    }
+    if (!pushed) break;
+  }
+
+  return pos;
+}
+
+export function moveTableObject(
+  objects: Record<TableObjectId, TableObjectState>,
+  id: TableObjectId,
+  rawX: number,
+  rawY: number
+): Record<TableObjectId, TableObjectState> {
+  const pos = resolveTableOverlap(objects, id, rawX, rawY);
+  const current = objects[id];
+  if (current.x === pos.x && current.y === pos.y) return objects;
+  return {
+    ...objects,
+    [id]: {
+      ...current,
+      x: pos.x,
+      y: pos.y,
+    },
+  };
 }
 
 /**
@@ -436,11 +499,8 @@ export function evaluateTableSimulation(
 
   // 4. Evaluate the 6 Table Manifestations + Cellar Mirror Resonance
   const spoonLight = totalLight.colher;
-  // Spoon's second shadow is perceptible whenever candle is lit near it OR even stronger when light is extinguished/blocked!
-  const segundaSombraIntensity = candleLit
-    ? Math.max(0.45, spoonLight)
-    : 0.92;
-  const segundaSombraActive = true; // Always quietly present as the signature anomaly of the First Night
+  const segundaSombraIntensity = candleLit ? Math.max(0.45, spoonLight) : 0.92;
+  const segundaSombraActive = true;
 
   // Inscrição no Vapor: warm coffee steam reaching mirror
   const inscricaoIntensity = Math.min(1, steamExposure.espelho * 1.35);
@@ -457,7 +517,7 @@ export function evaluateTableSimulation(
   const sombraFloridaIntensity = plantLight;
   const sombraFloridaActive = plantLight >= 0.25;
 
-  // Manifestação Floral: water in plant + light (direct or reflected) + resonance (spoon nearby or inscribed paper nearby or cellar resonance)
+  // Manifestação Floral: water in plant + light (direct or reflected) + resonance
   const spoonNearPlant = distanceBetween(colher, planta) < 195;
   const paperNearPlant = distanceBetween(papel, planta) < 195 && papel.inscribedId === 'ramo_no_papel';
   const hasBotanicalResonance = spoonNearPlant || paperNearPlant || limiarResonance > 0.45;
@@ -503,7 +563,6 @@ export function evaluateTableSimulation(
     espelho_porao: buildManifestation('espelho_porao', limiarResonance, espelhoPoraoActive),
   };
 
-  // Determine which phenomenon is currently closest/ready to register on the Papel
   let registrableManifestation: ManifestationId | null = null;
   if (ramoPapelActive) {
     registrableManifestation = 'ramo_no_papel';
@@ -535,20 +594,15 @@ export function evaluateTableSimulation(
   };
 }
 
-/**
- * Advances continuous state (Maturação of plant blossoms, gentle heat conservation).
- */
-export function stepTableSimulation(
+function stepTableSubstep(
   objects: Record<TableObjectId, TableObjectState>,
-  dtSeconds: number,
-  limiarResonance = 0
+  dt: number,
+  limiarResonance: number
 ): Record<TableObjectId, TableObjectState> {
-  const dt = Math.max(0, Math.min(dtSeconds, 0.25));
-  if (dt <= 0) return objects;
-
   const snap = evaluateTableSimulation(objects, limiarResonance);
   const planta = objects.planta;
   const xicara = objects.xicara;
+  const bule = objects.bule;
   const vela = objects.vela;
 
   let nextPlanta = planta;
@@ -564,17 +618,31 @@ export function stepTableSimulation(
     }
   }
 
-  // Gentle heat maintenance if cup is close to lit candle
+  // Consistent thermal integration for Xícara (ambient cooling + candle proximity warming)
   let nextXicara = xicara;
-  if (xicara.fill > 0.1) {
-    const nearCandle = vela.active && distanceBetween(xicara, vela) < 185 && !snap.blockedFromCandle.xicara;
-    const targetHeat = nearCandle ? Math.min(1, xicara.heat + dt * 0.08) : Math.max(0.28, xicara.heat - dt * 0.004);
-    if (Math.abs(targetHeat - xicara.heat) > 0.0005) {
+  if (xicara.fill > 0.05) {
+    const nearCandle =
+      vela.active && distanceBetween(xicara, vela) < 185 && !snap.blockedFromCandle.xicara;
+    const rate = nearCandle ? 0.075 : -0.0055;
+    const targetHeat = Math.max(0.24, Math.min(1, xicara.heat + dt * rate));
+    if (Math.abs(targetHeat - xicara.heat) > 0.0002) {
       nextXicara = { ...xicara, heat: targetHeat };
     }
   }
 
-  if (nextPlanta === planta && nextXicara === xicara) {
+  // Consistent thermal integration for Bule de Cobre (copper retains heat longer than ceramic)
+  let nextBule = bule;
+  if (bule.fill > 0.05) {
+    const nearCandle =
+      vela.active && distanceBetween(bule, vela) < 195 && !snap.blockedFromCandle.bule;
+    const rate = nearCandle ? 0.06 : -0.0028;
+    const targetHeat = Math.max(0.32, Math.min(1, bule.heat + dt * rate));
+    if (Math.abs(targetHeat - bule.heat) > 0.0002) {
+      nextBule = { ...bule, heat: targetHeat };
+    }
+  }
+
+  if (nextPlanta === planta && nextXicara === xicara && nextBule === bule) {
     return objects;
   }
 
@@ -582,11 +650,36 @@ export function stepTableSimulation(
     ...objects,
     planta: nextPlanta,
     xicara: nextXicara,
+    bule: nextBule,
   };
 }
 
 /**
- * Transfers warm liquid from Bule to Xícara or Planta (Verb: Transferir).
+ * Advances continuous state using fixed-size bounded substeps so larger tick intervals
+ * (e.g., 0.5s UI ticks) do not silently lose simulated time.
+ */
+export function stepTableSimulation(
+  objects: Record<TableObjectId, TableObjectState>,
+  dtSeconds: number,
+  limiarResonance = 0
+): Record<TableObjectId, TableObjectState> {
+  let remaining = Math.max(0, Math.min(dtSeconds, 2.0));
+  if (remaining <= 0) return objects;
+
+  const MAX_SUBSTEP = 0.2;
+  let current = objects;
+  while (remaining > 1e-6) {
+    const step = Math.min(remaining, MAX_SUBSTEP);
+    current = stepTableSubstep(current, step, limiarResonance);
+    remaining -= step;
+  }
+  return current;
+}
+
+/**
+ * Transfers finite warm liquid from Bule to Xícara or Planta (Verb: Transferir).
+ * Conserves volume, mixes heat realistically, refuses empty kettle or full vessel,
+ * and separates the kettle cleanly so objects never remain stacked on top of each other.
  */
 export function pourFromBule(
   objects: Record<TableObjectId, TableObjectState>,
@@ -595,37 +688,96 @@ export function pourFromBule(
   const bule = objects.bule;
   const target = objects[targetId];
 
+  if (bule.fill < 0.08) {
+    return {
+      objects,
+      poured: false,
+      message: 'O bule de cobre está vazio. Encha-o novamente com água quente na Bancada.',
+    };
+  }
+
+  if (target.fill >= 0.96) {
+    return {
+      objects,
+      poured: false,
+      message:
+        targetId === 'xicara'
+          ? 'A xícara já está cheia até a borda.'
+          : 'A terra da Espada-de-Cinza já está úmida.',
+    };
+  }
+
+  const desiredTransfer = targetId === 'xicara' ? 0.38 : 0.45;
+  const availableSpace = Math.max(0, 1 - target.fill);
+  const transferAmount = Math.min(desiredTransfer, bule.fill, availableSpace);
+  const nextBuleFill = Math.max(0, Number((bule.fill - transferAmount).toFixed(3)));
+
+  // Separate bule slightly from target after pouring so vessels never remain stacked
+  const separatedBulePos = resolveTableOverlap(objects, 'bule', bule.x, bule.y);
+
   if (targetId === 'xicara') {
+    const newFill = Math.min(1, Number((target.fill + transferAmount).toFixed(3)));
+    const blendedHeat =
+      newFill > 0
+        ? (target.fill * target.heat + transferAmount * bule.heat) / newFill
+        : bule.heat;
     const nextXicara: TableObjectState = {
       ...target,
-      fill: Math.min(1, Math.max(0.88, target.fill + 0.5)),
-      heat: Math.max(0.92, bule.heat),
+      fill: newFill,
+      heat: Math.max(0.25, Math.min(1, Number(blendedHeat.toFixed(3)))),
       active: true,
     };
     const nextBule: TableObjectState = {
       ...bule,
-      fill: Math.max(0.35, bule.fill - 0.15),
+      x: separatedBulePos.x,
+      y: separatedBulePos.y,
+      fill: nextBuleFill,
+      active: nextBuleFill >= 0.08,
     };
     return {
       objects: { ...objects, xicara: nextXicara, bule: nextBule },
       poured: true,
-      message: 'Um fio escuro e fumegante preenche a xícara rachada.',
+      message:
+        nextBuleFill < 0.08
+          ? 'O último fio escuro do bule preenche a xícara rachada. O cobre agora está leve e vazio.'
+          : 'Um fio escuro e fumegante preenche a xícara rachada.',
     };
   }
 
   const nextPlanta: TableObjectState = {
     ...target,
-    fill: Math.min(1, Math.max(0.85, target.fill + 0.65)),
+    fill: Math.min(1, Number((target.fill + transferAmount).toFixed(3))),
     active: true,
   };
   const nextBule: TableObjectState = {
     ...bule,
-    fill: Math.max(0.35, bule.fill - 0.12),
+    x: separatedBulePos.x,
+    y: separatedBulePos.y,
+    fill: nextBuleFill,
+    active: nextBuleFill >= 0.08,
   };
   return {
     objects: { ...objects, planta: nextPlanta, bule: nextBule },
     poured: true,
-    message: 'A terra seca absorve a água morna com um murmúrio quase inaudível.',
+    message:
+      nextBuleFill < 0.08
+        ? 'A terra seca absorve as últimas gotas mornas do bule. Será preciso reabastecê-lo na Bancada.'
+        : 'A terra seca absorve a água morna com um murmúrio quase inaudível.',
+  };
+}
+
+export function refillBule(
+  objects: Record<TableObjectId, TableObjectState>,
+  heat = 0.98
+): Record<TableObjectId, TableObjectState> {
+  return {
+    ...objects,
+    bule: {
+      ...objects.bule,
+      fill: 1,
+      heat: Math.max(0.5, Math.min(1, heat)),
+      active: true,
+    },
   };
 }
 

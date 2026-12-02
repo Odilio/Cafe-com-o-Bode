@@ -1,4 +1,4 @@
-export type GameScreenState = 'title' | 'playing' | 'paused';
+export type GameScreenState = 'title' | 'arrival' | 'playing' | 'paused';
 
 export type PerspectiveId = 'sala' | 'bancada' | 'mesa' | 'limiar';
 
@@ -144,7 +144,9 @@ export interface DialogueChoice {
     | 'shift_cadeira'
     | 'go_bancada'
     | 'go_mesa'
-    | 'go_limiar';
+    | 'go_limiar'
+    | 'receive_first_coffee'
+    | 'discover_cellar_door';
 }
 
 export interface DialogueNode {
@@ -224,6 +226,46 @@ export type EpisodeId =
   | '035'
   | '036';
 
+/** Differentiates genuinely realizing a scene from witnessing its contemplative vignette */
+export type EpisodeOutcomeMode = 'realized' | 'observed';
+
+/** Manipulable apothecary jars on the Bancada for Xícara 003 */
+export type JarId = 'cinza_umida' | 'raiz_fria' | 'medo_escuro' | 'cedro_antigo';
+
+export interface SceneRuntimeState {
+  /** Tracks whether each finished episode was actively realized or contemplatively observed */
+  episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
+  /** Scene 001 — O Porão da Luz lived progression */
+  arrivedFromRain: boolean;
+  scene001FirstCoffeeServed: boolean;
+  scene001SteamStairsObserved: boolean;
+  cellarDoorDiscovered: boolean;
+  /** Scene 002 — A Máscara da Luz lived progression & persistent vestige */
+  scene002GlareActive: boolean;
+  scene002SpoonInspected: boolean;
+  scene002GlareFiltered: boolean;
+  scene002ReflectionsCompared: boolean;
+  clothStained: boolean;
+  /** Scene 003 — O Nome no Escuro lived progression & persistent vestige */
+  scene003OpenedJars: JarId[];
+  scene003ChalkMedoVisible: boolean;
+  scene003MedoNamed: boolean;
+  /** Active-episode entry baselines preventing spurious auto-completion from prior states */
+  enteredEpisodeId: EpisodeId;
+  enteredSpoonAngle: number;
+  enteredCupAngle: number;
+  enteredDrinksCount: number;
+  enteredClothActive: boolean;
+  enteredMirrorCupDist: number;
+  brewedInActiveScene: boolean;
+  movedObjectsInScene: TableObjectId[];
+  rotatedObjectsInScene: TableObjectId[];
+  /** Contemplative in-scene mode ("Observar em silêncio") */
+  contemplativeActive: boolean;
+  contemplativeEpisodeId: EpisodeId | null;
+  contemplativeBeatIndex: number;
+}
+
 export interface DramaturgiaState {
   activeEpisodeId: EpisodeId;
   completedEpisodes: EpisodeId[];
@@ -259,6 +301,8 @@ export interface DramaturgiaState {
   spoonPreTouchHeard: boolean;
   thermometerReadings: number;
   drankBeforeMeasuring: boolean;
+  /** Formal per-scene lived runtime & entry baselines */
+  sceneRuntime: SceneRuntimeState;
 }
 
 export interface Portal1State {
@@ -297,6 +341,8 @@ export interface WorldState {
   lastObservation: string;
   muted: boolean;
   largeText: boolean;
+  /** Optional development/assistance companion panel (hidden by default in main play) */
+  showCompanionAid: boolean;
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
 }

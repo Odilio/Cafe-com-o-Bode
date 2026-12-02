@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrivalView } from './components/ArrivalView';
 import { BancadaView } from './components/BancadaView';
 import { CadernoModal } from './components/CadernoModal';
 import { LimiarView } from './components/LimiarView';
@@ -17,16 +18,32 @@ import { TopNavigation } from './components/TopNavigation';
 import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
+  enterEpisode,
   getEpisode,
   isEpisodeSatisfiedByWorld,
-  isPortal1CupId,
   markEpisodeCompleted,
 } from './game/dramaturgia';
 import {
+  advanceContemplativeScene,
+  beginContemplativeScene,
+  compareReflectionsInScene002,
+  completeArrivalFromRain,
+  discoverCellarDoorInScene001,
+  filterGlareInScene002,
+  getContemplativeBeats,
+  inspectSpoonInScene002,
+  labelMedoJarInScene003,
+  observeSteamStairsInScene001,
+  openApothecaryJarInScene003,
+  receiveFirstCoffeeFromBode,
+} from './game/scenes';
+import {
   evaluateTableSimulation,
   MANIFESTATION_CATALOG,
+  moveTableObject,
   normalizeAngle,
   pourFromBule,
+  refillBule,
   stepTableSimulation,
 } from './game/simulation';
 import {
@@ -40,6 +57,7 @@ import {
   DialogueChoice,
   EpisodeId,
   GameScreenState,
+  JarId,
   ManifestationId,
   PerspectiveId,
   TableObjectId,
@@ -55,7 +73,9 @@ function shouldAutostart(): boolean {
 export default function App() {
   const initialLoad = useMemo(() => loadWorldState(), []);
   const [hasSavedSession, setHasSavedSession] = useState<boolean>(initialLoad.hasSavedSession);
-  const [world, setWorld] = useState<WorldState>(initialLoad.state);
+  const [world, setWorld] = useState<WorldState>(() =>
+    shouldAutostart() ? completeArrivalFromRain(initialLoad.state) : initialLoad.state
+  );
   const [screen, setScreen] = useState<GameScreenState>(() =>
     shouldAutostart() ? 'playing' : 'title'
   );
@@ -67,9 +87,9 @@ export default function App() {
     document.body.dataset.state = screen;
   }, [screen]);
 
-  // Persist world state automatically (debounced so continuous ticks don't hammer storage)
+  // Persist world state automatically (debounced)
   useEffect(() => {
-    if (screen === 'title') return;
+    if (screen === 'title' || screen === 'arrival') return;
     const handle = window.setTimeout(() => {
       saveWorldState(world);
       setHasSavedSession(true);
@@ -85,7 +105,7 @@ export default function App() {
   // Global keyboard shortcuts during play
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (screen === 'title') return;
+      if (screen === 'title' || screen === 'arrival') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Escape' && journalOpen) {
           setJournalOpen(false);
@@ -111,6 +131,13 @@ export default function App() {
         e.preventDefault();
         setPortalMapOpen(false);
         setJournalOpen((prev) => !prev);
+      } else if (e.key === 'g' || e.key === 'G') {
+        e.preventDefault();
+        setWorld((prev) => ({ ...prev, showCompanionAid: !prev.showCompanionAid }));
+      } else if (e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        setJournalOpen(false);
+        setPortalMapOpen((prev) => !prev);
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         setWorld((prev) => ({ ...prev, muted: !prev.muted }));
@@ -127,39 +154,99 @@ export default function App() {
   }, [screen, journalOpen, portalMapOpen]);
 
   const enterCafe = useCallback((reset: boolean) => {
-    if (reset) {
-      clearWorldState();
-      setWorld(createInitialWorldState());
-    }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    setJournalOpen(false);
+    setPortalMapOpen(false);
+    cafeAudio.startAmbience();
+
+    if (reset) {
+      clearWorldState();
+      const fresh = createInitialWorldState();
+      setWorld(fresh);
+      // Begin Xícara 001 authentically on the rainy street outside the unmarked door
+      document.body.dataset.state = 'arrival';
+      setScreen('arrival');
+      return;
+    }
+
     document.body.dataset.state = 'playing';
     setScreen('playing');
-    setJournalOpen(false);
-    cafeAudio.startAmbience();
+    cafeAudio.playDoorBell();
+  }, []);
+
+  const handleEnterFromRain = useCallback(() => {
+    setWorld((prev) => completeArrivalFromRain(prev));
+    document.body.dataset.state = 'playing';
+    setScreen('playing');
     cafeAudio.playDoorBell();
   }, []);
 
   const handleSelectPerspective = useCallback((perspective: PerspectiveId) => {
     cafeAudio.playMaterialTouch('copper');
-    setWorld((prev) => ({ ...prev, perspective }));
+    setWorld((prev) => {
+      let next: WorldState = { ...prev, perspective };
+      const completed = prev.dramaturgia.completedEpisodes;
+      const active = prev.dramaturgia.activeEpisodeId;
+
+      // Seamless organic transition between lived scenes 001 -> 002 -> 003 without administrative panels
+      if (
+        perspective === 'mesa' &&
+        active === '001' &&
+        completed.includes('001') &&
+        !completed.includes('002')
+      ) {
+        next = enterEpisode(next, '002');
+        next = {
+          ...next,
+          lastObservation:
+            'Uma luz branca excessiva cai sobre a mesa redonda. Observe a colher polida e o reflexo no café.',
+        };
+      } else if (
+        perspective === 'bancada' &&
+        active === '002' &&
+        completed.includes('002') &&
+        !completed.includes('003')
+      ) {
+        next = enterEpisode(next, '003');
+        next = {
+          ...next,
+          lastObservation:
+            'Na prateleira da bancada, frascos escuros sem rótulo aguardam diante do quadro negro apagado.',
+        };
+      }
+
+      return next;
+    });
   }, []);
 
   const handleMoveObject = useCallback((id: TableObjectId, x: number, y: number) => {
     setWorld((prev) => {
       const target = prev.tableObjects[id];
+      const movedObjs = moveTableObject(prev.tableObjects, id, x, y);
+      const nextTarget = movedObjs[id];
+
       const nextRings =
-        id === 'xicara' && target.fill > 0.3 && Math.hypot(target.x - x, target.y - y) > 28
+        id === 'xicara' &&
+        target.fill > 0.3 &&
+        Math.hypot(target.x - nextTarget.x, target.y - nextTarget.y) > 28
           ? [...prev.coffeeRings.slice(-5), { x: target.x, y: target.y, opacity: 0.16 }]
           : prev.coffeeRings;
+
+      const prevMoved = prev.dramaturgia.sceneRuntime.movedObjectsInScene;
+      const movedList = prevMoved.includes(id) ? prevMoved : [...prevMoved, id];
 
       return {
         ...prev,
         coffeeRings: nextRings,
-        tableObjects: {
-          ...prev.tableObjects,
-          [id]: { ...target, x, y },
+        tableObjects: movedObjs,
+        dramaturgia: {
+          ...prev.dramaturgia,
+          sceneRuntime: {
+            ...prev.dramaturgia.sceneRuntime,
+            movedObjectsInScene: movedList,
+          },
         },
       };
     });
@@ -168,11 +255,20 @@ export default function App() {
   const handleRotateObject = useCallback((id: TableObjectId, deltaDeg: number) => {
     setWorld((prev) => {
       const target = prev.tableObjects[id];
+      const prevRot = prev.dramaturgia.sceneRuntime.rotatedObjectsInScene;
+      const rotList = prevRot.includes(id) ? prevRot : [...prevRot, id];
       return {
         ...prev,
         tableObjects: {
           ...prev.tableObjects,
           [id]: { ...target, angle: normalizeAngle(target.angle + deltaDeg) },
+        },
+        dramaturgia: {
+          ...prev.dramaturgia,
+          sceneRuntime: {
+            ...prev.dramaturgia.sceneRuntime,
+            rotatedObjectsInScene: rotList,
+          },
         },
       };
     });
@@ -207,13 +303,20 @@ export default function App() {
   const handlePourTarget = useCallback((targetId: 'xicara' | 'planta') => {
     setWorld((prev) => {
       const res = pourFromBule(prev.tableObjects, targetId);
-      if (!res.poured) return prev;
       return {
         ...prev,
         lastObservation: res.message,
         tableObjects: res.objects,
       };
     });
+  }, []);
+
+  const handleRefillBule = useCallback(() => {
+    setWorld((prev) => ({
+      ...prev,
+      lastObservation: 'O bule de cobre foi reabastecido com água fumegante na bancada.',
+      tableObjects: refillBule(prev.tableObjects, 0.98),
+    }));
   }, []);
 
   const handleRegisterManifestation = useCallback((id: ManifestationId) => {
@@ -262,15 +365,16 @@ export default function App() {
     return Math.max(0, 1 - diff / 90);
   }, [world.limiarMirrorAwakened, world.limiarResonanceAngle]);
 
-  // Automatically detect when the player's organic actions satisfy the active Nigredo episode
+  // Organic completion check guarded strictly by active-scene entry baselines
   useEffect(() => {
     if (screen !== 'playing') return;
+    if (world.dramaturgia.sceneRuntime.contemplativeActive) return;
     const activeId = world.dramaturgia.activeEpisodeId;
     if (world.dramaturgia.completedEpisodes.includes(activeId)) return;
     const snap = evaluateTableSimulation(world.tableObjects, limiarResonance);
     if (isEpisodeSatisfiedByWorld(activeId, world, snap)) {
       cafeAudio.playManifestationChime();
-      setWorld((prev) => markEpisodeCompleted(prev, activeId));
+      setWorld((prev) => markEpisodeCompleted(prev, activeId, undefined, undefined, 'realized'));
     }
   }, [screen, world, limiarResonance]);
 
@@ -278,21 +382,19 @@ export default function App() {
     const ep = getEpisode(episodeId);
     cafeAudio.playMaterialTouch('paper');
     setPortalMapOpen(false);
-    setWorld((prev) => ({
-      ...prev,
-      perspective: ep.perspective,
-      lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
-      portal1: {
-        ...prev.portal1,
-        activeCupId: isPortal1CupId(episodeId) ? episodeId : prev.portal1.activeCupId,
-      },
-      dramaturgia: {
-        ...prev.dramaturgia,
-        activeEpisodeId: episodeId,
-        cadeiraPequenaSideways:
-          prev.dramaturgia.cadeiraPequenaSideways || episodeId === 'ruptura_2',
-      },
-    }));
+    setWorld((prev) => {
+      const entered = enterEpisode(prev, episodeId);
+      return {
+        ...entered,
+        perspective: ep.perspective,
+        lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
+        dramaturgia: {
+          ...entered.dramaturgia,
+          cadeiraPequenaSideways:
+            entered.dramaturgia.cadeiraPequenaSideways || episodeId === 'ruptura_2',
+        },
+      };
+    });
   }, []);
 
   const handleEpisodeAction = useCallback(
@@ -314,6 +416,16 @@ export default function App() {
     },
     []
   );
+
+  const handleStartContemplative = useCallback((episodeId: EpisodeId) => {
+    cafeAudio.playMaterialTouch('paper');
+    setWorld((prev) => beginContemplativeScene(prev, episodeId));
+  }, []);
+
+  const handleAdvanceContemplative = useCallback(() => {
+    cafeAudio.playMaterialTouch('ceramic');
+    setWorld((prev) => advanceContemplativeScene(prev));
+  }, []);
 
   const handleStepSimulation = useCallback(
     (dt: number) => {
@@ -345,17 +457,40 @@ export default function App() {
           },
           bule: {
             ...prev.tableObjects.bule,
-            fill: 0.95,
+            fill: 1.0,
             heat: 0.96,
+            active: true,
+          },
+        },
+        dramaturgia: {
+          ...prev.dramaturgia,
+          sceneRuntime: {
+            ...prev.dramaturgia.sceneRuntime,
+            brewedInActiveScene: true,
+            scene001FirstCoffeeServed: true,
           },
         },
       };
     });
   }, []);
 
+  const handleOpenJar003 = useCallback((jarId: JarId) => {
+    setWorld((prev) => openApothecaryJarInScene003(prev, jarId));
+  }, []);
+
+  const handleLabelMedo003 = useCallback(() => {
+    setWorld((prev) => labelMedoJarInScene003(prev));
+  }, []);
+
   const handleApplyDialogueEffect = useCallback((effect: NonNullable<DialogueChoice['effect']>) => {
     setWorld((prev) => {
       switch (effect) {
+        case 'receive_first_coffee':
+          cafeAudio.playPour();
+          return receiveFirstCoffeeFromBode(prev);
+        case 'discover_cellar_door':
+          cafeAudio.playManifestationChime();
+          return discoverCellarDoorInScene001(prev);
         case 'serve_coffee_bode':
           cafeAudio.playMaterialTouch('ceramic');
           return { ...prev, servedBodeCount: prev.servedBodeCount + 1, hasMetBode: true };
@@ -403,6 +538,20 @@ export default function App() {
     );
   }
 
+  if (screen === 'arrival') {
+    return <ArrivalView onEnterDoor={handleEnterFromRain} />;
+  }
+
+  const rt = world.dramaturgia.sceneRuntime;
+  const contemplativeBeats =
+    rt.contemplativeActive && rt.contemplativeEpisodeId
+      ? getContemplativeBeats(rt.contemplativeEpisodeId)
+      : [];
+  const contemplativeEp =
+    rt.contemplativeActive && rt.contemplativeEpisodeId
+      ? getEpisode(rt.contemplativeEpisodeId)
+      : null;
+
   return (
     <div
       className={`relative h-screen w-screen overflow-hidden bg-[#0c0907] ${
@@ -411,17 +560,12 @@ export default function App() {
     >
       <TopNavigation
         perspective={world.perspective}
-        activeEpisodeId={world.dramaturgia.activeEpisodeId}
         journalCount={world.journalEntries.length + world.dramaturgia.completedEpisodes.length}
         muted={world.muted}
         hasCoffee={Boolean(world.currentDrink)}
         coffeeName={world.currentDrink?.name}
+        showLimiarTab={rt.cellarDoorDiscovered || world.limiarMirrorAwakened}
         onSelectPerspective={handleSelectPerspective}
-        onOpenPortalMap={() => {
-          cafeAudio.playMaterialTouch('paper');
-          setJournalOpen(false);
-          setPortalMapOpen(true);
-        }}
         onOpenJournal={() => {
           cafeAudio.playMaterialTouch('paper');
           setPortalMapOpen(false);
@@ -431,19 +575,24 @@ export default function App() {
         onOpenPause={() => setScreen('paused')}
       />
 
-      {/* Diegetic collapsible Livro I — Nigredo Episode Companion */}
-      <PortalCupCompanion
-        dramaturgia={world.dramaturgia}
-        cupHeat={world.tableObjects.xicara.heat}
-        currentPerspective={world.perspective}
-        onGoToPerspective={handleSelectPerspective}
-        onEpisodeAction={handleEpisodeAction}
-        onAdvanceToEpisode={handleSelectEpisode}
-        onOpenPortalMap={() => {
-          cafeAudio.playMaterialTouch('paper');
-          setPortalMapOpen(true);
-        }}
-      />
+      {/* Optional Scene Aid Panel (hidden by default; toggleable via Pause menu or [G]) */}
+      {world.showCompanionAid && !rt.contemplativeActive && (
+        <PortalCupCompanion
+          world={world}
+          dramaturgia={world.dramaturgia}
+          cupHeat={world.tableObjects.xicara.heat}
+          currentPerspective={world.perspective}
+          onGoToPerspective={handleSelectPerspective}
+          onEpisodeAction={handleEpisodeAction}
+          onStartContemplative={handleStartContemplative}
+          onAdvanceToEpisode={handleSelectEpisode}
+          onOpenPortalMap={() => {
+            cafeAudio.playMaterialTouch('paper');
+            setPortalMapOpen(true);
+          }}
+          onHideAid={() => setWorld((prev) => ({ ...prev, showCompanionAid: false }))}
+        />
+      )}
 
       <main className="h-full w-full">
         {world.perspective === 'sala' && (
@@ -452,6 +601,10 @@ export default function App() {
             onApplyChoiceEffect={handleApplyDialogueEffect}
             onSelectPerspective={handleSelectPerspective}
             onMeetBode={() => setWorld((prev) => ({ ...prev, hasMetBode: true }))}
+            onDiscoverCellarDoor={() => {
+              cafeAudio.playManifestationChime();
+              setWorld((prev) => discoverCellarDoorInScene001(prev));
+            }}
           />
         )}
 
@@ -459,7 +612,12 @@ export default function App() {
           <BancadaView
             currentDrink={world.currentDrink}
             savedDrinks={world.savedDrinks}
+            buleFill={world.tableObjects.bule.fill}
+            dramaturgia={world.dramaturgia}
             onBrewDrink={handleBrewDrink}
+            onRefillBule={handleRefillBule}
+            onOpenJar={handleOpenJar003}
+            onLabelMedoJar={handleLabelMedo003}
             onSelectPerspective={handleSelectPerspective}
           />
         )}
@@ -482,6 +640,11 @@ export default function App() {
             onStepSimulation={handleStepSimulation}
             onNoticeManifestation={handleNoticeManifestation}
             onPerformEpisodePrimary={(epId) => handleEpisodeAction(epId, 'primary')}
+            onSelectPerspective={handleSelectPerspective}
+            onObserveSteamStairs001={() => setWorld((prev) => observeSteamStairsInScene001(prev))}
+            onInspectSpoon002={() => setWorld((prev) => inspectSpoonInScene002(prev))}
+            onFilterGlare002={(method) => setWorld((prev) => filterGlareInScene002(prev, method))}
+            onCompareReflections002={() => setWorld((prev) => compareReflectionsInScene002(prev))}
           />
         )}
 
@@ -510,10 +673,47 @@ export default function App() {
         )}
       </main>
 
+      {/* Contemplative In-Scene Vignette Overlay ("Observar em silêncio") */}
+      {rt.contemplativeActive && contemplativeEp && contemplativeBeats.length > 0 && (
+        <div
+          data-testid="contemplative-vignette"
+          role="dialog"
+          aria-label={`Contemplação silenciosa — ${contemplativeEp.title}`}
+          className="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 pointer-events-none"
+        >
+          <div className="pointer-events-auto w-full max-w-2xl bg-[#130b07]/95 border border-[#c8964e]/50 rounded-sm px-6 py-5 shadow-[0_22px_60px_rgba(0,0,0,0.92)]">
+            <div className="flex items-baseline justify-between gap-4">
+              <p className="text-[11px] tracking-[0.2em] uppercase text-[#c99b56]">
+                Observação em Silêncio · {contemplativeEp.codeLabel} — {contemplativeEp.title}
+              </p>
+              <span className="text-xs text-[#a89477] tabular-nums">
+                {rt.contemplativeBeatIndex + 1} / {contemplativeBeats.length}
+              </span>
+            </div>
+            <p className="mt-3 font-display text-lg sm:text-xl text-[#f3e6cf] leading-relaxed">
+              {contemplativeBeats[rt.contemplativeBeatIndex]}
+            </p>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                data-testid="contemplative-next-btn"
+                onClick={handleAdvanceContemplative}
+                className="px-5 py-2 text-xs sm:text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e5ae60] rounded-sm cursor-pointer"
+              >
+                {rt.contemplativeBeatIndex < contemplativeBeats.length - 1
+                  ? 'Continuar observando'
+                  : 'Concluir contemplação'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {portalMapOpen && (
         <PortalMapModal
           activeEpisodeId={world.dramaturgia.activeEpisodeId}
           completedEpisodes={world.dramaturgia.completedEpisodes}
+          episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
           onSelectEpisode={handleSelectEpisode}
           onClose={() => setPortalMapOpen(false)}
         />
@@ -523,6 +723,7 @@ export default function App() {
         <CadernoModal
           entries={world.journalEntries}
           completedEpisodes={world.dramaturgia.completedEpisodes}
+          episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
           savedDrinks={world.savedDrinks}
           playerNotes={world.playerNotes}
           onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
@@ -534,14 +735,24 @@ export default function App() {
         <PauseModal
           muted={world.muted}
           largeText={world.largeText}
+          showCompanionAid={world.showCompanionAid}
           journalCount={world.journalEntries.length}
           drinksCount={world.savedDrinks.length}
           onResume={() => setScreen('playing')}
           onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
           onToggleLargeText={() => setWorld((prev) => ({ ...prev, largeText: !prev.largeText }))}
+          onToggleCompanionAid={() =>
+            setWorld((prev) => ({ ...prev, showCompanionAid: !prev.showCompanionAid }))
+          }
+          onOpenPortalMap={() => {
+            setScreen('playing');
+            setJournalOpen(false);
+            setPortalMapOpen(true);
+          }}
           onRestartNight={() => enterCafe(true)}
           onReturnTitle={() => {
             setJournalOpen(false);
+            setPortalMapOpen(false);
             setScreen('title');
           }}
         />

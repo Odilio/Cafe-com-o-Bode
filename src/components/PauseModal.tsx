@@ -3,11 +3,14 @@ import React from 'react';
 interface PauseModalProps {
   muted: boolean;
   largeText: boolean;
+  showCompanionAid: boolean;
   journalCount: number;
   drinksCount: number;
   onResume: () => void;
   onToggleMute: () => void;
   onToggleLargeText: () => void;
+  onToggleCompanionAid: () => void;
+  onOpenPortalMap: () => void;
   onRestartNight: () => void;
   onReturnTitle: () => void;
 }
@@ -15,11 +18,14 @@ interface PauseModalProps {
 export const PauseModal: React.FC<PauseModalProps> = ({
   muted,
   largeText,
+  showCompanionAid,
   journalCount,
   drinksCount,
   onResume,
   onToggleMute,
   onToggleLargeText,
+  onToggleCompanionAid,
+  onOpenPortalMap,
   onRestartNight,
   onReturnTitle,
 }) => {
@@ -68,6 +74,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             <span>Tamanho do Texto</span>
             <span className="text-xs text-[#d49b4b]">{largeText ? 'Ampliado' : 'Padrão'}</span>
+          </button>
+        </div>
+
+        {/* Optional Development & Testing Tools */}
+        <div className="mt-5 pt-4 border-t border-[#c8964e]/22 space-y-2">
+          <p className="text-[11px] tracking-widest uppercase text-[#a89479]">
+            Auxílio Opcional e Ferramentas de Teste
+          </p>
+          <button
+            type="button"
+            data-testid="toggle-companion-aid-btn"
+            onClick={onToggleCompanionAid}
+            className="w-full flex items-center justify-between px-4 py-2 text-xs text-[#e5d7be] bg-[#1d130c] hover:bg-[#2a1c12] border border-[#c8964e]/28 rounded-sm cursor-pointer"
+          >
+            <span>Auxílio de Cena (Painel de Referência)</span>
+            <span className="text-[#d49b4b]">{showCompanionAid ? 'Visível' : 'Oculto'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="open-test-map-btn"
+            onClick={onOpenPortalMap}
+            className="w-full flex items-center justify-between px-4 py-2 text-xs text-[#e5d7be] bg-[#1d130c] hover:bg-[#2a1c12] border border-[#c8964e]/28 rounded-sm cursor-pointer"
+          >
+            <span>Mapa Completo das Xícaras (001–036 · Testes)</span>
+            <span className="text-[#d49b4b]">Abrir</span>
           </button>
         </div>
 

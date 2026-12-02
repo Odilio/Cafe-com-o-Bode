@@ -1,46 +1,42 @@
 import React from 'react';
-import { BookOpen, Compass, Pause, Volume2, VolumeX } from 'lucide-react';
-import { getEpisode, getPortalForEpisode } from '../game/dramaturgia';
-import { EpisodeId, PerspectiveId } from '../game/types';
+import { BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
+import { PerspectiveId } from '../game/types';
 
 interface TopNavigationProps {
   perspective: PerspectiveId;
-  activeEpisodeId: EpisodeId;
   journalCount: number;
   muted: boolean;
   hasCoffee: boolean;
   coffeeName?: string;
+  showLimiarTab: boolean;
   onSelectPerspective: (p: PerspectiveId) => void;
-  onOpenPortalMap: () => void;
   onOpenJournal: () => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
 }
 
-const PERSPECTIVES: { id: PerspectiveId; label: string; keyHint: string }[] = [
-  { id: 'sala', label: 'Sala', keyHint: '1' },
-  { id: 'bancada', label: 'Bancada', keyHint: '2' },
-  { id: 'mesa', label: 'Mesa Viva', keyHint: '3' },
-  { id: 'limiar', label: 'Limiar', keyHint: '4' },
+const PERSPECTIVES: { id: PerspectiveId; label: string }[] = [
+  { id: 'sala', label: 'Sala' },
+  { id: 'bancada', label: 'Bancada' },
+  { id: 'mesa', label: 'Mesa Viva' },
+  { id: 'limiar', label: 'Limiar' },
 ];
 
 export const TopNavigation: React.FC<TopNavigationProps> = ({
   perspective,
-  activeEpisodeId,
   journalCount,
   muted,
   hasCoffee,
   coffeeName,
+  showLimiarTab,
   onSelectPerspective,
-  onOpenPortalMap,
   onOpenJournal,
   onToggleMute,
   onOpenPause,
 }) => {
-  const activeEp = getEpisode(activeEpisodeId);
-  const activePortal = getPortalForEpisode(activeEpisodeId);
-  const navBadgeLabel =
-    activeEp.kind === 'ruptura' ? activeEp.codeLabel : `Portal ${activePortal.roman}`;
+  const visiblePerspectives = PERSPECTIVES.filter(
+    (item) => item.id !== 'limiar' || showLimiarTab || perspective === 'limiar'
+  );
 
   return (
     <header
@@ -50,21 +46,21 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
           'linear-gradient(180deg, rgba(14, 9, 6, 0.94) 0%, rgba(20, 13, 8, 0.86) 100%)',
       }}
     >
-      {/* Left: Discreet World Title + Current Coffee Indicator (plain unboxed text) */}
+      {/* Left: Quiet World Title + Current Coffee Name */}
       <div className="flex items-center gap-3 min-w-0 shrink-0">
         <span className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[#f0e3ca] whitespace-nowrap">
           Café com o Bode
         </span>
         {hasCoffee && coffeeName && (
-          <span className="hidden lg:inline-block text-xs text-[#cbb899] truncate max-w-[180px]">
+          <span className="hidden lg:inline-block text-xs text-[#cbb899] truncate max-w-[200px]">
             · {coffeeName}
           </span>
         )}
       </div>
 
-      {/* Center: The 4 Connected Perspectives */}
+      {/* Center: Connected Perspectives of the Café */}
       <nav aria-label="Perspectivas da Cafeteria" className="flex items-center gap-1 sm:gap-2">
-        {PERSPECTIVES.map((item) => {
+        {visiblePerspectives.map((item) => {
           const active = perspective === item.id;
           return (
             <button
@@ -88,25 +84,8 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
         })}
       </nav>
 
-      {/* Right: Nigredo Dramaturgia + Caderno do Porão + Utility Controls */}
+      {/* Right: Caderno do Porão + Quiet Utility Controls */}
       <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenPortalMap();
-          }}
-          aria-label="Abrir Mapa de Nigredo (Xícaras 001–036 e Rupturas I–II)"
-          className="flex items-center gap-2 px-3 py-1.5 text-sm text-[#e8dac1] bg-[#21150d] hover:bg-[#301f13] border border-[#c8964e]/35 rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Compass className="w-4 h-4 text-[#d49b4b]" aria-hidden="true" />
-          <span className="hidden sm:inline">{navBadgeLabel}</span>
-          {activeEp.kind === 'xicara' && (
-            <span className="text-xs text-[#d49b4b] tabular-nums">{activeEp.codeLabel}</span>
-          )}
-        </button>
-
         <button
           type="button"
           tabIndex={-1}
@@ -141,6 +120,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
         <button
           type="button"
           tabIndex={-1}
+          data-testid="open-pause-btn"
           onClick={(e) => {
             e.currentTarget.blur();
             onOpenPause();

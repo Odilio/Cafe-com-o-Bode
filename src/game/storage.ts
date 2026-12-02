@@ -1,7 +1,38 @@
-import { createInitialTableObjects } from './simulation';
-import { WorldState } from './types';
+import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
+import { SceneRuntimeState, WorldState } from './types';
 
-const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v1';
+const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v2';
+
+export function createInitialSceneRuntime(): SceneRuntimeState {
+  const objs = createInitialTableObjects();
+  return {
+    episodeOutcomes: {},
+    arrivedFromRain: false,
+    scene001FirstCoffeeServed: false,
+    scene001SteamStairsObserved: false,
+    cellarDoorDiscovered: false,
+    scene002GlareActive: false,
+    scene002SpoonInspected: false,
+    scene002GlareFiltered: false,
+    scene002ReflectionsCompared: false,
+    clothStained: false,
+    scene003OpenedJars: [],
+    scene003ChalkMedoVisible: false,
+    scene003MedoNamed: false,
+    enteredEpisodeId: '001',
+    enteredSpoonAngle: normalizeAngle(objs.colher.angle),
+    enteredCupAngle: normalizeAngle(objs.xicara.angle),
+    enteredDrinksCount: 0,
+    enteredClothActive: objs.pano.active,
+    enteredMirrorCupDist: Math.round(distanceBetween(objs.xicara, objs.espelho)),
+    brewedInActiveScene: false,
+    movedObjectsInScene: [],
+    rotatedObjectsInScene: [],
+    contemplativeActive: false,
+    contemplativeEpisodeId: null,
+    contemplativeBeatIndex: 0,
+  };
+}
 
 export function createInitialWorldState(): WorldState {
   return {
@@ -27,6 +58,7 @@ export function createInitialWorldState(): WorldState {
     lastObservation: 'A chuva bate nas vidraças. O café é a hospitalidade; a mesa é o instrumento.',
     muted: false,
     largeText: false,
+    showCompanionAid: false,
     portal1: {
       activeCupId: '001',
       completedCups: [],
@@ -71,6 +103,7 @@ export function createInitialWorldState(): WorldState {
       spoonPreTouchHeard: false,
       thermometerReadings: 0,
       drankBeforeMeasuring: false,
+      sceneRuntime: createInitialSceneRuntime(),
     },
   };
 }
@@ -100,6 +133,10 @@ export function loadWorldState(): { state: WorldState; hasSavedSession: boolean 
       dramaturgia: {
         ...base.dramaturgia,
         ...(parsed.dramaturgia ?? {}),
+        sceneRuntime: {
+          ...base.dramaturgia.sceneRuntime,
+          ...(parsed.dramaturgia?.sceneRuntime ?? {}),
+        },
       },
     };
     return { state: merged, hasSavedSession: true };

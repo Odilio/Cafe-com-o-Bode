@@ -17,6 +17,7 @@ import {
   DramaturgiaState,
   EpisodeId,
   ManifestationId,
+  PerspectiveId,
   Portal1State,
   TableObjectId,
   TableObjectState,
@@ -40,6 +41,11 @@ interface MesaVivaViewProps {
   onStepSimulation: (dt: number) => void;
   onNoticeManifestation: (id: ManifestationId) => void;
   onPerformEpisodePrimary: (episodeId: EpisodeId) => void;
+  onSelectPerspective: (p: PerspectiveId) => void;
+  onObserveSteamStairs001: () => void;
+  onInspectSpoon002: () => void;
+  onFilterGlare002: (method: 'cloth' | 'candle') => void;
+  onCompareReflections002: () => void;
 }
 
 export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
@@ -59,6 +65,11 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onStepSimulation,
   onNoticeManifestation,
   onPerformEpisodePrimary,
+  onSelectPerspective,
+  onObserveSteamStairs001,
+  onInspectSpoon002,
+  onFilterGlare002,
+  onCompareReflections002,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -71,6 +82,8 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     () => evaluateTableSimulation(objects, limiarResonance),
     [objects, limiarResonance]
   );
+
+  const rt = dramaturgia.sceneRuntime;
 
   // Refs so 60fps canvas never tears down on React state updates
   const objectsRef = useRef(objects);
@@ -106,22 +119,28 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     }
   }, [snapshot, onNoticeManifestation]);
 
-  // Keyboard rotation Q / E and Space toggle for selected object
+  // Keyboard rotation Q / E for selected object
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'q' || e.key === 'Q') {
         onRotateObject(selectedId, -18);
+        if (selectedId === 'colher' && dramRef.current.activeEpisodeId === '002') {
+          onInspectSpoon002();
+        }
       } else if (e.key === 'e' || e.key === 'E') {
         onRotateObject(selectedId, 18);
+        if (selectedId === 'colher' && dramRef.current.activeEpisodeId === '002') {
+          onInspectSpoon002();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, onRotateObject]);
+  }, [selectedId, onRotateObject, onInspectSpoon002]);
 
   // 60 FPS atmospheric canvas: real directional shadows, independent spoon branch shadow,
-  // blooming plant shadow, reflected mirror beam, steam wisps, and floral luminescence
+  // blooming plant shadow, reflected mirror beam, harsh overhead glare (002), steam wisps & stairs (001)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -132,7 +151,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     let lastTime = performance.now();
     let simAccum = 0;
 
-    // Pre-allocated pooled steam & pollen particles (zero GC inside RAF)
     const steamPool = Array.from({ length: 26 }, (_, i) => ({
       offsetX: (Math.random() - 0.5) * 32,
       life: i / 26,
@@ -156,7 +174,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         return;
       }
 
-      // Throttle continuous state maturation updates to ~2 Hz so React stays calm
       simAccum += dt;
       if (simAccum >= 0.5) {
         stepCallbackRef.current(simAccum);
@@ -166,6 +183,10 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       const objs = objectsRef.current;
       const snap = snapshotRef.current;
       const rings = ringsRef.current;
+      const p1 = portalRef.current;
+      const dr = dramRef.current;
+      const runtime = dr.sceneRuntime;
+      const activeEp = dr.activeEpisodeId;
       const w = canvas.width;
       const h = canvas.height;
       const sx = w / TABLE_WIDTH;
@@ -173,7 +194,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
 
       ctx.clearRect(0, 0, w, h);
 
-      // 0. Persistent coffee ring memories on the wooden tabletop
+      // 0. Persistent coffee ring memories on wooden tabletop
       ctx.save();
       for (const ring of rings) {
         ctx.strokeStyle = `rgba(34, 16, 8, ${ring.opacity})`;
@@ -187,12 +208,25 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       const vela = objs.vela;
       const flicker = 0.96 + 0.04 * Math.sin(now * 0.008) * Math.cos(now * 0.013);
 
-      // 1. Ambient darkening when candle is extinguished (lets independent shadows & starry cup shine!)
-      if (!vela.active) {
+      // 1. Lighting atmosphere (including Xícara 002 harsh white overhead lamp glare!)
+      if (runtime.scene002GlareActive && !runtime.scene002GlareFiltered) {
+        const glareGrad = ctx.createRadialGradient(
+          510 * sx,
+          360 * sy,
+          25 * sx,
+          510 * sx,
+          360 * sy,
+          460 * sx
+        );
+        glareGrad.addColorStop(0, 'rgba(246, 250, 255, 0.34)');
+        glareGrad.addColorStop(0.55, 'rgba(222, 232, 245, 0.16)');
+        glareGrad.addColorStop(1, 'rgba(20, 22, 28, 0.08)');
+        ctx.fillStyle = glareGrad;
+        ctx.fillRect(0, 0, w, h);
+      } else if (!vela.active) {
         ctx.fillStyle = 'rgba(7, 10, 18, 0.44)';
         ctx.fillRect(0, 0, w, h);
       } else {
-        // Warm candle light pool
         const grad = ctx.createRadialGradient(
           vela.x * sx,
           vela.y * sy,
@@ -234,24 +268,21 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 3. THE EXTRAORDINARY SECOND SHADOW OF THE SPOON (Ramo Independente)
+      // 3. SECOND SHADOW OF THE SPOON (Ramo Independente)
       {
         const spoon = objs.colher;
         const branchAlpha = vela.active ? 0.48 : 0.78;
         ctx.save();
         ctx.translate(spoon.x * sx, spoon.y * sy);
-        // Independent shadow ALWAYS points quietly toward lower-right (+32 deg), defying the candle!
         ctx.rotate((32 * Math.PI) / 180);
         ctx.strokeStyle = `rgba(12, 16, 26, ${branchAlpha})`;
         ctx.fillStyle = `rgba(12, 16, 26, ${branchAlpha * 0.85})`;
         ctx.lineWidth = 3.2 * sx;
         ctx.lineCap = 'round';
-        // Branch stem
         ctx.beginPath();
         ctx.moveTo(10 * sx, 4 * sy);
         ctx.quadraticCurveTo(54 * sx, -6 * sy, 108 * sx, 8 * sy);
         ctx.stroke();
-        // Delicate impossible branch leaves
         const leaves = [
           { x: 42, y: -2, rot: -0.65, rx: 14, ry: 5 },
           { x: 66, y: 2, rot: 0.55, rx: 15, ry: 5.2 },
@@ -267,7 +298,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           ctx.fill();
           ctx.restore();
         }
-        // Faint ethereal silver rim when candle is out or paper is beneath it
         if (!vela.active || snap.manifestations.ramo_no_papel.active) {
           ctx.strokeStyle = 'rgba(206, 178, 126, 0.36)';
           ctx.lineWidth = 1.2 * sx;
@@ -279,7 +309,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 4. THE BLOOMING PHANTOM SHADOW OF THE DRY PLANT (Sombra Florida)
+      // 4. BLOOMING PHANTOM SHADOW OF THE DRY PLANT (Sombra Florida)
       if (snap.manifestations.sombra_florida.active) {
         const planta = objs.planta;
         const lightSource = snap.reflectedLight.planta > snap.directLight.planta ? objs.espelho : vela;
@@ -295,7 +325,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.strokeStyle = `rgba(176, 198, 146, ${0.26 * intensity})`;
         ctx.lineWidth = 1.4 * sx;
 
-        // Lush flowering shadow silhouette far richer than the dry twigs
         ctx.beginPath();
         ctx.moveTo(18 * sx, 0);
         ctx.quadraticCurveTo(68 * sx, -18 * sy, 122 * sx, -4 * sy);
@@ -319,7 +348,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 5. MIRROR REFLECTED LIGHT BEAM (Condutor) — clipped cleanly to the wooden tabletop ellipse
+      // 5. MIRROR REFLECTED LIGHT BEAM (clipped cleanly inside tabletop ellipse)
       if (snap.mirrorLit && snap.reflectedBeam) {
         const { x1, y1, x2, y2 } = snap.reflectedBeam;
         const beamGrad = ctx.createLinearGradient(x1 * sx, y1 * sy, x2 * sx, y2 * sy);
@@ -353,7 +382,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       const xicara = objs.xicara;
       if (xicara.fill > 0.2 && xicara.heat > 0.35) {
         const steamPower = xicara.fill * xicara.heat;
-        // Drift gently toward mirror if mirror is nearby and unblocked
         const mirrorPullX =
           snap.steamExposure.espelho > 0.2 ? (objs.espelho.x - xicara.x) * 0.45 : 0;
         const mirrorPullY =
@@ -379,7 +407,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         }
       }
 
-      // 7. LUMINOUS FLORAL POLLEN when Manifestação Floral is awakening/active
+      // 7. LUMINOUS FLORAL POLLEN
       if (objs.planta.maturation > 0.18 || snap.manifestations.manifestacao_floral.active) {
         const pObj = objs.planta;
         const strength = Math.max(0.35, pObj.maturation);
@@ -396,24 +424,20 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         }
       }
 
-      // 8. LIVRO I — NIGREDO DIEGETIC TABLETOP MANIFESTATIONS
-      const p1 = portalRef.current;
-      const dr = dramRef.current;
-      const activeEp = dr.activeEpisodeId;
-
+      // 8. DIEGETIC TABLETOP MANIFESTATIONS
       // Xícara 001: Ethereal ascending staircase drawn inside rising coffee steam
-      if ((activeEp === '001' || p1.observedSteamStairs) && xicara.fill > 0.25 && xicara.heat > 0.4) {
+      if ((activeEp === '001' || runtime.scene001SteamStairsObserved) && xicara.fill > 0.25 && xicara.heat > 0.4) {
         ctx.save();
-        const stepPulse = 0.28 + 0.16 * Math.sin(now * 0.0022);
-        ctx.strokeStyle = `rgba(238, 224, 198, ${stepPulse})`;
-        ctx.lineWidth = 1.6 * sx;
+        const stepPulse = 0.36 + 0.18 * Math.sin(now * 0.0024);
+        ctx.strokeStyle = `rgba(244, 232, 206, ${stepPulse})`;
+        ctx.lineWidth = 2.0 * sx;
         for (let s = 0; s < 5; s++) {
-          const bx = (xicara.x - 16 + s * 9) * sx;
-          const by = (xicara.y - 44 - s * 14) * sy;
+          const bx = (xicara.x - 18 + s * 10) * sx;
+          const by = (xicara.y - 46 - s * 15) * sy;
           ctx.beginPath();
           ctx.moveTo(bx, by);
-          ctx.lineTo(bx + 18 * sx, by);
-          ctx.lineTo(bx + 18 * sx, by - 10 * sy);
+          ctx.lineTo(bx + 20 * sx, by);
+          ctx.lineTo(bx + 20 * sx, by - 11 * sy);
           ctx.stroke();
         }
         ctx.restore();
@@ -448,7 +472,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 011: Subtle watchful amber eyes at the dark edge of the table
+      // Xícara 011: Watchful eyes
       if (activeEp === '011' && !dr.completedEpisodes.includes('011')) {
         ctx.save();
         const blink = Math.sin(now * 0.0025) > -0.88 ? 0.65 : 0.12;
@@ -460,7 +484,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 012: Protective boundary ring of fine salt around lit candle
+      // Xícara 012: Salt boundary ring
       if (p1.saltRingDrawn) {
         ctx.save();
         ctx.strokeStyle = 'rgba(242, 235, 222, 0.78)';
@@ -478,7 +502,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 015: Braided cord binding the teacup until cut cleanly with the knife
+      // Xícara 015: Cord around teacup
       if (activeEp === '015' && !p1.ropeCut) {
         ctx.save();
         ctx.strokeStyle = 'rgba(182, 142, 92, 0.9)';
@@ -496,7 +520,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 021: Stained agenda page on tabletop
+      // Xícara 021: Agenda
       if (activeEp === '021') {
         ctx.save();
         const ax = 680 * sx;
@@ -525,7 +549,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 023: White ceramic shards until gently gathered
+      // Xícara 023: Shards
       if (activeEp === '023' && !dr.shardsGathered) {
         ctx.save();
         const shards = [
@@ -546,7 +570,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 024: Cool breeze arcs when window is open
+      // Xícara 024: Breeze arcs
       if (dr.windowOpen) {
         ctx.save();
         const drift = (now * 0.04) % 160;
@@ -562,7 +586,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 029: Blue porcelain rim shimmer around teacup
+      // Xícara 029: Blue rim
       if (activeEp === '029') {
         ctx.save();
         ctx.strokeStyle = 'rgba(116, 158, 206, 0.58)';
@@ -573,7 +597,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 032: Antique pocket clock dial (-7 min)
+      // Xícara 032: Clock
       if (activeEp === '032') {
         ctx.save();
         const kx = 720 * sx;
@@ -597,7 +621,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 033: Water-stained cafeteria map showing unlabeled small table
+      // Xícara 033: Map
       if (activeEp === '033') {
         ctx.save();
         const mx = 690 * sx;
@@ -606,7 +630,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.fillRect(mx - 64 * sx, my - 42 * sy, 128 * sx, 84 * sy);
         ctx.strokeStyle = 'rgba(78, 56, 34, 0.55)';
         ctx.strokeRect(mx - 54 * sx, my - 32 * sy, 108 * sx, 64 * sy);
-        // Water ink blur revealing the unlabeled small table
         const blurGrad = ctx.createRadialGradient(mx + 14 * sx, my + 4 * sy, 2, mx + 14 * sx, my + 4 * sy, 28 * sx);
         blurGrad.addColorStop(0, 'rgba(66, 84, 108, 0.52)');
         blurGrad.addColorStop(1, 'rgba(66, 84, 108, 0)');
@@ -621,11 +644,11 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 035: Visual acoustic ripple around spoon BEFORE touch (accessible cue!)
+      // Xícara 035: Pre-touch acoustic ripple
       if (activeEp === '035') {
         ctx.save();
         const sp = objs.colher;
-        const wave = ((now * 0.0014) % 1);
+        const wave = (now * 0.0014) % 1;
         const rad = (18 + wave * 54) * sx;
         const alpha = (1 - wave) * 0.65;
         ctx.strokeStyle = `rgba(214, 224, 238, ${alpha})`;
@@ -640,7 +663,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 036: Glass thermometer beside teacup displaying live fictional °C
+      // Xícara 036: Thermometer
       if (activeEp === '036') {
         ctx.save();
         const tx = (xicara.x - 68) * sx;
@@ -680,6 +703,10 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     setSelectedId(id);
     cafeAudio.playMaterialTouch(obj.material);
 
+    if (id === 'colher' && dramaturgia.activeEpisodeId === '002' && !rt.scene002SpoonInspected) {
+      onInspectSpoon002();
+    }
+
     const pt = screenToTable(e.clientX, e.clientY);
     dragOffsetRef.current = { dx: obj.x - pt.x, dy: obj.y - pt.y };
     setDraggingId(id);
@@ -696,17 +723,31 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   const handlePointerUp = () => {
     if (!draggingId) return;
     const dragged = objects[draggingId];
-    // Intuitive transfer gesture: dropping Bule close to Xícara or Planta pours automatically!
+
+    // Finite transfer gesture: dropping Bule close to Xícara or Planta pours cleanly
     if (draggingId === 'bule') {
-      if (distanceBetween(dragged, objects.xicara) < 105) {
-        cafeAudio.playPour();
+      if (distanceBetween(dragged, objects.xicara) < 120) {
+        if (objects.bule.fill >= 0.08) cafeAudio.playPour();
         onPourTarget('xicara');
-      } else if (distanceBetween(dragged, objects.planta) < 105) {
-        cafeAudio.playPour();
+      } else if (distanceBetween(dragged, objects.planta) < 120) {
+        if (objects.bule.fill >= 0.08) cafeAudio.playPour();
         onPourTarget('planta');
       }
     }
-    // Xícara 005: Dragging Pano Bordô across the sugar spill cleans it directly!
+
+    // Xícara 002: Dragging Pano Bordô toward candle or center glare filters the harsh light!
+    if (
+      draggingId === 'pano' &&
+      dramaturgia.activeEpisodeId === '002' &&
+      !rt.scene002GlareFiltered &&
+      (distanceBetween(dragged, objects.vela) < 130 ||
+        distanceBetween(dragged, { x: 480, y: 360 }) < 135)
+    ) {
+      cafeAudio.playMaterialTouch('cloth');
+      onFilterGlare002('cloth');
+    }
+
+    // Xícara 005: Dragging Pano Bordô across sugar spill cleans it directly
     if (
       draggingId === 'pano' &&
       dramaturgia.activeEpisodeId === '005' &&
@@ -716,6 +757,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       cafeAudio.playMaterialTouch('cloth');
       onPerformEpisodePrimary('005');
     }
+
     setDraggingId(null);
   };
 
@@ -724,6 +766,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     setSelectedId(id);
     const step = e.deltaY > 0 ? 15 : -15;
     onRotateObject(id, step);
+    if (id === 'colher' && dramaturgia.activeEpisodeId === '002') {
+      onInspectSpoon002();
+    }
   };
 
   const selectedObj = objects[selectedId];
@@ -732,12 +777,30 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   );
   const registrableId = snapshot.registrableManifestation;
 
+  const show001SteamHotspot =
+    dramaturgia.activeEpisodeId === '001' &&
+    !rt.scene001SteamStairsObserved &&
+    objects.xicara.fill > 0.25 &&
+    objects.xicara.heat > 0.4;
+
+  const show001ReturnToSalaCue =
+    dramaturgia.activeEpisodeId === '001' &&
+    rt.scene001SteamStairsObserved &&
+    !rt.cellarDoorDiscovered;
+
+  const show002ReflectionLens =
+    dramaturgia.activeEpisodeId === '002' &&
+    !dramaturgia.completedEpisodes.includes('002') &&
+    (selectedId === 'colher' || rt.scene002SpoonInspected || rt.scene002GlareFiltered);
+
+  const bulePct = Math.round(objects.bule.fill * 100);
+
   return (
     <section
       aria-label="A Mesa Viva"
       className="relative h-full w-full overflow-hidden bg-[#0c0806] flex items-center justify-center pt-14"
     >
-      {/* Subtle darkened full-bleed wood echo behind the 4:3 tabletop so wide viewports have no harsh black bars */}
+      {/* Full-bleed atmospheric surround */}
       <img
         src={ASSETS.mesa}
         alt=""
@@ -753,7 +816,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         }}
       />
 
-      {/* Centered aspect-locked 4:3 tabletop container matching ASSETS.mesa */}
+      {/* Centered aspect-locked 4:3 tabletop stage */}
       <div
         ref={stageRef}
         data-testid="mesa-stage"
@@ -762,25 +825,27 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         onPointerCancel={handlePointerUp}
         className="relative w-full h-full max-w-[1320px] max-h-[990px] aspect-[4/3] overflow-hidden select-none shadow-[0_0_90px_rgba(0,0,0,0.9)]"
       >
-        {/* Painted round wooden table background */}
+        {/* LAYER 1 — TABLETOP BACKDROP */}
         <img
           src={ASSETS.mesa}
           alt="Mesa de madeira envelhecida junto à janela chuvosa da cafeteria"
           referrerPolicy="no-referrer"
           draggable={false}
+          data-layer="table-backdrop"
           className="absolute inset-0 h-full w-full object-cover pointer-events-none"
         />
 
-        {/* Real-time 60 FPS shadows, reflections, steam & phenomena canvas */}
+        {/* LAYER 2 — LIVE LIGHTING, SHADOWS & STEAM EFFECTS CANVAS */}
         <canvas
           ref={canvasRef}
           width={TABLE_WIDTH}
           height={TABLE_HEIGHT}
+          data-layer="table-effects"
           className="absolute inset-0 h-full w-full pointer-events-none"
           aria-hidden="true"
         />
 
-        {/* Interactive Draggable Table Objects */}
+        {/* LAYER 3 — INTERACTIVE TABLE OBJECTS */}
         {TABLE_OBJECT_IDS.map((id) => {
           const obj = objects[id];
           const isSelected = selectedId === id;
@@ -797,9 +862,20 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               onPointerDown={(e) => handlePointerDown(e, id)}
               onWheel={(e) => handleWheel(e, id)}
               onDoubleClick={() => {
-                if (id === 'vela' || id === 'pano') {
-                  cafeAudio.playMaterialTouch(obj.material);
-                  onToggleActive(id);
+                if (id === 'vela') {
+                  cafeAudio.playMaterialTouch('wax');
+                  if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
+                    onFilterGlare002('candle');
+                  } else {
+                    onToggleActive('vela');
+                  }
+                } else if (id === 'pano') {
+                  cafeAudio.playMaterialTouch('cloth');
+                  if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
+                    onFilterGlare002('cloth');
+                  } else {
+                    onToggleActive('pano');
+                  }
                 } else if (id === 'papel' && registrableId) {
                   onRegisterManifestation(registrableId);
                 }
@@ -820,11 +896,11 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 steamAmount={id === 'espelho' ? snapshot.steamExposure.espelho : 0}
                 starryActive={id === 'xicara' && snapshot.manifestations.ceu_na_xicara.active}
                 inscriptionActive={id === 'espelho' && snapshot.manifestations.inscricao_vapor.active}
+                clothStained={id === 'pano' && rt.clothStained}
+                glareActive={id === 'colher' && rt.scene002GlareActive && !rt.scene002GlareFiltered}
               />
               {isSelected && (
-                <span
-                  className="mt-0.5 px-2 py-0.5 text-[11px] font-medium tracking-wide text-[#f4e8d1] bg-[#140c08]/90 border border-[#c9974f]/40 rounded-sm whitespace-nowrap pointer-events-none"
-                >
+                <span className="mt-0.5 px-2 py-0.5 text-[11px] font-medium tracking-wide text-[#f4e8d1] bg-[#140c08]/92 border border-[#c9974f]/40 rounded-sm whitespace-nowrap pointer-events-none">
                   {obj.name}
                 </span>
               )}
@@ -832,7 +908,136 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           );
         })}
 
-        {/* Quiet poetic observation line at top edge of the tabletop */}
+        {/* LAYER 4 — IN-SCENE DIEGETIC OVERLAYS (001 STEAM STAIRS & 002 REFLECTIONS) */}
+        {/* Xícara 001: Clickable ethereal steam staircase right above the hot cup */}
+        {show001SteamHotspot && (
+          <button
+            type="button"
+            data-testid="mesa-steam-stairs-hotspot"
+            onClick={() => {
+              cafeAudio.playManifestationChime();
+              onObserveSteamStairs001();
+            }}
+            style={{
+              left: `${((objects.xicara.x + 18) / TABLE_WIDTH) * 100}%`,
+              top: `${((objects.xicara.y - 92) / TABLE_HEIGHT) * 100}%`,
+            }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 z-25 px-3 py-1.5 text-xs italic text-[#f5ead4] bg-[#140d09]/88 hover:bg-[#241810] border border-[#e2c288]/55 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.75)] cursor-pointer whitespace-nowrap"
+          >
+            Observar degraus no vapor
+          </button>
+        )}
+
+        {show001ReturnToSalaCue && (
+          <div className="absolute top-16 right-4 z-25 max-w-xs px-4 py-3 bg-[#140d09]/92 border border-[#d49b4b]/45 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)]">
+            <p className="text-xs text-[#efe2c8] leading-relaxed">
+              O vapor desenhou degraus estreitos apontando para o fundo da Sala.
+            </p>
+            <button
+              type="button"
+              onClick={() => onSelectPerspective('sala')}
+              className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+            >
+              Olhar o fundo da Sala
+            </button>
+          </div>
+        )}
+
+        {/* Xícara 002: Diegetic Reflection Comparison Plate (Coffee vs. Polished Spoon) */}
+        {show002ReflectionLens && (
+          <aside
+            data-testid="scene-002-reflection-lens"
+            aria-label="Comparação de reflexos entre café e colher"
+            className="absolute left-3 top-16 z-25 w-72 bg-[#140d09]/94 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.86)]"
+          >
+            <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+              {rt.scene002GlareFiltered ? 'Luz Filtrada · Contraste Real' : 'Lâmpada Branca Excessiva'}
+            </p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+              {/* Coffee surface reflection */}
+              <div className="p-2.5 bg-[#0e0906] border border-[#c8964e]/25 rounded-sm text-center">
+                <svg viewBox="0 0 60 60" className="w-12 h-12 mx-auto" aria-hidden="true">
+                  <circle cx="30" cy="30" r="26" fill="#1a110b" stroke="#7d5830" strokeWidth="1.2" />
+                  <circle cx="23" cy="26" r="2" fill="#d9c6a6" opacity="0.7" />
+                  <circle cx="37" cy="26" r="2" fill="#d9c6a6" opacity="0.7" />
+                  <path d="M23 38 Q30 39 37 38" stroke="#d9c6a6" strokeWidth="1.5" fill="none" opacity="0.75" />
+                </svg>
+                <p className="mt-1 text-[11px] font-medium text-[#ede0c8]">No Café</p>
+                <p className="text-[10px] text-[#b4a083]">Rosto sereno</p>
+              </div>
+
+              {/* Spoon bowl reflection */}
+              <div
+                className={`p-2.5 rounded-sm text-center border ${
+                  rt.scene002GlareFiltered
+                    ? 'bg-[#171412] border-[#c8964e]/35'
+                    : 'bg-[#2a2f36] border-[#d6e2f2]/55'
+                }`}
+              >
+                <svg viewBox="0 0 60 60" className="w-12 h-12 mx-auto" aria-hidden="true">
+                  <ellipse
+                    cx="30"
+                    cy="30"
+                    rx="20"
+                    ry="25"
+                    fill={rt.scene002GlareFiltered ? '#2b2722' : '#d6dfe8'}
+                    stroke="#a99d8b"
+                    strokeWidth="1.2"
+                  />
+                  <circle cx="24" cy="25" r="2" fill={rt.scene002GlareFiltered ? '#e2d2b7' : '#2a2f36'} />
+                  <circle cx="36" cy="25" r="2" fill={rt.scene002GlareFiltered ? '#e2d2b7' : '#2a2f36'} />
+                  {rt.scene002GlareFiltered ? (
+                    <path d="M23 38 Q30 39 37 38" stroke="#e2d2b7" strokeWidth="1.5" fill="none" />
+                  ) : (
+                    <path d="M20 35 Q30 45 40 35" stroke="#1f252c" strokeWidth="2.1" fill="none" />
+                  )}
+                </svg>
+                <p className="mt-1 text-[11px] font-medium text-[#ede0c8]">Na Colher</p>
+                <p className="text-[10px] text-[#b4a083]">
+                  {rt.scene002GlareFiltered ? 'Traço sem máscara' : 'Sorriso tenso'}
+                </p>
+              </div>
+            </div>
+
+            {!rt.scene002GlareFiltered ? (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs italic text-[#cbb89b] leading-snug">
+                  “Máscara também brilha quando está bem polida.” Arraste o Pano Bordô para filtrar o clarão.
+                </p>
+                <button
+                  type="button"
+                  data-testid="scene-002-filter-cloth"
+                  onClick={() => {
+                    cafeAudio.playMaterialTouch('cloth');
+                    onFilterGlare002('cloth');
+                  }}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#f4e7cf] bg-[#4a1a21] hover:bg-[#61232c] border border-[#c8964e]/45 rounded-sm cursor-pointer"
+                >
+                  Filtrar clarão com o Pano Bordô
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs italic text-[#e5d2b2] leading-snug">
+                  O brilho excessivo cedeu. O pano conserva a mancha escura e os dois reflexos se aproximam.
+                </p>
+                <button
+                  type="button"
+                  data-testid="scene-002-compare-confirm"
+                  onClick={() => {
+                    cafeAudio.playManifestationChime();
+                    onCompareReflections002();
+                  }}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  Reconhecer o contraste real
+                </button>
+              </div>
+            )}
+          </aside>
+        )}
+
+        {/* Quiet poetic observation line at top edge */}
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[92%] pointer-events-none text-center">
           <div className="inline-block px-5 py-2 bg-[#120b07]/88 border border-[#c8964e]/25 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
             <p className="text-xs sm:text-sm italic text-[#e4d5bc] leading-snug">
@@ -843,21 +1048,24 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </div>
         </div>
 
-        {/* Contextual Diegetic Verb Dock at bottom edge (manipulates selected object cleanly) */}
+        {/* Contextual Diegetic Verb Dock at bottom edge */}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-3xl w-[95%] pointer-events-auto">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#150d08]/94 border border-[#c8964e]/35 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
-            {/* Selected Object State Readout (clean unboxed text, zero pills) */}
             <div className="flex flex-col min-w-[160px]">
               <span className="font-display text-base font-semibold text-[#f3e5cb] leading-tight">
                 {selectedObj.name}
               </span>
               <span className="text-xs text-[#bfa98a]">
-                {selectedObj.id === 'vela' && (selectedObj.active ? 'Chama acesa · emite luz e calor' : 'Chama apagada · penumbra')}
+                {selectedObj.id === 'vela' &&
+                  (selectedObj.active ? 'Chama acesa · emite luz e calor' : 'Chama apagada · penumbra')}
                 {selectedObj.id === 'xicara' &&
-                  `${selectedObj.fill > 0.2 ? 'Preenchida' : 'Vazia'} · ${
+                  `${Math.round(selectedObj.fill * 100)}% cheia · ${
                     selectedObj.heat > 0.55 ? 'Fumegante' : 'Morna'
                   }${snapshot.manifestations.ceu_na_xicara.active ? ' · Reflete estrelas' : ''}`}
-                {selectedObj.id === 'bule' && 'Arraste sobre a xícara ou planta para despejar'}
+                {selectedObj.id === 'bule' &&
+                  (bulePct < 8
+                    ? 'Vazio · encha novamente na Bancada'
+                    : `${bulePct}% de líquido quente · arraste sobre a xícara ou planta`)}
                 {selectedObj.id === 'espelho' &&
                   `Ângulo ${Math.round(selectedObj.angle)}° · ${
                     snapshot.manifestations.inscricao_vapor.active
@@ -867,8 +1075,13 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                         : 'Aguardando luz ou vapor'
                   }`}
                 {selectedObj.id === 'pano' &&
-                  (selectedObj.active ? 'Estendido · bloqueio amplo de luz e vapor' : 'Dobrado · bloqueia incidência direta')}
-                {selectedObj.id === 'colher' && 'Sombra dupla · conserva a forma de um ramo'}
+                  `${selectedObj.active ? 'Estendido · bloqueia luz e vapor' : 'Dobrado · barreira direta'}${
+                    rt.clothStained ? ' · guarda mancha escura' : ''
+                  }`}
+                {selectedObj.id === 'colher' &&
+                  (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered
+                    ? 'Brilho forte · gira para comparar o reflexo com o café'
+                    : 'Sombra dupla · conserva a forma de um ramo')}
                 {selectedObj.id === 'papel' &&
                   (selectedObj.inscribedId
                     ? `Registrado: ${MANIFESTATION_CATALOG[selectedObj.inscribedId].title}`
@@ -886,7 +1099,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               </span>
             </div>
 
-            {/* Direct Verbs for Selected Object */}
             <div className="flex flex-wrap items-center gap-2">
               {(selectedObj.id === 'xicara' ||
                 selectedObj.id === 'espelho' ||
@@ -899,6 +1111,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     onClick={() => {
                       cafeAudio.playMaterialTouch(selectedObj.material);
                       onRotateObject(selectedObj.id, -30);
+                      if (selectedObj.id === 'colher' && dramaturgia.activeEpisodeId === '002') {
+                        onInspectSpoon002();
+                      }
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#251810] hover:bg-[#352317] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
                   >
@@ -910,6 +1125,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     onClick={() => {
                       cafeAudio.playMaterialTouch(selectedObj.material);
                       onRotateObject(selectedObj.id, 30);
+                      if (selectedObj.id === 'colher' && dramaturgia.activeEpisodeId === '002') {
+                        onInspectSpoon002();
+                      }
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#251810] hover:bg-[#352317] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
                   >
@@ -925,7 +1143,11 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     type="button"
                     onClick={() => {
                       cafeAudio.playMaterialTouch('wax');
-                      onToggleActive('vela');
+                      if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered && selectedObj.active) {
+                        onFilterGlare002('candle');
+                      } else {
+                        onToggleActive('vela');
+                      }
                     }}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
                   >
@@ -959,39 +1181,59 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                   type="button"
                   onClick={() => {
                     cafeAudio.playMaterialTouch('cloth');
-                    onToggleActive('pano');
+                    if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
+                      onFilterGlare002('cloth');
+                    } else {
+                      onToggleActive('pano');
+                    }
                   }}
                   className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#4a1a21] hover:bg-[#61232c] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
                 >
                   <Shield className="w-3.5 h-3.5 text-[#e6b972]" />
-                  {selectedObj.active ? 'Dobrar Pano' : 'Estender Pano'}
+                  {dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered
+                    ? 'Filtrar Luz Excessiva'
+                    : selectedObj.active
+                      ? 'Dobrar Pano'
+                      : 'Estender Pano'}
                 </button>
               )}
 
               {selectedObj.id === 'bule' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cafeAudio.playPour();
-                      onPourTarget('xicara');
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
-                  >
-                    <Droplets className="w-3.5 h-3.5" />
-                    Despejar na Xícara
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cafeAudio.playPour();
-                      onPourTarget('planta');
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#2a3420] hover:bg-[#3a472c] border border-[#96ae78]/40 rounded-sm cursor-pointer whitespace-nowrap"
-                  >
-                    <Droplets className="w-3.5 h-3.5 text-[#a9c28b]" />
-                    Regar Planta
-                  </button>
+                  {bulePct < 8 ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPerspective('bancada')}
+                      className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                    >
+                      Encher Bule na Bancada
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cafeAudio.playPour();
+                          onPourTarget('xicara');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                      >
+                        <Droplets className="w-3.5 h-3.5" />
+                        Despejar na Xícara
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cafeAudio.playPour();
+                          onPourTarget('planta');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#2a3420] hover:bg-[#3a472c] border border-[#96ae78]/40 rounded-sm cursor-pointer whitespace-nowrap"
+                      >
+                        <Droplets className="w-3.5 h-3.5 text-[#a9c28b]" />
+                        Regar Planta
+                      </button>
+                    </>
+                  )}
                 </>
               )}
 

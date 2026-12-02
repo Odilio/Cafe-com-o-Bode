@@ -8,7 +8,23 @@ interface TableObjectArtProps {
   steamAmount: number;
   starryActive: boolean;
   inscriptionActive: boolean;
+  clothStained?: boolean;
+  glareActive?: boolean;
 }
+
+const SOFT_ROUND_MASK: React.CSSProperties = {
+  maskImage: 'radial-gradient(ellipse 40% 40% at 50% 50%, black 46%, rgba(0,0,0,0.82) 60%, transparent 78%)',
+  WebkitMaskImage:
+    'radial-gradient(ellipse 40% 40% at 50% 50%, black 46%, rgba(0,0,0,0.82) 60%, transparent 78%)',
+  filter: 'brightness(1.07) contrast(1.04)',
+};
+
+const SPOON_MASK: React.CSSProperties = {
+  maskImage: 'radial-gradient(ellipse 45% 32% at 50% 50%, black 44%, rgba(0,0,0,0.8) 60%, transparent 82%)',
+  WebkitMaskImage:
+    'radial-gradient(ellipse 45% 32% at 50% 50%, black 44%, rgba(0,0,0,0.8) 60%, transparent 82%)',
+  filter: 'brightness(1.08) contrast(1.05)',
+};
 
 export const TableObjectArt: React.FC<TableObjectArtProps> = ({
   obj,
@@ -16,10 +32,12 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
   steamAmount,
   starryActive,
   inscriptionActive,
+  clothStained = false,
+  glareActive = false,
 }) => {
   const glowRing = selected
-    ? 'drop-shadow-[0_0_12px_rgba(218,165,86,0.68)]'
-    : 'drop-shadow-[0_10px_16px_rgba(0,0,0,0.72)]';
+    ? 'drop-shadow-[0_0_14px_rgba(218,165,86,0.72)]'
+    : 'drop-shadow-[0_10px_18px_rgba(0,0,0,0.76)]';
 
   switch (obj.id) {
     case 'xicara':
@@ -38,7 +56,6 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
             draggable={false}
             className="w-full h-full object-contain pointer-events-none select-none"
           />
-          {/* Subtle starry sky reflection inside the coffee rim when O Céu na Xícara is active */}
           {starryActive && obj.fill > 0.3 && (
             <svg
               viewBox="0 0 100 100"
@@ -70,164 +87,128 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
         </div>
       );
 
-    case 'bule':
+    case 'bule': {
+      const isEmpty = obj.fill < 0.08;
       return (
-        <svg viewBox="0 0 120 120" className={`w-30 h-30 ${glowRing}`} aria-hidden="true">
-          <defs>
-            <radialGradient id="copperBody" cx="35%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#e29a5e" />
-              <stop offset="38%" stopColor="#9c5228" />
-              <stop offset="80%" stopColor="#46200f" />
-              <stop offset="100%" stopColor="#1e0d06" />
-            </radialGradient>
-            <linearGradient id="copperSpout" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#d88d54" />
-              <stop offset="100%" stopColor="#3e1b0d" />
-            </linearGradient>
-          </defs>
-          {/* Curved gooseneck spout */}
-          <path
-            d="M84 68 C100 66, 108 46, 114 34 C110 34, 103 42, 95 54 C90 60, 84 60, 80 60 Z"
-            fill="url(#copperSpout)"
-            stroke="#1f0d06"
-            strokeWidth="0.9"
+        <div
+          className={`relative w-32 h-32 flex items-center justify-center ${glowRing}`}
+          style={{ opacity: isEmpty ? 0.8 : 1 }}
+        >
+          <img
+            src={ASSETS.bulePintado}
+            alt="Bule de cobre martelado"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            style={SOFT_ROUND_MASK}
+            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
           />
-          {/* Dark iron handle */}
-          <path
-            d="M32 48 C14 48, 12 78, 30 82"
-            fill="none"
-            stroke="#24130c"
-            strokeWidth="6"
-            strokeLinecap="round"
-          />
-          <path
-            d="M32 48 C15 48, 14 78, 30 82"
-            fill="none"
-            stroke="#8a532e"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            opacity="0.6"
-          />
-          {/* Kettle body */}
-          <ellipse cx="58" cy="70" rx="32" ry="27" fill="url(#copperBody)" stroke="#1f0d06" strokeWidth="1" />
-          {/* Lid rim & finial */}
-          <ellipse cx="58" cy="46" rx="18" ry="8" fill="#7c3c1c" stroke="#241007" strokeWidth="0.9" />
-          <ellipse cx="58" cy="44" rx="13" ry="5" fill="#bc703e" opacity="0.85" />
-          <circle cx="58" cy="36" r="5" fill="#cf854c" stroke="#241007" strokeWidth="0.9" />
-          {/* Warm specular highlight */}
-          <path d="M40 60 C43 51, 52 49, 57 50" stroke="#f8d2a6" strokeWidth="2.6" strokeLinecap="round" opacity="0.45" fill="none" />
-          <ellipse cx="70" cy="78" rx="9" ry="5" fill="#f3b268" opacity="0.14" />
-        </svg>
+          {!isEmpty && obj.heat > 0.5 && (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-3 w-12 h-2 rounded-full pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(235, 168, 86, 0.35), transparent 70%)',
+              }}
+            />
+          )}
+        </div>
       );
+    }
 
     case 'vela':
       return (
-        <svg viewBox="0 0 100 110" className={`w-26 h-28 ${glowRing}`} aria-hidden="true">
-          <defs>
-            <radialGradient id="brassDish" cx="42%" cy="38%" r="62%">
-              <stop offset="0%" stopColor="#d49f52" />
-              <stop offset="58%" stopColor="#6c4920" />
-              <stop offset="100%" stopColor="#221407" />
-            </radialGradient>
-            <linearGradient id="waxBody" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#9c8460" />
-              <stop offset="42%" stopColor="#e5d3af" />
-              <stop offset="100%" stopColor="#725c3f" />
-            </linearGradient>
-            <radialGradient id="flameGlow" cx="50%" cy="60%" r="55%">
-              <stop offset="0%" stopColor="#fff8d6" />
-              <stop offset="50%" stopColor="#f2a944" />
-              <stop offset="100%" stopColor="#c4511a" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          {/* Brass saucer holder */}
-          <ellipse cx="50" cy="84" rx="34" ry="14" fill="url(#brassDish)" stroke="#1e1106" strokeWidth="1" />
-          <ellipse cx="50" cy="82" rx="22" ry="8" fill="#3a2510" opacity="0.72" />
-          {/* Melted candle cylinder */}
-          <path
-            d="M36 42 L36 80 C36 85, 64 85, 64 80 L64 44 C59 46, 56 54, 53 45 C49 41, 44 50, 41 44 Z"
-            fill="url(#waxBody)"
-            stroke="#4c3a25"
-            strokeWidth="0.8"
+        <div className={`relative w-28 h-28 flex items-center justify-center ${glowRing}`}>
+          <img
+            src={ASSETS.velaPintada}
+            alt="Vela de cera em castiçal de latão"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            style={SOFT_ROUND_MASK}
+            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
           />
-          <ellipse cx="50" cy="43" rx="14" ry="5" fill="#d8c5a0" />
-          {/* Wick */}
-          <line x1="50" y1="43" x2="50" y2="34" stroke="#241911" strokeWidth="2" strokeLinecap="round" />
-          {/* Flame when lit */}
-          {obj.active ? (
-            <g className="animate-flame" style={{ transformOrigin: '50px 34px' }}>
-              <circle cx="50" cy="24" r="23" fill="url(#flameGlow)" opacity="0.82" />
+          {/* Live flame or quiet cooling wisp overlaid right above the wax wick */}
+          <svg
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id="paintedFlameGlow" cx="50%" cy="55%" r="55%">
+                <stop offset="0%" stopColor="#fff8d6" />
+                <stop offset="48%" stopColor="#f2a944" />
+                <stop offset="100%" stopColor="#c4511a" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            {obj.active ? (
+              <g className="animate-flame" style={{ transformOrigin: '50px 30px' }}>
+                <circle cx="50" cy="22" r="24" fill="url(#paintedFlameGlow)" opacity="0.86" />
+                <path d="M50 7 C56 18, 56 26, 50 32 C44 26, 44 18, 50 7 Z" fill="#f6b347" />
+                <path d="M50 15 C53 21, 53 27, 50 31 C47 27, 47 21, 50 15 Z" fill="#fff7da" />
+              </g>
+            ) : (
               <path
-                d="M50 8 C56 19, 57 28, 50 35 C43 28, 44 19, 50 8 Z"
-                fill="#f6b347"
+                d="M50 30 C48 22, 53 17, 50 10"
+                stroke="#b0a69a"
+                strokeWidth="1.4"
+                fill="none"
+                opacity="0.52"
+                strokeLinecap="round"
               />
-              <path
-                d="M50 17 C53 23, 53 29, 50 34 C47 29, 47 23, 50 17 Z"
-                fill="#fff6d4"
-              />
-            </g>
-          ) : (
-            <path
-              d="M50 33 C48 26, 53 22, 50 15"
-              stroke="#9e958a"
-              strokeWidth="1.3"
-              fill="none"
-              opacity="0.45"
-              strokeLinecap="round"
-            />
-          )}
-        </svg>
+            )}
+          </svg>
+        </div>
       );
 
     case 'espelho':
       return (
         <div
-          className={`relative w-26 h-30 flex items-center justify-center ${glowRing}`}
-          style={{ transform: `rotate(${obj.angle - 90}deg)` }}
+          className={`relative w-28 h-28 flex items-center justify-center ${glowRing}`}
+          style={{
+            transform: `rotate(${obj.angle - 90}deg)`,
+            transition: 'transform 160ms ease-out',
+          }}
         >
-          <svg viewBox="0 0 100 120" className="w-full h-full" aria-hidden="true">
-            <defs>
-              <linearGradient id="mirrorBrass" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#d4a253" />
-                <stop offset="50%" stopColor="#7c5725" />
-                <stop offset="100%" stopColor="#2c1b0a" />
-              </linearGradient>
-              <linearGradient id="mirrorGlass" x1="15%" y1="10%" x2="85%" y2="90%">
-                <stop offset="0%" stopColor="#4c5c6b" />
-                <stop offset="45%" stopColor="#24313d" />
-                <stop offset="100%" stopColor="#121821" />
-              </linearGradient>
-            </defs>
-            {/* Direction notch showing the reflective front */}
-            <polygon points="50,113 44,104 56,104" fill="#d49b4b" opacity="0.82" />
-            {/* Handle */}
-            <rect x="44" y="6" width="12" height="24" rx="5" fill="url(#mirrorBrass)" stroke="#1e1106" strokeWidth="1" />
-            {/* Ornate frame */}
-            <ellipse cx="50" cy="64" rx="34" ry="38" fill="url(#mirrorBrass)" stroke="#1e1106" strokeWidth="1.1" />
-            {/* Glass surface */}
-            <ellipse cx="50" cy="64" rx="26" ry="30" fill="url(#mirrorGlass)" stroke="#c7974f" strokeWidth="0.9" />
-            {/* Glass diagonal sheen */}
-            <path d="M34 45 L58 39 L40 82 L29 74 Z" fill="#a8c3d9" opacity="0.16" />
+          <div
+            className="relative w-24 h-24 rounded-full overflow-hidden"
+            style={{
+              maskImage: 'radial-gradient(ellipse 46% 48% at 50% 48%, black 66%, transparent 98%)',
+              WebkitMaskImage:
+                'radial-gradient(ellipse 46% 48% at 50% 48%, black 66%, transparent 98%)',
+            }}
+          >
+            <img
+              src={ASSETS.espelhoPintado}
+              alt="Espelho oval de latão envelhecido"
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="w-full h-full object-cover object-[50%_36%] scale-125 pointer-events-none select-none"
+            />
+          </div>
 
-            {/* Condensation fog when hot cup steam reaches mirror */}
+          {/* Live directional notch, steam condensation fog & alchemical copper inscription */}
+          <svg
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            aria-hidden="true"
+          >
+            <polygon points="50,97 44,88 56,88" fill="#d49b4b" opacity="0.88" />
             {steamAmount > 0.15 && (
               <ellipse
                 cx="50"
-                cy="64"
-                rx="25"
-                ry="29"
-                fill="#d8d4c8"
-                opacity={Math.min(0.42, steamAmount * 0.48)}
+                cy="48"
+                rx="22"
+                ry="26"
+                fill="#dfd8ca"
+                opacity={Math.min(0.48, steamAmount * 0.52)}
               />
             )}
-
-            {/* Hidden Alchemical Inscription revealed by steam */}
             {inscriptionActive && (
-              <g opacity="0.92">
-                <circle cx="50" cy="57" r="9" stroke="#f0be6a" strokeWidth="1.2" fill="none" />
-                <path d="M41 68 Q50 76 59 68" stroke="#f0be6a" strokeWidth="1.2" fill="none" />
-                <path d="M50 45 L50 78" stroke="#f0be6a" strokeWidth="1" />
-                <circle cx="50" cy="57" r="2.2" fill="#fce1a6" />
+              <g opacity="0.95">
+                <circle cx="50" cy="45" r="9" stroke="#f2c16d" strokeWidth="1.3" fill="none" />
+                <path d="M41 56 Q50 64 59 56" stroke="#f2c16d" strokeWidth="1.3" fill="none" />
+                <path d="M50 33 L50 66" stroke="#f2c16d" strokeWidth="1.1" />
+                <circle cx="50" cy="45" r="2.3" fill="#fff0c2" />
               </g>
             )}
           </svg>
@@ -245,28 +226,46 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
         >
           <svg viewBox="0 0 130 96" className="w-full h-full" aria-hidden="true">
             <defs>
-              <linearGradient id="burgundyCloth" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#7a2c35" />
-                <stop offset="55%" stopColor="#4a1820" />
-                <stop offset="100%" stopColor="#240b0f" />
+              <linearGradient id="burgundyCloth" x1="12%" y1="0%" x2="92%" y2="100%">
+                <stop offset="0%" stopColor="#6f2830" />
+                <stop offset="42%" stopColor="#4c1820" />
+                <stop offset="82%" stopColor="#2c0d12" />
+                <stop offset="100%" stopColor="#1b070a" />
               </linearGradient>
+              <radialGradient id="clothWarmRim" cx="28%" cy="22%" r="65%">
+                <stop offset="0%" stopColor="#b85b52" stopOpacity="0.32" />
+                <stop offset="100%" stopColor="#240b0f" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="clothStainGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#100608" stopOpacity="0.88" />
+                <stop offset="65%" stopColor="#261015" stopOpacity="0.48" />
+                <stop offset="100%" stopColor="#261015" stopOpacity="0" />
+              </radialGradient>
             </defs>
             <path
               d="M16 24 C34 16, 94 14, 114 26 C118 44, 115 68, 106 78 C78 82, 42 84, 18 74 C12 58, 12 36, 16 24 Z"
               fill="url(#burgundyCloth)"
-              stroke="#1e080b"
-              strokeWidth="1"
+              stroke="#1b070a"
+              strokeWidth="1.2"
             />
-            {/* Soft folds */}
-            <path d="M26 32 C50 38, 80 34, 104 30" stroke="#9e434d" strokeWidth="1.2" opacity="0.45" fill="none" />
-            <path d="M24 54 C54 49, 86 56, 108 52" stroke="#1e070a" strokeWidth="1.5" opacity="0.55" fill="none" />
-            {/* Gold embroidered border */}
             <path
-              d="M22 68 C52 72, 82 72, 102 68"
+              d="M16 24 C34 16, 94 14, 114 26 C118 44, 115 68, 106 78 C78 82, 42 84, 18 74 C12 58, 12 36, 16 24 Z"
+              fill="url(#clothWarmRim)"
+            />
+            {/* Soft draped fabric folds & woven linen grain */}
+            <path d="M22 33 C50 40, 82 34, 108 29" stroke="#9e434d" strokeWidth="1.3" opacity="0.4" fill="none" />
+            <path d="M20 47 C52 43, 86 50, 111 45" stroke="#180508" strokeWidth="2.1" opacity="0.58" fill="none" />
+            <path d="M24 58 C54 54, 86 60, 106 56" stroke="#85353e" strokeWidth="0.9" opacity="0.32" fill="none" />
+            {/* Persistent dark vestige stain from filtering glare in Xícara 002 */}
+            {clothStained && (
+              <ellipse cx="74" cy="48" rx="22" ry="15" fill="url(#clothStainGrad)" />
+            )}
+            <path
+              d="M22 69 C52 73, 82 73, 102 69"
               stroke="#c9954c"
-              strokeWidth="1.1"
-              strokeDasharray="4 3"
-              opacity="0.7"
+              strokeWidth="1"
+              strokeDasharray="3.5 3"
+              opacity="0.62"
               fill="none"
             />
           </svg>
@@ -276,29 +275,30 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
     case 'colher':
       return (
         <div
-          className={`relative w-30 h-16 flex items-center justify-center ${glowRing}`}
-          style={{ transform: `rotate(${obj.angle}deg)` }}
+          className={`relative w-32 h-24 flex items-center justify-center ${glowRing}`}
+          style={{
+            transform: `rotate(${obj.angle}deg)`,
+            transition: 'transform 160ms ease-out',
+          }}
         >
-          <svg viewBox="0 0 130 56" className="w-full h-full" aria-hidden="true">
-            <defs>
-              <linearGradient id="agedSilver" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#dcd6c8" />
-                <stop offset="45%" stopColor="#948c7e" />
-                <stop offset="100%" stopColor="#433d35" />
-              </linearGradient>
-            </defs>
-            {/* Ornate handle */}
-            <path
-              d="M12 28 C12 24, 18 22, 24 25 L82 26 L82 30 L24 31 C18 34, 12 32, 12 28 Z"
-              fill="url(#agedSilver)"
-              stroke="#1f1b17"
-              strokeWidth="0.9"
+          <img
+            src={ASSETS.colherPintada}
+            alt="Colher ornamentada de prata antiga"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            style={SPOON_MASK}
+            className="w-full h-full object-cover pointer-events-none select-none"
+          />
+          {glareActive && (
+            <span
+              aria-hidden="true"
+              className="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-5 rounded-full pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.72) 0%, rgba(226, 238, 255, 0.2) 60%, transparent 100%)',
+              }}
             />
-            {/* Spoon bowl */}
-            <ellipse cx="99" cy="28" rx="22" ry="12" fill="url(#agedSilver)" stroke="#1f1b17" strokeWidth="0.9" />
-            <ellipse cx="101" cy="28" rx="15" ry="7.5" fill="#595248" opacity="0.55" />
-            <path d="M90 24 C97 21, 107 21, 113 25" stroke="#f5f0e6" strokeWidth="1.3" opacity="0.6" fill="none" />
-          </svg>
+          )}
         </div>
       );
 
@@ -311,33 +311,37 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
           <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
             <defs>
               <linearGradient id="parchmentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#dfd1b4" />
-                <stop offset="65%" stopColor="#c4b08c" />
-                <stop offset="100%" stopColor="#9c8662" />
+                <stop offset="0%" stopColor="#cab792" />
+                <stop offset="55%" stopColor="#a7906c" />
+                <stop offset="100%" stopColor="#776143" />
               </linearGradient>
+              <radialGradient id="parchmentEdgeShadow" cx="50%" cy="50%" r="60%">
+                <stop offset="55%" stopColor="#2c1d10" stopOpacity="0" />
+                <stop offset="100%" stopColor="#2c1d10" stopOpacity="0.42" />
+              </radialGradient>
             </defs>
             <path
               d="M12 14 L106 10 L110 82 L16 86 Z"
               fill="url(#parchmentGrad)"
-              stroke="#52412a"
-              strokeWidth="1.5"
+              stroke="#45331e"
+              strokeWidth="1.4"
             />
-            {/* Aged paper crease */}
-            <path d="M14 48 L108 44" stroke="#7d6748" strokeWidth="0.7" opacity="0.35" />
+            <path d="M12 14 L106 10 L110 82 L16 86 Z" fill="url(#parchmentEdgeShadow)" />
+            <path d="M14 48 L108 44" stroke="#5b462b" strokeWidth="0.7" opacity="0.35" />
 
-            {/* If a manifestation has been traced onto the paper, show the delicate ink sketch */}
             {obj.inscribedId ? (
-              <g stroke="#362417" strokeWidth="1.4" fill="none" opacity="0.88">
+              <g stroke="#2c1c10" strokeWidth="1.4" fill="none" opacity="0.9">
                 <path d="M32 70 C48 58, 66 44, 88 26" strokeLinecap="round" />
-                <path d="M48 58 C44 46, 50 38, 56 36 C55 44, 54 52, 48 58 Z" fill="#4f3723" opacity="0.28" />
-                <path d="M64 46 C74 44, 82 48, 86 54 C76 54, 68 52, 64 46 Z" fill="#4f3723" opacity="0.28" />
-                <path d="M72 38 C70 28, 76 22, 82 20 C82 28, 78 34, 72 38 Z" fill="#4f3723" opacity="0.28" />
+                <path d="M48 58 C44 46, 50 38, 56 36 C55 44, 54 52, 48 58 Z" fill="#4f3723" opacity="0.32" />
+                <path d="M64 46 C74 44, 82 48, 86 54 C76 54, 68 52, 64 46 Z" fill="#4f3723" opacity="0.32" />
+                <path d="M72 38 C70 28, 76 22, 82 20 C82 28, 78 34, 72 38 Z" fill="#4f3723" opacity="0.32" />
                 <circle cx="88" cy="26" r="2.2" fill="#8c5a2b" stroke="none" />
               </g>
             ) : (
-              <g stroke="#7d6748" strokeWidth="0.9" opacity="0.32">
-                <line x1="26" y1="30" x2="72" y2="28" />
-                <line x1="26" y1="40" x2="62" y2="38" />
+              <g stroke="#5c472d" strokeWidth="0.85" opacity="0.34">
+                <line x1="26" y1="30" x2="74" y2="28" />
+                <line x1="26" y1="40" x2="64" y2="38" />
+                <line x1="26" y1="58" x2="54" y2="56" />
               </g>
             )}
           </svg>
@@ -346,74 +350,40 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
 
     case 'planta': {
       const bloom = obj.maturation;
-      const hydrated = obj.fill >= 0.45;
       return (
-        <svg viewBox="0 0 110 120" className={`w-28 h-30 ${glowRing}`} aria-hidden="true">
-          <defs>
-            <linearGradient id="terracottaPot" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#6b3722" />
-              <stop offset="45%" stopColor="#945032" />
-              <stop offset="100%" stopColor="#422013" />
-            </linearGradient>
-          </defs>
-          {/* Clay pot */}
-          <path d="M32 72 L78 72 L70 106 L40 106 Z" fill="url(#terracottaPot)" stroke="#241109" strokeWidth="1.5" />
-          <ellipse cx="55" cy="72" rx="24" ry="8" fill="#5e301d" stroke="#241109" strokeWidth="1.4" />
-          {/* Soil (darkens when watered) */}
-          <ellipse cx="55" cy="72" rx="19" ry="5.5" fill={hydrated ? '#23160e' : '#4a3525'} />
-
-          {/* Twisted dry stems */}
-          <path
-            d="M55 72 C54 56, 46 44, 37 28"
-            stroke="#594534"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            fill="none"
+        <div className={`relative w-30 h-30 flex items-center justify-center ${glowRing}`}>
+          <img
+            src={ASSETS.plantaPintada}
+            alt="Vaso de barro com Espada-de-Cinza"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            style={SOFT_ROUND_MASK}
+            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
           />
-          <path
-            d="M55 72 C57 52, 66 42, 76 26"
-            stroke="#594534"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            fill="none"
-          />
-          <path
-            d="M55 60 C55 44, 56 32, 54 18"
-            stroke="#634d39"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            fill="none"
-          />
-
-          {/* Dry leaves that turn olive-moss & sprout golden blossoms on Manifestação Floral */}
-          <path
-            d="M44 46 C34 44, 30 38, 32 34 C38 36, 42 40, 44 46 Z"
-            fill={bloom > 0.35 ? '#5b7242' : '#6c5a44'}
-          />
-          <path
-            d="M65 44 C75 40, 82 34, 80 29 C73 32, 68 37, 65 44 Z"
-            fill={bloom > 0.35 ? '#5b7242' : '#6c5a44'}
-          />
-
-          {/* Luminous blossoms as maturation grows */}
           {bloom > 0.2 && (
-            <g opacity={Math.min(1, bloom * 1.15)}>
-              {[
-                { cx: 37, cy: 27, r: 6.5 },
-                { cx: 54, cy: 17, r: 7.5 },
-                { cx: 76, cy: 25, r: 6.5 },
-                { cx: 48, cy: 36, r: 5 },
-                { cx: 64, cy: 34, r: 5 },
-              ].map((b, i) => (
-                <g key={i}>
-                  <circle cx={b.cx} cy={b.cy} r={b.r * 1.75} fill="#e8b860" opacity="0.22" />
-                  <circle cx={b.cx} cy={b.cy} r={b.r * 0.72} fill="#f4e6c4" />
-                  <circle cx={b.cx} cy={b.cy} r={b.r * 0.32} fill="#d4953b" />
-                </g>
-              ))}
-            </g>
+            <svg
+              viewBox="0 0 110 120"
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              aria-hidden="true"
+            >
+              <g opacity={Math.min(1, bloom * 1.15)}>
+                {[
+                  { cx: 36, cy: 28, r: 6.5 },
+                  { cx: 55, cy: 19, r: 7.5 },
+                  { cx: 74, cy: 27, r: 6.5 },
+                  { cx: 47, cy: 38, r: 5 },
+                  { cx: 64, cy: 36, r: 5 },
+                ].map((b, i) => (
+                  <g key={i}>
+                    <circle cx={b.cx} cy={b.cy} r={b.r * 1.8} fill="#e8b860" opacity="0.26" />
+                    <circle cx={b.cx} cy={b.cy} r={b.r * 0.75} fill="#f6ebd0" />
+                    <circle cx={b.cx} cy={b.cy} r={b.r * 0.34} fill="#d4953b" />
+                  </g>
+                ))}
+              </g>
+            </svg>
           )}
-        </svg>
+        </div>
       );
     }
   }

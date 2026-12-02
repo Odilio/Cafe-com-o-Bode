@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Compass, Thermometer } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Compass, Thermometer, X } from 'lucide-react';
 import {
   getEpisode,
   getNextEpisodeId,
@@ -8,9 +8,11 @@ import {
   HOUSE_RULES_019,
   RUPTURA1_OBJECTS,
 } from '../game/dramaturgia';
-import { DramaturgiaState, EpisodeId, PerspectiveId } from '../game/types';
+import { getSceneBlueprint } from '../game/scenes';
+import { DramaturgiaState, EpisodeId, PerspectiveId, WorldState } from '../game/types';
 
 interface PortalCupCompanionProps {
+  world: WorldState;
   dramaturgia: DramaturgiaState;
   cupHeat: number;
   currentPerspective: PerspectiveId;
@@ -20,8 +22,10 @@ interface PortalCupCompanionProps {
     mode: 'primary' | 'secondary' | 'observe' | 'rule' | 'ruptura1_object' | 'thermometer',
     payload?: string | number
   ) => void;
+  onStartContemplative: (episodeId: EpisodeId) => void;
   onAdvanceToEpisode: (episodeId: EpisodeId) => void;
   onOpenPortalMap: () => void;
+  onHideAid: () => void;
 }
 
 const PERSPECTIVE_NAMES: Record<PerspectiveId, string> = {
@@ -32,21 +36,26 @@ const PERSPECTIVE_NAMES: Record<PerspectiveId, string> = {
 };
 
 export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
+  world,
   dramaturgia,
   cupHeat,
   currentPerspective,
   onGoToPerspective,
   onEpisodeAction,
+  onStartContemplative,
   onAdvanceToEpisode,
   onOpenPortalMap,
+  onHideAid,
 }) => {
   const [collapsed, setCollapsed] = useState<boolean>(false);
 
   const activeId = dramaturgia.activeEpisodeId;
   const ep = getEpisode(activeId);
   const portal = getPortalForEpisode(activeId);
+  const blueprint = getSceneBlueprint(activeId);
   const nextId = getNextEpisodeId(activeId);
   const completed = dramaturgia.completedEpisodes.includes(activeId);
+  const outcomeMode = dramaturgia.sceneRuntime.episodeOutcomes[activeId];
   const inRightPlace = currentPerspective === ep.perspective;
 
   const sideClass =
@@ -57,7 +66,8 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
   if (collapsed) {
     return (
       <aside
-        aria-label="Cena ativa da Dramaturgia"
+        data-testid="optional-companion-aid"
+        aria-label="Auxílio opcional de cena"
         className={`fixed top-16 ${sideClass} z-20 pointer-events-auto`}
       >
         <button
@@ -75,14 +85,15 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
 
   return (
     <aside
-      aria-label="Cena ativa da Dramaturgia"
+      data-testid="optional-companion-aid"
+      aria-label="Auxílio opcional de cena"
       className={`fixed top-16 ${sideClass} z-20 w-[335px] sm:w-[368px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-7rem)] flex flex-col bg-[#140c08]/95 border border-[#c8964e]/45 rounded-sm shadow-[0_16px_42px_rgba(0,0,0,0.85)] pointer-events-auto overflow-hidden`}
     >
       {/* Header row */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 bg-[#1c120c] border-b border-[#c8964e]/25">
         <div className="min-w-0">
-          <p className="text-[11px] text-[#bfa888] truncate">
-            {ep.kind === 'ruptura' ? 'Câmara Liminar · Fora da numeração' : portal.title}
+          <p className="text-[10px] tracking-widest uppercase text-[#a89477] truncate">
+            Auxílio Opcional · {ep.kind === 'ruptura' ? 'Câmara Liminar' : portal.title}
           </p>
           <h2 className="font-display text-lg font-semibold text-[#f4e7cf] leading-tight truncate">
             {ep.codeLabel} — {ep.title}
@@ -92,8 +103,8 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
           <button
             type="button"
             onClick={onOpenPortalMap}
-            aria-label="Abrir Mapa de Nigredo (001–036)"
-            title="Mapa de Nigredo"
+            aria-label="Abrir Mapa de Testes (001–036)"
+            title="Mapa de Testes"
             className="flex items-center justify-center w-7 h-7 text-[#d49b4b] hover:bg-[#2b1c12] rounded-sm cursor-pointer"
           >
             <Compass className="w-4 h-4" />
@@ -101,28 +112,61 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
           <button
             type="button"
             onClick={() => setCollapsed(true)}
-            aria-label="Recolher cena ativa"
+            aria-label="Recolher auxílio"
             title="Recolher"
             className="flex items-center justify-center w-7 h-7 text-[#cbb899] hover:bg-[#2b1c12] rounded-sm cursor-pointer"
           >
             <ChevronUp className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onHideAid}
+            aria-label="Ocultar auxílio de cena"
+            title="Ocultar [G]"
+            className="flex items-center justify-center w-7 h-7 text-[#cbb899] hover:bg-[#2b1c12] rounded-sm cursor-pointer"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
       {/* Scrollable Body */}
       <div className="min-h-0 overflow-y-auto nigredo-scroll px-4 py-3 space-y-2.5">
-        {/* Trecho original da obra */}
-        <p className="text-xs italic text-[#e0c9a2] leading-relaxed">
-          “{ep.originalQuote}”
-        </p>
+        <p className="text-xs italic text-[#e0c9a2] leading-relaxed">“{ep.originalQuote}”</p>
 
         {!completed ? (
           <>
             <p className="text-xs text-[#e8dcc5] leading-relaxed">{ep.situation}</p>
-            <p className="text-[11px] text-[#bfa98a] leading-relaxed border-t border-[#c8964e]/18 pt-2">
-              <strong className="font-medium text-[#e5be76]">Gesto:</strong> {ep.gesturePrompt}
-            </p>
+
+            {/* Formal Scene Gestures overview for deep scenes 001–003 */}
+            {blueprint && (
+              <div className="p-2.5 bg-[#19110b] border border-[#c8964e]/25 rounded-sm space-y-1.5">
+                <p className="text-[10px] tracking-wider uppercase text-[#c99b56]">
+                  Gestos vividos na cena
+                </p>
+                <ul className="space-y-1">
+                  {blueprint.gestures.map((g) => {
+                    const done = g.done(world);
+                    return (
+                      <li
+                        key={g.id}
+                        className={`text-[11px] leading-snug ${
+                          done ? 'text-[#d9b677] line-through opacity-80' : 'text-[#dfd1b8]'
+                        }`}
+                      >
+                        • {g.label}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {!blueprint && (
+              <p className="text-[11px] text-[#bfa98a] leading-relaxed border-t border-[#c8964e]/18 pt-2">
+                <strong className="font-medium text-[#e5be76]">Gesto:</strong> {ep.gesturePrompt}
+              </p>
+            )}
 
             {/* Special Inline Diegetic Scene: Xícara 019 — O Cardápio das Regras */}
             {activeId === '019' && inRightPlace && (
@@ -172,7 +216,8 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                 <div className="flex items-center gap-2 text-xs text-[#e8d9be]">
                   <Thermometer className="w-4 h-4 text-[#d49b4b]" aria-hidden="true" />
                   <span>
-                    Termômetro: <strong className="tabular-nums text-[#f0cf8b]">{currentTempC}°C</strong>
+                    Termômetro:{' '}
+                    <strong className="tabular-nums text-[#f0cf8b]">{currentTempC}°C</strong>
                   </span>
                 </div>
                 <span className="text-[11px] text-[#b49f81] tabular-nums">
@@ -194,14 +239,11 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                 </button>
               ) : (
                 <>
-                  {ep.primaryActionLabel && activeId !== 'ruptura_1' && (
+                  {!blueprint && ep.primaryActionLabel && activeId !== 'ruptura_1' && (
                     <button
                       type="button"
                       onClick={() =>
-                        onEpisodeAction(
-                          activeId,
-                          activeId === '036' ? 'thermometer' : 'primary'
-                        )
+                        onEpisodeAction(activeId, activeId === '036' ? 'thermometer' : 'primary')
                       }
                       className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
                     >
@@ -221,10 +263,11 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                 </>
               )}
 
-              {/* Non-blocking brief observation option from Regra de Adaptação */}
+              {/* Launches contemplative in-scene vignette instead of instant checkbox */}
               <button
                 type="button"
-                onClick={() => onEpisodeAction(activeId, 'observe')}
+                data-testid="start-contemplative-btn"
+                onClick={() => onStartContemplative(activeId)}
                 className="px-2 py-1 text-[11px] text-[#b39e81] hover:text-[#f0e2c8] cursor-pointer whitespace-nowrap"
               >
                 Observar em silêncio
@@ -233,6 +276,11 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
           </>
         ) : (
           <div className="space-y-2 border-t border-[#c8964e]/25 pt-2.5">
+            <p className="text-[11px] text-[#c99b56]">
+              {outcomeMode === 'observed'
+                ? 'Contemplada em silêncio (fatos preservados)'
+                : 'Acontecimento vivido na cena'}
+            </p>
             {ep.seal && (
               <p className="text-xs font-medium text-[#ebd09a] bg-[#1e140d] border border-[#d49b4b]/35 rounded-sm px-3 py-2 leading-relaxed">
                 Selo original: {ep.seal}
@@ -245,17 +293,7 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
               </p>
             )}
 
-            <p className="text-xs text-[#f0e3cb] leading-relaxed">
-              {dramaturgia.episodeVariations[activeId] === 'drank_early' ||
-              dramaturgia.episodeVariations[activeId] === 'sweetened_after' ||
-              dramaturgia.episodeVariations[activeId] === 'retreated' ||
-              dramaturgia.episodeVariations[activeId] === 'refused' ||
-              dramaturgia.episodeVariations[activeId] === 'kept_blank' ||
-              dramaturgia.episodeVariations[activeId] === 'drank_before_adjusting' ||
-              dramaturgia.episodeVariations[activeId] === 'opened_after_listening'
-                ? ep.secondaryOutcome ?? ep.outcome
-                : ep.outcome}
-            </p>
+            <p className="text-xs text-[#f0e3cb] leading-relaxed">{ep.outcome}</p>
 
             <p className="text-[11px] text-[#e3bb72]">
               Vestígio conservado: <span className="font-medium">{ep.vestigeTitle}</span>
@@ -277,15 +315,15 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                   onClick={onOpenPortalMap}
                   className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
                 >
-                  Rever Livro I — Nigredo
+                  Rever Mapa de Testes
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setCollapsed(true)}
+                onClick={onHideAid}
                 className="px-2.5 py-1.5 text-xs text-[#cbb899] hover:text-[#f3e6ce] cursor-pointer whitespace-nowrap"
               >
-                Contemplar
+                Ocultar
               </button>
             </div>
           </div>

@@ -1072,7 +1072,71 @@ export function getThermometerTempC(readings: number, cupHeat: number): number {
 }
 
 /**
- * Checks whether organic manipulation in the world automatically satisfies the active episode.
+ * Enters an episode cleanly, capturing entry baselines so prior world state
+ * or unrelated actions can never spuriously auto-complete the new scene.
+ */
+export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldState {
+  const alreadyDone = world.dramaturgia.completedEpisodes.includes(episodeId);
+  const prevRt = world.dramaturgia.sceneRuntime;
+
+  let nextObjects = world.tableObjects;
+  if (episodeId === '002' && !alreadyDone) {
+    nextObjects = {
+      ...nextObjects,
+      vela: { ...nextObjects.vela, active: true },
+    };
+  } else if (episodeId === '018' && !alreadyDone) {
+    nextObjects = {
+      ...nextObjects,
+      colher: { ...nextObjects.colher, angle: 15 },
+    };
+  } else if (episodeId === '022' && !alreadyDone) {
+    nextObjects = {
+      ...nextObjects,
+      pano: { ...nextObjects.pano, active: false },
+    };
+  }
+
+  const normalizedSpoon = ((nextObjects.colher.angle % 360) + 360) % 360;
+  const normalizedCup = ((nextObjects.xicara.angle % 360) + 360) % 360;
+  const mirrorCupDist = Math.round(distanceBetween(nextObjects.xicara, nextObjects.espelho));
+
+  return {
+    ...world,
+    tableObjects: nextObjects,
+    portal1: {
+      ...world.portal1,
+      activeCupId: isPortal1CupId(episodeId) ? episodeId : world.portal1.activeCupId,
+    },
+    dramaturgia: {
+      ...world.dramaturgia,
+      activeEpisodeId: episodeId,
+      sceneRuntime: {
+        ...prevRt,
+        enteredEpisodeId: episodeId,
+        enteredSpoonAngle: normalizedSpoon,
+        enteredCupAngle: normalizedCup,
+        enteredDrinksCount: world.savedDrinks.length,
+        enteredClothActive: nextObjects.pano.active,
+        enteredMirrorCupDist: mirrorCupDist,
+        brewedInActiveScene: false,
+        movedObjectsInScene: [],
+        rotatedObjectsInScene: [],
+        scene002GlareActive:
+          episodeId === '002' && !alreadyDone && !prevRt.scene002GlareFiltered
+            ? true
+            : prevRt.scene002GlareActive,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+      },
+    },
+  };
+}
+
+/**
+ * Checks whether genuine in-scene manipulation in the world satisfies the active episode.
+ * Never auto-completes from historical state or unrelated actions.
  */
 export function isEpisodeSatisfiedByWorld(
   id: EpisodeId,
@@ -1080,19 +1144,38 @@ export function isEpisodeSatisfiedByWorld(
   snap: TableSimulationSnapshot
 ): boolean {
   const { tableObjects, dramaturgia, portal1 } = world;
+  const rt = dramaturgia.sceneRuntime;
+  const angleDelta = (current: number, baseline: number): number => {
+    const a = ((current % 360) + 360) % 360;
+    const b = ((baseline % 360) + 360) % 360;
+    const diff = Math.abs(a - b);
+    return Math.min(diff, 360 - diff);
+  };
+
   switch (id) {
     case '001':
-      return portal1.observedSteamStairs;
+      return rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered;
     case '002':
-      return !tableObjects.vela.active || snap.blockedFromCandle.colher || snap.blockedFromCandle.xicara;
+      return rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared;
     case '003':
-      return dramaturgia.medoLabeled || world.savedDrinks.length > 0;
-    case '004':
-      return distanceBetween(tableObjects.xicara, tableObjects.espelho) < 225;
+      return dramaturgia.medoLabeled && rt.scene003MedoNamed;
+    case '004': {
+      const dist = distanceBetween(tableObjects.xicara, tableObjects.espelho);
+      const movedCloser =
+        rt.movedObjectsInScene.includes('xicara') ||
+        rt.movedObjectsInScene.includes('espelho') ||
+        dist < rt.enteredMirrorCupDist - 12;
+      return dist < 225 && movedCloser;
+    }
     case '005':
       return portal1.sugarCleaned;
-    case '006':
-      return snap.manifestations.inscricao_vapor.active;
+    case '006': {
+      const movedInScene =
+        rt.movedObjectsInScene.includes('xicara') ||
+        rt.movedObjectsInScene.includes('espelho') ||
+        rt.enteredEpisodeId !== '006';
+      return snap.manifestations.inscricao_vapor.active && movedInScene;
+    }
     case '007':
       return portal1.cellarKeyTurned;
     case '008':
@@ -1107,7 +1190,11 @@ export function isEpisodeSatisfiedByWorld(
         distanceBetween(tableObjects.pano, tableObjects.planta) < 220;
       const gentleDistance =
         !tableObjects.vela.active || distanceBetween(tableObjects.vela, tableObjects.xicara) > 210;
-      return clothNearWater && gentleDistance;
+      const actedInScene =
+        rt.movedObjectsInScene.includes('pano') ||
+        rt.movedObjectsInScene.includes('vela') ||
+        rt.movedObjectsInScene.includes('xicara');
+      return clothNearWater && gentleDistance && actedInScene;
     }
     case '012':
       return portal1.saltRingDrawn && tableObjects.vela.active;
@@ -1115,28 +1202,31 @@ export function isEpisodeSatisfiedByWorld(
       return portal1.rangNoBell;
     case '014': {
       const a = ((tableObjects.xicara.angle % 360) + 360) % 360;
-      return a >= 60 && a <= 300;
+      const rotatedEnough = angleDelta(a, rt.enteredCupAngle) >= 15;
+      return a >= 60 && a <= 300 && rotatedEnough;
     }
     case '015':
       return portal1.ropeCut;
     case '016':
-      return portal1.lanternLitOnStairs || world.limiarMirrorAwakened;
+      return portal1.lanternLitOnStairs;
     case '017':
       return portal1.tableReorganizedFreely;
     case 'ruptura_1':
       return dramaturgia.ruptura1ChosenObject !== null;
     case '018': {
-      const a = ((tableObjects.colher.angle % 360) + 360) % 360;
-      return a !== 15;
+      const rotatedDuringScene =
+        angleDelta(tableObjects.colher.angle, rt.enteredSpoonAngle) >= 10 ||
+        rt.rotatedObjectsInScene.includes('colher');
+      return rotatedDuringScene;
     }
     case '019':
       return dramaturgia.struckRuleIndex !== null;
     case '020':
-      return world.savedDrinks.length > 0;
+      return rt.brewedInActiveScene || world.savedDrinks.length > rt.enteredDrinksCount;
     case '021':
       return dramaturgia.agendaStained;
     case '022':
-      return dramaturgia.napkinUnfolded || tableObjects.pano.active;
+      return dramaturgia.napkinUnfolded || (tableObjects.pano.active && !rt.enteredClothActive);
     case '023':
       return dramaturgia.shardsGathered;
     case '024':
@@ -1176,7 +1266,8 @@ export function markEpisodeCompleted(
   world: WorldState,
   id: EpisodeId,
   variation?: string,
-  customObservation?: string
+  customObservation?: string,
+  outcomeMode: 'realized' | 'observed' = 'realized'
 ): WorldState {
   const ep = getEpisode(id);
   const alreadyDone = world.dramaturgia.completedEpisodes.includes(id);
@@ -1188,6 +1279,11 @@ export function markEpisodeCompleted(
     isPortal1CupId(id) && !world.portal1.completedCups.includes(id)
       ? [...world.portal1.completedCups, id]
       : world.portal1.completedCups;
+
+  // Preserve 'realized' if already actively realized; upgrade 'observed' -> 'realized' on genuine play
+  const prevOutcome = world.dramaturgia.sceneRuntime.episodeOutcomes[id];
+  const resolvedOutcome =
+    prevOutcome === 'realized' || outcomeMode === 'realized' ? 'realized' : 'observed';
 
   return {
     ...world,
@@ -1204,12 +1300,19 @@ export function markEpisodeCompleted(
       episodeVariations: variation
         ? { ...world.dramaturgia.episodeVariations, [id]: variation }
         : world.dramaturgia.episodeVariations,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        episodeOutcomes: {
+          ...world.dramaturgia.sceneRuntime.episodeOutcomes,
+          [id]: resolvedOutcome,
+        },
+      },
     },
   };
 }
 
 /**
- * Pure state transition for explicit player gestures, choices, and brief silent observations.
+ * Pure state transition for explicit player gestures, choices, and contemplative silent observations.
  */
 export function applyEpisodeAction(
   world: WorldState,
@@ -1220,26 +1323,70 @@ export function applyEpisodeAction(
   const ep = getEpisode(id);
   const d = world.dramaturgia;
   const p = world.portal1;
+  const rt = d.sceneRuntime;
 
   if (mode === 'observe') {
-    const base: WorldState =
-      id === 'ruptura_2'
-        ? {
-            ...world,
-            dramaturgia: { ...d, ruptura2Seated: true, cadeiraPequenaSideways: true },
-          }
-        : id === 'ruptura_1'
-          ? {
-              ...world,
-              limiarMirrorAwakened: true,
-              dramaturgia: { ...d, ruptura1Uncovered: true, ruptura1ChosenObject: 'silencio' },
-            }
-          : world;
+    let base: WorldState = world;
+    if (id === '001') {
+      base = {
+        ...world,
+        hasMetBode: true,
+        portal1: { ...p, observedSteamStairs: true },
+        dramaturgia: {
+          ...d,
+          sceneRuntime: {
+            ...rt,
+            arrivedFromRain: true,
+            scene001FirstCoffeeServed: true,
+            scene001SteamStairsObserved: true,
+            cellarDoorDiscovered: true,
+          },
+        },
+      };
+    } else if (id === '002') {
+      base = {
+        ...world,
+        dramaturgia: {
+          ...d,
+          sceneRuntime: {
+            ...rt,
+            scene002GlareActive: false,
+            scene002GlareFiltered: true,
+            clothStained: true,
+          },
+        },
+      };
+    } else if (id === '003') {
+      base = {
+        ...world,
+        dramaturgia: {
+          ...d,
+          medoLabeled: true,
+          sceneRuntime: {
+            ...rt,
+            scene003ChalkMedoVisible: true,
+            scene003MedoNamed: true,
+          },
+        },
+      };
+    } else if (id === 'ruptura_2') {
+      base = {
+        ...world,
+        dramaturgia: { ...d, ruptura2Seated: true, cadeiraPequenaSideways: true },
+      };
+    } else if (id === 'ruptura_1') {
+      base = {
+        ...world,
+        limiarMirrorAwakened: true,
+        dramaturgia: { ...d, ruptura1Uncovered: true, ruptura1ChosenObject: 'silencio' },
+      };
+    }
     return markEpisodeCompleted(
       base,
       id,
       'observed',
-      `Você observa a cena em silêncio. ${ep.outcome}`
+      `Você observa a cena em silêncio. ${ep.outcome}`,
+      'observed'
     );
   }
 
@@ -1377,9 +1524,46 @@ export function applyEpisodeAction(
   // Primary contextual gesture
   switch (id) {
     case '001':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, observedSteamStairs: true } }, '001');
+      return markEpisodeCompleted(
+        {
+          ...world,
+          hasMetBode: true,
+          portal1: { ...p, observedSteamStairs: true },
+          dramaturgia: {
+            ...d,
+            sceneRuntime: {
+              ...rt,
+              arrivedFromRain: true,
+              scene001FirstCoffeeServed: true,
+              scene001SteamStairsObserved: true,
+              cellarDoorDiscovered: true,
+            },
+          },
+        },
+        '001',
+        'door_discovered',
+        undefined,
+        'realized'
+      );
     case '003':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, medoLabeled: true } }, '003');
+      return markEpisodeCompleted(
+        {
+          ...world,
+          dramaturgia: {
+            ...d,
+            medoLabeled: true,
+            sceneRuntime: {
+              ...rt,
+              scene003ChalkMedoVisible: true,
+              scene003MedoNamed: true,
+            },
+          },
+        },
+        '003',
+        'medo_named_in_scene',
+        undefined,
+        'realized'
+      );
     case '005':
       return markEpisodeCompleted({ ...world, portal1: { ...p, sugarCleaned: true } }, '005');
     case '007':

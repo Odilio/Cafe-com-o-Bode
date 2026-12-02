@@ -4,8 +4,11 @@ import {
   clampToTable,
   createCoffeeDrink,
   createInitialTableObjects,
+  distanceBetween,
   evaluateTableSimulation,
+  moveTableObject,
   pourFromBule,
+  refillBule,
   segmentIntersectsCircle,
   stepTableSimulation,
 } from './simulation';
@@ -14,14 +17,12 @@ test('cloth occlusion blocks direct candle light reaching an object behind it', 
   const objs = createInitialTableObjects();
   objs.vela = { ...objs.vela, x: 300, y: 400, active: true };
   objs.colher = { ...objs.colher, x: 600, y: 400 };
-  // Place cloth far away first
   objs.pano = { ...objs.pano, x: 300, y: 200 };
 
   const openSnap = evaluateTableSimulation(objs);
   assert.equal(openSnap.blockedFromCandle.colher, false);
   assert.ok(openSnap.directLight.colher > 0.4);
 
-  // Move cloth directly between candle and spoon
   objs.pano = { ...objs.pano, x: 450, y: 400 };
   const blockedSnap = evaluateTableSimulation(objs);
   assert.equal(blockedSnap.blockedFromCandle.colher, true);
@@ -30,10 +31,8 @@ test('cloth occlusion blocks direct candle light reaching an object behind it', 
 
 test('mirror reflects candle beam onto the plant when aligned', () => {
   const objs = createInitialTableObjects();
-  // Candle at left-bottom, mirror at top-center facing downward-ish (90 deg = +Y)
   objs.vela = { ...objs.vela, x: 350, y: 450, active: true };
   objs.espelho = { ...objs.espelho, x: 500, y: 300, angle: 90 };
-  // Symmetric reflection point across x=500 is (650, 450)
   objs.planta = { ...objs.planta, x: 650, y: 450 };
   objs.pano = { ...objs.pano, x: 200, y: 200 };
 
@@ -56,7 +55,6 @@ test('hot coffee steam near mirror reveals Inscrição no Vapor unless blocked b
   assert.equal(steamed.manifestations.inscricao_vapor.active, true);
   assert.ok(steamed.steamExposure.espelho > 0.4);
 
-  // Interpose cloth between cup and mirror
   objs.pano = { ...objs.pano, x: 500, y: 300 };
   const blocked = evaluateTableSimulation(objs);
   assert.equal(blocked.manifestations.inscricao_vapor.active, false);
@@ -82,6 +80,35 @@ test('extinguished candle and cup near mirror awakens O Céu na Xícara', () => 
   assert.equal(snap.manifestations.ceu_na_xicara.active, true);
 });
 
+test('pouring from bule conserves finite liquid, blends temperature, drains to empty, and refills on Bancada', () => {
+  let objs = createInitialTableObjects();
+  objs.bule = { ...objs.bule, fill: 0.5, heat: 1.0 };
+  objs.xicara = { ...objs.xicara, fill: 0.2, heat: 0.4 };
+
+  const firstPour = pourFromBule(objs, 'xicara');
+  assert.equal(firstPour.poured, true);
+  objs = firstPour.objects;
+  // Exact conservation: 0.5 - 0.38 = 0.12 in bule, 0.2 + 0.38 = 0.58 in xicara
+  assert.ok(Math.abs(objs.bule.fill - 0.12) < 0.01, `Expected bule fill ~0.12, got ${objs.bule.fill}`);
+  assert.ok(Math.abs(objs.xicara.fill - 0.58) < 0.01, `Expected cup fill ~0.58, got ${objs.xicara.fill}`);
+  // Blended temperature should sit between 0.4 and 1.0 (~0.793)
+  assert.ok(objs.xicara.heat > 0.7 && objs.xicara.heat < 0.85);
+
+  const secondPour = pourFromBule(objs, 'xicara');
+  assert.equal(secondPour.poured, true);
+  objs = secondPour.objects;
+  assert.ok(objs.bule.fill < 0.01, `Expected bule empty after second pour, got ${objs.bule.fill}`);
+
+  // Third pour must refuse because kettle is empty
+  const emptyPour = pourFromBule(objs, 'xicara');
+  assert.equal(emptyPour.poured, false);
+
+  // Refilling restores full hot volume
+  objs = refillBule(objs, 0.96);
+  assert.equal(objs.bule.fill, 1);
+  assert.equal(objs.bule.heat, 0.96);
+});
+
 test('pouring from bule waters plant and sustained light + resonance matures Manifestação Floral', () => {
   let objs = createInitialTableObjects();
   objs.vela = { ...objs.vela, x: 560, y: 360, active: true };
@@ -92,18 +119,58 @@ test('pouring from bule waters plant and sustained light + resonance matures Man
   const res = pourFromBule(objs, 'planta');
   assert.equal(res.poured, true);
   objs = res.objects;
-  assert.ok(objs.planta.fill >= 0.7);
+  assert.ok(objs.planta.fill >= 0.5);
 
-  // Step 4 seconds of sustained conditions
-  for (let i = 0; i < 20; i++) {
-    objs = stepTableSimulation(objs, 0.2, 0);
+  // Step 4 seconds via 0.5s ticks (verifying zero lost time across substeps)
+  for (let i = 0; i < 8; i++) {
+    objs = stepTableSimulation(objs, 0.5, 0);
   }
   assert.ok(
     objs.planta.maturation >= 0.65,
-    `Expected plant maturation >= 0.65, got ${objs.planta.maturation}`
+    `Expected plant maturation >= 0.65 across 8x0.5s ticks, got ${objs.planta.maturation}`
   );
   const snap = evaluateTableSimulation(objs);
   assert.equal(snap.manifestations.manifestacao_floral.active, true);
+});
+
+test('temporal integration with 0.5s ticks matches fine 0.1s ticks without clipping dt loss', () => {
+  const base = createInitialTableObjects();
+  base.vela.active = false;
+  base.xicara.heat = 0.85;
+  base.bule.heat = 0.9;
+
+  const coarse = stepTableSimulation(base, 0.5, 0);
+  let fine = base;
+  for (let i = 0; i < 5; i++) {
+    fine = stepTableSimulation(fine, 0.1, 0);
+  }
+  assert.ok(
+    Math.abs(coarse.xicara.heat - fine.xicara.heat) < 0.002,
+    `Expected 0.5s tick heat (${coarse.xicara.heat}) to match 5x0.1s (${fine.xicara.heat})`
+  );
+  assert.ok(
+    coarse.bule.heat < base.bule.heat,
+    'Expected bule heat to integrate ambient cooling too'
+  );
+});
+
+test('moveTableObject prevents solid vessel overlap while allowing flat cloth and paper underneath', () => {
+  let objs = createInitialTableObjects();
+  const cup = objs.xicara;
+
+  // Attempt to drop bule directly on top of xicara
+  objs = moveTableObject(objs, 'bule', cup.x, cup.y);
+  const sepDist = distanceBetween(objs.bule, objs.xicara);
+  const minExpected = (objs.bule.radius + objs.xicara.radius) * 0.84;
+  assert.ok(
+    sepDist >= minExpected,
+    `Expected solid vessels separated by >= ${minExpected}, got ${sepDist}`
+  );
+
+  // Flat parchment paper can still glide directly beneath spoon/cup
+  objs = moveTableObject(objs, 'papel', objs.colher.x, objs.colher.y);
+  assert.equal(objs.papel.x, objs.colher.x);
+  assert.equal(objs.papel.y, objs.colher.y);
 });
 
 test('clampToTable keeps coordinates inside elliptical tabletop bounds', () => {

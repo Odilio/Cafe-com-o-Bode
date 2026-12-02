@@ -1,11 +1,18 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { getEpisode } from '../game/dramaturgia';
-import { CoffeeDrink, EpisodeId, JournalEntry, ManifestationId } from '../game/types';
+import {
+  CoffeeDrink,
+  EpisodeId,
+  EpisodeOutcomeMode,
+  JournalEntry,
+  ManifestationId,
+} from '../game/types';
 
 interface CadernoModalProps {
   entries: JournalEntry[];
   completedEpisodes: EpisodeId[];
+  episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
   savedDrinks: CoffeeDrink[];
   playerNotes: string;
   onUpdateNotes: (notes: string) => void;
@@ -70,6 +77,7 @@ const InkSketch: React.FC<{ id: ManifestationId }> = ({ id }) => {
 export const CadernoModal: React.FC<CadernoModalProps> = ({
   entries,
   completedEpisodes,
+  episodeOutcomes,
   savedDrinks,
   playerNotes,
   onUpdateNotes,
@@ -147,6 +155,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 <ul className="space-y-2.5">
                   {completedEpisodes.map((epId) => {
                     const ep = getEpisode(epId);
+                    const outcome = episodeOutcomes[epId];
                     return (
                       <li
                         key={epId}
@@ -156,7 +165,9 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                           <span className="font-display text-base font-semibold text-[#24160c]">
                             {ep.codeLabel} — {ep.vestigeTitle}
                           </span>
-                          <span className="text-[11px] text-[#6d5336]">{ep.title}</span>
+                          <span className="text-[11px] italic text-[#6d5336]">
+                            {outcome === 'observed' ? 'Contemplada em silêncio' : ep.title}
+                          </span>
                         </div>
                         <p className="text-xs text-[#453220] mt-0.5 leading-relaxed">
                           {ep.vestigeNote}
