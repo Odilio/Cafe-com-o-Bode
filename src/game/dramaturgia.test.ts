@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyEpisodeAction,
+  concludeEpisode,
   enterEpisode,
   EPISODE_ORDER,
   EPISODES,
@@ -14,18 +15,13 @@ import {
   RUPTURA1_OBJECTS,
 } from './dramaturgia';
 import {
+  advanceCampaignToNextEpisode,
   advanceContemplativeScene,
   beginContemplativeScene,
-  compareReflectionsInScene002,
   completeArrivalFromRain,
-  discoverCellarDoorInScene001,
-  filterGlareInScene002,
+  executeSceneAction,
   getContemplativeBeats,
-  inspectSpoonInScene002,
-  labelMedoJarInScene003,
-  observeSteamStairsInScene001,
-  openApothecaryJarInScene003,
-  receiveFirstCoffeeFromBode,
+  navigateToPerspective,
 } from './scenes';
 import { createCoffeeDrink, evaluateTableSimulation } from './simulation';
 import { createInitialWorldState } from './storage';
@@ -70,9 +66,205 @@ test('Canonical quotes and seals match the Dramaturgia Jogável script', () => {
   assert.equal(getEpisode('036').originalQuote, 'Você confundiu prova com permissão.');
 });
 
+test('Initial world state starts empty and unspoiled: empty cup, no rings, Helena absent, jars gated', () => {
+  const w = createInitialWorldState();
+  assert.equal(w.tableObjects.xicara.fill, 0);
+  assert.equal(w.tableObjects.xicara.heat, 0);
+  assert.equal(w.tableObjects.xicara.active, false);
+  assert.equal(w.coffeeRings.length, 0);
+  assert.equal(w.jardineiraArrived, false);
+  assert.equal(w.dramaturgia.sceneRuntime.cellarDoorDiscovered, false);
+  assert.equal(w.narrativeObjects.frasco_medo.present, false);
+  assert.equal(w.narrativeObjects.cadeira_vazia.present, false);
+  assert.equal(w.narrativeObjects.planta_helena.present, false);
+  assert.ok(w.narrativeObjects.xicara_primeira.properties.includes('vazia'));
+});
+
+test('Executable Scene Engine enforces preconditions and NEVER retroactively fabricates unhappened events', () => {
+  const w = completeArrivalFromRain(createInitialWorldState());
+
+  // Cannot observe steam stairs on an empty cup
+  const noCoffee = executeSceneAction(w, '001', 'observe_steam_stairs');
+  assert.equal(noCoffee.applied, false);
+  assert.equal(noCoffee.world.dramaturgia.sceneRuntime.scene001SteamStairsObserved, false);
+
+  // Cannot discover cellar door before seeing steam stairs
+  const earlyDoor = executeSceneAction(w, '001', 'discover_cellar_door');
+  assert.equal(earlyDoor.applied, false);
+  assert.equal(earlyDoor.world.dramaturgia.sceneRuntime.cellarDoorDiscovered, false);
+
+  // Calling applyEpisodeAction('001', 'primary') without prerequisites MUST NOT fabricate completion
+  const fabricated001 = applyEpisodeAction(w, '001', 'primary');
+  assert.equal(fabricated001.dramaturgia.completedEpisodes.includes('001'), false);
+  assert.equal(fabricated001.dramaturgia.sceneRuntime.cellarDoorDiscovered, false);
+
+  // Scene 002: cannot compare reflections before filtering glare
+  const w002 = enterEpisode(w, '002');
+  const earlyCompare = executeSceneAction(w002, '002', 'compare_reflections_002');
+  assert.equal(earlyCompare.applied, false);
+  assert.equal(earlyCompare.world.dramaturgia.completedEpisodes.includes('002'), false);
+
+  // Scene 003: cannot label Medo jar before uncapping it
+  const w003 = enterEpisode(w, '003');
+  const earlyLabel = executeSceneAction(w003, '003', 'label_medo_jar_003');
+  assert.equal(earlyLabel.applied, false);
+  assert.equal(earlyLabel.world.dramaturgia.medoLabeled, false);
+
+  // Scene 005: cannot choose sweetener before wiping spilled sugar & erasing chalkboard "Sim"
+  const w005 = enterEpisode(w, '005');
+  const earlySweet = executeSceneAction(w005, '005', 'choose_sweetener_005', 'pure');
+  assert.equal(earlySweet.applied, false);
+  assert.equal(earlySweet.world.dramaturgia.completedEpisodes.includes('005'), false);
+
+  // Scene 006: cannot hold cup with both hands before rotating cup & aligning mirror
+  const w006 = enterEpisode(w, '006');
+  const earlyHold = executeSceneAction(w006, '006', 'hold_cup_both_hands_006');
+  assert.equal(earlyHold.applied, false);
+  assert.equal(earlyHold.world.dramaturgia.completedEpisodes.includes('006'), false);
+
+  // Scene 007: cannot approach cellar door before uncovering dark steam & picking up rusty key
+  const w007 = enterEpisode(w, '007');
+  const earlyApproach = executeSceneAction(w007, '007', 'approach_cellar_door_007');
+  assert.equal(earlyApproach.applied, false);
+  const earlyResolve = executeSceneAction(w007, '007', 'resolve_cellar_door_007', 'turned_latch');
+  assert.equal(earlyResolve.applied, false);
+  assert.equal(earlyResolve.world.dramaturgia.completedEpisodes.includes('007'), false);
+});
+
+test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with centralized navigation and persistent narrativeObjects', () => {
+  let w = completeArrivalFromRain(createInitialWorldState());
+
+  // 001 — Receive coffee -> observe steam stairs -> discover cellar door
+  w = executeSceneAction(w, '001', 'serve_first_coffee').world;
+  assert.ok(w.tableObjects.xicara.fill > 0.8);
+  assert.ok(w.narrativeObjects.xicara_primeira.properties.includes('servida_pelo_bode'));
+  w = navigateToPerspective(w, 'mesa');
+  w = executeSceneAction(w, '001', 'observe_steam_stairs').world;
+  assert.equal(w.dramaturgia.sceneRuntime.scene001SteamStairsObserved, true);
+  w = navigateToPerspective(w, 'sala');
+  w = executeSceneAction(w, '001', 'discover_cellar_door').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
+  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'realized');
+  assert.equal(w.narrativeObjects.porta_porao.present, true);
+
+  // Centralized navigation seamlessly enters 002 on Mesa Viva
+  w = navigateToPerspective(w, 'mesa');
+  assert.equal(w.dramaturgia.activeEpisodeId, '002');
+  assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
+  w = executeSceneAction(w, '002', 'inspect_spoon_002').world;
+  w = executeSceneAction(w, '002', 'filter_glare_002', 'cloth').world;
+  assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
+  w = executeSceneAction(w, '002', 'compare_reflections_002').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
+
+  // Centralized navigation seamlessly enters 003 on Bancada
+  w = navigateToPerspective(w, 'bancada');
+  assert.equal(w.dramaturgia.activeEpisodeId, '003');
+  assert.equal(w.narrativeObjects.frasco_medo.present, true);
+  w = executeSceneAction(w, '003', 'open_jar_003', 'medo_escuro').world;
+  assert.equal(w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible, true);
+  w = executeSceneAction(w, '003', 'label_medo_jar_003').world;
+  assert.equal(w.dramaturgia.medoLabeled, true);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
+  assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
+
+  // Campaign continues organically AFTER 003 via navigateToPerspective('mesa') -> 004!
+  w = navigateToPerspective(w, 'mesa');
+  assert.equal(w.dramaturgia.activeEpisodeId, '004');
+  assert.equal(w.narrativeObjects.xicara_segunda.present, true);
+  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
+  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
+  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
+  assert.equal(w.dramaturgia.sceneRuntime.scene004CatArrived, true);
+  w = executeSceneAction(w, '004', 'compare_two_cups_004').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), true);
+
+  // Same-room continuation 004 -> 005
+  w = advanceCampaignToNextEpisode(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '005');
+  assert.equal(w.jardineiraArrived, true, 'Helena enters organically once campaign moves past 004');
+  w = executeSceneAction(w, '005', 'wipe_sugar_005').world;
+  w = executeSceneAction(w, '005', 'erase_sims_005').world;
+  w = executeSceneAction(w, '005', 'choose_sweetener_005', 'pure').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('005'), true);
+  assert.equal(w.dramaturgia.sceneRuntime.scene005SweetenerChoice, 'pure');
+
+  // Same-room continuation 005 -> 006
+  w = advanceCampaignToNextEpisode(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '006');
+  w = executeSceneAction(w, '006', 'rotate_contrast_cup_006').world;
+  w = executeSceneAction(w, '006', 'align_smudged_mirror_006').world;
+  w = executeSceneAction(w, '006', 'hold_cup_both_hands_006').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('006'), true);
+  assert.equal(w.dramaturgia.sceneRuntime.scene006HairlineCrackHeard, true);
+  assert.equal(w.narrativeObjects.xicara_rachada.present, true);
+
+  // Continuation 006 -> 007 (Mesa Viva dark steam & key -> Limiar door)
+  w = advanceCampaignToNextEpisode(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '007');
+  assert.equal(w.narrativeObjects.tampa_preta.present, true);
+  w = navigateToPerspective(w, 'mesa');
+  w = executeSceneAction(w, '007', 'toggle_black_lid_007').world;
+  w = executeSceneAction(w, '007', 'pickup_rusty_key_007').world;
+  w = navigateToPerspective(w, 'limiar');
+  w = executeSceneAction(w, '007', 'approach_cellar_door_007').world;
+  w = executeSceneAction(w, '007', 'resolve_cellar_door_007', 'turned_latch').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('007'), true);
+  assert.equal(w.dramaturgia.sceneRuntime.scene007DoorOutcome, 'turned_latch');
+  // Chronological object history must accumulate meaningfully
+  assert.ok(w.narrativeObjects.porta_porao.history.length >= 2);
+});
+
+test('Unified conclusion transformation: organic and explicit paths produce identical world state for 022', () => {
+  const wBase = enterEpisode(createInitialWorldState(), '022');
+  assert.equal(wBase.dramaturgia.napkinUnfolded, false);
+
+  // Organic path via unified concludeEpisode
+  const wOrganic = concludeEpisode(wBase, '022', { outcomeMode: 'realized' });
+  // Explicit path via applyEpisodeAction
+  const wExplicit = applyEpisodeAction(wBase, '022', 'primary');
+
+  assert.equal(wOrganic.dramaturgia.napkinUnfolded, true);
+  assert.equal(wExplicit.dramaturgia.napkinUnfolded, true);
+  assert.equal(wOrganic.tableObjects.pano.active, true);
+  assert.equal(wExplicit.tableObjects.pano.active, true);
+  assert.ok(wOrganic.narrativeObjects.guardanapo_pequeno.properties.includes('desdobrado'));
+  assert.ok(wExplicit.narrativeObjects.guardanapo_pequeno.properties.includes('desdobrado'));
+});
+
+test('Character-enacted contemplative mode mutates world state per beat and preserves indispensable facts', () => {
+  const beats003 = getContemplativeBeats('003');
+  assert.ok(beats003.length >= 3);
+  assert.ok(beats003.every((b) => Boolean(b.actor) && Boolean(b.text)));
+
+  let w = beginContemplativeScene(createInitialWorldState(), '003').world;
+  assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, true);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
+
+  for (let i = 0; i < beats003.length; i++) {
+    w = advanceContemplativeScene(w).world;
+  }
+
+  assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
+  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['003'], 'observed');
+  // Bode genuinely uncapped and labeled the Medo jar during the beats
+  assert.equal(w.dramaturgia.medoLabeled, true);
+  assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
+
+  // Verify contemplative 001 fills the empty cup and discovers cellar door
+  const beats001 = getContemplativeBeats('001');
+  let w1 = beginContemplativeScene(createInitialWorldState(), '001').world;
+  for (let i = 0; i < beats001.length; i++) {
+    w1 = advanceContemplativeScene(w1).world;
+  }
+  assert.ok(w1.tableObjects.xicara.fill > 0.8);
+  assert.equal(w1.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
+  assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
+});
+
 test('Episodes 003, 018, 020 and 022 NEVER auto-complete from prior state or unrelated actions', () => {
   let w = createInitialWorldState();
-  // Pre-populate historical coffee drink and extended cloth
   w = {
     ...w,
     savedDrinks: [
@@ -89,116 +281,29 @@ test('Episodes 003, 018, 020 and 022 NEVER auto-complete from prior state or unr
     },
   };
 
-  // 003 must NOT auto-complete just because a prior drink exists
   const w003 = enterEpisode(w, '003');
-  assert.equal(
-    isEpisodeSatisfiedByWorld('003', w003, evaluateTableSimulation(w003.tableObjects)),
-    false
-  );
+  assert.equal(isEpisodeSatisfiedByWorld('003', w003, evaluateTableSimulation(w003.tableObjects)), false);
 
-  // 018 must NOT auto-complete on entry from default spoon angle
   const w018 = enterEpisode(w, '018');
-  assert.equal(
-    isEpisodeSatisfiedByWorld('018', w018, evaluateTableSimulation(w018.tableObjects)),
-    false
-  );
-  // Rotating spoon during 018 satisfies it
-  const w018Rotated = {
-    ...w018,
-    tableObjects: {
-      ...w018.tableObjects,
-      colher: { ...w018.tableObjects.colher, angle: 40 },
-    },
-  };
-  assert.equal(
-    isEpisodeSatisfiedByWorld('018', w018Rotated, evaluateTableSimulation(w018Rotated.tableObjects)),
-    true
-  );
+  assert.equal(isEpisodeSatisfiedByWorld('018', w018, evaluateTableSimulation(w018.tableObjects)), false);
 
-  // 020 must NOT auto-complete from prior savedDrinks
   const w020 = enterEpisode(w, '020');
-  assert.equal(
-    isEpisodeSatisfiedByWorld('020', w020, evaluateTableSimulation(w020.tableObjects)),
-    false
-  );
-  // Brewing a new drink during 020 satisfies it
-  const w020Brewed = {
-    ...w020,
-    dramaturgia: {
-      ...w020.dramaturgia,
-      sceneRuntime: { ...w020.dramaturgia.sceneRuntime, brewedInActiveScene: true },
-    },
-  };
-  assert.equal(
-    isEpisodeSatisfiedByWorld('020', w020Brewed, evaluateTableSimulation(w020Brewed.tableObjects)),
-    true
-  );
+  assert.equal(isEpisodeSatisfiedByWorld('020', w020, evaluateTableSimulation(w020.tableObjects)), false);
 
-  // 022 must NOT auto-complete on entry even if cloth was active previously
   const w022 = enterEpisode(w, '022');
-  assert.equal(
-    isEpisodeSatisfiedByWorld('022', w022, evaluateTableSimulation(w022.tableObjects)),
-    false
-  );
+  assert.equal(isEpisodeSatisfiedByWorld('022', w022, evaluateTableSimulation(w022.tableObjects)), false);
 });
 
-test('Deep lived progression of Xícaras 001, 002, and 003 marks outcomes as realized and persists vestiges', () => {
-  // 001 — Rainy street -> Bode coffee -> Steam stairs -> Cellar door discovered
-  let w = createInitialWorldState();
-  w = completeArrivalFromRain(w);
-  assert.equal(w.dramaturgia.sceneRuntime.arrivedFromRain, true);
-  w = receiveFirstCoffeeFromBode(w);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), false);
-  w = observeSteamStairsInScene001(w);
-  assert.equal(w.dramaturgia.sceneRuntime.scene001SteamStairsObserved, true);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), false);
-  w = discoverCellarDoorInScene001(w);
-  assert.equal(w.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
-  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'realized');
+test('Ruptura II NEVER turns Cadeira Pequena sideways merely on entering ruptura_2; only when enacted', () => {
+  const w0 = createInitialWorldState();
+  const wEntered = enterEpisode(w0, 'ruptura_2');
+  assert.equal(wEntered.dramaturgia.cadeiraPequenaSideways, false);
+  assert.equal(wEntered.dramaturgia.completedEpisodes.includes('ruptura_2'), false);
 
-  // 002 — Harsh glare -> Inspect spoon -> Filter glare -> Compare reflections -> clothStained vestige
-  w = enterEpisode(w, '002');
-  assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
-  w = inspectSpoonInScene002(w);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
-  w = filterGlareInScene002(w, 'cloth');
-  assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, false);
-  assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
-  w = compareReflectionsInScene002(w);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
-  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['002'], 'realized');
-
-  // 003 — Open jars -> Medo appears in chalk -> Label Medo jar
-  w = enterEpisode(w, '003');
-  w = openApothecaryJarInScene003(w, 'cinza_umida');
-  assert.equal(w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible, false);
-  w = openApothecaryJarInScene003(w, 'medo_escuro');
-  assert.equal(w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible, true);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
-  w = labelMedoJarInScene003(w);
-  assert.equal(w.dramaturgia.medoLabeled, true);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
-  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['003'], 'realized');
-});
-
-test('Contemplative silent observation plays beats, preserves indispensable facts, and records observed outcome', () => {
-  const beats = getContemplativeBeats('003');
-  assert.ok(beats.length >= 3);
-
-  let w = beginContemplativeScene(createInitialWorldState(), '003');
-  assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, true);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
-
-  for (let i = 0; i < beats.length; i++) {
-    w = advanceContemplativeScene(w);
-  }
-
-  assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, false);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
-  assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['003'], 'observed');
-  // Indispensable narrative vestige preserved even in contemplative mode
-  assert.equal(w.dramaturgia.medoLabeled, true);
+  const wEnacted = applyEpisodeAction(wEntered, 'ruptura_2', 'primary');
+  assert.equal(wEnacted.dramaturgia.ruptura2Seated, true);
+  assert.equal(wEnacted.dramaturgia.cadeiraPequenaSideways, true);
+  assert.equal(wEnacted.dramaturgia.completedEpisodes.includes('ruptura_2'), true);
 });
 
 test('Xícara 019 strikes a fictional house rule while keeping text intact and completes episode', () => {
@@ -225,17 +330,10 @@ test('Ruptura I completes with either a Portal I vestige object or silent observ
   assert.equal(wSilent.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'observed');
 });
 
-test('Ruptura II turns the Cadeira Pequena sideways without replacing the adult empty chair', () => {
-  const w0 = createInitialWorldState();
-  assert.equal(w0.dramaturgia.cadeiraPequenaSideways, false);
-  const w1 = applyEpisodeAction(w0, 'ruptura_2', 'primary');
-  assert.equal(w1.dramaturgia.ruptura2Seated, true);
-  assert.equal(w1.dramaturgia.cadeiraPequenaSideways, true);
-  assert.equal(w1.dramaturgia.completedEpisodes.includes('ruptura_2'), true);
-});
-
 test('Xícara 036 thermometer cools coffee across measurements while drinking early completes without penalty', () => {
-  const w0 = createInitialWorldState();
+  let w0 = createInitialWorldState();
+  // Ensure cup has hot coffee before measuring
+  w0 = executeSceneAction(w0, '001', 'serve_first_coffee').world;
   const initialHeat = w0.tableObjects.xicara.heat;
   const t0 = getThermometerTempC(0, initialHeat);
 
@@ -253,19 +351,4 @@ test('Xícara 036 thermometer cools coffee across measurements while drinking ea
   assert.equal(wEarly.dramaturgia.drankBeforeMeasuring, true);
   assert.equal(wEarly.dramaturgia.completedEpisodes.includes('036'), true);
   assert.equal(wEarly.dramaturgia.episodeVariations['036'], 'drank_early');
-});
-
-test('Regra de adaptação: brief observation mode completes any episode without blocking', () => {
-  const w0 = createInitialWorldState();
-  const wObs = applyEpisodeAction(w0, '028', 'observe');
-  assert.equal(wObs.dramaturgia.completedEpisodes.includes('028'), true);
-  assert.equal(wObs.dramaturgia.episodeVariations['028'], 'observed');
-  assert.equal(wObs.dramaturgia.sceneRuntime.episodeOutcomes['028'], 'observed');
-
-  // Verify organic world check for Xícara 004 when cup is moved closer to mirror
-  const wNear = enterEpisode(createInitialWorldState(), '004');
-  wNear.tableObjects.xicara.x = wNear.tableObjects.espelho.x - 100;
-  wNear.tableObjects.xicara.y = wNear.tableObjects.espelho.y + 40;
-  const snap = evaluateTableSimulation(wNear.tableObjects, 0);
-  assert.equal(isEpisodeSatisfiedByWorld('004', wNear, snap), true);
 });

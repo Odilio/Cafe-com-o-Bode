@@ -7,12 +7,15 @@ import {
   EpisodeOutcomeMode,
   JournalEntry,
   ManifestationId,
+  NarrativeObjectId,
+  NarrativeObjectState,
 } from '../game/types';
 
 interface CadernoModalProps {
   entries: JournalEntry[];
   completedEpisodes: EpisodeId[];
   episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
+  narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
   savedDrinks: CoffeeDrink[];
   playerNotes: string;
   onUpdateNotes: (notes: string) => void;
@@ -78,11 +81,14 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   entries,
   completedEpisodes,
   episodeOutcomes,
+  narrativeObjects,
   savedDrinks,
   playerNotes,
   onUpdateNotes,
   onClose,
 }) => {
+  const presentObjects = Object.values(narrativeObjects).filter((obj) => obj.present);
+
   return (
     <div
       role="dialog"
@@ -98,7 +104,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
               Caderno do Porão
             </h2>
             <p className="text-xs text-[#59442d]">
-              Desenhos, vestígios ocorridos e cafés conservados em Nigredo
+              Desenhos, objetos persistentes, vestígios ocorridos e cafés conservados em Nigredo
             </p>
           </div>
           <button
@@ -113,7 +119,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
 
         {/* Two-Page Spread */}
         <div className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll">
-          {/* Left Page: Registered Manifestations & Livro I Vestiges */}
+          {/* Left Page: Registered Manifestations, Persistent Objects & Livro I Vestiges */}
           <div className="p-6 space-y-6">
             <div className="space-y-4">
               <h3 className="font-display text-xl font-semibold text-[#332113]">
@@ -180,9 +186,45 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
             )}
           </div>
 
-          {/* Right Page: Brewed Drinks & Freeform Personal Notes */}
+          {/* Right Page: Persistent Narrative Objects, Brewed Drinks & Personal Notes */}
           <div className="p-6 flex flex-col gap-6">
             <div>
+              <h3 className="font-display text-xl font-semibold text-[#332113]">
+                Objetos Persistentes da Casa
+              </h3>
+              <ul className="mt-3 space-y-3" data-testid="caderno-narrative-objects">
+                {presentObjects.map((obj) => (
+                  <li
+                    key={obj.id}
+                    className="pb-3 border-b border-[#8e6b3e]/22 last:border-b-0"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-base font-semibold text-[#24160c]">
+                        {obj.name}
+                      </span>
+                      <span className="text-[11px] text-[#6d5336]">{obj.status}</span>
+                    </div>
+                    <p className="text-[11px] italic text-[#5c4832] mt-0.5">
+                      Procedência: {obj.origin}
+                    </p>
+                    {obj.history.length > 0 && (
+                      <ul className="mt-1.5 space-y-1 pl-3 border-l border-[#8e6b3e]/35">
+                        {obj.history.slice(-3).map((entry, idx) => (
+                          <li key={`${obj.id}-h-${idx}`} className="text-xs text-[#3b2919] leading-snug">
+                            <span className="text-[10px] font-medium text-[#705232] mr-1.5">
+                              [{entry.episodeId}]
+                            </span>
+                            {entry.event}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="pt-4 border-t border-[#8e6b3e]/30">
               <h3 className="font-display text-xl font-semibold text-[#332113]">
                 Bebidas Preparadas
               </h3>
@@ -201,13 +243,18 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         {drink.name}
                       </div>
                       <p className="text-xs text-[#543f29] mt-0.5">{drink.description}</p>
+                      {drink.bodyNote && (
+                        <p className="text-[11px] italic text-[#6d5336] mt-0.5">
+                          {drink.bodyNote}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
             </div>
 
-            <div className="flex-1 flex flex-col">
+            <div className="flex-1 flex flex-col pt-4 border-t border-[#8e6b3e]/30">
               <label
                 htmlFor="caderno-personal-notes"
                 className="font-display text-xl font-semibold text-[#332113] mb-2"
@@ -218,7 +265,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 id="caderno-personal-notes"
                 value={playerNotes}
                 onChange={(e) => onUpdateNotes(e.target.value)}
-                rows={5}
+                rows={4}
                 placeholder="Escreva aqui qualquer percepção, hipótese ou lembrança desta noite..."
                 className="w-full flex-1 p-3 text-sm text-[#281b10] bg-[#e8dcc5] border border-[#8e6b3e]/40 rounded-sm placeholder:text-[#7e694d] resize-none leading-relaxed"
               />

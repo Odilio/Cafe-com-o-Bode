@@ -135,7 +135,10 @@ test('pouring from bule waters plant and sustained light + resonance matures Man
 
 test('temporal integration with 0.5s ticks matches fine 0.1s ticks without clipping dt loss', () => {
   const base = createInitialTableObjects();
+  assert.equal(base.xicara.fill, 0, 'First cup must start empty before Bode serves it');
+  assert.equal(base.xicara.heat, 0);
   base.vela.active = false;
+  base.xicara.fill = 0.85;
   base.xicara.heat = 0.85;
   base.bule.heat = 0.9;
 
@@ -184,14 +187,46 @@ test('segmentIntersectsCircle detects midpoint intersection accurately', () => {
   assert.equal(segmentIntersectsCircle(0, 0, 100, 0, 50, 40, 20), false);
 });
 
-test('createCoffeeDrink preserves custom name and sensory metadata', () => {
-  const drink = createCoffeeDrink({
+test('createCoffeeDrink preserves custom name and artisanal parameters genuinely alter physical/sensory properties', () => {
+  const quick = createCoffeeDrink({
     grain: 'orvalho_vidro',
     aroma: 'cardamomo',
     method: 'sifao',
     customName: 'Noite de Latão',
   });
-  assert.equal(drink.name, 'Noite de Latão');
-  assert.equal(drink.steamStrength, 1.0);
-  assert.equal(drink.resonanceTag, 'estrela');
+  assert.equal(quick.name, 'Noite de Latão');
+  assert.equal(quick.resonanceTag, 'estrela');
+
+  const fineSlow = createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    prepMode: 'artesanal',
+    grindFineness: 90,
+    pourRhythm: 92,
+    aromaInfusion: true,
+    customName: 'Extração Fina Lenta',
+  });
+
+  const coarseFast = createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    prepMode: 'artesanal',
+    grindFineness: 18,
+    pourRhythm: 20,
+    aromaInfusion: false,
+    customName: 'Extração Grossa Contínua',
+  });
+
+  assert.equal(fineSlow.prepMode, 'artesanal');
+  assert.ok(
+    fineSlow.steamStrength > coarseFast.steamStrength,
+    `Expected fine+slow steamStrength (${fineSlow.steamStrength}) > coarse+fast (${coarseFast.steamStrength})`
+  );
+  assert.ok(
+    fineSlow.initialHeat > coarseFast.initialHeat,
+    `Expected fine+slow initialHeat (${fineSlow.initialHeat}) > coarse+fast (${coarseFast.initialHeat})`
+  );
+  assert.notEqual(fineSlow.bodyNote, coarseFast.bodyNote);
 });

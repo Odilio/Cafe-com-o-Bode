@@ -7,7 +7,9 @@ interface PortalMapModalProps {
   activeEpisodeId: EpisodeId;
   completedEpisodes: EpisodeId[];
   episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
+  isSandbox: boolean;
   onSelectEpisode: (episodeId: EpisodeId) => void;
+  onExitSandbox?: () => void;
   onClose: () => void;
 }
 
@@ -30,7 +32,9 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
   activeEpisodeId,
   completedEpisodes,
   episodeOutcomes,
+  isSandbox,
   onSelectEpisode,
+  onExitSandbox,
   onClose,
 }) => {
   const initialPortal = getPortalForEpisode(activeEpisodeId).id;
@@ -42,7 +46,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Mapa Completo das Xícaras — Ferramenta de Testes"
+      aria-label="Mapa de Revisita e Testes (Sandbox)"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#070504]/86"
     >
       <div className="relative w-full max-w-5xl max-h-[88vh] flex flex-col rounded-sm overflow-hidden border border-[#c8964e]/45 shadow-[0_28px_72px_rgba(0,0,0,0.94)] bg-[#140d08] text-[#ede2cc]">
@@ -50,24 +54,35 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
         <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 bg-[#1b120c] border-b border-[#c8964e]/30">
           <div>
             <p className="text-xs tracking-[0.2em] text-[#bfa888]">
-              Ferramenta de Testes e Percurso · Livro I — Nigredo (001–036 · 2 Rupturas)
+              Sandbox de Revisita e Testes · Livro I — Nigredo (001–036 · 2 Rupturas)
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f5e8d0] mt-0.5">
-              Mapa Completo das Xícaras
+              Revisitar Xícara / Mapa de Testes
             </h2>
             <p className="text-xs text-[#cbb899] mt-1 max-w-2xl">
-              Use este mapa para saltar livremente a qualquer xícara ou câmara liminar durante testes.
-              Na experiência principal, os acontecimentos desdobram-se diretamente dentro dos cenários.
+              Saltar para qualquer xícara por aqui abre um ambiente isolado de revisita. Sua
+              campanha salva permanece protegida e pode ser retomada a qualquer momento.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar Mapa de Testes"
-            className="flex items-center justify-center w-9 h-9 text-[#d9c7aa] hover:bg-[#2c1d13] rounded-sm transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isSandbox && onExitSandbox && (
+              <button
+                type="button"
+                onClick={onExitSandbox}
+                className="px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e5ae60] rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Voltar à Campanha
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar Mapa de Revisita"
+              className="flex items-center justify-center w-9 h-9 text-[#d9c7aa] hover:bg-[#2c1d13] rounded-sm transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* 5-step cycle strip */}

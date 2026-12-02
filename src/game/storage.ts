@@ -1,7 +1,8 @@
+import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
 import { SceneRuntimeState, WorldState } from './types';
 
-const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v2';
+const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v3';
 
 export function createInitialSceneRuntime(): SceneRuntimeState {
   const objs = createInitialTableObjects();
@@ -17,8 +18,27 @@ export function createInitialSceneRuntime(): SceneRuntimeState {
     scene002ReflectionsCompared: false,
     clothStained: false,
     scene003OpenedJars: [],
+    scene003CrackTouched: false,
     scene003ChalkMedoVisible: false,
     scene003MedoNamed: false,
+    scene004CatArrived: false,
+    scene004SecondCupInspected: false,
+    scene004ReflectionPhase: 0,
+    scene004CupsCompared: false,
+    scene005SugarSpilled: false,
+    scene005NapkinTorn: false,
+    scene005ChalkSimsErased: false,
+    scene005SweetenerChoice: 'none',
+    scene006ContrastCupRotated: false,
+    scene006MirrorSmudgeAligned: false,
+    scene006CupHeldBothHands: false,
+    scene006HairlineCrackHeard: false,
+    scene006VinylScratchStopped: false,
+    scene007BlackLidRemoved: false,
+    scene007DarkSteamObserved: false,
+    scene007RustyKeyTaken: false,
+    scene007DoorApproached: false,
+    scene007DoorOutcome: 'none',
     enteredEpisodeId: '001',
     enteredSpoonAngle: normalizeAngle(objs.colher.angle),
     enteredCupAngle: normalizeAngle(objs.xicara.angle),
@@ -39,7 +59,7 @@ export function createInitialWorldState(): WorldState {
     perspective: 'sala',
     nightStage: 1,
     hasMetBode: false,
-    jardineiraArrived: true,
+    jardineiraArrived: false,
     servedBodeCount: 0,
     servedJardineiraCount: 0,
     showedRamoToJardineira: false,
@@ -49,11 +69,9 @@ export function createInitialWorldState(): WorldState {
     currentDrink: null,
     savedDrinks: [],
     tableObjects: createInitialTableObjects(),
-    coffeeRings: [
-      { x: 415, y: 455, opacity: 0.22 },
-      { x: 635, y: 310, opacity: 0.14 },
-    ],
+    coffeeRings: [],
     journalEntries: [],
+    narrativeObjects: createInitialNarrativeObjects(),
     playerNotes: '',
     lastObservation: 'A chuva bate nas vidraças. O café é a hospitalidade; a mesa é o instrumento.',
     muted: false,
@@ -108,6 +126,10 @@ export function createInitialWorldState(): WorldState {
   };
 }
 
+export function cloneWorldState(state: WorldState): WorldState {
+  return JSON.parse(JSON.stringify(state)) as WorldState;
+}
+
 export function loadWorldState(): { state: WorldState; hasSavedSession: boolean } {
   if (typeof window === 'undefined') {
     return { state: createInitialWorldState(), hasSavedSession: false };
@@ -125,6 +147,10 @@ export function loadWorldState(): { state: WorldState; hasSavedSession: boolean 
       tableObjects: {
         ...base.tableObjects,
         ...(parsed.tableObjects ?? {}),
+      },
+      narrativeObjects: {
+        ...base.narrativeObjects,
+        ...(parsed.narrativeObjects ?? {}),
       },
       portal1: {
         ...base.portal1,

@@ -1,4 +1,4 @@
-import { ObjectMaterial } from './types';
+import { ObjectMaterial, SceneAudioCue } from './types';
 
 class CafeAudioEngine {
   private ctx: AudioContext | null = null;
@@ -11,7 +11,8 @@ class CafeAudioEngine {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
@@ -29,7 +30,6 @@ class CafeAudioEngine {
     if (!ctx || !this.masterGain || this.isStarted) return;
     this.isStarted = true;
 
-    // Gentle filtered brown-ish noise for rain on café glass
     const bufferSize = ctx.sampleRate * 3;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -96,7 +96,6 @@ class CafeAudioEngine {
     const pitchJitter = 0.94 + Math.random() * 0.12;
 
     if (material === 'cloth' || material === 'paper') {
-      // Soft brush sound
       const bufferSize = Math.floor(ctx.sampleRate * 0.08);
       const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const data = buffer.getChannelData(0);
@@ -175,13 +174,120 @@ class CafeAudioEngine {
     src.start(now);
   }
 
+  public playPorcelainCrack(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    [1920, 1410].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.045);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.55, now + i * 0.045 + 0.06);
+      gain.gain.setValueAtTime(0.001, now + i * 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.045 + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + i * 0.045 + 0.09);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now + i * 0.045);
+      osc.stop(now + i * 0.045 + 0.11);
+    });
+  }
+
+  public playWoodCreak(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.linearRampToValueAtTime(92, now + 0.24);
+    osc.frequency.linearRampToValueAtTime(112, now + 0.42);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 320;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.48);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+
+  public playChalkSwipe(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const bufferSize = Math.floor(ctx.sampleRate * 0.22);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2150;
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.045, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playVinylScratchTick(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const bufferSize = Math.floor(ctx.sampleRate * 0.035);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 2600;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.05, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
   public playManifestationChime(): void {
     if (this.isMuted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
     const now = ctx.currentTime;
 
-    // Ethereal Nigredo minor-9th glass resonance
     const notes = [329.63, 392.0, 493.88, 739.99];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -196,6 +302,43 @@ class CafeAudioEngine {
       osc.start(now + i * 0.11);
       osc.stop(now + i * 0.11 + 1.85);
     });
+  }
+
+  public playSceneCue(cue?: SceneAudioCue): void {
+    if (!cue) return;
+    switch (cue) {
+      case 'bell':
+        this.playDoorBell();
+        return;
+      case 'pour':
+        this.playPour();
+        return;
+      case 'manifestation':
+        this.playManifestationChime();
+        return;
+      case 'crack':
+        this.playPorcelainCrack();
+        return;
+      case 'wood_creak':
+        this.playWoodCreak();
+        return;
+      case 'chalk':
+        this.playChalkSwipe();
+        return;
+      case 'vinyl':
+        this.playVinylScratchTick();
+        return;
+      case 'ceramic':
+      case 'copper':
+      case 'wax':
+      case 'brass_glass':
+      case 'cloth':
+      case 'silver':
+      case 'paper':
+      case 'botanical':
+        this.playMaterialTouch(cue);
+        return;
+    }
   }
 }
 

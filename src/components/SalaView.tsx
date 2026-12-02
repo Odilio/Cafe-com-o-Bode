@@ -108,38 +108,45 @@ export const SalaView: React.FC<SalaViewProps> = ({
     : null;
 
   const rt = world.dramaturgia.sceneRuntime;
-  const isRuptura2 = world.dramaturgia.activeEpisodeId === 'ruptura_2';
-  const pequenaSideways = world.dramaturgia.cadeiraPequenaSideways || isRuptura2;
-  const doorRevealReady = rt.scene001SteamStairsObserved || rt.cellarDoorDiscovered || world.limiarMirrorAwakened;
+  const isRuptura2Active = world.dramaturgia.activeEpisodeId === 'ruptura_2';
+  // Cadeira Pequena ONLY flips sideways when Ruptura II is genuinely realized/observed!
+  const pequenaSideways = world.dramaturgia.cadeiraPequenaSideways;
+  const doorRevealReady =
+    rt.scene001SteamStairsObserved || rt.cellarDoorDiscovered || world.limiarMirrorAwakened;
+  const adultChairPresent = world.dramaturgia.adultChairPlaced || world.narrativeObjects.cadeira_vazia.present;
+  const catPresent = rt.scene004CatArrived;
 
   return (
-    <section aria-label="Sala da Cafeteria" className="relative h-full w-full overflow-hidden pt-14 bg-[#0c0907]">
+    <section
+      aria-label="Sala da Cafeteria"
+      className="relative h-full w-full overflow-hidden pt-14 bg-[#0c0907]"
+    >
       {/* LAYER 1 — ARCHITECTURAL BACKDROP */}
       <div className="absolute inset-0 z-0" data-layer="backdrop">
         <img
           src={ASSETS.sala}
           alt={
-            isRuptura2
+            isRuptura2Active
               ? 'Salão reorganizado da Cafeteria do Limiar em Ruptura II, com geometria deslocada e relógio parado'
               : 'Salão principal da Cafeteria do Limiar com arcos antigos, janelas chuvosas e mesas à meia-luz'
           }
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover object-center transition-transform duration-700"
           style={{
-            transform: isRuptura2 ? 'scaleX(-1) scale(1.03)' : 'none',
+            transform: isRuptura2Active && pequenaSideways ? 'scaleX(-1) scale(1.03)' : 'none',
           }}
         />
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            background: isRuptura2
+            background: isRuptura2Active
               ? 'radial-gradient(ellipse at 50% 48%, rgba(28, 22, 16, 0.14) 0%, rgba(8, 10, 14, 0.78) 100%)'
               : 'radial-gradient(ellipse at 52% 46%, rgba(16, 10, 6, 0.08) 0%, rgba(10, 7, 5, 0.68) 100%)',
           }}
         />
       </div>
 
-      {/* LAYER 2 — ATMOSPHERE & WEATHER EFFECTS */}
+      {/* LAYER 2 — ATMOSPHERE & RAIN */}
       <canvas
         ref={rainRef}
         data-layer="atmosphere"
@@ -147,7 +154,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
         aria-hidden="true"
       />
 
-      {/* LAYER 3 — FURNITURE & SPATIAL THRESHOLDS */}
+      {/* LAYER 3 — FURNITURE & ARCHITECTURAL THRESHOLDS */}
       <div className="absolute inset-0 z-10 pointer-events-none" data-layer="furniture">
         {/* Narrow Cellar Door in back wall — emerges once steam draws the staircase in Xícara 001 */}
         {doorRevealReady && (
@@ -155,7 +162,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
             type="button"
             data-testid="sala-cellar-door"
             onClick={() => {
-              cafeAudio.playMaterialTouch('copper');
+              cafeAudio.playWoodCreak();
               if (!rt.cellarDoorDiscovered) {
                 onDiscoverCellarDoor();
               } else {
@@ -193,9 +200,11 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </button>
         )}
 
-        {/* Interactive Cadeira Pequena (distinct from adult empty chair; turns sideways in Ruptura II!) */}
+        {/* Cadeira Pequena — strictly flips sideways ONLY when Ruptura II is enacted */}
         <button
           type="button"
+          data-testid="sala-cadeira-pequena"
+          data-sideways={pequenaSideways ? 'true' : 'false'}
           onClick={() => openDialogue('cadeira', 'cadeira_intro')}
           aria-label={
             pequenaSideways
@@ -204,7 +213,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
           }
           className="group pointer-events-auto absolute bottom-[22%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0 focus-visible:outline-2"
           style={{
-            left: isRuptura2 ? '26%' : '20%',
+            left: pequenaSideways ? '26%' : '20%',
             transition: 'left 600ms ease',
           }}
         >
@@ -232,32 +241,54 @@ export const SalaView: React.FC<SalaViewProps> = ({
           )}
         </button>
 
-        {/* Ruptura II — A Cafeteria Fora do Lugar quiet spatial plaque */}
-        {isRuptura2 && !currentNode && (
-          <div className="absolute top-16 right-4 max-w-xs px-4 py-3 bg-[#140e09]/92 border border-[#d49b4b]/40 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] pointer-events-none">
+        {/* Adult Empty Chair introduced in 004 / 009 — distinct from Cadeira Pequena */}
+        {adultChairPresent && !currentNode && (
+          <div
+            data-testid="sala-adult-empty-chair"
+            className="absolute left-[46%] bottom-[26%] flex flex-col items-center opacity-90"
+          >
+            <svg viewBox="0 0 64 72" className="w-14 h-16 drop-shadow-[0_10px_18px_rgba(0,0,0,0.8)]" aria-hidden="true">
+              <path
+                d="M16 10 L48 10 L46 38 L18 38 Z"
+                fill="#24160e"
+                stroke="#6b4a2b"
+                strokeWidth="1.6"
+              />
+              <rect x="14" y="38" width="36" height="7" rx="1" fill="#321f13" stroke="#7d5833" strokeWidth="1.2" />
+              <line x1="18" y1="45" x2="16" y2="66" stroke="#5c3e22" strokeWidth="2.4" />
+              <line x1="46" y1="45" x2="48" y2="66" stroke="#5c3e22" strokeWidth="2.4" />
+            </svg>
+            <span className="px-2 py-0.5 text-[10px] text-[#d9c8ab] bg-[#140d08]/88 border border-[#c8964e]/30 rounded-sm whitespace-nowrap">
+              Cadeira Vazia (Adulta)
+            </span>
+          </div>
+        )}
+
+        {/* Ruptura II quiet plaque */}
+        {isRuptura2Active && !currentNode && (
+          <div className="absolute top-28 right-4 max-w-xs px-4 py-3 bg-[#140e09]/92 border border-[#d49b4b]/40 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] pointer-events-none">
             <p className="text-[11px] tracking-widest text-[#d49b4b]">
               RUPTURA II · A CAFETERIA FORA DO LUGAR
             </p>
             <p className="mt-1 text-xs text-[#e8dac1] leading-relaxed">
-              A cadeira vazia adulta ocupa o centro; o quadro negro repousa no chão; o mapa está
-              invertido; o relógio parou — e a Cadeira Pequena agora está de lado.
-            </p>
-            <p className="mt-1.5 text-[11px] italic text-[#cbb694]">
-              “Sente-se onde a casa deixou espaço.”
+              {pequenaSideways
+                ? 'A cadeira vazia adulta ocupa o centro; o relógio parou — e a Cadeira Pequena agora está de lado.'
+                : 'A sala deslocou-se em silêncio. Sente-se onde a casa deixou espaço para atravessar a Ruptura II.'}
             </p>
           </div>
         )}
       </div>
 
-      {/* LAYER 4 — CHARACTERS */}
+      {/* LAYER 4 — CHARACTERS & CREATURES */}
       <div className="absolute inset-0 z-15 pointer-events-none" data-layer="characters">
-        {/* Helena, a Jardineira near the rainy window table */}
+        {/* Helena, a Jardineira — only present after narrative introduction */}
         {world.jardineiraArrived && (
           <button
             type="button"
+            data-testid="sala-helena-btn"
             onClick={() => openDialogue('jardineira', 'jardineira_intro')}
             aria-label="Conversar com Helena, a Jardineira"
-            className="group pointer-events-auto absolute left-[35%] bottom-[38%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
+            className="group pointer-events-auto absolute left-[34%] bottom-[41%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
           >
             <div className="relative flex items-center gap-2.5 px-3.5 py-2 bg-[#16120c]/92 hover:bg-[#221a11] border border-[#9aab76]/45 hover:border-[#c8964e]/75 rounded-sm shadow-[0_14px_32px_rgba(0,0,0,0.82)] transition-all duration-200 group-hover:-translate-y-0.5">
               <svg viewBox="0 0 28 28" className="w-6 h-6 text-[#9eb57b] shrink-0" fill="none" aria-hidden="true">
@@ -283,9 +314,32 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </button>
         )}
 
+        {/* Black Cat arrives on its own initiative from 004 onward */}
+        {catPresent && !currentNode && (
+          <div
+            data-testid="sala-black-cat"
+            className="absolute left-[60%] bottom-[16%] flex flex-col items-center pointer-events-none"
+          >
+            <svg viewBox="0 0 72 48" className="w-16 h-11 drop-shadow-[0_8px_14px_rgba(0,0,0,0.9)]" aria-hidden="true">
+              <path
+                d="M18 40 C16 28, 22 20, 32 20 L38 14 L41 8 L45 14 L50 8 L52 15 C56 18, 56 26, 52 34 C50 40, 44 42, 34 42 L16 42 C10 42, 8 36, 12 32"
+                fill="#0f0e11"
+                stroke="#3a332a"
+                strokeWidth="1.1"
+              />
+              <circle cx="43" cy="19" r="1.4" fill="#e6be6c" />
+              <circle cx="49" cy="19" r="1.4" fill="#e6be6c" />
+            </svg>
+            <span className="text-[10px] italic text-[#bfa98a] bg-[#140d08]/80 px-2 py-0.5 rounded-sm">
+              Gato Preto
+            </span>
+          </div>
+        )}
+
         {/* O Bode — full-body character layer */}
         <button
           type="button"
+          data-testid="sala-bode-btn"
           onClick={() => openDialogue('bode', 'bode_intro')}
           aria-label="Conversar com O Bode"
           className="group pointer-events-auto absolute right-[8%] bottom-[7%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
@@ -304,121 +358,122 @@ export const SalaView: React.FC<SalaViewProps> = ({
         </button>
       </div>
 
-      {/* Subtle ambient observation bar at top when no dialogue is open */}
-      {!currentNode && world.lastObservation && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[90%] pointer-events-none text-center">
-          <div className="inline-block px-5 py-2 bg-[#120b07]/86 border border-[#c8964e]/25 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
-            <p className="text-xs sm:text-sm italic text-[#e5d6bc] leading-snug">
-              {world.lastObservation}
-            </p>
+      {/* LAYER 5 — AMBIENT OBSERVATION, SPATIAL INVITATIONS & DIALOGUE OVERLAY */}
+      <div data-layer="overlay">
+        {!currentNode && world.lastObservation && (
+          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[90%] pointer-events-none text-center">
+            <div className="inline-block px-5 py-2 bg-[#120b07]/86 border border-[#c8964e]/25 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
+              <p className="text-xs sm:text-sm italic text-[#e5d6bc] leading-snug">
+                {world.lastObservation}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Subtle spatial invitations when no dialogue is open */}
-      {!currentNode && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 bg-[#140c08]/92 border border-[#c8964e]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.75)]">
-          <button
-            type="button"
-            onClick={() => onSelectPerspective('bancada')}
-            className="px-4 py-1.5 text-sm text-[#f1e4cb] bg-[#26180f] hover:bg-[#382416] border border-[#c8964e]/40 rounded-sm cursor-pointer whitespace-nowrap"
-          >
-            Preparar Café na Bancada
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPerspective('mesa')}
-            className="px-4 py-1.5 text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
-          >
-            Sentar à Mesa Viva
-          </button>
-          {(rt.cellarDoorDiscovered || world.limiarMirrorAwakened) && (
+        {!currentNode && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 bg-[#140c08]/92 border border-[#c8964e]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.75)]">
             <button
               type="button"
-              onClick={() => onSelectPerspective('limiar')}
-              className="px-4 py-1.5 text-sm text-[#e0d1b8] bg-[#1e140e] hover:bg-[#2d1e15] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
+              onClick={() => onSelectPerspective('bancada')}
+              className="px-4 py-1.5 text-sm text-[#f1e4cb] bg-[#26180f] hover:bg-[#382416] border border-[#c8964e]/40 rounded-sm cursor-pointer whitespace-nowrap"
             >
-              Porta do Porão
+              Preparar Café na Bancada
             </button>
-          )}
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => onSelectPerspective('mesa')}
+              className="px-4 py-1.5 text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+            >
+              Sentar à Mesa Viva
+            </button>
+            {(rt.cellarDoorDiscovered || world.limiarMirrorAwakened) && (
+              <button
+                type="button"
+                onClick={() => onSelectPerspective('limiar')}
+                className="px-4 py-1.5 text-sm text-[#e0d1b8] bg-[#1e140e] hover:bg-[#2d1e15] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Porta do Porão
+              </button>
+            )}
+          </div>
+        )}
 
-      {/* Coffee Talk-inspired Intimate Dialogue Box */}
-      {currentNode && (
-        <div
-          role="dialog"
-          aria-label={`Conversa com ${currentNode.speaker}`}
-          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-3xl bg-[#150d08]/96 border border-[#c8964e]/45 rounded-sm shadow-[0_20px_55px_rgba(0,0,0,0.9)] overflow-hidden"
-        >
-          <div className="flex items-stretch">
-            <div className="hidden sm:flex w-28 shrink-0 bg-[#100a06] border-r border-[#c8964e]/25 items-end justify-center overflow-hidden p-2">
-              {currentNode.characterId === 'bode' && (
-                <img
-                  src={ASSETS.bode}
-                  alt="Retrato de O Bode"
-                  referrerPolicy="no-referrer"
-                  className="h-32 w-auto object-cover object-top"
-                />
-              )}
-              {currentNode.characterId === 'cadeira' && (
-                <img
-                  src={ASSETS.cadeira}
-                  alt="A Cadeira Pequena"
-                  referrerPolicy="no-referrer"
-                  className="h-28 w-auto object-contain"
-                />
-              )}
-              {currentNode.characterId === 'jardineira' && (
-                <img
-                  src={ASSETS.protagonista}
-                  alt="O visitante escutando Helena"
-                  referrerPolicy="no-referrer"
-                  className="h-32 w-auto object-cover object-top opacity-90"
-                />
-              )}
-            </div>
-
-            <div className="flex-1 p-5 sm:p-6">
-              <div className="flex items-baseline justify-between gap-4">
-                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#e6b96e]">
-                  {currentNode.speaker}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setActiveDialogue(null)}
-                  className="text-xs text-[#b7a58a] hover:text-[#f0e2c8] cursor-pointer whitespace-nowrap"
-                >
-                  Encerrar conversa
-                </button>
+        {currentNode && (
+          <div
+            role="dialog"
+            aria-label={`Conversa com ${currentNode.speaker}`}
+            className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-3xl bg-[#150d08]/96 border border-[#c8964e]/45 rounded-sm shadow-[0_20px_55px_rgba(0,0,0,0.9)] overflow-hidden"
+          >
+            <div className="flex items-stretch">
+              <div className="hidden sm:flex w-28 shrink-0 bg-[#100a06] border-r border-[#c8964e]/25 items-end justify-center overflow-hidden p-2">
+                {currentNode.characterId === 'bode' && (
+                  <img
+                    src={ASSETS.bode}
+                    alt="Retrato de O Bode"
+                    referrerPolicy="no-referrer"
+                    className="h-32 w-auto object-cover object-top"
+                  />
+                )}
+                {currentNode.characterId === 'cadeira' && (
+                  <img
+                    src={ASSETS.cadeira}
+                    alt="A Cadeira Pequena"
+                    referrerPolicy="no-referrer"
+                    className="h-28 w-auto object-contain"
+                  />
+                )}
+                {currentNode.characterId === 'jardineira' && (
+                  <img
+                    src={ASSETS.protagonista}
+                    alt="O visitante escutando Helena"
+                    referrerPolicy="no-referrer"
+                    className="h-32 w-auto object-cover object-top opacity-90"
+                  />
+                )}
               </div>
 
-              <p className="mt-2.5 text-[15px] sm:text-base leading-relaxed text-[#f0e5d1] max-w-[68ch]">
-                {currentNode.text}
-              </p>
-
-              {currentNode.whisper && (
-                <p className="mt-2 text-xs sm:text-sm italic text-[#b9a68a]">
-                  {currentNode.whisper}
-                </p>
-              )}
-
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                {currentNode.choices.map((choice) => (
+              <div className="flex-1 p-5 sm:p-6">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#e6b96e]">
+                    {currentNode.speaker}
+                  </h2>
                   <button
-                    key={choice.id}
                     type="button"
-                    onClick={() => handleChoice(choice)}
-                    className="px-4 py-2 text-sm text-left text-[#f3e6cf] bg-[#241710] hover:bg-[#352216] border border-[#c8964e]/40 hover:border-[#e3ae60] rounded-sm transition-colors duration-150 cursor-pointer"
+                    onClick={() => setActiveDialogue(null)}
+                    className="text-xs text-[#b7a58a] hover:text-[#f0e2c8] cursor-pointer whitespace-nowrap"
                   >
-                    {choice.label}
+                    Encerrar conversa
                   </button>
-                ))}
+                </div>
+
+                <p className="mt-2.5 text-[15px] sm:text-base leading-relaxed text-[#f0e5d1] max-w-[68ch]">
+                  {currentNode.text}
+                </p>
+
+                {currentNode.whisper && (
+                  <p className="mt-2 text-xs sm:text-sm italic text-[#b9a68a]">
+                    {currentNode.whisper}
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap gap-2.5">
+                  {currentNode.choices.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      data-testid={`dialogue-choice-${choice.id}`}
+                      onClick={() => handleChoice(choice)}
+                      className="px-4 py-2 text-sm text-left text-[#f3e6cf] bg-[#241710] hover:bg-[#352216] border border-[#c8964e]/40 hover:border-[#e3ae60] rounded-sm transition-colors duration-150 cursor-pointer"
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 };

@@ -1,6 +1,8 @@
+import { updateNarrativeObject } from './narrativeObjects';
 import { distanceBetween } from './simulation';
 import {
   EpisodeId,
+  EpisodeOutcomeMode,
   PerspectiveId,
   PortalCupId,
   PortalId,
@@ -1073,18 +1075,111 @@ export function getThermometerTempC(readings: number, cupHeat: number): number {
 
 /**
  * Enters an episode cleanly, capturing entry baselines so prior world state
- * or unrelated actions can never spuriously auto-complete the new scene.
+ * or unrelated actions can never spuriously auto-complete the new scene,
+ * while introducing narrative objects at their canonical moment.
  */
 export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldState {
   const alreadyDone = world.dramaturgia.completedEpisodes.includes(episodeId);
   const prevRt = world.dramaturgia.sceneRuntime;
 
   let nextObjects = world.tableObjects;
+  let nextNarrativeObjects = world.narrativeObjects;
+  let nextJardineiraArrived = world.jardineiraArrived;
+  let nextAdultChairPlaced = world.dramaturgia.adultChairPlaced;
+
+  const ensureWarmCupIfNeeded = () => {
+    if (nextObjects.xicara.fill < 0.25) {
+      nextObjects = {
+        ...nextObjects,
+        xicara: {
+          ...nextObjects.xicara,
+          name: 'Xícara de Porcelana',
+          subtitle: 'Café quente sobre a madeira',
+          fill: 0.78,
+          heat: 0.86,
+          active: true,
+        },
+      };
+    }
+  };
+
   if (episodeId === '002' && !alreadyDone) {
+    ensureWarmCupIfNeeded();
     nextObjects = {
       ...nextObjects,
       vela: { ...nextObjects.vela, active: true },
     };
+  } else if (episodeId === '003') {
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'frasco_medo', {
+      present: true,
+      status: world.dramaturgia.medoLabeled ? 'Rotulado “Medo” na prateleira' : 'Sem rótulo, fechado na prateleira',
+      event: { episodeId: '003', text: 'Surgiu na prateleira de boticário da Bancada.' },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_rachada', {
+      present: true,
+      status: 'Na prateleira da bancada com rachadura fina',
+      event: { episodeId: '003', text: 'Vista pela primeira vez junto aos frascos da bancada.' },
+    });
+  } else if (episodeId === '004') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_segunda', {
+      present: true,
+      status: 'Posta do outro lado da mesa, com reflexo alternado',
+      event: { episodeId: '004', text: 'Colocada diante da cadeira vazia em frente à mesa.' },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_vazia', {
+      present: true,
+      status: 'Vazia do outro lado da mesa; a madeira range de leve',
+      event: { episodeId: '004', text: 'Ocupou o outro lado da mesa pela primeira vez.' },
+    });
+    if (!nextJardineiraArrived && world.dramaturgia.completedEpisodes.includes('003')) {
+      nextJardineiraArrived = true;
+      nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'planta_helena', {
+        present: true,
+        status: 'Trazida por Helena em vaso de terracota, galhos secos',
+        event: { episodeId: '004', text: 'Chegou à cafeteria com Helena, a Jardineira.' },
+      });
+    }
+  } else if (episodeId === '005') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'guardanapo_pequeno', {
+      present: true,
+      status: 'Dobrado e imaculado em uma mesa baixa distante',
+      event: { episodeId: '005', text: 'Avistado dobrado à distância, intocado.' },
+    });
+  } else if (episodeId === '006') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_rachada', {
+      present: true,
+      status: 'Branca por fora e escura por dentro sobre a mesa',
+      event: { episodeId: '006', text: 'Servida com café escuro sob um disco que arranha.' },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'espelho_latao', {
+      status: prevRt.scene006MirrorSmudgeAligned
+        ? 'Mancha alinhada; reflexo sem falsidade'
+        : 'Manchado de leve pela noite; espera alinhamento',
+    });
+  } else if (episodeId === '007') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'tampa_preta', {
+      present: true,
+      status: prevRt.scene007BlackLidRemoved
+        ? 'Repousada ao lado da xícara'
+        : 'Cobrindo o café escuro sobre a mesa',
+      event: { episodeId: '007', text: 'Chegou cobrindo a xícara escura.' },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'chave_enferrujada', {
+      present: true,
+      status: prevRt.scene007RustyKeyTaken
+        ? 'Guardada em mãos, fria e oxidada'
+        : 'Pousada ao lado da xícara tampada',
+      event: { episodeId: '007', text: 'Deixada junto à xícara com tampa preta.' },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+      present: true,
+      status: 'Úmida aos fundos, com leve som de faca ao longe',
+    });
   } else if (episodeId === '018' && !alreadyDone) {
     nextObjects = {
       ...nextObjects,
@@ -1095,6 +1190,10 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
       ...nextObjects,
       pano: { ...nextObjects.pano, active: false },
     };
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'guardanapo_pequeno', {
+      present: true,
+      status: 'Dobrado sobre a mesa, aguardando ser aberto',
+    });
   }
 
   const normalizedSpoon = ((nextObjects.colher.angle % 360) + 360) % 360;
@@ -1103,7 +1202,9 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
 
   return {
     ...world,
+    jardineiraArrived: nextJardineiraArrived,
     tableObjects: nextObjects,
+    narrativeObjects: nextNarrativeObjects,
     portal1: {
       ...world.portal1,
       activeCupId: isPortal1CupId(episodeId) ? episodeId : world.portal1.activeCupId,
@@ -1111,6 +1212,7 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
     dramaturgia: {
       ...world.dramaturgia,
       activeEpisodeId: episodeId,
+      adultChairPlaced: nextAdultChairPlaced,
       sceneRuntime: {
         ...prevRt,
         enteredEpisodeId: episodeId,
@@ -1126,6 +1228,12 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
           episodeId === '002' && !alreadyDone && !prevRt.scene002GlareFiltered
             ? true
             : prevRt.scene002GlareActive,
+        scene004CatArrived: episodeId === '004' ? true : prevRt.scene004CatArrived,
+        scene005SugarSpilled:
+          episodeId === '005' && !alreadyDone && !prevRt.scene005NapkinTorn
+            ? true
+            : prevRt.scene005SugarSpilled,
+        cellarDoorDiscovered: episodeId === '007' ? true : prevRt.cellarDoorDiscovered,
         contemplativeActive: false,
         contemplativeEpisodeId: null,
         contemplativeBeatIndex: 0,
@@ -1154,34 +1262,55 @@ export function isEpisodeSatisfiedByWorld(
 
   switch (id) {
     case '001':
-      return rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered;
+      return (
+        rt.scene001FirstCoffeeServed &&
+        rt.scene001SteamStairsObserved &&
+        rt.cellarDoorDiscovered
+      );
     case '002':
-      return rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared;
+      return (
+        rt.scene002SpoonInspected &&
+        rt.scene002GlareFiltered &&
+        rt.scene002ReflectionsCompared
+      );
     case '003':
-      return dramaturgia.medoLabeled && rt.scene003MedoNamed;
-    case '004': {
-      const dist = distanceBetween(tableObjects.xicara, tableObjects.espelho);
-      const movedCloser =
-        rt.movedObjectsInScene.includes('xicara') ||
-        rt.movedObjectsInScene.includes('espelho') ||
-        dist < rt.enteredMirrorCupDist - 12;
-      return dist < 225 && movedCloser;
-    }
+      return (
+        rt.scene003OpenedJars.includes('medo_escuro') &&
+        rt.scene003ChalkMedoVisible &&
+        rt.scene003MedoNamed &&
+        dramaturgia.medoLabeled
+      );
+    case '004':
+      return (
+        rt.scene004SecondCupInspected &&
+        rt.scene004ReflectionPhase >= 3 &&
+        rt.scene004CupsCompared
+      );
     case '005':
-      return portal1.sugarCleaned;
-    case '006': {
-      const movedInScene =
-        rt.movedObjectsInScene.includes('xicara') ||
-        rt.movedObjectsInScene.includes('espelho') ||
-        rt.enteredEpisodeId !== '006';
-      return snap.manifestations.inscricao_vapor.active && movedInScene;
-    }
+      return (
+        rt.scene005NapkinTorn &&
+        rt.scene005ChalkSimsErased &&
+        rt.scene005SweetenerChoice !== 'none'
+      );
+    case '006':
+      return (
+        rt.scene006ContrastCupRotated &&
+        rt.scene006MirrorSmudgeAligned &&
+        rt.scene006CupHeldBothHands &&
+        rt.scene006HairlineCrackHeard
+      );
     case '007':
-      return portal1.cellarKeyTurned;
+      return (
+        rt.scene007BlackLidRemoved &&
+        rt.scene007DarkSteamObserved &&
+        rt.scene007RustyKeyTaken &&
+        rt.scene007DoorApproached &&
+        rt.scene007DoorOutcome !== 'none'
+      );
     case '008':
       return portal1.tastedBitterCoffee;
     case '009':
-      return dramaturgia.adultChairPlaced;
+      return dramaturgia.adultChairPlaced && rt.enteredEpisodeId === '009';
     case '010':
       return portal1.heardDoorVoice;
     case '011': {
@@ -1262,14 +1391,22 @@ export function isEpisodeSatisfiedByWorld(
   }
 }
 
-export function markEpisodeCompleted(
+/**
+ * Unified state transformation for concluding an episode.
+ * Both organic in-world play and explicit/contemplative paths pass through here
+ * so persistent material aftermath and narrative object history stay 100% consistent.
+ */
+export function concludeEpisode(
   world: WorldState,
   id: EpisodeId,
-  variation?: string,
-  customObservation?: string,
-  outcomeMode: 'realized' | 'observed' = 'realized'
+  options?: {
+    variation?: string;
+    customObservation?: string;
+    outcomeMode?: EpisodeOutcomeMode;
+  }
 ): WorldState {
   const ep = getEpisode(id);
+  const outcomeMode: EpisodeOutcomeMode = options?.outcomeMode ?? 'realized';
   const alreadyDone = world.dramaturgia.completedEpisodes.includes(id);
   const nextCompleted = alreadyDone
     ? world.dramaturgia.completedEpisodes
@@ -1280,30 +1417,128 @@ export function markEpisodeCompleted(
       ? [...world.portal1.completedCups, id]
       : world.portal1.completedCups;
 
-  // Preserve 'realized' if already actively realized; upgrade 'observed' -> 'realized' on genuine play
   const prevOutcome = world.dramaturgia.sceneRuntime.episodeOutcomes[id];
-  const resolvedOutcome =
+  const resolvedOutcome: EpisodeOutcomeMode =
     prevOutcome === 'realized' || outcomeMode === 'realized' ? 'realized' : 'observed';
+
+  let nextTableObjects = world.tableObjects;
+  let nextDramaturgia = { ...world.dramaturgia };
+  let nextPortal1 = { ...world.portal1 };
+  let nextNarrativeObjects = world.narrativeObjects;
+  let nextLimiarAwakened = world.limiarMirrorAwakened;
+
+  // Unified material aftermath (never fabricates unhappened prerequisites for 001-007)
+  if (id === '001') {
+    nextPortal1.observedSteamStairs = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+      present: true,
+      status: 'Reconhecida nos fundos da cafeteria pelo vapor em escada',
+      addProperties: ['descoberta'],
+      event: { episodeId: '001', text: 'Revelada ao fundo após o vapor desenhar uma escada.' },
+    });
+  } else if (id === '002') {
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'pano_bordo', {
+      status: 'Manchado de leve após filtrar o brilho excessivo',
+      addProperties: ['manchado'],
+      event: { episodeId: '002', text: 'Usado para filtrar a luz intensa sobre a xícara e a colher.' },
+    });
+  } else if (id === '003') {
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'frasco_medo', {
+      name: 'Frasco “Medo”',
+      present: true,
+      status: 'Rotulado à mão como “Medo” e conservado na prateleira',
+      removeProperties: ['sem_rotulo'],
+      addProperties: ['rotulado_medo'],
+      event: { episodeId: '003', text: 'Recebeu a etiqueta escrita à mão “Medo”.' },
+    });
+  } else if (id === '004') {
+    nextDramaturgia.adultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_segunda', {
+      present: true,
+      status: 'Comparada à primeira xícara; revelou o próprio traço no reflexo',
+      event: { episodeId: '004', text: 'Seus reflexos alternados revelaram um traço do próprio visitante.' },
+    });
+  } else if (id === '005') {
+    nextPortal1.sugarCleaned = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'pano_bordo', {
+      addProperties: ['residuo_acucar'],
+      event: { episodeId: '005', text: 'Guardou a lembrança de que cobrir açúcar só espalha a mancha.' },
+    });
+  } else if (id === '006') {
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_rachada', {
+      present: true,
+      status: 'Com fissura fina audível, intacta e ainda quente nas mãos',
+      addProperties: ['fissura_estavel'],
+      event: { episodeId: '006', text: 'Estalou em fissura fina sem quebrar, mantendo o calor utilizável.' },
+    });
+  } else if (id === '007') {
+    nextPortal1.cellarKeyTurned = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+      present: true,
+      status:
+        world.dramaturgia.sceneRuntime.scene007DoorOutcome === 'turned_latch'
+          ? 'Trinco experimentado em silêncio; limiar reconhecido sem descida'
+          : 'Aproximada em silêncio; recuo respeitado sem pressa',
+      event: {
+        episodeId: '007',
+        text:
+          world.dramaturgia.sceneRuntime.scene007DoorOutcome === 'turned_latch'
+            ? 'O trinco cedeu discretamente; o limiar foi reconhecido antes da descida.'
+            : 'Aproximação concluída com recuo sereno antes de abrir.',
+      },
+    });
+  } else if (id === '022') {
+    // Unified transformation: unfolding cloth organically OR clicking explicit button sets BOTH states
+    nextTableObjects = {
+      ...nextTableObjects,
+      pano: { ...nextTableObjects.pano, active: true },
+    };
+    nextDramaturgia.napkinUnfolded = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'guardanapo_pequeno', {
+      present: true,
+      status: 'Desdobrado e posto em uso sobre a mesa',
+      removeProperties: ['dobrado', 'imaculado'],
+      addProperties: ['desdobrado', 'em_uso'],
+      event: { episodeId: '022', text: 'Desdobrado para servir, deixando de ser adorno intocado.' },
+    });
+  } else if (id === 'ruptura_1') {
+    nextLimiarAwakened = true;
+    nextDramaturgia.ruptura1Uncovered = true;
+    nextDramaturgia.ruptura1ChosenObject = nextDramaturgia.ruptura1ChosenObject ?? 'silencio';
+  } else if (id === 'ruptura_2') {
+    // Cadeira Pequena ONLY turns sideways when Ruptura II is actually enacted
+    nextDramaturgia.ruptura2Seated = true;
+    nextDramaturgia.cadeiraPequenaSideways = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_pequena', {
+      status: 'Voltou-se discretamente de lado na cafeteria deslocada',
+      removeProperties: ['voltada_para_parede'],
+      addProperties: ['voltada_de_lado'],
+      event: { episodeId: 'ruptura_2', text: 'Na Ruptura II, girou de lado pela primeira vez.' },
+    });
+  }
 
   return {
     ...world,
-    lastObservation: customObservation ?? ep.outcome,
+    limiarMirrorAwakened: nextLimiarAwakened,
+    tableObjects: nextTableObjects,
+    narrativeObjects: nextNarrativeObjects,
+    lastObservation: options?.customObservation ?? ep.outcome,
     portal1: {
-      ...world.portal1,
-      activeCupId: isPortal1CupId(id) ? id : world.portal1.activeCupId,
+      ...nextPortal1,
+      activeCupId: isPortal1CupId(id) ? id : nextPortal1.activeCupId,
       completedCups: nextPortal1Completed,
-      lastCompletedCupId: isPortal1CupId(id) ? id : world.portal1.lastCompletedCupId,
+      lastCompletedCupId: isPortal1CupId(id) ? id : nextPortal1.lastCompletedCupId,
     },
     dramaturgia: {
-      ...world.dramaturgia,
+      ...nextDramaturgia,
       completedEpisodes: nextCompleted,
-      episodeVariations: variation
-        ? { ...world.dramaturgia.episodeVariations, [id]: variation }
-        : world.dramaturgia.episodeVariations,
+      episodeVariations: options?.variation
+        ? { ...nextDramaturgia.episodeVariations, [id]: options.variation }
+        : nextDramaturgia.episodeVariations,
       sceneRuntime: {
-        ...world.dramaturgia.sceneRuntime,
+        ...nextDramaturgia.sceneRuntime,
         episodeOutcomes: {
-          ...world.dramaturgia.sceneRuntime.episodeOutcomes,
+          ...nextDramaturgia.sceneRuntime.episodeOutcomes,
           [id]: resolvedOutcome,
         },
       },
@@ -1311,8 +1546,24 @@ export function markEpisodeCompleted(
   };
 }
 
+export function markEpisodeCompleted(
+  world: WorldState,
+  id: EpisodeId,
+  variation?: string,
+  customObservation?: string,
+  outcomeMode: EpisodeOutcomeMode = 'realized'
+): WorldState {
+  return concludeEpisode(world, id, {
+    variation,
+    customObservation,
+    outcomeMode,
+  });
+}
+
 /**
- * Pure state transition for explicit player gestures, choices, and contemplative silent observations.
+ * Pure state transition for explicit player gestures on Portal I-III episodes.
+ * For lived scenes 001-007, NEVER fabricates prerequisites retroactively:
+ * real scene actions in scenes.ts must happen first.
  */
 export function applyEpisodeAction(
   world: WorldState,
@@ -1331,7 +1582,17 @@ export function applyEpisodeAction(
       base = {
         ...world,
         hasMetBode: true,
-        portal1: { ...p, observedSteamStairs: true },
+        tableObjects: {
+          ...world.tableObjects,
+          xicara: {
+            ...world.tableObjects.xicara,
+            name: 'Primeira Xícara',
+            subtitle: 'Café escuro servido pelo Bode',
+            fill: Math.max(0.78, world.tableObjects.xicara.fill),
+            heat: Math.max(0.86, world.tableObjects.xicara.heat),
+            active: true,
+          },
+        },
         dramaturgia: {
           ...d,
           sceneRuntime: {
@@ -1350,13 +1611,18 @@ export function applyEpisodeAction(
           ...d,
           sceneRuntime: {
             ...rt,
+            scene002SpoonInspected: true,
             scene002GlareActive: false,
             scene002GlareFiltered: true,
+            scene002ReflectionsCompared: true,
             clothStained: true,
           },
         },
       };
     } else if (id === '003') {
+      const opened = rt.scene003OpenedJars.includes('medo_escuro')
+        ? rt.scene003OpenedJars
+        : ([...rt.scene003OpenedJars, 'medo_escuro'] as typeof rt.scene003OpenedJars);
       base = {
         ...world,
         dramaturgia: {
@@ -1364,30 +1630,77 @@ export function applyEpisodeAction(
           medoLabeled: true,
           sceneRuntime: {
             ...rt,
+            scene003OpenedJars: opened,
             scene003ChalkMedoVisible: true,
             scene003MedoNamed: true,
           },
         },
       };
-    } else if (id === 'ruptura_2') {
+    } else if (id === '004') {
       base = {
         ...world,
-        dramaturgia: { ...d, ruptura2Seated: true, cadeiraPequenaSideways: true },
+        dramaturgia: {
+          ...d,
+          adultChairPlaced: true,
+          sceneRuntime: {
+            ...rt,
+            scene004CatArrived: true,
+            scene004SecondCupInspected: true,
+            scene004ReflectionPhase: 3,
+            scene004CupsCompared: true,
+          },
+        },
       };
-    } else if (id === 'ruptura_1') {
+    } else if (id === '005') {
       base = {
         ...world,
-        limiarMirrorAwakened: true,
-        dramaturgia: { ...d, ruptura1Uncovered: true, ruptura1ChosenObject: 'silencio' },
+        dramaturgia: {
+          ...d,
+          sceneRuntime: {
+            ...rt,
+            scene005SugarSpilled: false,
+            scene005NapkinTorn: true,
+            scene005ChalkSimsErased: true,
+            scene005SweetenerChoice: 'pure',
+          },
+        },
+      };
+    } else if (id === '006') {
+      base = {
+        ...world,
+        dramaturgia: {
+          ...d,
+          sceneRuntime: {
+            ...rt,
+            scene006ContrastCupRotated: true,
+            scene006MirrorSmudgeAligned: true,
+            scene006CupHeldBothHands: true,
+            scene006HairlineCrackHeard: true,
+            scene006VinylScratchStopped: true,
+          },
+        },
+      };
+    } else if (id === '007') {
+      base = {
+        ...world,
+        dramaturgia: {
+          ...d,
+          sceneRuntime: {
+            ...rt,
+            scene007BlackLidRemoved: true,
+            scene007DarkSteamObserved: true,
+            scene007RustyKeyTaken: true,
+            scene007DoorApproached: true,
+            scene007DoorOutcome: 'turned_latch',
+          },
+        },
       };
     }
-    return markEpisodeCompleted(
-      base,
-      id,
-      'observed',
-      `Você observa a cena em silêncio. ${ep.outcome}`,
-      'observed'
-    );
+    return concludeEpisode(base, id, {
+      variation: 'observed',
+      customObservation: `Você acompanha a cena em silêncio. ${ep.outcome}`,
+      outcomeMode: 'observed',
+    });
   }
 
   if (mode === 'rule' && id === '019' && typeof payload === 'number') {
@@ -1396,12 +1709,10 @@ export function applyEpisodeAction(
       ...world,
       dramaturgia: { ...d, struckRuleIndex: payload },
     };
-    return markEpisodeCompleted(
-      next,
-      '019',
-      `rule_${payload}`,
-      `Você risca a lápis “${ruleText}” — mantendo o texto legível como revisão viva.`
-    );
+    return concludeEpisode(next, '019', {
+      variation: `rule_${payload}`,
+      customObservation: `Você risca a lápis “${ruleText}” — mantendo o texto legível como revisão viva.`,
+    });
   }
 
   if (mode === 'ruptura1_object' && id === 'ruptura_1' && typeof payload === 'string') {
@@ -1415,7 +1726,10 @@ export function applyEpisodeAction(
         ruptura1ChosenObject: found.id,
       },
     };
-    return markEpisodeCompleted(next, 'ruptura_1', found.id, found.reflection);
+    return concludeEpisode(next, 'ruptura_1', {
+      variation: found.id,
+      customObservation: found.reflection,
+    });
   }
 
   if (mode === 'thermometer' && id === '036') {
@@ -1437,150 +1751,108 @@ export function applyEpisodeAction(
           ? `Termômetro marca ${tempC}°C. O vapor diminui enquanto você anota a prova.`
           : `Termômetro marca ${tempC}°C — o café esfriou enquanto você provava. O Bode recolhe o termômetro.`,
     };
-    return nextReadings >= 3 ? markEpisodeCompleted(next, '036', 'measured_cold') : next;
+    return nextReadings >= 3 ? concludeEpisode(next, '036', { variation: 'measured_cold' }) : next;
+  }
+
+  // Guard for lived scenes 001–007: do NOT fabricate unhappened events retroactively!
+  const LIVED_GUARDED_IDS: EpisodeId[] = ['001', '002', '003', '004', '005', '006', '007'];
+  if (LIVED_GUARDED_IDS.includes(id)) {
+    const prerequisiteMet =
+      (id === '001' && rt.scene001FirstCoffeeServed && rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered) ||
+      (id === '002' && rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared) ||
+      (id === '003' && rt.scene003OpenedJars.includes('medo_escuro') && rt.scene003ChalkMedoVisible && rt.scene003MedoNamed) ||
+      (id === '004' && rt.scene004SecondCupInspected && rt.scene004ReflectionPhase >= 3 && rt.scene004CupsCompared) ||
+      (id === '005' && rt.scene005NapkinTorn && rt.scene005ChalkSimsErased && rt.scene005SweetenerChoice !== 'none') ||
+      (id === '006' && rt.scene006ContrastCupRotated && rt.scene006MirrorSmudgeAligned && rt.scene006CupHeldBothHands && rt.scene006HairlineCrackHeard) ||
+      (id === '007' && rt.scene007BlackLidRemoved && rt.scene007DarkSteamObserved && rt.scene007RustyKeyTaken && rt.scene007DoorApproached && rt.scene007DoorOutcome !== 'none');
+
+    if (!prerequisiteMet) {
+      return {
+        ...world,
+        lastObservation:
+          'Este acontecimento ainda não se cumpriu na cena. Viva primeiro os gestos no espaço — ou escolha “Observar em silêncio”.',
+      };
+    }
+
+    return concludeEpisode(world, id, {
+      variation: mode === 'secondary' ? 'secondary' : 'realized_in_scene',
+      outcomeMode: 'realized',
+    });
   }
 
   if (mode === 'secondary') {
     switch (id) {
-      case '005':
-        return markEpisodeCompleted(
-          {
-            ...world,
-            portal1: { ...p, sugarCleaned: true },
-            dramaturgia: { ...d, sugarSweetenedAfter: true },
-          },
-          '005',
-          'sweetened_after',
-          ep.secondaryOutcome
-        );
-      case '007':
-        return markEpisodeCompleted(
-          { ...world, portal1: { ...p, cellarKeyTurned: true } },
-          '007',
-          'retreated',
-          ep.secondaryOutcome
-        );
       case '008':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, portal1: { ...p, tastedBitterCoffee: true } },
           '008',
-          'ordered_another',
-          ep.secondaryOutcome
+          { variation: 'ordered_another', customObservation: ep.secondaryOutcome }
         );
       case '010':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, portal1: { ...p, heardDoorVoice: true } },
           '010',
-          'returned_to_table',
-          ep.secondaryOutcome
+          { variation: 'returned_to_table', customObservation: ep.secondaryOutcome }
         );
       case '013':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, portal1: { ...p, rangNoBell: true } },
           '013',
-          'used_sugar_later',
-          ep.secondaryOutcome
+          { variation: 'used_sugar_later', customObservation: ep.secondaryOutcome }
         );
       case '021':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, dramaturgia: { ...d, agendaStained: true } },
           '021',
-          'kept_blank',
-          ep.secondaryOutcome
+          { variation: 'kept_blank', customObservation: ep.secondaryOutcome }
         );
       case '025':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, dramaturgia: { ...d, doorListened: true } },
           '025',
-          'opened_after_listening',
-          ep.secondaryOutcome
+          { variation: 'opened_after_listening', customObservation: ep.secondaryOutcome }
         );
       case '029':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, dramaturgia: { ...d, wrongOrderChoice: 'refused' } },
           '029',
-          'refused',
-          ep.secondaryOutcome
+          { variation: 'refused', customObservation: ep.secondaryOutcome }
         );
       case '032':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, dramaturgia: { ...d, clockAdjusted: true } },
           '032',
-          'drank_before_adjusting',
-          ep.secondaryOutcome
+          { variation: 'drank_before_adjusting', customObservation: ep.secondaryOutcome }
         );
       case '036':
-        return markEpisodeCompleted(
+        return concludeEpisode(
           { ...world, dramaturgia: { ...d, drankBeforeMeasuring: true } },
           '036',
-          'drank_early',
-          ep.secondaryOutcome
+          { variation: 'drank_early', customObservation: ep.secondaryOutcome }
         );
       default:
-        return markEpisodeCompleted(world, id, 'secondary', ep.secondaryOutcome ?? ep.outcome);
+        return concludeEpisode(world, id, {
+          variation: 'secondary',
+          customObservation: ep.secondaryOutcome ?? ep.outcome,
+        });
     }
   }
 
-  // Primary contextual gesture
+  // Primary contextual gesture for 008–036 & Rupturas
   switch (id) {
-    case '001':
-      return markEpisodeCompleted(
-        {
-          ...world,
-          hasMetBode: true,
-          portal1: { ...p, observedSteamStairs: true },
-          dramaturgia: {
-            ...d,
-            sceneRuntime: {
-              ...rt,
-              arrivedFromRain: true,
-              scene001FirstCoffeeServed: true,
-              scene001SteamStairsObserved: true,
-              cellarDoorDiscovered: true,
-            },
-          },
-        },
-        '001',
-        'door_discovered',
-        undefined,
-        'realized'
-      );
-    case '003':
-      return markEpisodeCompleted(
-        {
-          ...world,
-          dramaturgia: {
-            ...d,
-            medoLabeled: true,
-            sceneRuntime: {
-              ...rt,
-              scene003ChalkMedoVisible: true,
-              scene003MedoNamed: true,
-            },
-          },
-        },
-        '003',
-        'medo_named_in_scene',
-        undefined,
-        'realized'
-      );
-    case '005':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, sugarCleaned: true } }, '005');
-    case '007':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, cellarKeyTurned: true } }, '007');
     case '008':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, tastedBitterCoffee: true } }, '008');
+      return concludeEpisode({ ...world, portal1: { ...p, tastedBitterCoffee: true } }, '008');
     case '009':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         { ...world, dramaturgia: { ...d, adultChairPlaced: true } },
         '009'
       );
     case '010':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, heardDoorVoice: true } }, '010');
+      return concludeEpisode({ ...world, portal1: { ...p, heardDoorVoice: true } }, '010');
     case '011':
-      return markEpisodeCompleted(world, '011', 'left_water');
+      return concludeEpisode(world, '011', { variation: 'left_water' });
     case '012':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           tableObjects: {
@@ -1592,9 +1864,9 @@ export function applyEpisodeAction(
         '012'
       );
     case '013':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, rangNoBell: true } }, '013');
+      return concludeEpisode({ ...world, portal1: { ...p, rangNoBell: true } }, '013');
     case '014':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           tableObjects: {
@@ -1605,9 +1877,9 @@ export function applyEpisodeAction(
         '014'
       );
     case '015':
-      return markEpisodeCompleted({ ...world, portal1: { ...p, ropeCut: true } }, '015');
+      return concludeEpisode({ ...world, portal1: { ...p, ropeCut: true } }, '015');
     case '016':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           limiarMirrorAwakened: true,
@@ -1616,26 +1888,16 @@ export function applyEpisodeAction(
         '016'
       );
     case '017':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         { ...world, portal1: { ...p, tableReorganizedFreely: true } },
         '017'
       );
     case 'ruptura_1':
-      return markEpisodeCompleted(
-        {
-          ...world,
-          limiarMirrorAwakened: true,
-          dramaturgia: {
-            ...d,
-            ruptura1Uncovered: true,
-            ruptura1ChosenObject: d.ruptura1ChosenObject ?? 'silencio',
-          },
-        },
-        'ruptura_1',
-        d.ruptura1ChosenObject ?? 'silencio'
-      );
+      return concludeEpisode(world, 'ruptura_1', {
+        variation: d.ruptura1ChosenObject ?? 'silencio',
+      });
     case '018':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           tableObjects: {
@@ -1646,58 +1908,51 @@ export function applyEpisodeAction(
         '018'
       );
     case '020':
-      return markEpisodeCompleted(world, '020', 'brewed_by_hand');
+      return concludeEpisode(world, '020', { variation: 'brewed_by_hand' });
     case '021':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, agendaStained: true } }, '021');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, agendaStained: true } }, '021');
     case '022':
-      return markEpisodeCompleted(
-        {
-          ...world,
-          tableObjects: {
-            ...world.tableObjects,
-            pano: { ...world.tableObjects.pano, active: true },
-          },
-          dramaturgia: { ...d, napkinUnfolded: true },
-        },
-        '022'
-      );
+      return concludeEpisode(world, '022');
     case '023':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, shardsGathered: true } }, '023');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, shardsGathered: true } }, '023');
     case '024':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           tableObjects: {
             ...world.tableObjects,
-            xicara: { ...world.tableObjects.xicara, heat: Math.max(0.86, world.tableObjects.xicara.heat) },
+            xicara: {
+              ...world.tableObjects.xicara,
+              heat: Math.max(0.86, world.tableObjects.xicara.heat),
+            },
           },
           dramaturgia: { ...d, windowOpen: true },
         },
         '024'
       );
     case '025':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, doorListened: true } }, '025');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, doorListened: true } }, '025');
     case '026':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, doughResting: true } }, '026');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, doughResting: true } }, '026');
     case '027':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, drawerCleared: true } }, '027');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, drawerCleared: true } }, '027');
     case '028':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         { ...world, dramaturgia: { ...d, otherTableRespected: true } },
         '028'
       );
     case '029':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         { ...world, dramaturgia: { ...d, wrongOrderChoice: 'tasted' } },
         '029',
-        'tasted'
+        { variation: 'tasted' }
       );
     case '030':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, queueObserved: true } }, '030');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, queueObserved: true } }, '030');
     case '031':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, stoveRegulated: true } }, '031');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, stoveRegulated: true } }, '031');
     case '032':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         {
           ...world,
           tableObjects: {
@@ -1712,30 +1967,19 @@ export function applyEpisodeAction(
         '032'
       );
     case '033':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, mapStained: true } }, '033');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, mapStained: true } }, '033');
     case '034':
-      return markEpisodeCompleted({ ...world, dramaturgia: { ...d, tableShifted: true } }, '034');
+      return concludeEpisode({ ...world, dramaturgia: { ...d, tableShifted: true } }, '034');
     case 'ruptura_2':
-      return markEpisodeCompleted(
-        {
-          ...world,
-          dramaturgia: {
-            ...d,
-            ruptura2Seated: true,
-            cadeiraPequenaSideways: true,
-          },
-        },
-        'ruptura_2',
-        'seated_in_new_space'
-      );
+      return concludeEpisode(world, 'ruptura_2', { variation: 'seated_in_new_space' });
     case '035':
-      return markEpisodeCompleted(
+      return concludeEpisode(
         { ...world, dramaturgia: { ...d, spoonPreTouchHeard: true } },
         '035'
       );
     case '036':
       return applyEpisodeAction(world, '036', 'thermometer');
     default:
-      return markEpisodeCompleted(world, id);
+      return concludeEpisode(world, id);
   }
 }

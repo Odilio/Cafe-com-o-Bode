@@ -5,102 +5,152 @@ import { TableObjectState } from '../game/types';
 interface TableObjectArtProps {
   obj: TableObjectState;
   selected: boolean;
+  lightLevel?: number;
   steamAmount: number;
   starryActive: boolean;
   inscriptionActive: boolean;
   clothStained?: boolean;
+  clothTorn?: boolean;
   glareActive?: boolean;
+  contrastCupMode?: boolean;
+  hairlineCrack?: boolean;
+  mirrorSmudged?: boolean;
+  blackLidOn?: boolean;
 }
-
-const SOFT_ROUND_MASK: React.CSSProperties = {
-  maskImage: 'radial-gradient(ellipse 40% 40% at 50% 50%, black 46%, rgba(0,0,0,0.82) 60%, transparent 78%)',
-  WebkitMaskImage:
-    'radial-gradient(ellipse 40% 40% at 50% 50%, black 46%, rgba(0,0,0,0.82) 60%, transparent 78%)',
-  filter: 'brightness(1.07) contrast(1.04)',
-};
-
-const SPOON_MASK: React.CSSProperties = {
-  maskImage: 'radial-gradient(ellipse 45% 32% at 50% 50%, black 44%, rgba(0,0,0,0.8) 60%, transparent 82%)',
-  WebkitMaskImage:
-    'radial-gradient(ellipse 45% 32% at 50% 50%, black 44%, rgba(0,0,0,0.8) 60%, transparent 82%)',
-  filter: 'brightness(1.08) contrast(1.05)',
-};
 
 export const TableObjectArt: React.FC<TableObjectArtProps> = ({
   obj,
   selected,
+  lightLevel = 0.7,
   steamAmount,
   starryActive,
   inscriptionActive,
   clothStained = false,
+  clothTorn = false,
   glareActive = false,
+  contrastCupMode = false,
+  hairlineCrack = false,
+  mirrorSmudged = false,
+  blackLidOn = false,
 }) => {
   const glowRing = selected
     ? 'drop-shadow-[0_0_14px_rgba(218,165,86,0.72)]'
-    : 'drop-shadow-[0_10px_18px_rgba(0,0,0,0.76)]';
+    : 'drop-shadow-[0_10px_16px_rgba(0,0,0,0.72)]';
+
+  const lightBrightness = glareActive
+    ? 1.18
+    : 0.78 + Math.max(0, Math.min(1, lightLevel)) * 0.28;
 
   switch (obj.id) {
-    case 'xicara':
+    case 'xicara': {
+      const isEmpty = obj.fill < 0.08;
       return (
         <div
           className={`relative w-28 h-28 flex items-center justify-center ${glowRing}`}
           style={{
             transform: `rotate(${obj.angle}deg)`,
             transition: 'transform 180ms ease-out',
+            filter: contrastCupMode
+              ? `brightness(${Math.min(1.16, lightBrightness + 0.1)}) contrast(1.08)`
+              : `brightness(${lightBrightness})`,
           }}
         >
           <img
             src={ASSETS.xicara}
-            alt="Xícara rachada de cerâmica com pires"
+            alt={isEmpty ? 'Primeira xícara vazia sobre o pires' : 'Xícara de cerâmica com café quente'}
             referrerPolicy="no-referrer"
             draggable={false}
             className="w-full h-full object-contain pointer-events-none select-none"
           />
-          {starryActive && obj.fill > 0.3 && (
-            <svg
-              viewBox="0 0 100 100"
-              className="absolute inset-0 w-full h-full pointer-events-none"
-              aria-hidden="true"
-            >
-              <defs>
-                <radialGradient id="starCupGrad" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#14233c" stopOpacity="0.82" />
-                  <stop offset="75%" stopColor="#0b1322" stopOpacity="0.65" />
-                  <stop offset="100%" stopColor="#090d16" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <ellipse cx="47" cy="31" rx="22" ry="9" fill="url(#starCupGrad)" />
-              <circle cx="38" cy="30" r="1.3" fill="#f6e7bd" />
-              <circle cx="45" cy="27" r="1.7" fill="#fff6da" />
-              <circle cx="53" cy="32" r="1.2" fill="#d9e7ff" />
-              <circle cx="58" cy="28" r="1.0" fill="#f6e7bd" />
-              <circle cx="42" cy="34" r="0.9" fill="#cfe2ff" />
-              <path
-                d="M38 30 L45 27 L53 32 L58 28"
-                stroke="#f0d9a1"
-                strokeWidth="0.45"
-                opacity="0.55"
-                fill="none"
-              />
-            </svg>
-          )}
+
+          {/* Visual cues over teacup: empty state, 006 contrast/crack, 007 black lid, starry surface */}
+          <svg
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            aria-hidden="true"
+          >
+            {isEmpty && (
+              <ellipse cx="47" cy="31" rx="20" ry="8" fill="#d8cbb4" opacity="0.58" />
+            )}
+
+            {contrastCupMode && (
+              <>
+                <ellipse
+                  cx="47"
+                  cy="31"
+                  rx="22"
+                  ry="9"
+                  fill="#0b0908"
+                  stroke="#f4efe5"
+                  strokeWidth="1.8"
+                  opacity="0.92"
+                />
+                {hairlineCrack && (
+                  <path
+                    d="M57 38 L61 48 L58 58 L62 66"
+                    stroke="#2b1b11"
+                    strokeWidth="1.2"
+                    fill="none"
+                    opacity="0.88"
+                  />
+                )}
+              </>
+            )}
+
+            {starryActive && obj.fill > 0.3 && !blackLidOn && (
+              <g>
+                <defs>
+                  <radialGradient id="starCupGrad" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#14233c" stopOpacity="0.82" />
+                    <stop offset="75%" stopColor="#0b1322" stopOpacity="0.65" />
+                    <stop offset="100%" stopColor="#090d16" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                <ellipse cx="47" cy="31" rx="22" ry="9" fill="url(#starCupGrad)" />
+                <circle cx="38" cy="30" r="1.3" fill="#f6e7bd" />
+                <circle cx="45" cy="27" r="1.7" fill="#fff6da" />
+                <circle cx="53" cy="32" r="1.2" fill="#d9e7ff" />
+                <circle cx="58" cy="28" r="1.0" fill="#f6e7bd" />
+                <circle cx="42" cy="34" r="0.9" fill="#cfe2ff" />
+                <path
+                  d="M38 30 L45 27 L53 32 L58 28"
+                  stroke="#f0d9a1"
+                  strokeWidth="0.45"
+                  opacity="0.55"
+                  fill="none"
+                />
+              </g>
+            )}
+
+            {/* Scene 007: Black ceramic lid resting on top of cup */}
+            {blackLidOn && (
+              <g>
+                <ellipse cx="47" cy="30" rx="26" ry="11" fill="#141315" stroke="#3c3a3e" strokeWidth="1.4" />
+                <ellipse cx="47" cy="27" rx="19" ry="7" fill="#1e1c20" />
+                <ellipse cx="47" cy="22" rx="5.5" ry="3.2" fill="#2b282e" stroke="#4f4a52" strokeWidth="1" />
+              </g>
+            )}
+          </svg>
         </div>
       );
+    }
 
     case 'bule': {
       const isEmpty = obj.fill < 0.08;
       return (
         <div
           className={`relative w-32 h-32 flex items-center justify-center ${glowRing}`}
-          style={{ opacity: isEmpty ? 0.8 : 1 }}
+          style={{
+            opacity: isEmpty ? 0.78 : 1,
+            filter: `brightness(${lightBrightness})`,
+          }}
         >
           <img
-            src={ASSETS.bulePintado}
+            src={ASSETS.buleSprite}
             alt="Bule de cobre martelado"
             referrerPolicy="no-referrer"
             draggable={false}
-            style={SOFT_ROUND_MASK}
-            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
+            className="w-full h-full object-contain pointer-events-none select-none"
           />
           {!isEmpty && obj.heat > 0.5 && (
             <span
@@ -108,7 +158,7 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
               className="absolute bottom-3 w-12 h-2 rounded-full pointer-events-none"
               style={{
                 background:
-                  'radial-gradient(ellipse at center, rgba(235, 168, 86, 0.35), transparent 70%)',
+                  'radial-gradient(ellipse at center, rgba(235, 168, 86, 0.32), transparent 70%)',
               }}
             />
           )}
@@ -118,41 +168,43 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
 
     case 'vela':
       return (
-        <div className={`relative w-28 h-28 flex items-center justify-center ${glowRing}`}>
+        <div
+          className={`relative w-28 h-28 flex items-center justify-center ${glowRing}`}
+          style={{ filter: `brightness(${obj.active ? 1.06 : 0.76})` }}
+        >
+          {/* True unlit transparent sprite — flame only exists dynamically when obj.active === true */}
           <img
-            src={ASSETS.velaPintada}
-            alt="Vela de cera em castiçal de latão"
+            src={ASSETS.velaSprite}
+            alt={obj.active ? 'Vela acesa em castiçal de latão' : 'Vela apagada em castiçal de latão'}
             referrerPolicy="no-referrer"
             draggable={false}
-            style={SOFT_ROUND_MASK}
-            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
+            className="w-full h-full object-contain pointer-events-none select-none"
           />
-          {/* Live flame or quiet cooling wisp overlaid right above the wax wick */}
           <svg
             viewBox="0 0 100 100"
             className="absolute inset-0 w-full h-full pointer-events-none"
             aria-hidden="true"
           >
             <defs>
-              <radialGradient id="paintedFlameGlow" cx="50%" cy="55%" r="55%">
+              <radialGradient id="liveCandleFlameGlow" cx="50%" cy="55%" r="55%">
                 <stop offset="0%" stopColor="#fff8d6" />
                 <stop offset="48%" stopColor="#f2a944" />
                 <stop offset="100%" stopColor="#c4511a" stopOpacity="0" />
               </radialGradient>
             </defs>
             {obj.active ? (
-              <g className="animate-flame" style={{ transformOrigin: '50px 30px' }}>
-                <circle cx="50" cy="22" r="24" fill="url(#paintedFlameGlow)" opacity="0.86" />
-                <path d="M50 7 C56 18, 56 26, 50 32 C44 26, 44 18, 50 7 Z" fill="#f6b347" />
-                <path d="M50 15 C53 21, 53 27, 50 31 C47 27, 47 21, 50 15 Z" fill="#fff7da" />
+              <g className="animate-flame" style={{ transformOrigin: '50px 26px' }}>
+                <circle cx="50" cy="19" r="24" fill="url(#liveCandleFlameGlow)" opacity="0.88" />
+                <path d="M50 4 C56 15, 56 23, 50 28 C44 23, 44 15, 50 4 Z" fill="#f6b347" />
+                <path d="M50 11 C53 18, 53 23, 50 27 C47 23, 47 18, 50 11 Z" fill="#fff8de" />
               </g>
             ) : (
               <path
-                d="M50 30 C48 22, 53 17, 50 10"
+                d="M50 24 C48 17, 53 12, 50 6"
                 stroke="#b0a69a"
-                strokeWidth="1.4"
+                strokeWidth="1.3"
                 fill="none"
-                opacity="0.52"
+                opacity="0.48"
                 strokeLinecap="round"
               />
             )}
@@ -167,32 +219,27 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
           style={{
             transform: `rotate(${obj.angle - 90}deg)`,
             transition: 'transform 160ms ease-out',
+            filter: `brightness(${lightBrightness})`,
           }}
         >
-          <div
-            className="relative w-24 h-24 rounded-full overflow-hidden"
-            style={{
-              maskImage: 'radial-gradient(ellipse 46% 48% at 50% 48%, black 66%, transparent 98%)',
-              WebkitMaskImage:
-                'radial-gradient(ellipse 46% 48% at 50% 48%, black 66%, transparent 98%)',
-            }}
-          >
-            <img
-              src={ASSETS.espelhoPintado}
-              alt="Espelho oval de latão envelhecido"
-              referrerPolicy="no-referrer"
-              draggable={false}
-              className="w-full h-full object-cover object-[50%_36%] scale-125 pointer-events-none select-none"
-            />
-          </div>
+          <img
+            src={ASSETS.espelhoSprite}
+            alt="Espelho oval de latão envelhecido"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
 
-          {/* Live directional notch, steam condensation fog & alchemical copper inscription */}
+          {/* Live directional notch, steam fog, 006 smudge, & copper inscription */}
           <svg
             viewBox="0 0 100 100"
             className="absolute inset-0 w-full h-full pointer-events-none"
             aria-hidden="true"
           >
-            <polygon points="50,97 44,88 56,88" fill="#d49b4b" opacity="0.88" />
+            <polygon points="50,97 44,88 56,88" fill="#d49b4b" opacity="0.9" />
+            {mirrorSmudged && (
+              <ellipse cx="52" cy="48" rx="14" ry="18" fill="#2a2420" opacity="0.46" />
+            )}
             {steamAmount > 0.15 && (
               <ellipse
                 cx="50"
@@ -200,7 +247,7 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
                 rx="22"
                 ry="26"
                 fill="#dfd8ca"
-                opacity={Math.min(0.48, steamAmount * 0.52)}
+                opacity={Math.min(0.5, steamAmount * 0.54)}
               />
             )}
             {inscriptionActive && (
@@ -218,57 +265,41 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
     case 'pano':
       return (
         <div
-          className={`relative w-32 h-26 flex items-center justify-center ${glowRing}`}
+          className={`relative w-32 h-28 flex items-center justify-center ${glowRing}`}
           style={{
-            transform: `rotate(${obj.angle}deg) scale(${obj.active ? 1.18 : 1})`,
+            transform: `rotate(${obj.angle}deg) scale(${obj.active ? 1.16 : 1})`,
             transition: 'transform 180ms ease-out',
+            filter: `brightness(${lightBrightness})`,
           }}
         >
-          <svg viewBox="0 0 130 96" className="w-full h-full" aria-hidden="true">
-            <defs>
-              <linearGradient id="burgundyCloth" x1="12%" y1="0%" x2="92%" y2="100%">
-                <stop offset="0%" stopColor="#6f2830" />
-                <stop offset="42%" stopColor="#4c1820" />
-                <stop offset="82%" stopColor="#2c0d12" />
-                <stop offset="100%" stopColor="#1b070a" />
-              </linearGradient>
-              <radialGradient id="clothWarmRim" cx="28%" cy="22%" r="65%">
-                <stop offset="0%" stopColor="#b85b52" stopOpacity="0.32" />
-                <stop offset="100%" stopColor="#240b0f" stopOpacity="0" />
-              </radialGradient>
-              <radialGradient id="clothStainGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#100608" stopOpacity="0.88" />
-                <stop offset="65%" stopColor="#261015" stopOpacity="0.48" />
-                <stop offset="100%" stopColor="#261015" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <path
-              d="M16 24 C34 16, 94 14, 114 26 C118 44, 115 68, 106 78 C78 82, 42 84, 18 74 C12 58, 12 36, 16 24 Z"
-              fill="url(#burgundyCloth)"
-              stroke="#1b070a"
-              strokeWidth="1.2"
-            />
-            <path
-              d="M16 24 C34 16, 94 14, 114 26 C118 44, 115 68, 106 78 C78 82, 42 84, 18 74 C12 58, 12 36, 16 24 Z"
-              fill="url(#clothWarmRim)"
-            />
-            {/* Soft draped fabric folds & woven linen grain */}
-            <path d="M22 33 C50 40, 82 34, 108 29" stroke="#9e434d" strokeWidth="1.3" opacity="0.4" fill="none" />
-            <path d="M20 47 C52 43, 86 50, 111 45" stroke="#180508" strokeWidth="2.1" opacity="0.58" fill="none" />
-            <path d="M24 58 C54 54, 86 60, 106 56" stroke="#85353e" strokeWidth="0.9" opacity="0.32" fill="none" />
-            {/* Persistent dark vestige stain from filtering glare in Xícara 002 */}
-            {clothStained && (
-              <ellipse cx="74" cy="48" rx="22" ry="15" fill="url(#clothStainGrad)" />
-            )}
-            <path
-              d="M22 69 C52 73, 82 73, 102 69"
-              stroke="#c9954c"
-              strokeWidth="1"
-              strokeDasharray="3.5 3"
-              opacity="0.62"
-              fill="none"
-            />
-          </svg>
+          <img
+            src={ASSETS.panoSprite}
+            alt={obj.active ? 'Pano bordô estendido' : 'Pano bordô dobrado'}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
+          {(clothStained || clothTorn) && (
+            <svg
+              viewBox="0 0 120 100"
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              aria-hidden="true"
+            >
+              {clothStained && (
+                <ellipse cx="68" cy="52" rx="18" ry="12" fill="#120608" opacity="0.56" />
+              )}
+              {clothTorn && (
+                <path
+                  d="M84 30 L76 42 L83 49 L74 60"
+                  stroke="#e3d2b4"
+                  strokeWidth="1.3"
+                  strokeDasharray="2 2"
+                  fill="none"
+                  opacity="0.72"
+                />
+              )}
+            </svg>
+          )}
         </div>
       );
 
@@ -279,23 +310,23 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
           style={{
             transform: `rotate(${obj.angle}deg)`,
             transition: 'transform 160ms ease-out',
+            filter: `brightness(${lightBrightness})`,
           }}
         >
           <img
-            src={ASSETS.colherPintada}
+            src={ASSETS.colherSprite}
             alt="Colher ornamentada de prata antiga"
             referrerPolicy="no-referrer"
             draggable={false}
-            style={SPOON_MASK}
-            className="w-full h-full object-cover pointer-events-none select-none"
+            className="w-full h-full object-contain pointer-events-none select-none"
           />
           {glareActive && (
             <span
               aria-hidden="true"
-              className="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-5 rounded-full pointer-events-none"
+              className="absolute right-5 top-1/2 -translate-y-1/2 w-8 h-5 rounded-full pointer-events-none"
               style={{
                 background:
-                  'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.72) 0%, rgba(226, 238, 255, 0.2) 60%, transparent 100%)',
+                  'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.78) 0%, rgba(226, 238, 255, 0.22) 60%, transparent 100%)',
               }}
             />
           )}
@@ -306,7 +337,10 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
       return (
         <div
           className={`relative w-28 h-24 flex items-center justify-center ${glowRing}`}
-          style={{ transform: `rotate(${obj.angle}deg)` }}
+          style={{
+            transform: `rotate(${obj.angle}deg)`,
+            filter: `brightness(${lightBrightness})`,
+          }}
         >
           <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
             <defs>
@@ -351,14 +385,16 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
     case 'planta': {
       const bloom = obj.maturation;
       return (
-        <div className={`relative w-30 h-30 flex items-center justify-center ${glowRing}`}>
+        <div
+          className={`relative w-30 h-30 flex items-center justify-center ${glowRing}`}
+          style={{ filter: `brightness(${lightBrightness})` }}
+        >
           <img
-            src={ASSETS.plantaPintada}
+            src={ASSETS.plantaSprite}
             alt="Vaso de barro com Espada-de-Cinza"
             referrerPolicy="no-referrer"
             draggable={false}
-            style={SOFT_ROUND_MASK}
-            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
+            className="w-full h-full object-contain pointer-events-none select-none"
           />
           {bloom > 0.2 && (
             <svg

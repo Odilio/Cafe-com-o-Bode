@@ -35,6 +35,22 @@ export function getDialogueNode(
           introText =
             '— Os frascos da bancada estão sem rótulo há tempo demais. Abra devagar. Quando algo voltar no quadro negro, dê a ele o nome que já tem.';
           introWhisper = 'Atrás do balcão, o quadro negro guarda marcas tênues de giz apagado.';
+        } else if (activeEp === '004' && !rt.scene004CupsCompared) {
+          introText =
+            '— Culpa é palavra fácil. Espelho dá mais trabalho. Há uma segunda xícara e uma cadeira vazia à mesa — e o gato preto resolveu fazer companhia.';
+          introWhisper = 'Um gato preto observa em silêncio perto da mesa redonda.';
+        } else if (activeEp === '005' && rt.scene005SweetenerChoice === 'none') {
+          introText =
+            '— Açúcar depois da verdade é tempero. Antes dela, é esconderijo. Na mesa há açúcar derramado e uma pequena lousa cheia de “Sim”.';
+          introWhisper = 'Ele não esconde o açucareiro nem pede que você recuse a doçura.';
+        } else if (activeEp === '006' && !rt.scene006HairlineCrackHeard) {
+          introText =
+            '— Disciplina não é mutilar o fogo. É construir uma lareira. A xícara branca por fora espera suas duas mãos na Mesa Viva.';
+          introWhisper = 'Ao longe, a agulha de um vinil repete o mesmo compasso.';
+        } else if (activeEp === '007' && rt.scene007DoorOutcome === 'none') {
+          introText =
+            '— A sombra não arromba a casa quando encontra uma porta. Na mesa deixei o café sob tampa preta e a chave enferrujada. A porta úmida espera nos fundos.';
+          introWhisper = 'De muito longe vem o som discreto de uma lâmina sendo afiada.';
         }
 
         return {

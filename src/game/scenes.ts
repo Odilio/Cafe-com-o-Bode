@@ -1,299 +1,135 @@
-import { getEpisode, markEpisodeCompleted } from './dramaturgia';
-import { createCoffeeDrink } from './simulation';
-import { EpisodeId, JarId, PerspectiveId, WorldState } from './types';
-
-export interface SceneGestureCheck {
-  id: string;
-  label: string;
-  done: (world: WorldState) => boolean;
-}
-
-export interface SceneBlueprint {
-  episodeId: EpisodeId;
-  perspective: PerspectiveId;
-  initialConditions: string[];
-  participatingObjects: string[];
-  gestures: SceneGestureCheck[];
-  manifestations: string[];
-  contextualDialogues: { speaker: string; text: string }[];
-  persistentConsequences: string[];
-  contemplativeBeats: string[];
-}
+import {
+  concludeEpisode,
+  enterEpisode,
+  getEpisode,
+  getNextEpisodeId,
+} from './dramaturgia';
+import { updateNarrativeObject } from './narrativeObjects';
+import { createCoffeeDrink, evaluateTableSimulation } from './simulation';
+import {
+  ContemplativeBeat,
+  EpisodeId,
+  JarId,
+  PerspectiveId,
+  SceneActionResult,
+  WorldState,
+} from './types';
 
 export interface ApothecaryJarDefinition {
   id: JarId;
-  shelfLabel: string;
-  labeledName: string;
-  glassTint: string;
-  sensoryManifestation: string;
-  whisper: string;
-  revealsMedo?: boolean;
+  initialLabel: string;
+  finalLabel: string;
+  contentsHint: string;
+  sensoryText: string;
+  triggersChalkMedo?: boolean;
 }
 
-export const APOTHECARY_JARS: readonly ApothecaryJarDefinition[] = [
+export const APOTHECARY_JARS_003: readonly ApothecaryJarDefinition[] = [
   {
     id: 'cinza_umida',
-    shelfLabel: 'Frasco I · Sem rótulo',
-    labeledName: 'Cinza Úmida',
-    glassTint: '#3a342e',
-    sensoryManifestation:
-      'Ao retirar a rolha de cortiça, sobe cheiro de pedra lavada por chuva fina. Um grão mineral repousa no fundo.',
-    whisper: 'O quadro negro continua escuro.',
+    initialLabel: 'Frasco I (sem rótulo)',
+    finalLabel: 'Cinza Úmida',
+    contentsHint: 'Cheiro de chuva sobre pedra antiga.',
+    sensoryText:
+      'Ao destampar o primeiro frasco, sobe um cheiro mineral de chuva sobre pedra antiga — não é isto que aperta o peito.',
   },
   {
     id: 'raiz_fria',
-    shelfLabel: 'Frasco II · Sem rótulo',
-    labeledName: 'Raiz Fria',
-    glassTint: '#2b3228',
-    sensoryManifestation:
-      'O vidro gelado exala terra de porão e casca de árvore úmida. Um leve tremor percorre os dedos.',
-    whisper: 'O giz apagado parece vibrar quase imperceptivelmente.',
+    initialLabel: 'Frasco II (sem rótulo)',
+    finalLabel: 'Raiz Fria',
+    contentsHint: 'Terra escura e silêncio de inverno.',
+    sensoryText:
+      'O segundo frasco guarda terra fria e raízes secas. Um tremor baixo percorre a madeira da bancada e se aquieta.',
   },
   {
     id: 'medo_escuro',
-    shelfLabel: 'Frasco III · Escuro, sem rótulo',
-    labeledName: 'Medo',
-    glassTint: '#171418',
-    sensoryManifestation:
-      'Um fio de fumaça fria escapa do gargalo escuro. No quadro negro atrás da bancada, letras de giz emergem sozinhas: “MEDO”.',
-    whisper: 'O Bode estende uma etiqueta em branco e um lápis — sem pressa e sem julgamento.',
-    revealsMedo: true,
+    initialLabel: 'Frasco III (sem rótulo)',
+    finalLabel: 'Medo',
+    contentsHint: 'Frio súbito no ar; algo sem nome vibra no vidro escuro.',
+    sensoryText:
+      'Assim que a rolha cede, o ar esfria ao redor da bancada. No quadro negro atrás do balcão, letras brancas de giz se formam sozinhas: “MEDO”.',
+    triggersChalkMedo: true,
   },
   {
     id: 'cedro_antigo',
-    shelfLabel: 'Frasco IV · Sem rótulo',
-    labeledName: 'Cedro Antigo',
-    glassTint: '#3b281c',
-    sensoryManifestation:
-      'Aroma seco de prateleiras antigas e madeira guardada no escuro. Aquece a respiração sem esconder o frio lá fora.',
-    whisper: 'A rolha volta ao lugar com um estalo calmo.',
+    initialLabel: 'Frasco IV (sem rótulo)',
+    finalLabel: 'Cedro Antigo',
+    contentsHint: 'Madeira de armário fechado há anos.',
+    sensoryText:
+      'Um aroma seco de cedro e livros antigos se espalha pela bancada. A prateleira permanece serena.',
   },
 ];
 
-export const DEEP_SCENES: Partial<Record<EpisodeId, SceneBlueprint>> = {
-  '001': {
-    episodeId: '001',
-    perspective: 'sala',
-    initialConditions: [
-      'Rua chuvosa diante da fachada sem placa; luz âmbar vaza pela porta entreaberta.',
-      'O Bode aguarda na Sala junto ao balcão de madeira escura.',
-      'A porta estreita do porão ainda não é percebida até o vapor da primeira xícara desenhá-la.',
-    ],
-    participatingObjects: ['Porta sem placa', 'O Bode', 'Xícara Rachada', 'Vapor quente', 'Porta estreita ao fundo'],
-    gestures: [
-      {
-        id: 'arrive_from_rain',
-        label: 'Atravessar a rua chuvosa e entrar pela porta sem placa',
-        done: (w) => w.dramaturgia.sceneRuntime.arrivedFromRain,
-      },
-      {
-        id: 'meet_bode_coffee',
-        label: 'Encontrar o Bode e receber o primeiro café',
-        done: (w) =>
-          w.hasMetBode &&
-          (w.dramaturgia.sceneRuntime.scene001FirstCoffeeServed || w.currentDrink !== null),
-      },
-      {
-        id: 'observe_steam_stairs',
-        label: 'Observar na Mesa Viva o vapor desenhar degraus estreitos',
-        done: (w) => w.dramaturgia.sceneRuntime.scene001SteamStairsObserved || w.portal1.observedSteamStairs,
-      },
-      {
-        id: 'discover_cellar_door',
-        label: 'Perceber na Sala a porta estreita revelada ao fundo',
-        done: (w) => w.dramaturgia.sceneRuntime.cellarDoorDiscovered,
-      },
-    ],
-    manifestations: [
-      'Fio ascendente de vapor que assume por instantes o contorno de degraus estreitos.',
-      'Fresta de luz mineral e corrente fria revelando a porta estreita ao fundo da Sala.',
-    ],
-    contextualDialogues: [
-      {
-        speaker: 'O Bode',
-        text: '— Não há placa lá fora porque quem precisa encontrar esta porta não lê letreiros. Sente-se. O primeiro café já está quente.',
-      },
-      {
-        speaker: 'O Bode',
-        text: '— Sou aquilo que você aprendeu a temer antes de conhecer. Olhe para onde o vapor sobe na mesa — e depois olhe novamente para o fundo da sala.',
-      },
-    ],
-    persistentConsequences: [
-      'Chegada registrada; primeiro café servido na Xícara Rachada.',
-      'Porta estreita do porão descoberta e acessível como ponto de observação no Limiar.',
-    ],
-    contemplativeBeats: [
-      'Lá fora, a chuva escorre pelo calçamento escuro diante de uma porta de madeira sem placa. Você empurra a folha úmida e entra no calor baixo da cafeteria.',
-      'O Bode ergue os olhos por cima do balcão sem perguntar seu nome. Ele pousa uma xícara rachada e fumegante à sua frente: “Sou aquilo que você aprendeu a temer antes de conhecer.”',
-      'Sobre a madeira da mesa, o vapor quente sobe devagar e desenha, por alguns segundos nítidos, a silhueta de degraus estreitos apontando para o fundo da sala.',
-      'Ao erguer o olhar para a parede dos fundos, você enfim distingue a porta estreita do porão — silenciosa, reconhecida, ainda sem exigir descida.',
-    ],
-  },
-
-  '002': {
-    episodeId: '002',
-    perspective: 'mesa',
-    initialConditions: [
-      'Uma lâmpada branca excessiva incide diretamente sobre a Mesa Viva, ofuscando contrastes.',
-      'A superfície escura do café devolve um rosto sereno; a colher polida devolve um sorriso tenso.',
-      'O Pano Bordô e a Vela estão ao alcance para filtrar ou reduzir o brilho.',
-    ],
-    participatingObjects: ['Lâmpada excessiva', 'Colher de Prata', 'Xícara Rachada', 'Pano Bordô', 'Vela de Cera'],
-    gestures: [
-      {
-        id: 'inspect_spoon_002',
-        label: 'Girar e examinar a Colher de Prata sob o brilho excessivo',
-        done: (w) => w.dramaturgia.sceneRuntime.scene002SpoonInspected,
-      },
-      {
-        id: 'filter_glare_002',
-        label: 'Filtrar a luz excessiva com o Pano Bordô ou reduzir a iluminação',
-        done: (w) => w.dramaturgia.sceneRuntime.scene002GlareFiltered,
-      },
-      {
-        id: 'compare_reflections_002',
-        label: 'Distinguir o rosto no café e o reflexo honesto na prata após filtrar a luz',
-        done: (w) => w.dramaturgia.sceneRuntime.scene002ReflectionsCompared,
-      },
-    ],
-    manifestations: [
-      'Reflexo divergente: serenidade imóvel no café versus sorriso rígido na prata polida.',
-      'Ao filtrar a claridade excessiva, o reflexo perde a rigidez e o Pano Bordô conserva uma mancha escura.',
-    ],
-    contextualDialogues: [
-      {
-        speaker: 'O Bode',
-        text: '— Máscara também brilha quando está bem polida. Vire a colher na luz branca e veja se o rosto que sorri nela é o mesmo que repousa no café.',
-      },
-      {
-        speaker: 'O Bode',
-        text: '— Luz demais não esclarece; apenas obriga a superfície a posar. Use o pano para diminuir o clarão.',
-      },
-    ],
-    persistentConsequences: [
-      'Pano Bordô conserva mancha escura de filtragem, visível nas cenas seguintes.',
-      'Contraste filtrado registrado como descoberta permanente para 006 e 016.',
-    ],
-    contemplativeBeats: [
-      'Uma luz branca excessiva cai sobre a mesa, deixando a prata da colher quase ofuscante. O Bode observa sem tocar nos objetos: “Máscara também brilha quando está bem polida.”',
-      'Você inclina a colher devagar: na superfície escura do café há um rosto quieto e cansado; na curvatura polida da prata, um sorriso tenso insiste em parecer intacto.',
-      'O Pano Bordô é estendido contra o clarão excessivo. A claridade cede lugar a uma penumbra respirável — e o sorriso rígido dissolve-se no metal, deixando apenas o rosto real.',
-      'O pano guarda uma marca escura na trama. Nada foi acusado; apenas a diferença entre brilho e clareza ficou visível.',
-    ],
-  },
-
-  '003': {
-    episodeId: '003',
-    perspective: 'bancada',
-    initialConditions: [
-      'Quatro frascos escuros sem rótulo alinham-se na prateleira da Bancada diante do quadro negro apagado.',
-      'O giz antigo ainda deixa marcas quase invisíveis na ardósia.',
-      'A Xícara Rachada aguarda ao lado do bule de cobre.',
-    ],
-    participatingObjects: ['Frascos escuros sem rótulo', 'Quadro negro apagado', 'Etiqueta e lápis', 'Xícara Rachada'],
-    gestures: [
-      {
-        id: 'open_jars_003',
-        label: 'Abrir frascos na prateleira e sentir suas manifestações',
-        done: (w) => w.dramaturgia.sceneRuntime.scene003OpenedJars.length >= 1,
-      },
-      {
-        id: 'reveal_medo_chalk',
-        label: 'Abrir o frasco escuro que faz “Medo” reaparecer no quadro negro',
-        done: (w) => w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible,
-      },
-      {
-        id: 'label_medo_jar',
-        label: 'Atribuir o rótulo “Medo” ao frasco e registrá-lo sem julgamento',
-        done: (w) => w.dramaturgia.sceneRuntime.scene003MedoNamed && w.dramaturgia.medoLabeled,
-      },
-    ],
-    manifestations: [
-      'Aromas e vapores sutis ao destampar cada frasco de vidro escuro.',
-      'A palavra “MEDO” reaparecendo em traço de giz no quadro negro ao abrir o terceiro frasco.',
-    ],
-    contextualDialogues: [
-      {
-        speaker: 'O Bode',
-        text: '— Enquanto um frasco fica sem nome, o cheiro dele se mistura com toda a prateleira. Abra devagar. Veja o que sobe.',
-      },
-      {
-        speaker: 'O Bode',
-        text: '— Então alguma coisa em você vai parar de usar máscara para ser ouvida. Cole a etiqueta sem pedir desculpas ao vidro.',
-      },
-    ],
-    persistentConsequences: [
-      'Frasco etiquetado como “Medo” permanece visível na Bancada e na prateleira do porão.',
-      'A palavra “Medo” segue legível no quadro negro; reaparece em 016, 017 e Ruptura I.',
-    ],
-    contemplativeBeats: [
-      'Diante da Bancada, quatro frascos escuros sem rótulo refletem a penumbra. Atrás deles, o quadro negro parece limpo, exceto por marcas gastas de giz apagado.',
-      'Ao destampar os vidros, cheiros de pedra molhada e raiz fria sobem em silêncio. Quando a rolha do frasco mais escuro cede, um vapor frio atravessa o balcão.',
-      'Sem nenhuma mão tocá-lo, o quadro negro deixa reaparecer em giz claro uma única palavra: MEDO.',
-      'O Bode pousa a etiqueta escrita à mão sobre o vidro escuro: “Então alguma coisa em você vai parar de usar máscara para ser ouvida.” O frasco nomeado volta à prateleira, e a porta ao fundo ganha nitidez.',
-    ],
-  },
-};
-
-export function getSceneBlueprint(id: EpisodeId): SceneBlueprint | null {
-  return DEEP_SCENES[id] ?? null;
+export interface SceneGestureView {
+  id: string;
+  label: string;
+  perspective: PerspectiveId;
+  done: (world: WorldState) => boolean;
 }
 
-export function getContemplativeBeats(id: EpisodeId): string[] {
-  const deep = DEEP_SCENES[id];
-  if (deep) return deep.contemplativeBeats;
-  const ep = getEpisode(id);
-  return [
-    `${ep.codeLabel} — ${ep.title}. ${ep.situation}`,
-    `“${ep.originalQuote}” — você permanece em silêncio e acompanha o gesto da cena sem pressa.`,
-    `${ep.outcome}`,
-  ];
+export interface ExecutableSceneAction {
+  id: string;
+  label: string;
+  perspective: PerspectiveId | 'any';
+  canExecute: (world: WorldState, payload?: unknown) => { ok: boolean; reason?: string };
+  execute: (world: WorldState, payload?: unknown) => SceneActionResult;
 }
 
-// ─── Pure In-Scene State Transitions for 001, 002, 003 ────────────────────
-
-export function completeArrivalFromRain(world: WorldState): WorldState {
-  if (world.dramaturgia.sceneRuntime.arrivedFromRain) return world;
-  return {
-    ...world,
-    perspective: 'sala',
-    lastObservation:
-      'Você empurra a porta de madeira sem placa. A chuva fica abafada lá fora; o cheiro de café recém-passado enche a penumbra.',
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...world.dramaturgia.sceneRuntime,
-        arrivedFromRain: true,
-      },
-    },
-  };
+export interface SceneDefinition {
+  id: EpisodeId;
+  title: string;
+  primaryPerspective: PerspectiveId;
+  gestures: SceneGestureView[];
+  actions: Record<string, ExecutableSceneAction>;
+  contemplativeBeats: ContemplativeBeat[];
+  consequenceSummary: string;
 }
 
-export function receiveFirstCoffeeFromBode(world: WorldState): WorldState {
-  const firstDrink =
-    world.currentDrink ??
-    createCoffeeDrink({
-      grain: 'meia_noite',
-      aroma: 'cedro_fumaca',
-      method: 'bule_cobre',
-      customName: 'Primeiro Café da Noite',
-    });
+const ok = () => ({ ok: true as const });
+const fail = (reason: string) => ({ ok: false as const, reason });
+
+function makeFirstCoffeeDrink() {
+  return createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    customName: 'Café da Chegada',
+    prepMode: 'artesanal',
+    grindFineness: 68,
+    pourRhythm: 72,
+    aromaInfusion: true,
+  });
+}
+
+function applyServeFirstCoffee(world: WorldState): WorldState {
+  const firstDrink = world.currentDrink ?? makeFirstCoffeeDrink();
+  const nextRings =
+    world.coffeeRings.length > 0
+      ? world.coffeeRings
+      : [{ x: world.tableObjects.xicara.x, y: world.tableObjects.xicara.y, opacity: 0.22 }];
 
   return {
     ...world,
     hasMetBode: true,
     currentDrink: firstDrink,
+    coffeeRings: nextRings,
     tableObjects: {
       ...world.tableObjects,
       xicara: {
         ...world.tableObjects.xicara,
-        fill: Math.max(0.88, world.tableObjects.xicara.fill),
-        heat: Math.max(0.94, world.tableObjects.xicara.heat),
+        name: 'Primeira Xícara',
+        subtitle: 'Café escuro servido pelo Bode',
+        fill: Math.max(0.86, world.tableObjects.xicara.fill),
+        heat: Math.max(0.92, world.tableObjects.xicara.heat),
         active: true,
       },
     },
-    lastObservation:
-      'O Bode serve a primeira xícara fumegante. Na Mesa Viva, o vapor sobe desenhando formas lentas no ar.',
+    narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
+      status: 'Cheia de café escuro e quente, servida pelo Bode',
+      removeProperties: ['vazia'],
+      addProperties: ['quente', 'servida_pelo_bode'],
+      event: { episodeId: '001', text: 'Recebeu o primeiro café servido pelo Bode na chegada.' },
+    }),
     dramaturgia: {
       ...world.dramaturgia,
       sceneRuntime: {
@@ -302,324 +138,1778 @@ export function receiveFirstCoffeeFromBode(world: WorldState): WorldState {
         scene001FirstCoffeeServed: true,
       },
     },
-  };
-}
-
-export function observeSteamStairsInScene001(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  if (rt.scene001SteamStairsObserved) return world;
-  const next: WorldState = {
-    ...world,
-    portal1: {
-      ...world.portal1,
-      observedSteamStairs: true,
-    },
     lastObservation:
-      'O vapor quente da xícara desenha degraus estreitos no ar escuro, apontando para o fundo da Sala.',
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        arrivedFromRain: true,
-        scene001FirstCoffeeServed: true,
-        scene001SteamStairsObserved: true,
-      },
-    },
+      'O Bode passa o primeiro café sem pressa e desliza a xícara quente sobre a madeira escura.',
   };
-  if (next.dramaturgia.sceneRuntime.cellarDoorDiscovered) {
-    return markEpisodeCompleted(next, '001', 'lived_001', undefined, 'realized');
-  }
-  return next;
 }
 
-export function discoverCellarDoorInScene001(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  const next: WorldState = {
-    ...world,
-    portal1: {
-      ...world.portal1,
-      observedSteamStairs: true,
-    },
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        arrivedFromRain: true,
-        scene001FirstCoffeeServed: true,
-        scene001SteamStairsObserved: true,
-        cellarDoorDiscovered: true,
+export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
+  // ═══════════════════════════════════════════════════════════════════
+  // 001 — O PORÃO DA LUZ
+  // ═══════════════════════════════════════════════════════════════════
+  '001': {
+    id: '001',
+    title: 'O Porão da Luz',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'arrive_meet_bode',
+        label: 'Entrar pela rua chuvosa e aceitar o primeiro café do Bode',
+        perspective: 'sala',
+        done: (w) => w.dramaturgia.sceneRuntime.scene001FirstCoffeeServed,
+      },
+      {
+        id: 'observe_steam_stairs',
+        label: 'Na Mesa Viva, observar o vapor da xícara quente desenhar uma escada',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene001SteamStairsObserved,
+      },
+      {
+        id: 'discover_cellar_door',
+        label: 'Perceber a porta estreita ao fundo da sala',
+        perspective: 'sala',
+        done: (w) => w.dramaturgia.sceneRuntime.cellarDoorDiscovered,
+      },
+    ],
+    actions: {
+      serve_first_coffee: {
+        id: 'serve_first_coffee',
+        label: 'Aceitar o primeiro café do Bode',
+        perspective: 'any',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const next = applyServeFirstCoffee(world);
+          return {
+            world: next,
+            applied: true,
+            sensory: {
+              audio: 'pour',
+              observation: next.lastObservation,
+            },
+          };
+        },
+      },
+      observe_steam_stairs: {
+        id: 'observe_steam_stairs',
+        label: 'Observar a escada no vapor',
+        perspective: 'mesa',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene001FirstCoffeeServed && world.tableObjects.xicara.fill < 0.25) {
+            return fail('A primeira xícara ainda está vazia. Receba o café do Bode antes de observar o vapor.');
+          }
+          if (world.tableObjects.xicara.fill < 0.25 || world.tableObjects.xicara.heat < 0.35) {
+            return fail('O café está frio ou vazio demais para erguer vapor. Sirva café quente do bule primeiro.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'O vapor quente ergue-se em fio estreito e desenha degraus suspensos apontando para os fundos da sala.';
+          const next: WorldState = {
+            ...world,
+            portal1: { ...world.portal1, observedSteamStairs: true },
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
+              event: {
+                episodeId: '001',
+                text: 'Seu vapor quente desenhou o contorno de uma escada sobre a mesa.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene001SteamStairsObserved: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'Escada no Vapor',
+            },
+          };
+        },
+      },
+      discover_cellar_door: {
+        id: 'discover_cellar_door',
+        label: 'Reconhecer a porta estreita ao fundo',
+        perspective: 'any',
+        canExecute: (world) => {
+          if (!world.dramaturgia.sceneRuntime.scene001SteamStairsObserved) {
+            return fail('A penumbra dos fundos ainda parece parede fechada. Observe primeiro o vapor da xícara na Mesa Viva.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'Seguindo a direção desenhada pelo vapor, seus olhos distinguem uma porta estreita de madeira escura ao fundo da cafeteria.';
+          const staged: WorldState = {
+            ...world,
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                cellarDoorDiscovered: true,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '001', {
+            variation: 'door_discovered',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'Porta do Porão',
+            },
+          };
+        },
       },
     },
-  };
-  return markEpisodeCompleted(
-    next,
-    '001',
-    'door_discovered',
-    'Entre a penumbra da parede dos fundos, você distingue enfim a porta estreita do porão. Ela não pede pressa — apenas foi vista.',
-    'realized'
-  );
-}
+    contemplativeBeats: [
+      {
+        actor: 'O Bode',
+        text: 'A chuva continua lá fora. O Bode passa café sem pressa, enche a xícara vazia diante de você e pergunta apenas: “Café? Sou aquilo que você aprendeu a temer antes de conhecer.”',
+        audio: 'pour',
+        apply: (world) => applyServeFirstCoffee(world),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: 'Em silêncio, você acompanha o vapor denso subir da porcelana quente. No ar parado, ele desenha o contorno nítido de uma escada voltada para os fundos.',
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, observedSteamStairs: true },
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
+            event: {
+              episodeId: '001',
+              text: 'Seu vapor desenhou uma escada diante do olhar silencioso.',
+            },
+          }),
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene001SteamStairsObserved: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'O Bode aponta com o queixo para a parede dos fundos. Ali, onde antes só havia penumbra, uma porta estreita torna-se visível — ainda fechada, sem pressa de descida.',
+        audio: 'wood_creak',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              cellarDoorDiscovered: true,
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Porta do porão reconhecida ao fundo; primeira xícara servida.',
+  },
 
-export function inspectSpoonInScene002(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  const next: WorldState = {
-    ...world,
-    lastObservation: rt.scene002GlareFiltered
-      ? 'Na penumbra filtrada, o sorriso tenso cedeu na prata. O reflexo da colher e o do café enfim respiram juntos.'
-      : 'Sob a luz branca forte, o café mostra um rosto sereno — mas a colher polida devolve um sorriso tenso e rígido.',
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        scene002SpoonInspected: true,
+  // ═══════════════════════════════════════════════════════════════════
+  // 002 — A MÁSCARA DA LUZ
+  // ═══════════════════════════════════════════════════════════════════
+  '002': {
+    id: '002',
+    title: 'A Máscara da Luz',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'inspect_spoon_002',
+        label: 'Girar ou aproximar a colher de prata para notar o sorriso tenso sob a luz dura',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene002SpoonInspected,
+      },
+      {
+        id: 'filter_glare_002',
+        label: 'Reduzir o brilho excessivo com o Pano Bordô junto à luz (ou apagar a vela)',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene002GlareFiltered,
+      },
+      {
+        id: 'compare_reflections_002',
+        label: 'Comparar o reflexo no café escuro com o reflexo da colher sob luz filtrada',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene002ReflectionsCompared,
+      },
+    ],
+    actions: {
+      inspect_spoon_002: {
+        id: 'inspect_spoon_002',
+        label: 'Examinar o reflexo da colher sob a luz branca',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'No metal polido da colher, um sorriso tenso brilha forte demais — diferente do rosto quieto que repousa na superfície do café.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
+              status: 'Revelou um sorriso tenso sob a luz direta excessiva',
+              event: {
+                episodeId: '002',
+                text: 'Devolveu um sorriso tenso em contraste com o café sob luz intensa.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene002SpoonInspected: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'silver', observation },
+          };
+        },
+      },
+      filter_glare_002: {
+        id: 'filter_glare_002',
+        label: 'Filtrar a claridade com o Pano Bordô',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'O pano escuro amortece a claridade branca e fica levemente manchado pelo calor. O ofuscamento cede e os contornos voltam a respirar.';
+          const next: WorldState = {
+            ...world,
+            tableObjects: {
+              ...world.tableObjects,
+              pano: { ...world.tableObjects.pano, active: true },
+            },
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
+              status: 'Estendido sobre a luz e manchado de leve',
+              addProperties: ['manchado'],
+              event: {
+                episodeId: '002',
+                text: 'Ergueu-se para filtrar o brilho branco excessivo da cena.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene002GlareActive: false,
+                scene002GlareFiltered: true,
+                clothStained: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'cloth', observation },
+          };
+        },
+      },
+      compare_reflections_002: {
+        id: 'compare_reflections_002',
+        label: 'Comparar os reflexos no café e na colher',
+        perspective: 'mesa',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene002SpoonInspected) {
+            return fail('Examine ou gire primeiro a colher de prata para perceber o sorriso tenso.');
+          }
+          if (!rt.scene002GlareFiltered) {
+            return fail('O brilho ainda ofusca a mesa. Filtre a luz com o Pano Bordô ou apague a chama primeiro.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'Sob luz filtrada, a diferença fica nítida: a superfície do café devolve cansaço sincero, enquanto a prata polida sustentava apenas uma máscara brilhante.';
+          const staged: WorldState = {
+            ...world,
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene002ReflectionsCompared: true,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '002', {
+            variation: 'glare_filtered_and_compared',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'Contraste Filtrado',
+            },
+          };
+        },
       },
     },
-  };
-  return next;
-}
-
-export function filterGlareInScene002(world: WorldState, method: 'cloth' | 'candle'): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  const next: WorldState = {
-    ...world,
-    tableObjects:
-      method === 'cloth'
-        ? {
+    contemplativeBeats: [
+      {
+        actor: 'A Cafeteria',
+        text: 'Uma claridade branca e fria cai sobre a mesa. A colher de prata gira de leve e devolve um sorriso tenso, brilhando forte demais ao lado do café escuro.',
+        audio: 'silver',
+        apply: (world) => ({
+          ...world,
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
+            status: 'Exibiu sorriso tenso sob claridade dura',
+            event: { episodeId: '002', text: 'Mostrou reflexo tenso sob a lâmpada clara.' },
+          }),
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene002GlareActive: true,
+              scene002SpoonInspected: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'O Bode estende o pano bordô sobre o facho excessivo. “Máscara também brilha quando está bem polida.” O tecido amortece a luz e guarda uma marca escura de uso.',
+        audio: 'cloth',
+        apply: (world) => ({
+          ...world,
+          tableObjects: {
             ...world.tableObjects,
             pano: { ...world.tableObjects.pano, active: true },
-          }
-        : {
-            ...world.tableObjects,
-            vela: { ...world.tableObjects.vela, active: false },
           },
-    lastObservation:
-      method === 'cloth'
-        ? 'O Pano Bordô filtra o clarão branco e absorve uma mancha escura. O brilho excessivo cede lugar ao contraste real.'
-        : 'Com a chama reduzida e o clarão quebrado, os reflexos deixam de ofuscar a madeira.',
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        scene002GlareActive: false,
-        scene002GlareFiltered: true,
-        clothStained: true,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene002GlareActive: false,
+              scene002GlareFiltered: true,
+              clothStained: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: 'Na penumbra gentil, o sorriso polido dissolve-se da prata e o rosto no café torna-se enfim distinguível.',
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene002ReflectionsCompared: true,
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Pano escuro manchado; distinção entre luz direta e filtrada preservada.',
+  },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 003 — O NOME NO ESCURO
+  // ═══════════════════════════════════════════════════════════════════
+  '003': {
+    id: '003',
+    title: 'O Nome no Escuro',
+    primaryPerspective: 'bancada',
+    gestures: [
+      {
+        id: 'open_jars_003',
+        label: 'Abrir frascos sem rótulo na prateleira da Bancada até encontrar o vidro frio',
+        perspective: 'bancada',
+        done: (w) => w.dramaturgia.sceneRuntime.scene003OpenedJars.includes('medo_escuro'),
+      },
+      {
+        id: 'notice_chalk_medo',
+        label: 'Perceber a palavra “MEDO” surgir em giz no quadro negro',
+        perspective: 'bancada',
+        done: (w) => w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible,
+      },
+      {
+        id: 'label_medo_jar',
+        label: 'Escrever e fixar o rótulo “Medo” no frasco correspondente',
+        perspective: 'bancada',
+        done: (w) => w.dramaturgia.sceneRuntime.scene003MedoNamed,
+      },
+    ],
+    actions: {
+      open_jar_003: {
+        id: 'open_jar_003',
+        label: 'Destampar frasco sem rótulo',
+        perspective: 'bancada',
+        canExecute: (_world, payload) => {
+          const jar = APOTHECARY_JARS_003.find((j) => j.id === payload);
+          return jar ? ok() : fail('Frasco desconhecido na prateleira.');
+        },
+        execute: (world, payload) => {
+          const jarId = payload as JarId;
+          const jar = APOTHECARY_JARS_003.find((j) => j.id === jarId)!;
+          const rt = world.dramaturgia.sceneRuntime;
+          const nextOpened = rt.scene003OpenedJars.includes(jarId)
+            ? rt.scene003OpenedJars
+            : [...rt.scene003OpenedJars, jarId];
+          const chalkVisible = rt.scene003ChalkMedoVisible || Boolean(jar.triggersChalkMedo);
+
+          const nextNarrativeObjects = jar.triggersChalkMedo
+            ? updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
+                present: true,
+                status: 'Destampado; o quadro negro revelou “MEDO” em giz',
+                event: {
+                  episodeId: '003',
+                  text: 'Destampado na bancada; o ar esfriou e o giz escreveu “MEDO”.',
+                },
+              })
+            : world.narrativeObjects;
+
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: nextNarrativeObjects,
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...rt,
+                scene003OpenedJars: nextOpened,
+                scene003ChalkMedoVisible: chalkVisible,
+              },
+            },
+            lastObservation: jar.sensoryText,
+          };
+
+          return {
+            world: next,
+            applied: true,
+            sensory: {
+              audio: jar.triggersChalkMedo ? 'chalk' : 'brass_glass',
+              observation: jar.sensoryText,
+              manifestationLabel: jar.triggersChalkMedo ? 'Giz no Quadro: MEDO' : undefined,
+            },
+          };
+        },
+      },
+      touch_crack_003: {
+        id: 'touch_crack_003',
+        label: 'Tocar a rachadura fina da xícara na prateleira',
+        perspective: 'bancada',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'Seus dedos percorrem a rachadura fina da xícara na prateleira. A porcelana é antiga, mas continua inteira o bastante para segurar calor.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
+              present: true,
+              status: 'Rachadura fina reconhecida ao toque na prateleira',
+              event: {
+                episodeId: '003',
+                text: 'Teve sua rachadura tocada com calma durante O Nome no Escuro.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene003CrackTouched: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'ceramic', observation },
+          };
+        },
+      },
+      label_medo_jar_003: {
+        id: 'label_medo_jar_003',
+        label: 'Escrever e colar o rótulo “Medo” no frasco',
+        perspective: 'bancada',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene003OpenedJars.includes('medo_escuro')) {
+            return fail('Você ainda não destampou o frasco frio que guarda o que não tem nome.');
+          }
+          if (!rt.scene003ChalkMedoVisible) {
+            return fail('A palavra ainda não apareceu no quadro negro da bancada.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'Você escreve “Medo” à mão na etiqueta e a fixa no vidro escuro. O frasco permanece na prateleira — agora menor do que a sala inteira.';
+          const staged: WorldState = {
+            ...world,
+            dramaturgia: {
+              ...world.dramaturgia,
+              medoLabeled: true,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene003MedoNamed: true,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '003', {
+            variation: 'medo_named_in_scene',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'Frasco Medo Rotulado',
+            },
+          };
+        },
       },
     },
+    contemplativeBeats: [
+      {
+        actor: 'O Bode',
+        text: 'Na bancada, o Bode destampa em silêncio o terceiro frasco sem rótulo. Um arrepio breve atravessa o balcão.',
+        audio: 'brass_glass',
+        apply: (world) => ({
+          ...world,
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
+            present: true,
+            status: 'Destampado pelo Bode na bancada',
+            event: { episodeId: '003', text: 'Destampado pelo Bode em silêncio.' },
+          }),
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene003OpenedJars: world.dramaturgia.sceneRuntime.scene003OpenedJars.includes('medo_escuro')
+                ? world.dramaturgia.sceneRuntime.scene003OpenedJars
+                : [...world.dramaturgia.sceneRuntime.scene003OpenedJars, 'medo_escuro'],
+            },
+          },
+        }),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: 'No quadro negro atrás do balcão, letras finas de giz formam-se sozinhas: “MEDO”. O Bode lê sem pressa: “O que não tem nome manda em você sem precisar gritar.”',
+        audio: 'chalk',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene003ChalkMedoVisible: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'Com tinta escura, o Bode escreve “Medo” em uma pequena etiqueta, cola no vidro e o devolve à prateleira. O frasco permanece ali — agora reconhecível.',
+        audio: 'paper',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            medoLabeled: true,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene003MedoNamed: true,
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Frasco “Medo” rotulado à mão e conservado na prateleira.',
+  },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 004 — A SOMBRA NO OUTRO
+  // ═══════════════════════════════════════════════════════════════════
+  '004': {
+    id: '004',
+    title: 'A Sombra no Outro',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'inspect_second_cup_004',
+        label: 'Observar na Segunda Xícara os três reflexos que se alternam (desprezado, invejado, próprio traço)',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene004ReflectionPhase >= 3,
+      },
+      {
+        id: 'compare_two_cups_004',
+        label: 'Comparar as duas xícaras diante da cadeira vazia e do gato preto',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene004CupsCompared,
+      },
+    ],
+    actions: {
+      inspect_second_cup_004: {
+        id: 'inspect_second_cup_004',
+        label: 'Observar o reflexo da Segunda Xícara',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          const nextPhase = Math.min(3, rt.scene004ReflectionPhase + 1);
+          const phaseNotes: Record<number, string> = {
+            1: 'A cadeira vazia à frente range de leve. Na segunda xícara não aparece o teto: surge o rosto de alguém que você desprezou.',
+            2: 'O gato preto acomoda-se sob a mesa por conta própria. O líquido escuro na segunda xícara muda e devolve alguém que você invejou.',
+            3: 'A superfície escura desacelera. Entre os rostos alheios, um traço inconfundivelmente seu permanece no fundo da segunda xícara.',
+          };
+          const observation = phaseNotes[nextPhase];
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_segunda', {
+              present: true,
+              status:
+                nextPhase === 1
+                  ? 'Refletiu o rosto de alguém desprezado'
+                  : nextPhase === 2
+                    ? 'Alternou para o rosto de alguém invejado'
+                    : 'Revelou um traço do próprio visitante',
+              event: {
+                episodeId: '004',
+                text:
+                  nextPhase === 1
+                    ? 'Mostrou o rosto de alguém desprezado no lugar do teto.'
+                    : nextPhase === 2
+                      ? 'Alternou o reflexo para alguém invejado.'
+                      : 'Devolveu um traço próprio do visitante sob a superfície escura.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              adultChairPlaced: true,
+              sceneRuntime: {
+                ...rt,
+                scene004CatArrived: true,
+                scene004SecondCupInspected: true,
+                scene004ReflectionPhase: nextPhase,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: {
+              audio: nextPhase === 1 ? 'wood_creak' : nextPhase === 3 ? 'manifestation' : 'ceramic',
+              observation,
+              manifestationLabel: nextPhase === 3 ? 'Reflexo Alternado Reconhecido' : undefined,
+            },
+          };
+        },
+      },
+      compare_two_cups_004: {
+        id: 'compare_two_cups_004',
+        label: 'Comparar as duas xícaras diante da cadeira vazia',
+        perspective: 'mesa',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene004SecondCupInspected || rt.scene004ReflectionPhase < 3) {
+            return fail('Observe primeiro os reflexos da segunda xícara até que o terceiro traço apareça.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            '“Culpa é palavra fácil. Espelho dá mais trabalho.” Ao comparar as duas xícaras, você distingue o que é do outro e o que já morava em você.';
+          const staged: WorldState = {
+            ...world,
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene004CupsCompared: true,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '004', {
+            variation: 'two_cups_compared',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'Espelho no Outro',
+            },
+          };
+        },
+      },
+    },
+    contemplativeBeats: [
+      {
+        actor: 'O Gato Preto',
+        text: 'Um gato preto atravessa a sala por iniciativa própria e se enrosca perto da cadeira vazia à sua frente. A madeira range de leve.',
+        audio: 'wood_creak',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            adultChairPlaced: true,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene004CatArrived: true,
+              scene004SecondCupInspected: true,
+              scene004ReflectionPhase: 1,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: 'Na segunda xícara do outro lado da mesa, o líquido não reflete o teto: alterna rostos de alguém desprezado, depois alguém invejado, até revelar um traço seu.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene004ReflectionPhase: 3,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'O Bode apenas observa as duas xícaras em silêncio: “Culpa é palavra fácil. Espelho dá mais trabalho.”',
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene004CupsCompared: true,
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Segunda xícara, cadeira vazia adulta e presença serena do gato preto.',
+  },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 005 — A BONDADE COMO MÁSCARA
+  // ═══════════════════════════════════════════════════════════════════
+  '005': {
+    id: '005',
+    title: 'A Bondade como Máscara',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'wipe_sugar_005',
+        label: 'Tentar limpar o açúcar grudento na mesa e notar o guardanapo espalhar e rasgar',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene005NapkinTorn,
+      },
+      {
+        id: 'erase_sims_005',
+        label: 'Apagar com o apagador os “Sim” repetidos na pequena lousa',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene005ChalkSimsErased,
+      },
+      {
+        id: 'choose_sweetener_005',
+        label: 'Decidir livremente entre beber puro ou adoçar depois da verdade',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene005SweetenerChoice !== 'none',
+      },
+    ],
+    actions: {
+      wipe_sugar_005: {
+        id: 'wipe_sugar_005',
+        label: 'Passar o guardanapo sobre o açúcar derramado',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'O açúcar derramado gruda na madeira. Quanto mais você tenta cobrir com o guardanapo, mais a mancha se espalha até o papel rasgar — enquanto lá longe, numa mesa baixa, um guardanapo pequeno permanece dobrado e intacto.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'guardanapo_pequeno', {
+              present: true,
+              status: 'Avistado dobrado e intocado em uma mesa baixa distante',
+              event: {
+                episodeId: '005',
+                text: 'Notado intacto à distância enquanto o guardanapo da mesa rasgava no açúcar.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene005SugarSpilled: false,
+                scene005NapkinTorn: true,
+                clothStained: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'paper', observation },
+          };
+        },
+      },
+      erase_sims_005: {
+        id: 'erase_sims_005',
+        label: 'Passar o apagador sobre os “Sim” na lousa',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'O feltro apaga a fileira de “Sim” automáticos escritos em giz. O pó branco assenta e o quadro fica respirável outra vez.';
+          const next: WorldState = {
+            ...world,
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene005ChalkSimsErased: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'chalk', observation },
+          };
+        },
+      },
+      choose_sweetener_005: {
+        id: 'choose_sweetener_005',
+        label: 'Escolher como beber o café',
+        perspective: 'mesa',
+        canExecute: (world, payload) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene005NapkinTorn) {
+            return fail('Encare primeiro o açúcar derramado sobre a mesa.');
+          }
+          if (!rt.scene005ChalkSimsErased) {
+            return fail('Apague primeiro os “Sim” repetidos na pequena lousa.');
+          }
+          if (payload !== 'pure' && payload !== 'sweetened') {
+            return fail('Escolha entre beber puro ou adoçar o café.');
+          }
+          return ok();
+        },
+        execute: (world, payload) => {
+          const choice = payload as 'pure' | 'sweetened';
+          const observation =
+            choice === 'sweetened'
+              ? '“Açúcar depois da verdade é tempero. Antes dela, é esconderijo.” Você adoça o café porque quis — e o Bode assente sem nenhum julgamento.'
+              : '“Açúcar depois da verdade é tempero. Antes dela, é esconderijo.” Você bebe o café puro e sente o amargo limpo descansar na língua.';
+
+          const staged: WorldState = {
+            ...world,
+            portal1: { ...world.portal1, sugarCleaned: true },
+            dramaturgia: {
+              ...world.dramaturgia,
+              sugarSweetenedAfter: choice === 'sweetened',
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene005SweetenerChoice: choice,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '005', {
+            variation: choice === 'sweetened' ? 'sweetened_after' : 'drank_pure',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: choice === 'sweetened' ? 'Doçura Escolhida' : 'Amargo Limpo',
+            },
+          };
+        },
+      },
+    },
+    contemplativeBeats: [
+      {
+        actor: 'A Cafeteria',
+        text: 'Açúcar derramado gruda sobre a mesa. O guardanapo umedecido tenta disfarçar, espalha a mancha e rasga na ponta — enquanto numa mesa baixa distante um guardanapo pequeno segue dobrado.',
+        audio: 'paper',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene005SugarSpilled: false,
+              scene005NapkinTorn: true,
+              clothStained: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'O Bode passa o apagador de feltro nos “Sim” repetidos na pequena lousa: “Açúcar depois da verdade é tempero. Antes dela, é esconderijo.”',
+        audio: 'chalk',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene005ChalkSimsErased: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'Ele deixa o açucareiro ao alcance sem pedir nem proibir nada. Você observa a xícara fumegar em paz.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, sugarCleaned: true },
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene005SweetenerChoice: 'pure',
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Guardanapo rasgado; lousa limpa; escolha livre do açúcar e prenúncio do guardanapo dobrado (022).',
+  },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 006 — A SOMBRA DO ILUMINADO
+  // ═══════════════════════════════════════════════════════════════════
+  '006': {
+    id: '006',
+    title: 'A Sombra do Iluminado',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'rotate_contrast_cup_006',
+        label: 'Girar a xícara branca por fora e escura por dentro para inspecionar o contraste',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene006ContrastCupRotated,
+      },
+      {
+        id: 'align_smudged_mirror_006',
+        label: 'Alinhar o espelho manchado junto à xícara',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned,
+      },
+      {
+        id: 'hold_cup_both_hands_006',
+        label: 'Segurar a xícara quente com as duas mãos e escutar a fissura sem quebrar',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene006HairlineCrackHeard,
+      },
+    ],
+    actions: {
+      rotate_contrast_cup_006: {
+        id: 'rotate_contrast_cup_006',
+        label: 'Girar a xícara branca por fora e escura por dentro',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'Por fora, porcelana branca e impecável; por dentro, esmalte escuro retendo o calor denso. Ao fundo, um disco de vinil repete o mesmo arranhão.';
+          const next: WorldState = {
+            ...world,
+            tableObjects: {
+              ...world.tableObjects,
+              xicara: {
+                ...world.tableObjects.xicara,
+                angle: (world.tableObjects.xicara.angle + 60) % 360,
+              },
+            },
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
+              present: true,
+              status: 'Inspecionada em giro: branca por fora, escura por dentro',
+              event: {
+                episodeId: '006',
+                text: 'Revelou seu contraste entre o branco externo e o interior escuro.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene006ContrastCupRotated: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'vinyl', observation },
+          };
+        },
+      },
+      align_smudged_mirror_006: {
+        id: 'align_smudged_mirror_006',
+        label: 'Alinhar o espelho manchado',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'Você alinha o espelho de latão sem tentar apagar a mancha no vidro. O reflexo deixa de fingir pureza e devolve fogo contido.';
+          const next: WorldState = {
+            ...world,
+            tableObjects: {
+              ...world.tableObjects,
+              espelho: {
+                ...world.tableObjects.espelho,
+                angle: (world.tableObjects.espelho.angle + 35) % 360,
+              },
+            },
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'espelho_latao', {
+              status: 'Alinhado com sua própria mancha, sem fingir perfeição',
+              event: {
+                episodeId: '006',
+                text: 'Foi alinhado em 006 sem apagar sua mancha.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene006MirrorSmudgeAligned: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'brass_glass', observation },
+          };
+        },
+      },
+      hold_cup_both_hands_006: {
+        id: 'hold_cup_both_hands_006',
+        label: 'Segurar a xícara com as duas mãos',
+        perspective: 'mesa',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene006ContrastCupRotated) {
+            return fail('Observe e gire primeiro a xícara branca por fora e escura por dentro.');
+          }
+          if (!rt.scene006MirrorSmudgeAligned) {
+            return fail('Alinhe primeiro o espelho manchado para acolher o reflexo inteiro.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'Um estalo fino percorre a porcelana sem quebrá-la. O disco que arranhava silencia de imediato, e o calor permanece utilizável entre as suas mãos. “Disciplina não é mutilar o fogo. É construir uma lareira.”';
+          const staged: WorldState = {
+            ...world,
+            tableObjects: {
+              ...world.tableObjects,
+              xicara: {
+                ...world.tableObjects.xicara,
+                heat: Math.max(0.84, world.tableObjects.xicara.heat),
+              },
+            },
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene006CupHeldBothHands: true,
+                scene006HairlineCrackHeard: true,
+                scene006VinylScratchStopped: true,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '006', {
+            variation: 'hairline_crack_held',
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'crack',
+              observation,
+              manifestationLabel: 'Fissura Sem Quebra',
+            },
+          };
+        },
+      },
+    },
+    contemplativeBeats: [
+      {
+        actor: 'A Cafeteria',
+        text: 'Um disco de vinil repete o mesmo arranhão ao fundo. Sobre a mesa, a xícara branca por fora guarda um interior escuro que não esconde o calor.',
+        audio: 'vinyl',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene006ContrastCupRotated: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'O Bode gira o espelho manchado sem polir o vidro: “Disciplina não é mutilar o fogo. É construir uma lareira.”',
+        audio: 'brass_glass',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene006MirrorSmudgeAligned: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'Ele envolve a xícara quente com as duas mãos. Soa uma fissura fina sem quebrar, o vinil para de repetir, e o calor permanece inteiro.',
+        audio: 'crack',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene006CupHeldBothHands: true,
+              scene006HairlineCrackHeard: true,
+              scene006VinylScratchStopped: true,
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Fissura fina estável na porcelana; vinil silenciado; calor utilizável conservado.',
+  },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 007 — A PORTA DO PORÃO
+  // ═══════════════════════════════════════════════════════════════════
+  '007': {
+    id: '007',
+    title: 'A Porta do Porão',
+    primaryPerspective: 'limiar',
+    gestures: [
+      {
+        id: 'toggle_black_lid_007',
+        label: 'Na Mesa Viva, retirar a tampa preta do café e observar a mudança do vapor escuro',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene007DarkSteamObserved,
+      },
+      {
+        id: 'pickup_rusty_key_007',
+        label: 'Apanhar a chave enferrujada ao lado da xícara',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene007RustyKeyTaken,
+      },
+      {
+        id: 'approach_cellar_door_007',
+        label: 'No Limiar, aproximar-se da porta úmida e escutar o rangido e o fio distante de faca',
+        perspective: 'limiar',
+        done: (w) => w.dramaturgia.sceneRuntime.scene007DoorApproached,
+      },
+      {
+        id: 'resolve_cellar_door_007',
+        label: 'Experimentar discretamente o trinco (sem descer ainda) ou recuar em paz',
+        perspective: 'limiar',
+        done: (w) => w.dramaturgia.sceneRuntime.scene007DoorOutcome !== 'none',
+      },
+    ],
+    actions: {
+      toggle_black_lid_007: {
+        id: 'toggle_black_lid_007',
+        label: 'Retirar / recolocar a tampa preta',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          const nextRemoved = !rt.scene007BlackLidRemoved;
+          const observation = nextRemoved
+            ? 'Ao levantar a tampa preta, um vapor denso e escuro escapa devagar e se inclina na direção dos fundos da cafeteria.'
+            : 'Você repõe a tampa preta sobre a porcelana; o vapor cessa, mas o cheiro de ferro e umidade continua no ar.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'tampa_preta', {
+              present: true,
+              status: nextRemoved ? 'Retirada ao lado da xícara; vapor liberado' : 'Recolocada sobre a xícara',
+              event: {
+                episodeId: '007',
+                text: nextRemoved
+                  ? 'Foi levantada, liberando o vapor escuro na direção do porão.'
+                  : 'Foi recolocada sobre o café escuro.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...rt,
+                scene007BlackLidRemoved: nextRemoved,
+                scene007DarkSteamObserved: rt.scene007DarkSteamObserved || nextRemoved,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'ceramic', observation },
+          };
+        },
+      },
+      pickup_rusty_key_007: {
+        id: 'pickup_rusty_key_007',
+        label: 'Apanhar a chave enferrujada',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'A chave enferrujada pesa fria na palma da mão. Ela não obriga nenhuma abertura, mas reconhece que a porta existe.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'chave_enferrujada', {
+              present: true,
+              status: 'Guardada em mãos, fria e oxidada',
+              addProperties: ['em_maos'],
+              event: { episodeId: '007', text: 'Apanhada junto à xícara tampada sobre a mesa.' },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene007RustyKeyTaken: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'silver', observation },
+          };
+        },
+      },
+      approach_cellar_door_007: {
+        id: 'approach_cellar_door_007',
+        label: 'Aproximar-se da porta úmida',
+        perspective: 'limiar',
+        canExecute: (world) => {
+          const rt = world.dramaturgia.sceneRuntime;
+          if (!rt.scene007DarkSteamObserved) {
+            return fail('Na Mesa Viva, retire primeiro a tampa preta do café para observar o vapor.');
+          }
+          if (!rt.scene007RustyKeyTaken) {
+            return fail('A chave enferrujada ainda repousa na Mesa Viva. Apanhe-a antes de testar o limiar.');
+          }
+          return ok();
+        },
+        execute: (world) => {
+          const observation =
+            'A madeira da porta está úmida. Ao longe, atrás dela, ouve-se o som baixo de uma faca sendo afiada e o rangido lento do batente.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
+              present: true,
+              status: 'Aproximada de perto; batente úmido e som distante de lâmina',
+              event: {
+                episodeId: '007',
+                text: 'Aproximada no Limiar sob o som discreto de faca sendo afiada.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene007DoorApproached: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'wood_creak', observation },
+          };
+        },
+      },
+      resolve_cellar_door_007: {
+        id: 'resolve_cellar_door_007',
+        label: 'Experimentar o trinco ou recuar',
+        perspective: 'limiar',
+        canExecute: (world, payload) => {
+          if (!world.dramaturgia.sceneRuntime.scene007DoorApproached) {
+            return fail('Aproxime-se primeiro da porta úmida no Limiar para escutar o que há além.');
+          }
+          if (payload !== 'turned_latch' && payload !== 'stepped_back') {
+            return fail('Escolha entre experimentar o trinco ou recuar em paz.');
+          }
+          return ok();
+        },
+        execute: (world, payload) => {
+          const outcome = payload as 'turned_latch' | 'stepped_back';
+          const observation =
+            outcome === 'turned_latch'
+              ? '“A sombra não arromba a casa quando encontra uma porta.” A maçaneta gira discretamente sob a chave enferrujada — o limiar está reconhecido, ainda sem descer à escada.'
+              : '“A sombra não arromba a casa quando encontra uma porta.” Você recua um passo sem forçar a entrada. Saber que a porta existe já basta para esta noite.';
+
+          const staged: WorldState = {
+            ...world,
+            portal1: { ...world.portal1, cellarKeyTurned: true },
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene007DoorOutcome: outcome,
+              },
+            },
+          };
+          const concluded = concludeEpisode(staged, '007', {
+            variation: outcome,
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: outcome === 'turned_latch' ? 'manifestation' : 'wood_creak',
+              observation,
+              manifestationLabel: outcome === 'turned_latch' ? 'Trinco Reconhecido' : 'Recuo Sereno',
+            },
+          };
+        },
+      },
+    },
+    contemplativeBeats: [
+      {
+        actor: 'O Bode',
+        text: 'Na mesa, o Bode levanta a tampa preta do café escuro. Um fio pesado de vapor corre rente à madeira na direção dos fundos.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene007BlackLidRemoved: true,
+              scene007DarkSteamObserved: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'Ele ergue a chave enferrujada pousada ao lado do pires e caminha até a porta úmida dos fundos, onde se ouve o fio remoto de uma faca.',
+        audio: 'wood_creak',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene007RustyKeyTaken: true,
+              scene007DoorApproached: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'A maçaneta gira apenas um grau — sem abrir nem descer. “A sombra não arromba a casa quando encontra uma porta.”',
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, cellarKeyTurned: true },
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene007DoorOutcome: 'turned_latch',
+            },
+          },
+        }),
+      },
+    ],
+    consequenceSummary: 'Chave enferrujada e tampa preta registradas; limiar do porão reconhecido sem descida prematura.',
+  },
+};
+
+export function getSceneBlueprint(id: EpisodeId): SceneDefinition | null {
+  return SCENE_DEFINITIONS[id] ?? null;
+}
+
+/**
+ * Core executable Scene Engine entry point.
+ * Validates preconditions, mutates world state, preserves persistent narrative object
+ * consequences, and returns structured sensory feedback.
+ */
+export function executeSceneAction(
+  world: WorldState,
+  episodeId: EpisodeId,
+  actionId: string,
+  payload?: unknown
+): SceneActionResult {
+  const def = SCENE_DEFINITIONS[episodeId];
+  if (!def) {
+    return {
+      world,
+      applied: false,
+      reason: `Cena ${episodeId} não possui ação executável registrada.`,
+    };
+  }
+  const action = def.actions[actionId];
+  if (!action) {
+    return {
+      world,
+      applied: false,
+      reason: `Ação "${actionId}" não encontrada na cena ${episodeId}.`,
+    };
+  }
+  const check = action.canExecute(world, payload);
+  if (!check.ok) {
+    const reason = check.reason ?? 'As condições desta ação ainda não se cumpriram.';
+    return {
+      world: { ...world, lastObservation: reason },
+      applied: false,
+      reason,
+      sensory: { observation: reason },
+    };
+  }
+  return action.execute(world, payload);
+}
+
+/**
+ * Centralized navigation gateway used by TopNavigation, Sala/Limiar portals,
+ * Dialogue effects, and keyboard shortcuts (1-4).
+ * Handles organic continuous progression across the entire campaign (001 -> 002 -> 003 -> 004 -> ... -> 036).
+ */
+export function navigateToPerspective(
+  world: WorldState,
+  target: PerspectiveId,
+  options?: { isSandbox?: boolean }
+): WorldState {
+  let next: WorldState = {
+    ...world,
+    perspective: target,
   };
+
+  if (options?.isSandbox) {
+    return next;
+  }
+
+  const activeId = next.dramaturgia.activeEpisodeId;
+  const activeCompleted = next.dramaturgia.completedEpisodes.includes(activeId);
+  const nextEpId = getNextEpisodeId(activeId);
+
+  if (activeCompleted && nextEpId) {
+    const nextEp = getEpisode(nextEpId);
+    // Advance organically whenever entering the perspective where the next episode unfolds,
+    // OR when returning to the active perspective after stepping away on same-room arcs (e.g. 004 -> 005).
+    if (nextEp.perspective === target) {
+      next = enterEpisode(next, nextEpId);
+      next = { ...next, perspective: target };
+    }
+  }
+
   return next;
 }
 
-export function compareReflectionsInScene002(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  const next: WorldState = {
-    ...world,
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        scene002SpoonInspected: true,
-        scene002GlareFiltered: true,
-        scene002GlareActive: false,
-        scene002ReflectionsCompared: true,
-        clothStained: true,
-      },
-    },
-  };
-  return markEpisodeCompleted(
-    next,
-    '002',
-    'reflections_compared',
-    'Com o brilho filtrado, você compara o rosto no café e na prata sem máscara: a diferença entre polidez e presença fica nítida.',
-    'realized'
-  );
-}
-
-export function openApothecaryJarInScene003(world: WorldState, jarId: JarId): WorldState {
-  const jar = APOTHECARY_JARS.find((j) => j.id === jarId);
-  if (!jar) return world;
-  const rt = world.dramaturgia.sceneRuntime;
-  const opened = rt.scene003OpenedJars.includes(jarId)
-    ? rt.scene003OpenedJars
-    : [...rt.scene003OpenedJars, jarId];
-
+/**
+ * Explicitly steps to the next episode in continuous campaign order (e.g., for same-room
+ * transitions like 004 -> 005 -> 006 on Mesa Viva) and focuses its primary perspective.
+ */
+export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
+  const activeId = world.dramaturgia.activeEpisodeId;
+  const nextEpId = getNextEpisodeId(activeId);
+  if (!nextEpId) return world;
+  const nextEp = getEpisode(nextEpId);
+  const entered = enterEpisode(world, nextEpId);
+  const targetPerspective: PerspectiveId = nextEpId === '007' ? 'mesa' : nextEp.perspective;
   return {
-    ...world,
-    lastObservation: jar.sensoryManifestation,
-    dramaturgia: {
-      ...world.dramaturgia,
-      sceneRuntime: {
-        ...rt,
-        scene003OpenedJars: opened,
-        scene003ChalkMedoVisible: rt.scene003ChalkMedoVisible || Boolean(jar.revealsMedo),
-      },
-    },
-  };
-}
-
-export function labelMedoJarInScene003(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  const opened = rt.scene003OpenedJars.includes('medo_escuro')
-    ? rt.scene003OpenedJars
-    : ([...rt.scene003OpenedJars, 'medo_escuro'] as JarId[]);
-
-  const next: WorldState = {
-    ...world,
-    dramaturgia: {
-      ...world.dramaturgia,
-      medoLabeled: true,
-      sceneRuntime: {
-        ...rt,
-        scene003OpenedJars: opened,
-        scene003ChalkMedoVisible: true,
-        scene003MedoNamed: true,
-      },
-    },
-  };
-  return markEpisodeCompleted(
-    next,
-    '003',
-    'medo_named_in_scene',
-    'A etiqueta escrita à mão repousa no frasco escuro: “Medo”. A palavra permanece no quadro negro sem julgamento, e a porta ao fundo ganha nitidez.',
-    'realized'
-  );
-}
-
-// ─── Contemplative Mode ("Observar em silêncio") ──────────────────────────
-
-export function beginContemplativeScene(world: WorldState, id: EpisodeId): WorldState {
-  const beats = getContemplativeBeats(id);
-  return {
-    ...world,
-    perspective: getEpisode(id).perspective,
-    lastObservation: beats[0] ?? getEpisode(id).situation,
-    dramaturgia: {
-      ...world.dramaturgia,
-      activeEpisodeId: id,
-      sceneRuntime: {
-        ...world.dramaturgia.sceneRuntime,
-        contemplativeActive: true,
-        contemplativeEpisodeId: id,
-        contemplativeBeatIndex: 0,
-      },
-    },
+    ...entered,
+    perspective: targetPerspective,
   };
 }
 
 /**
- * Applies indispensable narrative facts & persistent vestiges when an episode is
- * concluded through contemplative observation, while clearly recording 'observed'.
+ * Organic Mesa Viva reactivity hook: evaluates table physics during 002
+ * so dragging cloth onto candle or extinguishing flame naturally filters glare
+ * through the exact same executable scene action.
  */
-function applyIndispensableFactsForObserved(world: WorldState, id: EpisodeId): WorldState {
+export function syncScene002FromTable(world: WorldState): SceneActionResult | null {
+  if (world.dramaturgia.activeEpisodeId !== '002') return null;
   const rt = world.dramaturgia.sceneRuntime;
-  switch (id) {
-    case '001':
-      return {
-        ...world,
-        hasMetBode: true,
-        portal1: { ...world.portal1, observedSteamStairs: true },
-        dramaturgia: {
-          ...world.dramaturgia,
-          sceneRuntime: {
-            ...rt,
-            arrivedFromRain: true,
-            scene001FirstCoffeeServed: true,
-            scene001SteamStairsObserved: true,
-            cellarDoorDiscovered: true,
-          },
-        },
-      };
-    case '002':
-      return {
-        ...world,
-        dramaturgia: {
-          ...world.dramaturgia,
-          sceneRuntime: {
-            ...rt,
-            scene002GlareActive: false,
-            scene002GlareFiltered: true,
-            clothStained: true,
-          },
-        },
-      };
-    case '003':
-      return {
-        ...world,
-        dramaturgia: {
-          ...world.dramaturgia,
-          medoLabeled: true,
-          sceneRuntime: {
-            ...rt,
-            scene003ChalkMedoVisible: true,
-            scene003MedoNamed: true,
-          },
-        },
-      };
-    case 'ruptura_1':
-      return {
-        ...world,
-        limiarMirrorAwakened: true,
-        dramaturgia: {
-          ...world.dramaturgia,
-          ruptura1Uncovered: true,
-          ruptura1ChosenObject: world.dramaturgia.ruptura1ChosenObject ?? 'silencio',
-        },
-      };
-    case 'ruptura_2':
-      return {
-        ...world,
-        dramaturgia: {
-          ...world.dramaturgia,
-          ruptura2Seated: true,
-          cadeiraPequenaSideways: true,
-        },
-      };
-    default:
-      return world;
+  if (rt.scene002GlareFiltered) return null;
+
+  const snap = evaluateTableSimulation(world.tableObjects, world.limiarMirrorAwakened ? 0.55 : 0);
+  const candleOff = !world.tableObjects.vela.active;
+  const clothFiltering =
+    snap.blockedFromCandle.xicara ||
+    snap.blockedFromCandle.colher ||
+    (world.tableObjects.pano.active && !rt.enteredClothActive);
+
+  if (candleOff || clothFiltering) {
+    return executeSceneAction(world, '002', 'filter_glare_002');
   }
+  return null;
 }
 
-export function advanceContemplativeScene(world: WorldState): WorldState {
-  const rt = world.dramaturgia.sceneRuntime;
-  if (!rt.contemplativeActive || !rt.contemplativeEpisodeId) return world;
+/**
+ * Returns character-enacted contemplative beats for any episode (001-007 bespoke,
+ * Ruptura I/II bespoke, and dignified character-enacted beats for 008-036).
+ */
+export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[] {
+  const def = SCENE_DEFINITIONS[episodeId];
+  if (def) return def.contemplativeBeats;
 
-  const id = rt.contemplativeEpisodeId;
-  const beats = getContemplativeBeats(id);
+  const ep = getEpisode(episodeId);
+
+  if (episodeId === 'ruptura_1') {
+    return [
+      {
+        actor: 'O Bode',
+        text: 'No fundo da escada, o Bode retira o pano escuro que cobria o espelho do porão. Nenhum objeto é exigido.',
+        audio: 'cloth',
+        apply: (world) => ({
+          ...world,
+          limiarMirrorAwakened: true,
+          dramaturgia: { ...world.dramaturgia, ruptura1Uncovered: true },
+        }),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: `“${ep.originalQuote}” O vidro escurecido devolve apenas presença calma. Você contempla em silêncio e reconhece: “eu vi”.`,
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            ruptura1ChosenObject: world.dramaturgia.ruptura1ChosenObject ?? 'silencio',
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === 'ruptura_2') {
+    return [
+      {
+        actor: 'A Cafeteria',
+        text: 'A sala inteira mudou de disposição: a mesa não encosta mais na parede e o relógio antigo parou. Nada pede conserto.',
+        audio: 'wood_creak',
+      },
+      {
+        actor: 'O Bode',
+        text: `“${ep.originalQuote}” O Bode serve um café novo sem comentar a mudança. No canto da sala, pela primeira vez, a Cadeira Pequena volta-se discretamente de lado.`,
+        audio: 'manifestation',
+        apply: (world) => ({
+          ...world,
+          dramaturgia: {
+            ...world.dramaturgia,
+            ruptura2Seated: true,
+            cadeiraPequenaSideways: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  return [
+    {
+      actor: 'A Cafeteria',
+      text: `“${ep.originalQuote}” — ${ep.situation}`,
+      audio: 'ceramic',
+    },
+    {
+      actor: 'O Bode',
+      text: `O Bode realiza o gesto em seu ritmo calmo enquanto você acompanha em silêncio. ${ep.outcome}`,
+      audio: 'manifestation',
+    },
+  ];
+}
+
+export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId): SceneActionResult {
+  const beats = getContemplativeBeats(episodeId);
+  const firstBeat = beats[0];
+  let nextWorld = enterEpisode(world, episodeId);
+  if (firstBeat?.apply) {
+    nextWorld = firstBeat.apply(nextWorld);
+  }
+  nextWorld = {
+    ...nextWorld,
+    dramaturgia: {
+      ...nextWorld.dramaturgia,
+      sceneRuntime: {
+        ...nextWorld.dramaturgia.sceneRuntime,
+        contemplativeActive: true,
+        contemplativeEpisodeId: episodeId,
+        contemplativeBeatIndex: 0,
+      },
+    },
+    lastObservation: firstBeat?.text ?? nextWorld.lastObservation,
+  };
+  return {
+    world: nextWorld,
+    applied: true,
+    sensory: {
+      audio: firstBeat?.audio,
+      observation: firstBeat?.text,
+    },
+  };
+}
+
+export function advanceContemplativeScene(
+  world: WorldState
+): { world: WorldState; finished: boolean; sensory?: SceneActionResult['sensory'] } {
+  const rt = world.dramaturgia.sceneRuntime;
+  if (!rt.contemplativeActive || !rt.contemplativeEpisodeId) {
+    return { world, finished: false };
+  }
+  const epId = rt.contemplativeEpisodeId;
+  const beats = getContemplativeBeats(epId);
   const nextIdx = rt.contemplativeBeatIndex + 1;
 
   if (nextIdx < beats.length) {
-    return {
-      ...world,
-      lastObservation: beats[nextIdx],
+    const beat = beats[nextIdx];
+    let mutated = beat.apply ? beat.apply(world) : world;
+    mutated = {
+      ...mutated,
       dramaturgia: {
-        ...world.dramaturgia,
+        ...mutated.dramaturgia,
         sceneRuntime: {
-          ...rt,
+          ...mutated.dramaturgia.sceneRuntime,
+          contemplativeActive: true,
+          contemplativeEpisodeId: epId,
           contemplativeBeatIndex: nextIdx,
         },
       },
+      lastObservation: beat.text,
+    };
+    return {
+      world: mutated,
+      finished: false,
+      sensory: { audio: beat.audio, observation: beat.text },
     };
   }
 
-  // Final beat finished: preserve indispensable narrative facts and mark as 'observed' (NOT 'realized')
-  const withFacts = applyIndispensableFactsForObserved(world, id);
+  // Final confirmation: close overlay and run unified concludeEpisode with outcomeMode: 'observed'
+  const ep = getEpisode(epId);
   const closed: WorldState = {
-    ...withFacts,
+    ...world,
     dramaturgia: {
-      ...withFacts.dramaturgia,
+      ...world.dramaturgia,
       sceneRuntime: {
-        ...withFacts.dramaturgia.sceneRuntime,
+        ...world.dramaturgia.sceneRuntime,
         contemplativeActive: false,
         contemplativeEpisodeId: null,
         contemplativeBeatIndex: 0,
       },
     },
   };
-  const ep = getEpisode(id);
-  return markEpisodeCompleted(
-    closed,
-    id,
-    'observed',
-    `Você contemplou ${ep.codeLabel} em silêncio. ${ep.outcome}`,
-    'observed'
-  );
+  const concluded = concludeEpisode(closed, epId, {
+    variation: 'observed',
+    customObservation: `Você acompanhou a cena em silêncio. ${ep.outcome}`,
+    outcomeMode: 'observed',
+  });
+  return {
+    world: concluded,
+    finished: true,
+    sensory: { audio: 'manifestation', observation: concluded.lastObservation },
+  };
+}
+
+export function cancelContemplativeScene(world: WorldState): WorldState {
+  return {
+    ...world,
+    dramaturgia: {
+      ...world.dramaturgia,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+      },
+    },
+  };
+}
+
+// Backwards-compatible wrapper exports for clean migration of callers/tests
+export const serveFirstCoffeeInScene001 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '001', 'serve_first_coffee').world;
+export const observeSteamStairsInScene001 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '001', 'observe_steam_stairs').world;
+export const discoverCellarDoorInScene001 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '001', 'discover_cellar_door').world;
+export const inspectSpoonInScene002 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '002', 'inspect_spoon_002').world;
+export const filterGlareInScene002 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '002', 'filter_glare_002').world;
+export const compareReflectionsInScene002 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '002', 'compare_reflections_002').world;
+export const openJarInScene003 = (world: WorldState, jarId: JarId): WorldState =>
+  executeSceneAction(world, '003', 'open_jar_003', jarId).world;
+export const labelMedoJarInScene003 = (world: WorldState): WorldState =>
+  executeSceneAction(world, '003', 'label_medo_jar_003').world;
+
+export function completeArrivalFromRain(world: WorldState): WorldState {
+  return {
+    ...world,
+    perspective: 'sala',
+    dramaturgia: {
+      ...world.dramaturgia,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        arrivedFromRain: true,
+      },
+    },
+    lastObservation:
+      'A chuva fica para trás. Dentro da cafeteria silenciosa, o Bode aguarda atrás do balcão diante de uma primeira xícara ainda vazia.',
+  };
 }

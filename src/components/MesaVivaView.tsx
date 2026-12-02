@@ -11,7 +11,7 @@ import {
   TABLE_OBJECT_IDS,
   TABLE_WIDTH,
 } from '../game/simulation';
-import { getThermometerTempC } from '../game/dramaturgia';
+import { getEpisode, getNextEpisodeId, getThermometerTempC } from '../game/dramaturgia';
 import {
   CoffeeRingMark,
   DramaturgiaState,
@@ -28,11 +28,13 @@ interface MesaVivaViewProps {
   objects: Record<TableObjectId, TableObjectState>;
   coffeeRings: CoffeeRingMark[];
   limiarResonance: number;
+  jardineiraArrived: boolean;
   observation: string;
   registeredIds: ManifestationId[];
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
   paused?: boolean;
+  isSandbox?: boolean;
   onMoveObject: (id: TableObjectId, x: number, y: number) => void;
   onRotateObject: (id: TableObjectId, deltaDeg: number) => void;
   onToggleActive: (id: TableObjectId) => void;
@@ -42,21 +44,21 @@ interface MesaVivaViewProps {
   onNoticeManifestation: (id: ManifestationId) => void;
   onPerformEpisodePrimary: (episodeId: EpisodeId) => void;
   onSelectPerspective: (p: PerspectiveId) => void;
-  onObserveSteamStairs001: () => void;
-  onInspectSpoon002: () => void;
-  onFilterGlare002: (method: 'cloth' | 'candle') => void;
-  onCompareReflections002: () => void;
+  onSceneAction: (episodeId: EpisodeId, actionId: string, payload?: unknown) => void;
+  onAdvanceCampaignEpisode: () => void;
 }
 
 export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   objects,
   coffeeRings,
   limiarResonance,
+  jardineiraArrived,
   observation,
   registeredIds,
   portal1,
   dramaturgia,
   paused = false,
+  isSandbox = false,
   onMoveObject,
   onRotateObject,
   onToggleActive,
@@ -66,10 +68,8 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onNoticeManifestation,
   onPerformEpisodePrimary,
   onSelectPerspective,
-  onObserveSteamStairs001,
-  onInspectSpoon002,
-  onFilterGlare002,
-  onCompareReflections002,
+  onSceneAction,
+  onAdvanceCampaignEpisode,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -96,20 +96,19 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   portalRef.current = portal1;
   const dramRef = useRef(dramaturgia);
   dramRef.current = dramaturgia;
+  const jardineiraRef = useRef(jardineiraArrived);
+  jardineiraRef.current = jardineiraArrived;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const stepCallbackRef = useRef(onStepSimulation);
   stepCallbackRef.current = onStepSimulation;
 
-  // Notify player gently when a new table manifestation emerges
+  // Notify player gently when a new table manifestation emerges (never before first coffee or without Helena's plant)
   useEffect(() => {
-    const interesting: ManifestationId[] = [
-      'inscricao_vapor',
-      'ramo_no_papel',
-      'sombra_florida',
-      'manifestacao_floral',
-      'ceu_na_xicara',
-    ];
+    if (!rt.scene001FirstCoffeeServed && dramaturgia.activeEpisodeId === '001') return;
+    const interesting: ManifestationId[] = jardineiraArrived
+      ? ['inscricao_vapor', 'ramo_no_papel', 'sombra_florida', 'manifestacao_floral', 'ceu_na_xicara']
+      : ['inscricao_vapor', 'ramo_no_papel', 'ceu_na_xicara'];
     for (const id of interesting) {
       if (snapshot.manifestations[id].active && !announcedRef.current.has(id)) {
         announcedRef.current.add(id);
@@ -117,27 +116,28 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         onNoticeManifestation(id);
       }
     }
-  }, [snapshot, onNoticeManifestation]);
+  }, [snapshot, onNoticeManifestation, jardineiraArrived, rt.scene001FirstCoffeeServed, dramaturgia.activeEpisodeId]);
 
   // Keyboard rotation Q / E for selected object
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'q' || e.key === 'Q') {
-        onRotateObject(selectedId, -18);
-        if (selectedId === 'colher' && dramRef.current.activeEpisodeId === '002') {
-          onInspectSpoon002();
-        }
-      } else if (e.key === 'e' || e.key === 'E') {
-        onRotateObject(selectedId, 18);
-        if (selectedId === 'colher' && dramRef.current.activeEpisodeId === '002') {
-          onInspectSpoon002();
+      if (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
+        const delta = e.key === 'q' || e.key === 'Q' ? -18 : 18;
+        onRotateObject(selectedId, delta);
+        const activeEp = dramRef.current.activeEpisodeId;
+        if (selectedId === 'colher' && activeEp === '002') {
+          onSceneAction('002', 'inspect_spoon_002');
+        } else if (selectedId === 'xicara' && activeEp === '006') {
+          onSceneAction('006', 'rotate_contrast_cup_006');
+        } else if (selectedId === 'espelho' && activeEp === '006') {
+          onSceneAction('006', 'align_smudged_mirror_006');
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, onRotateObject, onInspectSpoon002]);
+  }, [selectedId, onRotateObject, onSceneAction]);
 
   // 60 FPS atmospheric canvas: real directional shadows, independent spoon branch shadow,
   // blooming plant shadow, reflected mirror beam, harsh overhead glare (002), steam wisps & stairs (001)
@@ -247,6 +247,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.save();
         for (const id of TABLE_OBJECT_IDS) {
           if (id === 'vela' || id === 'papel') continue;
+          if (id === 'planta' && !jardineiraRef.current) continue;
           if (snap.blockedFromCandle[id]) continue;
           const obj = objs[id];
           const dx = obj.x - vela.x;
@@ -268,10 +269,10 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 3. SECOND SHADOW OF THE SPOON (Ramo Independente)
-      {
+      // 3. SECOND SHADOW OF THE SPOON (Ramo Independente — emerges gently once coffee has arrived)
+      if (runtime.scene001FirstCoffeeServed || activeEp !== '001') {
         const spoon = objs.colher;
-        const branchAlpha = vela.active ? 0.48 : 0.78;
+        const branchAlpha = vela.active ? 0.42 : 0.76;
         ctx.save();
         ctx.translate(spoon.x * sx, spoon.y * sy);
         ctx.rotate((32 * Math.PI) / 180);
@@ -309,8 +310,8 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 4. BLOOMING PHANTOM SHADOW OF THE DRY PLANT (Sombra Florida)
-      if (snap.manifestations.sombra_florida.active) {
+      // 4. BLOOMING PHANTOM SHADOW OF THE DRY PLANT (only once Helena's plant is in the café)
+      if (jardineiraRef.current && snap.manifestations.sombra_florida.active) {
         const planta = objs.planta;
         const lightSource = snap.reflectedLight.planta > snap.directLight.planta ? objs.espelho : vela;
         const dx = planta.x - lightSource.x;
@@ -378,14 +379,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 6. RISING COFFEE STEAM WISPS from hot Xícara
+      // 6. RISING COFFEE STEAM WISPS from hot Xícara (suppressed when Scene 007 black lid is closed)
       const xicara = objs.xicara;
-      if (xicara.fill > 0.2 && xicara.heat > 0.35) {
+      const lidClosed007 = activeEp === '007' && !runtime.scene007BlackLidRemoved;
+      if (xicara.fill > 0.2 && xicara.heat > 0.35 && !lidClosed007) {
         const steamPower = xicara.fill * xicara.heat;
         const mirrorPullX =
-          snap.steamExposure.espelho > 0.2 ? (objs.espelho.x - xicara.x) * 0.45 : 0;
+          activeEp === '007'
+            ? 85
+            : snap.steamExposure.espelho > 0.2
+              ? (objs.espelho.x - xicara.x) * 0.45
+              : 0;
         const mirrorPullY =
-          snap.steamExposure.espelho > 0.2 ? (objs.espelho.y - xicara.y) * 0.45 : -68;
+          activeEp === '007'
+            ? -82
+            : snap.steamExposure.espelho > 0.2
+              ? (objs.espelho.y - xicara.y) * 0.45
+              : -68;
 
         for (const p of steamPool) {
           p.life += dt * 0.28;
@@ -398,8 +408,13 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           const rad = (p.radius + p.life * 16) * sx;
 
           const sg = ctx.createRadialGradient(px, py, 0, px, py, rad);
-          sg.addColorStop(0, `rgba(238, 228, 212, ${alpha})`);
-          sg.addColorStop(1, 'rgba(238, 228, 212, 0)');
+          if (activeEp === '007') {
+            sg.addColorStop(0, `rgba(165, 174, 188, ${alpha * 1.15})`);
+            sg.addColorStop(1, 'rgba(60, 68, 80, 0)');
+          } else {
+            sg.addColorStop(0, `rgba(238, 228, 212, ${alpha})`);
+            sg.addColorStop(1, 'rgba(238, 228, 212, 0)');
+          }
           ctx.fillStyle = sg;
           ctx.beginPath();
           ctx.arc(px, py, rad, 0, Math.PI * 2);
@@ -408,7 +423,10 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       }
 
       // 7. LUMINOUS FLORAL POLLEN
-      if (objs.planta.maturation > 0.18 || snap.manifestations.manifestacao_floral.active) {
+      if (
+        jardineiraRef.current &&
+        (objs.planta.maturation > 0.18 || snap.manifestations.manifestacao_floral.active)
+      ) {
         const pObj = objs.planta;
         const strength = Math.max(0.35, pObj.maturation);
         for (const pt of pollenPool) {
@@ -443,12 +461,12 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // Xícara 005: Crystalline spilled sugar hiding an engraving on wood until swept by Pano
-      if (activeEp === '005' || p1.sugarCleaned) {
+      // Xícara 005: Sticky spilled sugar & spread stain after napkin tears
+      if (activeEp === '005' || runtime.scene005NapkinTorn) {
         const sx0 = 480 * sx;
         const sy0 = 345 * sy;
         ctx.save();
-        if (!p1.sugarCleaned) {
+        if (!runtime.scene005NapkinTorn) {
           const sugarGrad = ctx.createRadialGradient(sx0, sy0, 4, sx0, sy0, 56 * sx);
           sugarGrad.addColorStop(0, 'rgba(245, 238, 224, 0.72)');
           sugarGrad.addColorStop(0.55, 'rgba(232, 221, 200, 0.34)');
@@ -457,15 +475,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           ctx.beginPath();
           ctx.ellipse(sx0, sy0, 56 * sx, 34 * sy, -0.18, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255, 250, 238, 0.8)';
+          ctx.fillStyle = 'rgba(255, 250, 238, 0.85)';
           for (let g = 0; g < 18; g++) {
             const gx = sx0 + Math.cos(g * 2.1) * (10 + (g % 5) * 8) * sx;
             const gy = sy0 + Math.sin(g * 1.7) * (6 + (g % 4) * 5) * sy;
             ctx.fillRect(gx, gy, 1.8 * sx, 1.8 * sx);
           }
         } else {
+          // Spread sticky gloss stain + quiet quote
+          const spreadGrad = ctx.createRadialGradient(sx0, sy0, 8, sx0, sy0, 74 * sx);
+          spreadGrad.addColorStop(0, 'rgba(182, 146, 98, 0.24)');
+          spreadGrad.addColorStop(1, 'rgba(182, 146, 98, 0)');
+          ctx.fillStyle = spreadGrad;
+          ctx.beginPath();
+          ctx.ellipse(sx0, sy0, 74 * sx, 40 * sy, -0.1, 0, Math.PI * 2);
+          ctx.fill();
           ctx.font = `italic ${Math.max(10, Math.round(13 * sx))}px Lora, Georgia, serif`;
-          ctx.fillStyle = 'rgba(222, 184, 120, 0.62)';
+          ctx.fillStyle = 'rgba(222, 184, 120, 0.68)';
           ctx.textAlign = 'center';
           ctx.fillText('“Açúcar depois da verdade é tempero.”', sx0, sy0);
         }
@@ -704,7 +730,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     cafeAudio.playMaterialTouch(obj.material);
 
     if (id === 'colher' && dramaturgia.activeEpisodeId === '002' && !rt.scene002SpoonInspected) {
-      onInspectSpoon002();
+      onSceneAction('002', 'inspect_spoon_002');
     }
 
     const pt = screenToTable(e.clientX, e.clientY);
@@ -729,13 +755,13 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       if (distanceBetween(dragged, objects.xicara) < 120) {
         if (objects.bule.fill >= 0.08) cafeAudio.playPour();
         onPourTarget('xicara');
-      } else if (distanceBetween(dragged, objects.planta) < 120) {
+      } else if (jardineiraArrived && distanceBetween(dragged, objects.planta) < 120) {
         if (objects.bule.fill >= 0.08) cafeAudio.playPour();
         onPourTarget('planta');
       }
     }
 
-    // Xícara 002: Dragging Pano Bordô toward candle or center glare filters the harsh light!
+    // Xícara 002: Dragging Pano Bordô toward candle or center glare filters harsh light
     if (
       draggingId === 'pano' &&
       dramaturgia.activeEpisodeId === '002' &&
@@ -743,19 +769,17 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
       (distanceBetween(dragged, objects.vela) < 130 ||
         distanceBetween(dragged, { x: 480, y: 360 }) < 135)
     ) {
-      cafeAudio.playMaterialTouch('cloth');
-      onFilterGlare002('cloth');
+      onSceneAction('002', 'filter_glare_002');
     }
 
-    // Xícara 005: Dragging Pano Bordô across sugar spill cleans it directly
+    // Xícara 005: Dragging Pano Bordô over sticky sugar spreads stain & tears napkin
     if (
       draggingId === 'pano' &&
       dramaturgia.activeEpisodeId === '005' &&
-      !portal1.sugarCleaned &&
-      distanceBetween(dragged, { x: 480, y: 345 }) < 110
+      !rt.scene005NapkinTorn &&
+      distanceBetween(dragged, { x: 480, y: 345 }) < 115
     ) {
-      cafeAudio.playMaterialTouch('cloth');
-      onPerformEpisodePrimary('005');
+      onSceneAction('005', 'wipe_sugar_005');
     }
 
     setDraggingId(null);
@@ -767,31 +791,60 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     const step = e.deltaY > 0 ? 15 : -15;
     onRotateObject(id, step);
     if (id === 'colher' && dramaturgia.activeEpisodeId === '002') {
-      onInspectSpoon002();
+      onSceneAction('002', 'inspect_spoon_002');
+    } else if (id === 'xicara' && dramaturgia.activeEpisodeId === '006') {
+      onSceneAction('006', 'rotate_contrast_cup_006');
+    } else if (id === 'espelho' && dramaturgia.activeEpisodeId === '006') {
+      onSceneAction('006', 'align_smudged_mirror_006');
     }
   };
 
-  const selectedObj = objects[selectedId];
+  const selectedObj = objects[selectedId === 'planta' && !jardineiraArrived ? 'xicara' : selectedId];
   const activeManifestations = Object.values(snapshot.manifestations).filter(
-    (m) => m.active && m.id !== 'segunda_sombra'
+    (m) =>
+      m.active &&
+      m.id !== 'segunda_sombra' &&
+      (jardineiraArrived || (m.id !== 'sombra_florida' && m.id !== 'manifestacao_floral'))
   );
-  const registrableId = snapshot.registrableManifestation;
+  const registrableId =
+    !jardineiraArrived &&
+    (snapshot.registrableManifestation === 'sombra_florida' ||
+      snapshot.registrableManifestation === 'manifestacao_floral')
+      ? null
+      : snapshot.registrableManifestation;
+
+  const activeEp = dramaturgia.activeEpisodeId;
+  const activeEpCompleted = dramaturgia.completedEpisodes.includes(activeEp);
+  const nextEpId = getNextEpisodeId(activeEp);
+  const nextEp = nextEpId ? getEpisode(nextEpId) : null;
+
+  const show001EmptyCupPrompt =
+    activeEp === '001' && !rt.scene001FirstCoffeeServed && objects.xicara.fill < 0.25;
 
   const show001SteamHotspot =
-    dramaturgia.activeEpisodeId === '001' &&
+    activeEp === '001' &&
+    rt.scene001FirstCoffeeServed &&
     !rt.scene001SteamStairsObserved &&
     objects.xicara.fill > 0.25 &&
-    objects.xicara.heat > 0.4;
+    objects.xicara.heat > 0.35;
 
   const show001ReturnToSalaCue =
-    dramaturgia.activeEpisodeId === '001' &&
-    rt.scene001SteamStairsObserved &&
-    !rt.cellarDoorDiscovered;
+    activeEp === '001' && rt.scene001SteamStairsObserved && !rt.cellarDoorDiscovered;
 
   const show002ReflectionLens =
-    dramaturgia.activeEpisodeId === '002' &&
-    !dramaturgia.completedEpisodes.includes('002') &&
+    activeEp === '002' &&
+    !activeEpCompleted &&
     (selectedId === 'colher' || rt.scene002SpoonInspected || rt.scene002GlareFiltered);
+
+  const show004SecondCupPanel = activeEp === '004' && !activeEpCompleted;
+  const show005MaskPanel = activeEp === '005' && !activeEpCompleted;
+  const show006ContrastPanel = activeEp === '006' && !activeEpCompleted;
+  const show007TablePanel = activeEp === '007' && !activeEpCompleted;
+
+  const showSameRoomNextPrompt =
+    !isSandbox && activeEpCompleted && Boolean(nextEp) && activeEp !== '001';
+
+  const visibleTableIds = TABLE_OBJECT_IDS.filter((id) => id !== 'planta' || jardineiraArrived);
 
   const bulePct = Math.round(objects.bule.fill * 100);
 
@@ -845,10 +898,10 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           aria-hidden="true"
         />
 
-        {/* LAYER 3 — INTERACTIVE TABLE OBJECTS */}
-        {TABLE_OBJECT_IDS.map((id) => {
+        {/* LAYER 3 — INTERACTIVE TABLE OBJECTS (true transparent RGBA sprites!) */}
+        {visibleTableIds.map((id) => {
           const obj = objects[id];
-          const isSelected = selectedId === id;
+          const isSelected = selectedObj.id === id;
           const isDragging = draggingId === id;
           const leftPct = (obj.x / TABLE_WIDTH) * 100;
           const topPct = (obj.y / TABLE_HEIGHT) * 100;
@@ -864,15 +917,16 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               onDoubleClick={() => {
                 if (id === 'vela') {
                   cafeAudio.playMaterialTouch('wax');
-                  if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
-                    onFilterGlare002('candle');
+                  if (activeEp === '002' && !rt.scene002GlareFiltered) {
+                    onToggleActive('vela');
+                    onSceneAction('002', 'filter_glare_002');
                   } else {
                     onToggleActive('vela');
                   }
                 } else if (id === 'pano') {
                   cafeAudio.playMaterialTouch('cloth');
-                  if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
-                    onFilterGlare002('cloth');
+                  if (activeEp === '002' && !rt.scene002GlareFiltered) {
+                    onSceneAction('002', 'filter_glare_002');
                   } else {
                     onToggleActive('pano');
                   }
@@ -893,11 +947,17 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               <TableObjectArt
                 obj={obj}
                 selected={isSelected}
+                lightLevel={snapshot.totalLight[id]}
                 steamAmount={id === 'espelho' ? snapshot.steamExposure.espelho : 0}
                 starryActive={id === 'xicara' && snapshot.manifestations.ceu_na_xicara.active}
                 inscriptionActive={id === 'espelho' && snapshot.manifestations.inscricao_vapor.active}
                 clothStained={id === 'pano' && rt.clothStained}
+                clothTorn={id === 'pano' && rt.scene005NapkinTorn}
                 glareActive={id === 'colher' && rt.scene002GlareActive && !rt.scene002GlareFiltered}
+                contrastCupMode={id === 'xicara' && activeEp === '006'}
+                hairlineCrack={id === 'xicara' && (rt.scene006HairlineCrackHeard || activeEp === '014')}
+                mirrorSmudged={id === 'espelho' && activeEp === '006' && !rt.scene006MirrorSmudgeAligned}
+                blackLidOn={id === 'xicara' && activeEp === '007' && !rt.scene007BlackLidRemoved}
               />
               {isSelected && (
                 <span className="mt-0.5 px-2 py-0.5 text-[11px] font-medium tracking-wide text-[#f4e8d1] bg-[#140c08]/92 border border-[#c9974f]/40 rounded-sm whitespace-nowrap pointer-events-none">
@@ -908,16 +968,29 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           );
         })}
 
-        {/* LAYER 4 — IN-SCENE DIEGETIC OVERLAYS (001 STEAM STAIRS & 002 REFLECTIONS) */}
-        {/* Xícara 001: Clickable ethereal steam staircase right above the hot cup */}
+        {/* LAYER 4 — LIVED IN-SCENE DIEGETIC STATIONS (001, 002, 004, 005, 006, 007) */}
+        {/* Scene 001: Empty first cup awaits O Bode */}
+        {show001EmptyCupPrompt && (
+          <div className="absolute top-16 left-4 z-25 max-w-xs px-4 py-3 bg-[#140d09]/92 border border-[#c8964e]/40 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)]">
+            <p className="text-xs text-[#efe2c8] leading-relaxed">
+              A primeira xícara está vazia sobre a madeira. Converse com O Bode na Sala para aceitar o primeiro café.
+            </p>
+            <button
+              type="button"
+              onClick={() => onSelectPerspective('sala')}
+              className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+            >
+              Voltar à Sala e encontrar O Bode
+            </button>
+          </div>
+        )}
+
+        {/* Scene 001: Clickable ethereal steam staircase right above hot cup */}
         {show001SteamHotspot && (
           <button
             type="button"
             data-testid="mesa-steam-stairs-hotspot"
-            onClick={() => {
-              cafeAudio.playManifestationChime();
-              onObserveSteamStairs001();
-            }}
+            onClick={() => onSceneAction('001', 'observe_steam_stairs')}
             style={{
               left: `${((objects.xicara.x + 18) / TABLE_WIDTH) * 100}%`,
               top: `${((objects.xicara.y - 92) / TABLE_HEIGHT) * 100}%`,
@@ -943,7 +1016,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </div>
         )}
 
-        {/* Xícara 002: Diegetic Reflection Comparison Plate (Coffee vs. Polished Spoon) */}
+        {/* Scene 002: Diegetic Reflection Comparison Plate (Coffee vs. Polished Spoon) */}
         {show002ReflectionLens && (
           <aside
             data-testid="scene-002-reflection-lens"
@@ -954,7 +1027,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               {rt.scene002GlareFiltered ? 'Luz Filtrada · Contraste Real' : 'Lâmpada Branca Excessiva'}
             </p>
             <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              {/* Coffee surface reflection */}
               <div className="p-2.5 bg-[#0e0906] border border-[#c8964e]/25 rounded-sm text-center">
                 <svg viewBox="0 0 60 60" className="w-12 h-12 mx-auto" aria-hidden="true">
                   <circle cx="30" cy="30" r="26" fill="#1a110b" stroke="#7d5830" strokeWidth="1.2" />
@@ -966,7 +1038,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 <p className="text-[10px] text-[#b4a083]">Rosto sereno</p>
               </div>
 
-              {/* Spoon bowl reflection */}
               <div
                 className={`p-2.5 rounded-sm text-center border ${
                   rt.scene002GlareFiltered
@@ -999,18 +1070,31 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               </div>
             </div>
 
-            {!rt.scene002GlareFiltered ? (
+            {!rt.scene002SpoonInspected ? (
               <div className="mt-3 space-y-2">
                 <p className="text-xs italic text-[#cbb89b] leading-snug">
-                  “Máscara também brilha quando está bem polida.” Arraste o Pano Bordô para filtrar o clarão.
+                  “Máscara também brilha quando está bem polida.” Toque ou gire a Colher de Prata na
+                  mesa para examinar o sorriso tenso.
+                </p>
+                <button
+                  type="button"
+                  data-testid="scene-002-inspect-spoon"
+                  onClick={() => onSceneAction('002', 'inspect_spoon_002')}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#f4e7cf] bg-[#2a1d13] hover:bg-[#3a2819] border border-[#c8964e]/45 rounded-sm cursor-pointer"
+                >
+                  Inspecionar o reflexo na Colher de Prata
+                </button>
+              </div>
+            ) : !rt.scene002GlareFiltered ? (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs italic text-[#cbb89b] leading-snug">
+                  O reflexo na colher sorri tenso sob a lâmpada fria. Arraste o Pano Bordô ou filtre
+                  o clarão para ver o contraste real.
                 </p>
                 <button
                   type="button"
                   data-testid="scene-002-filter-cloth"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('cloth');
-                    onFilterGlare002('cloth');
-                  }}
+                  onClick={() => onSceneAction('002', 'filter_glare_002')}
                   className="w-full px-3 py-1.5 text-xs font-medium text-[#f4e7cf] bg-[#4a1a21] hover:bg-[#61232c] border border-[#c8964e]/45 rounded-sm cursor-pointer"
                 >
                   Filtrar clarão com o Pano Bordô
@@ -1024,10 +1108,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 <button
                   type="button"
                   data-testid="scene-002-compare-confirm"
-                  onClick={() => {
-                    cafeAudio.playManifestationChime();
-                    onCompareReflections002();
-                  }}
+                  onClick={() => onSceneAction('002', 'compare_reflections_002')}
                   className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
                 >
                   Reconhecer o contraste real
@@ -1035,6 +1116,259 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               </div>
             )}
           </aside>
+        )}
+
+        {/* Scene 004: A Sombra no Outro — Second Cup Alternating Faces + Black Cat */}
+        {show004SecondCupPanel && (
+          <aside
+            data-testid="scene-004-second-cup-panel"
+            aria-label="Segunda Xícara e Cadeira Vazia"
+            className="absolute right-3 top-16 z-25 w-76 bg-[#140d09]/95 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.88)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+                004 · Segunda Xícara
+              </p>
+              <span className="text-[10px] italic text-[#bfa98a]">Gato preto sob a mesa</span>
+            </div>
+            <p className="text-xs italic text-[#e0c8a0]">
+              “Culpa é palavra fácil. Espelho dá mais trabalho.”
+            </p>
+            <div className="p-2.5 bg-[#0e0906] border border-[#c8964e]/25 rounded-sm text-xs text-[#e8dcc5] leading-relaxed">
+              {rt.scene004ReflectionPhase === 0 &&
+                'Diante da cadeira vazia, a segunda xícara não reflete o teto. Incline-se para olhar a superfície escura.'}
+              {rt.scene004ReflectionPhase === 1 &&
+                'Reflexo 1/3: A cadeira range. Na superfície escura surge o rosto de alguém que você desprezou.'}
+              {rt.scene004ReflectionPhase === 2 &&
+                'Reflexo 2/3: O líquido alterna devagar e devolve o semblante de alguém que você invejou.'}
+              {rt.scene004ReflectionPhase >= 3 &&
+                'Reflexo 3/3: Entre as imagens alheias, emerge um traço inconfundivelmente seu.'}
+            </div>
+            {rt.scene004ReflectionPhase < 3 ? (
+              <button
+                type="button"
+                data-testid="scene-004-inspect-cup"
+                onClick={() => onSceneAction('004', 'inspect_second_cup_004')}
+                className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+              >
+                {rt.scene004ReflectionPhase === 0
+                  ? 'Olhar o reflexo da Segunda Xícara'
+                  : `Observar próximo reflexo (${rt.scene004ReflectionPhase}/3)`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="scene-004-compare-cups"
+                onClick={() => onSceneAction('004', 'compare_two_cups_004')}
+                className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+              >
+                Comparar as duas xícaras
+              </button>
+            )}
+          </aside>
+        )}
+
+        {/* Scene 005: A Bondade como Máscara — Sugar Stain, "Sim" Slate, Free Sweetening Choice */}
+        {show005MaskPanel && (
+          <aside
+            data-testid="scene-005-mask-panel"
+            aria-label="Açúcar derramado e lousa"
+            className="absolute right-3 top-16 z-25 w-76 bg-[#140d09]/95 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.88)] space-y-2.5"
+          >
+            <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+              005 · A Bondade como Máscara
+            </p>
+            <p className="text-xs italic text-[#e0c8a0]">
+              “Açúcar depois da verdade é tempero. Antes dela, é esconderijo.”
+            </p>
+
+            {/* Miniature Chalkboard of "Sim" */}
+            <div className="p-2.5 bg-[#101213] border border-[#544029] rounded-sm text-center">
+              <p className="text-[10px] uppercase tracking-widest text-[#888b8d]">Lousa da Mesa</p>
+              {!rt.scene005ChalkSimsErased ? (
+                <p className="mt-1 font-display text-sm tracking-widest text-[#dfd8c7]">
+                  Sim · Sim · Sim · Sim
+                </p>
+              ) : (
+                <p className="mt-1 text-xs italic text-[#9da2a5]">
+                  Pó de giz apagado. Espaço limpo para responder de verdade.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              {!rt.scene005NapkinTorn && (
+                <button
+                  type="button"
+                  data-testid="scene-005-wipe-sugar"
+                  onClick={() => onSceneAction('005', 'wipe_sugar_005')}
+                  className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                >
+                  Passar guardanapo no açúcar grudento
+                </button>
+              )}
+              {!rt.scene005ChalkSimsErased && (
+                <button
+                  type="button"
+                  data-testid="scene-005-erase-sims"
+                  onClick={() => onSceneAction('005', 'erase_sims_005')}
+                  className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                >
+                  Apagar os “Sim” com o apagador
+                </button>
+              )}
+              {rt.scene005NapkinTorn && rt.scene005ChalkSimsErased && (
+                <div className="pt-1 space-y-1.5">
+                  <p className="text-[11px] text-[#cbb694]">
+                    Ao longe, numa mesa baixa, um guardanapo pequeno segue dobrado. Como prefere seu café agora?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      data-testid="scene-005-drink-pure"
+                      onClick={() => onSceneAction('005', 'choose_sweetener_005', 'pure')}
+                      className="px-2.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                    >
+                      Beber puro
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="scene-005-drink-sweetened"
+                      onClick={() => onSceneAction('005', 'choose_sweetener_005', 'sweetened')}
+                      className="px-2.5 py-1.5 text-xs font-medium text-[#f2e4cc] bg-[#2c1c12] hover:bg-[#3e281a] border border-[#c8964e]/45 rounded-sm cursor-pointer"
+                    >
+                      Adoçar agora
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Scene 006: A Sombra do Iluminado — Contrast Cup, Smudged Mirror, Vinyl Scratch & Hairline Crack */}
+        {show006ContrastPanel && (
+          <aside
+            data-testid="scene-006-contrast-panel"
+            aria-label="Xícara branca por fora e escura por dentro"
+            className="absolute right-3 top-16 z-25 w-76 bg-[#140d09]/95 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.88)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+                006 · Sombra do Iluminado
+              </p>
+              <span className="text-[10px] italic text-[#bfa98a]">
+                {rt.scene006VinylScratchStopped ? 'Vinil em silêncio' : 'Vinil arranhando…'}
+              </span>
+            </div>
+            <p className="text-xs italic text-[#e0c8a0]">
+              “Disciplina não é mutilar o fogo. É construir uma lareira.”
+            </p>
+            <div className="space-y-1.5">
+              {!rt.scene006ContrastCupRotated && (
+                <button
+                  type="button"
+                  data-testid="scene-006-rotate-cup"
+                  onClick={() => onSceneAction('006', 'rotate_contrast_cup_006')}
+                  className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                >
+                  Girar a xícara branca por fora / escura por dentro
+                </button>
+              )}
+              {!rt.scene006MirrorSmudgeAligned && (
+                <button
+                  type="button"
+                  data-testid="scene-006-align-mirror"
+                  onClick={() => onSceneAction('006', 'align_smudged_mirror_006')}
+                  className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                >
+                  Alinhar o espelho manchado
+                </button>
+              )}
+              {rt.scene006ContrastCupRotated && rt.scene006MirrorSmudgeAligned && (
+                <button
+                  type="button"
+                  data-testid="scene-006-hold-cup"
+                  onClick={() => onSceneAction('006', 'hold_cup_both_hands_006')}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  Segurar a xícara quente com as duas mãos
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Scene 007: A Porta do Porão — Black Lid & Rusty Key on Tabletop */}
+        {show007TablePanel && (
+          <aside
+            data-testid="scene-007-table-panel"
+            aria-label="Tampa preta e chave enferrujada"
+            className="absolute right-3 top-16 z-25 w-76 bg-[#140d09]/95 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.88)] space-y-2.5"
+          >
+            <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+              007 · A Porta do Porão
+            </p>
+            <p className="text-xs italic text-[#e0c8a0]">
+              “A sombra não arromba a casa quando encontra uma porta.”
+            </p>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                data-testid="scene-007-toggle-lid"
+                onClick={() => onSceneAction('007', 'toggle_black_lid_007')}
+                className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+              >
+                {rt.scene007BlackLidRemoved
+                  ? 'Recolocar tampa preta sobre o café'
+                  : 'Levantar tampa preta e observar o vapor'}
+              </button>
+              {!rt.scene007RustyKeyTaken ? (
+                <button
+                  type="button"
+                  data-testid="scene-007-pickup-key"
+                  onClick={() => onSceneAction('007', 'pickup_rusty_key_007')}
+                  className="w-full px-3 py-1.5 text-xs text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                >
+                  Apanhar a chave enferrujada ao lado do pires
+                </button>
+              ) : (
+                rt.scene007DarkSteamObserved && (
+                  <button
+                    type="button"
+                    data-testid="scene-007-go-limiar"
+                    onClick={() => onSelectPerspective('limiar')}
+                    className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                  >
+                    Ir até a Porta do Porão (Limiar)
+                  </button>
+                )
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Calm Same-Room Continuation Prompt after completing a Mesa Viva episode */}
+        {showSameRoomNextPrompt && nextEp && (
+          <div
+            data-testid="mesa-continue-night-cue"
+            className="absolute top-16 right-4 z-25 max-w-xs px-4 py-3 bg-[#140d09]/94 border border-[#d49b4b]/50 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.85)]"
+          >
+            <p className="text-[11px] uppercase tracking-wider text-[#c99b56]">
+              A noite prossegue na mesa
+            </p>
+            <p className="mt-1 text-xs text-[#efe2c8] leading-relaxed">
+              Próxima xícara: {nextEp.codeLabel} — {nextEp.title}
+            </p>
+            <button
+              type="button"
+              data-testid="mesa-advance-campaign-btn"
+              onClick={onAdvanceCampaignEpisode}
+              className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+            >
+              Seguir para {nextEp.codeLabel}
+            </button>
+          </div>
         )}
 
         {/* Quiet poetic observation line at top edge */}
@@ -1111,8 +1445,12 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     onClick={() => {
                       cafeAudio.playMaterialTouch(selectedObj.material);
                       onRotateObject(selectedObj.id, -30);
-                      if (selectedObj.id === 'colher' && dramaturgia.activeEpisodeId === '002') {
-                        onInspectSpoon002();
+                      if (selectedObj.id === 'colher' && activeEp === '002') {
+                        onSceneAction('002', 'inspect_spoon_002');
+                      } else if (selectedObj.id === 'xicara' && activeEp === '006') {
+                        onSceneAction('006', 'rotate_contrast_cup_006');
+                      } else if (selectedObj.id === 'espelho' && activeEp === '006') {
+                        onSceneAction('006', 'align_smudged_mirror_006');
                       }
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#251810] hover:bg-[#352317] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
@@ -1125,8 +1463,12 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     onClick={() => {
                       cafeAudio.playMaterialTouch(selectedObj.material);
                       onRotateObject(selectedObj.id, 30);
-                      if (selectedObj.id === 'colher' && dramaturgia.activeEpisodeId === '002') {
-                        onInspectSpoon002();
+                      if (selectedObj.id === 'colher' && activeEp === '002') {
+                        onSceneAction('002', 'inspect_spoon_002');
+                      } else if (selectedObj.id === 'xicara' && activeEp === '006') {
+                        onSceneAction('006', 'rotate_contrast_cup_006');
+                      } else if (selectedObj.id === 'espelho' && activeEp === '006') {
+                        onSceneAction('006', 'align_smudged_mirror_006');
                       }
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#251810] hover:bg-[#352317] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
@@ -1143,8 +1485,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     type="button"
                     onClick={() => {
                       cafeAudio.playMaterialTouch('wax');
-                      if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered && selectedObj.active) {
-                        onFilterGlare002('candle');
+                      if (activeEp === '002' && !rt.scene002GlareFiltered && selectedObj.active) {
+                        onToggleActive('vela');
+                        onSceneAction('002', 'filter_glare_002');
                       } else {
                         onToggleActive('vela');
                       }
@@ -1154,7 +1497,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     <Flame className="w-3.5 h-3.5" />
                     {selectedObj.active ? 'Apagar Vela' : 'Acender Vela'}
                   </button>
-                  {selectedObj.active && dramaturgia.activeEpisodeId === '012' && !portal1.saltRingDrawn && (
+                  {selectedObj.active && activeEp === '012' && !portal1.saltRingDrawn && (
                     <button
                       type="button"
                       onClick={() => onPerformEpisodePrimary('012')}
@@ -1166,7 +1509,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 </>
               )}
 
-              {selectedObj.id === 'xicara' && dramaturgia.activeEpisodeId === '015' && !portal1.ropeCut && (
+              {selectedObj.id === 'xicara' && activeEp === '015' && !portal1.ropeCut && (
                 <button
                   type="button"
                   onClick={() => onPerformEpisodePrimary('015')}
@@ -1181,8 +1524,8 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                   type="button"
                   onClick={() => {
                     cafeAudio.playMaterialTouch('cloth');
-                    if (dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered) {
-                      onFilterGlare002('cloth');
+                    if (activeEp === '002' && !rt.scene002GlareFiltered) {
+                      onSceneAction('002', 'filter_glare_002');
                     } else {
                       onToggleActive('pano');
                     }
@@ -1190,7 +1533,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                   className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#4a1a21] hover:bg-[#61232c] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
                 >
                   <Shield className="w-3.5 h-3.5 text-[#e6b972]" />
-                  {dramaturgia.activeEpisodeId === '002' && !rt.scene002GlareFiltered
+                  {activeEp === '002' && !rt.scene002GlareFiltered
                     ? 'Filtrar Luz Excessiva'
                     : selectedObj.active
                       ? 'Dobrar Pano'
@@ -1221,17 +1564,19 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                         <Droplets className="w-3.5 h-3.5" />
                         Despejar na Xícara
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          cafeAudio.playPour();
-                          onPourTarget('planta');
-                        }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#2a3420] hover:bg-[#3a472c] border border-[#96ae78]/40 rounded-sm cursor-pointer whitespace-nowrap"
-                      >
-                        <Droplets className="w-3.5 h-3.5 text-[#a9c28b]" />
-                        Regar Planta
-                      </button>
+                      {jardineiraArrived && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            cafeAudio.playPour();
+                            onPourTarget('planta');
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#ede0c7] bg-[#2a3420] hover:bg-[#3a472c] border border-[#96ae78]/40 rounded-sm cursor-pointer whitespace-nowrap"
+                        >
+                          <Droplets className="w-3.5 h-3.5 text-[#a9c28b]" />
+                          Regar Planta
+                        </button>
+                      )}
                     </>
                   )}
                 </>

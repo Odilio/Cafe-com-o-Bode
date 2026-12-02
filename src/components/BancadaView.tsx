@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Coffee, Droplets, Flame, Sparkles, Tag } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
-import { APOTHECARY_JARS } from '../game/scenes';
+import { APOTHECARY_JARS_003 } from '../game/scenes';
 import {
   BREW_METHODS,
   COFFEE_AROMAS,
@@ -16,6 +16,8 @@ import {
   CoffeeGrainId,
   DramaturgiaState,
   JarId,
+  NarrativeObjectId,
+  NarrativeObjectState,
   PerspectiveId,
 } from '../game/types';
 
@@ -24,9 +26,11 @@ interface BancadaViewProps {
   savedDrinks: CoffeeDrink[];
   buleFill: number;
   dramaturgia: DramaturgiaState;
+  narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
   onBrewDrink: (drink: CoffeeDrink) => void;
   onRefillBule: () => void;
   onOpenJar: (jarId: JarId) => void;
+  onTouchCrack003: () => void;
   onLabelMedoJar: () => void;
   onSelectPerspective: (p: PerspectiveId) => void;
 }
@@ -35,6 +39,13 @@ const GRAIN_IDS: CoffeeGrainId[] = ['meia_noite', 'cinza_antiga', 'raiz_funda', 
 const AROMA_IDS: CoffeeAromaId[] = ['cardamomo', 'laranja_queimada', 'musgo_doce', 'cedro_fumaca'];
 const METHOD_IDS: BrewMethodId[] = ['sifao', 'prensa', 'bule_cobre'];
 
+const JAR_GLASS_TINTS: Record<JarId, string> = {
+  cinza_umida: '#2b2d30',
+  raiz_fria: '#2a2218',
+  medo_escuro: '#18181f',
+  cedro_antigo: '#312117',
+};
+
 type BancadaMode = 'artesanal' | 'simplificado';
 
 export const BancadaView: React.FC<BancadaViewProps> = ({
@@ -42,9 +53,11 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
   savedDrinks,
   buleFill,
   dramaturgia,
+  narrativeObjects,
   onBrewDrink,
   onRefillBule,
   onOpenJar,
+  onTouchCrack003,
   onLabelMedoJar,
   onSelectPerspective,
 }) => {
@@ -67,8 +80,39 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
   const selectedMethod = BREW_METHODS[method];
   const bulePct = Math.round(buleFill * 100);
 
+  // Progressive narrative gating: apothecary jars & chalkboard enter once Xícara 003 is introduced
+  const jarsIntroduced =
+    dramaturgia.activeEpisodeId === '003' ||
+    dramaturgia.completedEpisodes.includes('002') ||
+    dramaturgia.completedEpisodes.includes('003') ||
+    dramaturgia.medoLabeled ||
+    narrativeObjects.frasco_medo.present;
+
+  const grindFineness = [24, 48, 74, 96][grindLevel] ?? 62;
+  const pourRhythm = [28, 54, 78, 96][pourLevel] ?? 65;
+
+  const previewDrink = createCoffeeDrink({
+    grain,
+    aroma,
+    method,
+    customName,
+    prepMode: mode === 'artesanal' ? 'artesanal' : 'rapido',
+    grindFineness,
+    pourRhythm,
+    aromaInfusion: mode === 'artesanal' ? aromaAdded : true,
+  });
+
   const handleBrew = () => {
-    const drink = createCoffeeDrink({ grain, aroma, method, customName });
+    const drink = createCoffeeDrink({
+      grain,
+      aroma,
+      method,
+      customName,
+      prepMode: mode === 'artesanal' ? 'artesanal' : 'rapido',
+      grindFineness,
+      pourRhythm,
+      aromaInfusion: mode === 'artesanal' ? aromaAdded : true,
+    });
     cafeAudio.playPour();
     onBrewDrink(drink);
     setJustBrewed(true);
@@ -100,11 +144,10 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
   };
 
   const handleJarClick = (jarId: JarId) => {
-    const def = APOTHECARY_JARS.find((j) => j.id === jarId);
-    cafeAudio.playMaterialTouch(def?.revealsMedo ? 'brass_glass' : 'ceramic');
+    const def = APOTHECARY_JARS_003.find((j) => j.id === jarId);
     onOpenJar(jarId);
     if (def) {
-      setActiveJarNote(def.sensoryManifestation);
+      setActiveJarNote(def.sensoryText);
     }
   };
 
@@ -139,12 +182,11 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
               Bancada Artesanal
             </h1>
             <p className="text-sm text-[#c8b698] mt-1">
-              Sem receita obrigatória — sinta os frascos, moa o grão, controle a água e sirva sem pressa.
+              Sem receita obrigatória — moa o grão, regule o ritmo da água e sirva sem pressa.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Mode Switch: Artisanal vs Simplified Configurator */}
             <div
               role="tablist"
               aria-label="Modo de preparo na bancada"
@@ -178,7 +220,6 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
               </button>
             </div>
 
-            {/* Refill copper kettle button connected to Mesa Viva */}
             <button
               type="button"
               data-testid="bancada-refill-bule"
@@ -194,158 +235,187 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
           </div>
         </div>
 
-        {/* SCENE 003 — INTERACTIVE UNLABELED APOTHECARY JARS & CHALKBOARD (always persistent in-scene!) */}
-        <div
-          data-testid="bancada-jars-shelf"
-          className="bg-[#140d08]/94 border border-[#c8964e]/35 rounded-sm p-4 sm:p-5"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-            {/* Chalkboard (Quadro Negro) */}
-            <div className="lg:col-span-4 bg-[#101213] border-2 border-[#4d3824] rounded-sm p-4 min-h-[124px] flex flex-col items-center justify-center text-center shadow-inner relative overflow-hidden">
-              <span className="text-[10px] tracking-[0.22em] text-[#7c7f82] uppercase">
-                Quadro Negro da Bancada
-              </span>
-              {rt.scene003ChalkMedoVisible || dramaturgia.medoLabeled ? (
-                <>
-                  <p
-                    data-testid="chalkboard-medo-word"
-                    className="mt-2 font-display text-3xl tracking-[0.26em] text-[#e8e3d6]"
-                    style={{ textShadow: '0 0 12px rgba(232,227,214,0.28)' }}
-                  >
-                    MEDO
+        {/* SCENE 003 — APOTHECARY JARS & CHALKBOARD (enters the world only once narratively introduced) */}
+        {jarsIntroduced && (
+          <div
+            data-testid="bancada-jars-shelf"
+            className="bg-[#140d08]/94 border border-[#c8964e]/35 rounded-sm p-4 sm:p-5"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+              {/* Chalkboard (Quadro Negro) */}
+              <div className="lg:col-span-4 bg-[#101213] border-2 border-[#4d3824] rounded-sm p-4 min-h-[124px] flex flex-col items-center justify-center text-center shadow-inner relative overflow-hidden">
+                <span className="text-[10px] tracking-[0.22em] text-[#7c7f82] uppercase">
+                  Quadro Negro da Bancada
+                </span>
+                {rt.scene003ChalkMedoVisible || dramaturgia.medoLabeled ? (
+                  <>
+                    <p
+                      data-testid="chalkboard-medo-word"
+                      className="mt-2 font-display text-3xl tracking-[0.26em] text-[#e8e3d6]"
+                      style={{ textShadow: '0 0 12px rgba(232,227,214,0.28)' }}
+                    >
+                      MEDO
+                    </p>
+                    <p className="mt-1 text-[11px] italic text-[#9fa4a6]">
+                      {dramaturgia.medoLabeled
+                        ? 'A palavra permanece legível no giz, sem avaliação.'
+                        : 'As letras emergiram sozinhas no giz apagado.'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs italic text-[#7a7d80]">
+                    Ardósia escura com marcas gastas de palavras apagadas. Abra os frascos da prateleira.
                   </p>
-                  <p className="mt-1 text-[11px] italic text-[#9fa4a6]">
-                    {dramaturgia.medoLabeled
-                      ? 'A palavra permanece legível no giz, sem avaliação.'
-                      : 'As letras emergiram sozinhas no giz apagado.'}
-                  </p>
-                </>
-              ) : (
-                <p className="mt-2 text-xs italic text-[#7a7d80]">
-                  Ardósia escura com marcas gastas de palavras apagadas. Abra os frascos da prateleira.
-                </p>
-              )}
-            </div>
-
-            {/* 4 Interactive Dark Glass Jars */}
-            <div className="lg:col-span-8 flex flex-col gap-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
-                  Prateleira de Frascos Escuros
-                </h2>
-                {rt.scene003ChalkMedoVisible && !dramaturgia.medoLabeled && (
-                  <button
-                    type="button"
-                    data-testid="label-medo-jar-btn"
-                    onClick={() => {
-                      cafeAudio.playManifestationChime();
-                      onLabelMedoJar();
-                    }}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e5ae60] rounded-sm cursor-pointer whitespace-nowrap"
-                  >
-                    <Tag className="w-3.5 h-3.5" />
-                    Colar etiqueta “Medo” no Frasco III
-                  </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {APOTHECARY_JARS.map((jar) => {
-                  const isOpened = rt.scene003OpenedJars.includes(jar.id);
-                  const isMedoLabeled = jar.revealsMedo && dramaturgia.medoLabeled;
-                  return (
+              {/* 4 Interactive Dark Glass Jars + Cracked Cup on Shelf */}
+              <div className="lg:col-span-8 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
+                    Prateleira de Frascos Escuros
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
-                      key={jar.id}
                       type="button"
-                      data-testid={`jar-${jar.id}`}
-                      onClick={() => handleJarClick(jar.id)}
-                      className={`group flex flex-col items-center p-3 rounded-sm border transition-colors cursor-pointer text-center ${
-                        isMedoLabeled
-                          ? 'bg-[#261a11] border-[#d49b4b]/70'
-                          : isOpened
-                            ? 'bg-[#21150e] border-[#c8964e]/50'
-                            : 'bg-[#170f0a] border-[#c8964e]/25 hover:bg-[#22160f]'
-                      }`}
+                      data-testid="touch-crack-003-btn"
+                      onClick={onTouchCrack003}
+                      className="px-3 py-1 text-[11px] text-[#ded0b6] bg-[#1e140d] hover:bg-[#2d1e14] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
                     >
-                      {/* Tactile glass bottle illustration */}
-                      <div className="relative w-11 h-14 flex items-center justify-center">
-                        <svg viewBox="0 0 44 56" className="w-full h-full" aria-hidden="true">
-                          {/* Cork (lifted if opened) */}
-                          <rect
-                            x="16"
-                            y={isOpened ? '1' : '6'}
-                            width="12"
-                            height="7"
-                            rx="1.5"
-                            fill="#9a7248"
-                            stroke="#2b1b0e"
-                            strokeWidth="0.9"
-                          />
-                          {/* Bottle neck & body */}
-                          <path
-                            d="M16 13 L28 13 L29 19 C35 22, 37 28, 37 36 L37 49 C37 52, 34 54, 30 54 L14 54 C10 54, 7 52, 7 49 L7 36 C7 28, 9 22, 15 19 Z"
-                            fill={jar.glassTint}
-                            stroke="#8a7459"
-                            strokeWidth="1.1"
-                          />
-                          {/* Specular glass reflection */}
-                          <path
-                            d="M12 27 L12 46"
-                            stroke="#e6dac4"
-                            strokeWidth="1.4"
-                            opacity="0.28"
-                            strokeLinecap="round"
-                          />
-                          {/* Parchment handwritten label once Medo is named */}
-                          {isMedoLabeled && (
-                            <g>
-                              <rect x="10" y="30" width="24" height="14" rx="1" fill="#dfd0b2" stroke="#684c2a" strokeWidth="0.8" />
-                              <text
-                                x="22"
-                                y="40"
-                                textAnchor="middle"
-                                fontSize="7.5"
-                                fontFamily="Georgia, serif"
-                                fill="#24150a"
-                                fontWeight="bold"
-                              >
-                                Medo
-                              </text>
-                            </g>
-                          )}
-                        </svg>
-                      </div>
-                      <span className="mt-1.5 text-xs font-medium text-[#f0e2c9]">
-                        {isMedoLabeled ? 'Frasco · Medo' : isOpened ? jar.labeledName : jar.shelfLabel}
-                      </span>
-                      <span className="text-[10px] text-[#a9967a] mt-0.5">
-                        {isMedoLabeled
-                          ? 'Rotulado'
-                          : isOpened
-                            ? 'Aberto · cheiro sentido'
-                            : 'Destampar'}
-                      </span>
+                      {rt.scene003CrackTouched
+                        ? 'Rachadura reconhecida na prateleira'
+                        : 'Tocar rachadura da xícara na prateleira'}
                     </button>
-                  );
-                })}
-              </div>
+                    {rt.scene003ChalkMedoVisible && !dramaturgia.medoLabeled && (
+                      <button
+                        type="button"
+                        data-testid="label-medo-jar-btn"
+                        onClick={onLabelMedoJar}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e5ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        Colar etiqueta “Medo” no Frasco III
+                      </button>
+                    )}
+                  </div>
+                </div>
 
-              {activeJarNote && (
-                <p className="text-xs italic text-[#e2cfa9] bg-[#1c120b] border-l-2 border-[#d49b4b] px-3 py-1.5">
-                  {activeJarNote}
-                </p>
-              )}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {APOTHECARY_JARS_003.map((jar) => {
+                    const isOpened = rt.scene003OpenedJars.includes(jar.id);
+                    const isMedoLabeled = Boolean(jar.triggersChalkMedo) && dramaturgia.medoLabeled;
+                    return (
+                      <button
+                        key={jar.id}
+                        type="button"
+                        data-testid={`jar-${jar.id}`}
+                        onClick={() => handleJarClick(jar.id)}
+                        className={`group flex flex-col items-center p-3 rounded-sm border transition-colors cursor-pointer text-center ${
+                          isMedoLabeled
+                            ? 'bg-[#261a11] border-[#d49b4b]/70'
+                            : isOpened
+                              ? 'bg-[#21150e] border-[#c8964e]/50'
+                              : 'bg-[#170f0a] border-[#c8964e]/25 hover:bg-[#22160f]'
+                        }`}
+                      >
+                        <div className="relative w-11 h-14 flex items-center justify-center">
+                          <svg viewBox="0 0 44 56" className="w-full h-full" aria-hidden="true">
+                            <rect
+                              x="16"
+                              y={isOpened ? '1' : '6'}
+                              width="12"
+                              height="7"
+                              rx="1.5"
+                              fill="#9a7248"
+                              stroke="#2b1b0e"
+                              strokeWidth="0.9"
+                            />
+                            <path
+                              d="M16 13 L28 13 L29 19 C35 22, 37 28, 37 36 L37 49 C37 52, 34 54, 30 54 L14 54 C10 54, 7 52, 7 49 L7 36 C7 28, 9 22, 15 19 Z"
+                              fill={JAR_GLASS_TINTS[jar.id]}
+                              stroke="#8a7459"
+                              strokeWidth="1.1"
+                            />
+                            <path
+                              d="M12 27 L12 46"
+                              stroke="#e6dac4"
+                              strokeWidth="1.4"
+                              opacity="0.28"
+                              strokeLinecap="round"
+                            />
+                            {isMedoLabeled && (
+                              <g>
+                                <rect
+                                  x="10"
+                                  y="30"
+                                  width="24"
+                                  height="14"
+                                  rx="1"
+                                  fill="#dfd0b2"
+                                  stroke="#684c2a"
+                                  strokeWidth="0.8"
+                                />
+                                <text
+                                  x="22"
+                                  y="40"
+                                  textAnchor="middle"
+                                  fontSize="7.5"
+                                  fontFamily="Georgia, serif"
+                                  fill="#24150a"
+                                  fontWeight="bold"
+                                >
+                                  Medo
+                                </text>
+                              </g>
+                            )}
+                          </svg>
+                        </div>
+                        <span className="mt-1.5 text-xs font-medium text-[#f0e2c9]">
+                          {isMedoLabeled ? 'Frasco · Medo' : isOpened ? jar.finalLabel : jar.initialLabel}
+                        </span>
+                        <span className="text-[10px] text-[#a9967a] mt-0.5">
+                          {isMedoLabeled
+                            ? 'Rotulado'
+                            : isOpened
+                              ? 'Aberto · cheiro sentido'
+                              : 'Destampar'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeJarNote && (
+                  <p className="text-xs italic text-[#e2cfa9] bg-[#1c120b] border-l-2 border-[#d49b4b] px-3 py-1.5">
+                    {activeJarNote}
+                  </p>
+                )}
+
+                {dramaturgia.medoLabeled && dramaturgia.activeEpisodeId === '003' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#c8964e]/25">
+                    <p className="text-xs text-[#e5cfa6]">
+                      O frasco “Medo” agora repousa nomeado na prateleira. Na Mesa Viva, a noite já segue adiante.
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="scene-003-go-mesa-next"
+                      onClick={() => onSelectPerspective('mesa')}
+                      className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                    >
+                      Seguir para a Mesa Viva (004)
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* MAIN BREWING WORKSPACE (Artisanal Craft OR Simplified Configurator) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch pb-4">
-          {/* Left: Artisanal or Quick Controls */}
           <div className="lg:col-span-7 bg-[#160e09]/92 border border-[#c8964e]/35 rounded-sm p-5 flex flex-col gap-4">
             {mode === 'artesanal' ? (
               <>
-                {/* Step 1: Choose & Grind Beans */}
                 <div>
                   <div className="flex items-baseline justify-between gap-2 mb-2">
                     <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
@@ -353,12 +423,12 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                     </h2>
                     <span className="text-xs text-[#bfa98a]">
                       {grindLevel === 0
-                        ? 'Grão inteiro'
+                        ? 'Grão inteiro (moagem grossa)'
                         : grindLevel === 1
                           ? 'Moagem grossa'
                           : grindLevel === 2
-                            ? 'Moagem média'
-                            : 'Moagem fina e perfumada'}
+                            ? 'Moagem média equilibrada'
+                            : 'Moagem fina e densa'}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -393,7 +463,7 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                       onClick={handleGrindStep}
                       className="px-3.5 py-1.5 text-xs font-medium text-[#f2e4cb] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/45 rounded-sm cursor-pointer whitespace-nowrap"
                     >
-                      {grindLevel < 3 ? 'Girar Moedor Manual' : 'Pó pronto no filtro'}
+                      {grindLevel < 3 ? 'Girar Moedor Manual' : 'Pó fino pronto no filtro'}
                     </button>
                     <div className="flex-1 h-1.5 bg-[#110a06] border border-[#c8964e]/25 rounded-sm overflow-hidden">
                       <div
@@ -404,20 +474,19 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 2: Method & Slow Water Pouring */}
                 <div className="border-t border-[#c8964e]/20 pt-3">
                   <div className="flex items-baseline justify-between gap-2 mb-2">
                     <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
-                      2. Instrumento e Infusão Lenta
+                      2. Instrumento e Ritmo da Água
                     </h2>
                     <span className="text-xs text-[#bfa98a]">
                       {pourLevel === 0
-                        ? 'Aguardando água quente'
+                        ? 'Despejo breve'
                         : pourLevel === 1
                           ? 'Pré-infusão (blooming)'
                           : pourLevel === 2
-                            ? 'Extração em curso'
-                            : 'Extração completa'}
+                            ? 'Extração serena'
+                            : 'Despejo lento em espiral'}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -466,23 +535,31 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 3: Aromatic Note */}
                 <div className="border-t border-[#c8964e]/20 pt-3">
-                  <h2 className="font-display text-lg font-semibold text-[#ebd9b8] mb-2">
-                    3. Nota Aromática
-                  </h2>
+                  <div className="flex items-baseline justify-between gap-2 mb-2">
+                    <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
+                      3. Nota Aromática
+                    </h2>
+                    <span className="text-xs text-[#bfa98a]">
+                      {aromaAdded ? `Infundido: ${selectedAroma.label}` : 'Opcional (extrato puro)'}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     {AROMA_IDS.map((id) => {
                       const a = COFFEE_AROMAS[id];
-                      const active = aroma === id;
+                      const active = aroma === id && aromaAdded;
                       return (
                         <button
                           key={id}
                           type="button"
                           onClick={() => {
                             cafeAudio.playMaterialTouch('paper');
-                            setAroma(id);
-                            setAromaAdded(true);
+                            if (aroma === id && aromaAdded) {
+                              setAromaAdded(false);
+                            } else {
+                              setAroma(id);
+                              setAromaAdded(true);
+                            }
                           }}
                           className={`px-3 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
                             active
@@ -497,7 +574,6 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                   </div>
                 </div>
 
-                {/* Step 4: Name & Serve */}
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end border-t border-[#c8964e]/20 pt-3">
                   <div className="flex-1">
                     <label
@@ -532,7 +608,6 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                 </div>
               </>
             ) : (
-              /* Preserved Simplified Configurator Mode */
               <>
                 <div>
                   <h2 className="font-display text-lg font-semibold text-[#ebd9b8] mb-2">
@@ -642,6 +717,7 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                   </div>
                   <button
                     type="button"
+                    data-testid="quick-serve-btn"
                     onClick={handleBrew}
                     className="flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -653,7 +729,7 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
             )}
           </div>
 
-          {/* Right: Sensory Cup Preview & Saved Creations */}
+          {/* Right: Live Sensory Extraction Preview & Saved Creations */}
           <div className="lg:col-span-5 bg-[#160e09]/92 border border-[#c8964e]/35 rounded-sm p-5 flex flex-col justify-between gap-4">
             <div className="flex flex-col items-center text-center">
               <div className="relative w-36 h-36 flex items-center justify-center">
@@ -688,17 +764,21 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                     : `${selectedGrain.label} · ${selectedAroma.label}`)}
               </h3>
               <p className="text-xs text-[#bfa98a] mt-1">
-                {selectedMethod.label} · Vapor {selectedMethod.steamStrength >= 0.95 ? 'denso' : 'sereno'}
-                {aromaAdded ? ` · ${selectedAroma.label}` : ''}
+                {selectedMethod.label} · Vapor {Math.round(previewDrink.steamStrength * 100)}% · Calor{' '}
+                {Math.round(previewDrink.initialHeat * 100)}% · Volume{' '}
+                {Math.round(previewDrink.initialFill * 100)}%
               </p>
-              <p className="text-sm text-[#d6c6ac] mt-3 leading-relaxed max-w-sm">
+              <p className="text-xs italic text-[#e1caa2] mt-2 leading-relaxed max-w-sm">
+                {previewDrink.bodyNote}
+              </p>
+              <p className="text-xs text-[#c7b59a] mt-1.5 leading-relaxed max-w-sm">
                 {selectedGrain.note} {selectedAroma.note}
               </p>
 
               {justBrewed && (
                 <p className="mt-3 flex items-center gap-1.5 text-sm italic text-[#e8be74]">
                   <Sparkles className="w-4 h-4" />
-                  Café servido na xícara e mantido quente no bule.
+                  Café servido na xícara da Mesa Viva com suas propriedades de extração.
                 </p>
               )}
             </div>

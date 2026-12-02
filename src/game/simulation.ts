@@ -118,16 +118,16 @@ export function createInitialTableObjects(): Record<TableObjectId, TableObjectSt
     },
     xicara: {
       id: 'xicara',
-      name: 'Xícara Rachada',
-      subtitle: 'Recebe, conserva e reflete',
+      name: 'Primeira Xícara',
+      subtitle: 'Vazia, à espera do primeiro café',
       material: 'ceramic',
       x: 415,
       y: 455,
       angle: 0,
       radius: 50,
       active: false,
-      fill: 0.82,
-      heat: 0.85,
+      fill: 0,
+      heat: 0,
       maturation: 0,
     },
     colher: {
@@ -841,12 +841,60 @@ export function createCoffeeDrink(params: {
   aroma: CoffeeAromaId;
   method: BrewMethodId;
   customName?: string;
+  prepMode?: 'artesanal' | 'rapido';
+  grindFineness?: number; // 0..100
+  pourRhythm?: number; // 0..100
+  aromaInfusion?: boolean;
 }): CoffeeDrink {
   const g = COFFEE_GRAINS[params.grain];
   const a = COFFEE_AROMAS[params.aroma];
   const m = BREW_METHODS[params.method];
   const trimmed = (params.customName ?? '').trim();
   const defaultName = `${g.label.split(' ')[0]} com ${a.label.split(' ')[0]}`;
+
+  const prepMode = params.prepMode ?? 'rapido';
+  const grindFineness = Math.max(0, Math.min(100, Math.round(params.grindFineness ?? 62)));
+  const pourRhythm = Math.max(0, Math.min(100, Math.round(params.pourRhythm ?? 65)));
+  const aromaInfusion = params.aromaInfusion ?? true;
+
+  // Artisanal parameters meaningfully shape steam, cup fill, initial heat, and sensory body
+  const pourBonus = prepMode === 'artesanal' ? (pourRhythm - 50) * 0.0022 : 0;
+  const grindHeatBonus = prepMode === 'artesanal' ? (grindFineness - 50) * 0.0016 : 0;
+  const aromaSteamBonus = aromaInfusion ? 0.04 : -0.05;
+
+  const steamStrength = Number(
+    Math.max(0.45, Math.min(1, m.steamStrength + pourBonus + aromaSteamBonus)).toFixed(2)
+  );
+  const initialFill = Number(
+    (prepMode === 'artesanal'
+      ? Math.max(0.68, Math.min(0.96, 0.72 + (pourRhythm / 100) * 0.24))
+      : 0.85
+    ).toFixed(2)
+  );
+  const initialHeat = Number(
+    (prepMode === 'artesanal'
+      ? Math.max(0.74, Math.min(0.98, 0.82 + grindHeatBonus + (pourRhythm / 100) * 0.1))
+      : 0.88
+    ).toFixed(2)
+  );
+
+  const grindLabel =
+    grindFineness >= 75
+      ? 'moagem fina e densa'
+      : grindFineness >= 40
+        ? 'moagem média equilibrada'
+        : 'moagem grossa e limpa';
+  const pourLabel =
+    pourRhythm >= 75
+      ? 'despejo lento em espiral'
+      : pourRhythm >= 40
+        ? 'despejo sereno'
+        : 'despejo breve';
+  const aromaLabel = aromaInfusion ? `infusão de ${a.label.toLowerCase()}` : 'extrato puro sem aditivo';
+  const bodyNote =
+    prepMode === 'artesanal'
+      ? `Preparo artesanal: ${grindLabel}, ${pourLabel}, ${aromaLabel}.`
+      : `Preparo direto equilibrado com ${a.label.toLowerCase()}.`;
 
   return {
     id: `drink_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -855,9 +903,16 @@ export function createCoffeeDrink(params: {
     aroma: params.aroma,
     method: params.method,
     colorHex: g.colorHex,
-    steamStrength: m.steamStrength,
+    steamStrength,
     resonanceTag: g.resonance,
-    description: `${g.note} ${a.note}`,
+    description: `${g.note} ${a.note} ${bodyNote}`,
     createdAt: Date.now(),
+    prepMode,
+    grindFineness,
+    pourRhythm,
+    aromaInfusion,
+    initialFill,
+    initialHeat,
+    bodyNote,
   };
 }

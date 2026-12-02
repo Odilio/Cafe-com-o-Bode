@@ -22,6 +22,16 @@ export type ObjectMaterial =
   | 'paper'
   | 'botanical';
 
+export type SceneAudioCue =
+  | ObjectMaterial
+  | 'bell'
+  | 'pour'
+  | 'manifestation'
+  | 'crack'
+  | 'wood_creak'
+  | 'chalk'
+  | 'vinyl';
+
 export type CoffeeGrainId = 'meia_noite' | 'cinza_antiga' | 'raiz_funda' | 'orvalho_vidro';
 export type CoffeeAromaId = 'cardamomo' | 'laranja_queimada' | 'musgo_doce' | 'cedro_fumaca';
 export type BrewMethodId = 'sifao' | 'prensa' | 'bule_cobre';
@@ -33,10 +43,18 @@ export interface CoffeeDrink {
   aroma: CoffeeAromaId;
   method: BrewMethodId;
   colorHex: string;
-  steamStrength: number; // 0.5 to 1.0
+  steamStrength: number; // 0.45 to 1.0
   resonanceTag: 'sombra' | 'vapor' | 'botanica' | 'estrela';
   description: string;
   createdAt: number;
+  /** Artisanal vs. quick brew parameters affecting cup physics & sensory notes */
+  prepMode: 'artesanal' | 'rapido';
+  grindFineness: number; // 0..100
+  pourRhythm: number; // 0..100
+  aromaInfusion: boolean;
+  initialFill: number; // 0.55..0.98
+  initialHeat: number; // 0.7..0.98
+  bodyNote: string;
 }
 
 export interface TableObjectState {
@@ -90,17 +108,11 @@ export interface CoffeeRingMark {
 }
 
 export interface TableSimulationSnapshot {
-  /** Direct light intensity reaching each object (0..1) */
   directLight: Record<TableObjectId, number>;
-  /** Reflected light intensity reaching each object from the mirror (0..1) */
   reflectedLight: Record<TableObjectId, number>;
-  /** Total illumination per object */
   totalLight: Record<TableObjectId, number>;
-  /** Steam / warmth reaching each object (0..1) */
   steamExposure: Record<TableObjectId, number>;
-  /** Whether the mirror is currently hit by candle light */
   mirrorLit: boolean;
-  /** Mirror reflected beam segment (logical coords) when mirrorLit is true */
   reflectedBeam: {
     x1: number;
     y1: number;
@@ -108,13 +120,9 @@ export interface TableSimulationSnapshot {
     y2: number;
     blockedByCloth: boolean;
   } | null;
-  /** Direct light ray from candle to mirror if lit */
   candleToMirrorBlocked: boolean;
-  /** Which objects are blocked from candle by cloth */
   blockedFromCandle: Record<TableObjectId, boolean>;
-  /** Currently active / partial manifestations */
   manifestations: Record<ManifestationId, ManifestationState>;
-  /** Which manifestation is currently registrable on the paper (if any) */
   registrableManifestation: ManifestationId | null;
 }
 
@@ -132,7 +140,6 @@ export interface DialogueChoice {
   id: string;
   label: string;
   nextNodeId: string;
-  /** Optional condition requirement for display */
   requiresCoffee?: boolean;
   requiresManifestation?: ManifestationId;
   effect?:
@@ -226,31 +233,104 @@ export type EpisodeId =
   | '035'
   | '036';
 
-/** Differentiates genuinely realizing a scene from witnessing its contemplative vignette */
 export type EpisodeOutcomeMode = 'realized' | 'observed';
 
 /** Manipulable apothecary jars on the Bancada for Xícara 003 */
 export type JarId = 'cinza_umida' | 'raiz_fria' | 'medo_escuro' | 'cedro_antigo';
 
+/** Persistent narrative objects with identity, provenance, material properties, and event history */
+export type NarrativeObjectId =
+  | 'xicara_primeira'
+  | 'xicara_segunda'
+  | 'xicara_rachada'
+  | 'colher_prata'
+  | 'pano_bordo'
+  | 'frasco_medo'
+  | 'chave_enferrujada'
+  | 'tampa_preta'
+  | 'guardanapo_pequeno'
+  | 'cadeira_vazia'
+  | 'cadeira_pequena'
+  | 'espelho_latao'
+  | 'planta_helena'
+  | 'porta_porao';
+
+export interface NarrativeObjectHistoryEntry {
+  episodeId: EpisodeId;
+  event: string;
+  timestamp: number;
+}
+
+export interface NarrativeObjectState {
+  id: NarrativeObjectId;
+  name: string;
+  origin: string;
+  present: boolean;
+  status: string;
+  properties: string[];
+  history: NarrativeObjectHistoryEntry[];
+}
+
+export interface SceneActionResult {
+  world: WorldState;
+  applied: boolean;
+  reason?: string;
+  sensory?: {
+    audio?: SceneAudioCue;
+    observation?: string;
+    manifestationLabel?: string;
+  };
+}
+
+export interface ContemplativeBeat {
+  actor: 'O Bode' | 'O Gato Preto' | 'A Cafeteria' | 'Helena, a Jardineira';
+  text: string;
+  audio?: SceneAudioCue;
+  /** Performs the real world/object state mutation when this contemplative beat occurs */
+  apply?: (world: WorldState) => WorldState;
+}
+
 export interface SceneRuntimeState {
-  /** Tracks whether each finished episode was actively realized or contemplatively observed */
   episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
-  /** Scene 001 — O Porão da Luz lived progression */
+  /** Scene 001 — O Porão da Luz */
   arrivedFromRain: boolean;
   scene001FirstCoffeeServed: boolean;
   scene001SteamStairsObserved: boolean;
   cellarDoorDiscovered: boolean;
-  /** Scene 002 — A Máscara da Luz lived progression & persistent vestige */
+  /** Scene 002 — A Máscara da Luz */
   scene002GlareActive: boolean;
   scene002SpoonInspected: boolean;
   scene002GlareFiltered: boolean;
   scene002ReflectionsCompared: boolean;
   clothStained: boolean;
-  /** Scene 003 — O Nome no Escuro lived progression & persistent vestige */
+  /** Scene 003 — O Nome no Escuro */
   scene003OpenedJars: JarId[];
+  scene003CrackTouched: boolean;
   scene003ChalkMedoVisible: boolean;
   scene003MedoNamed: boolean;
-  /** Active-episode entry baselines preventing spurious auto-completion from prior states */
+  /** Scene 004 — A Sombra no Outro */
+  scene004CatArrived: boolean;
+  scene004SecondCupInspected: boolean;
+  scene004ReflectionPhase: number; // 0..3 (desprezado -> invejado -> traço próprio)
+  scene004CupsCompared: boolean;
+  /** Scene 005 — A Bondade como Máscara */
+  scene005SugarSpilled: boolean;
+  scene005NapkinTorn: boolean;
+  scene005ChalkSimsErased: boolean;
+  scene005SweetenerChoice: 'none' | 'pure' | 'sweetened';
+  /** Scene 006 — A Sombra do Iluminado */
+  scene006ContrastCupRotated: boolean;
+  scene006MirrorSmudgeAligned: boolean;
+  scene006CupHeldBothHands: boolean;
+  scene006HairlineCrackHeard: boolean;
+  scene006VinylScratchStopped: boolean;
+  /** Scene 007 — A Porta do Porão */
+  scene007BlackLidRemoved: boolean;
+  scene007DarkSteamObserved: boolean;
+  scene007RustyKeyTaken: boolean;
+  scene007DoorApproached: boolean;
+  scene007DoorOutcome: 'none' | 'turned_latch' | 'stepped_back';
+  /** Entry baselines preventing spurious auto-completion from prior states */
   enteredEpisodeId: EpisodeId;
   enteredSpoonAngle: number;
   enteredCupAngle: number;
@@ -269,9 +349,8 @@ export interface SceneRuntimeState {
 export interface DramaturgiaState {
   activeEpisodeId: EpisodeId;
   completedEpisodes: EpisodeId[];
-  /** Records non-judgmental path variations taken by the player */
   episodeVariations: Partial<Record<EpisodeId, string>>;
-  /** Portal I specific lasting material states */
+  /** Portal I lasting material states */
   medoLabeled: boolean;
   sugarSweetenedAfter: boolean;
   adultChairPlaced: boolean;
@@ -294,7 +373,7 @@ export interface DramaturgiaState {
   clockAdjusted: boolean;
   mapStained: boolean;
   tableShifted: boolean;
-  /** Ruptura II — A Cafeteria Fora do Lugar (Cadeira Pequena turns sideways here!) */
+  /** Ruptura II — A Cafeteria Fora do Lugar (Cadeira Pequena turns sideways ONLY when enacted) */
   ruptura2Seated: boolean;
   cadeiraPequenaSideways: boolean;
   /** Portal III — Razão e Intuição */
@@ -330,18 +409,18 @@ export interface WorldState {
   servedJardineiraCount: number;
   showedRamoToJardineira: boolean;
   limiarMirrorAwakened: boolean;
-  limiarResonanceAngle: number; // 0..360 for cellar mirror
+  limiarResonanceAngle: number;
   cadeiraTurned: boolean;
   currentDrink: CoffeeDrink | null;
   savedDrinks: CoffeeDrink[];
   tableObjects: Record<TableObjectId, TableObjectState>;
   coffeeRings: CoffeeRingMark[];
   journalEntries: JournalEntry[];
+  narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
   playerNotes: string;
   lastObservation: string;
   muted: boolean;
   largeText: boolean;
-  /** Optional development/assistance companion panel (hidden by default in main play) */
   showCompanionAid: boolean;
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
