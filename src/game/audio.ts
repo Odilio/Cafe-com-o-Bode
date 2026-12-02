@@ -17,6 +17,11 @@ class CafeAudioEngine {
   private rainLevelGain: GainNode | null = null;
   private windLevelGain: GainNode | null = null;
   private roomToneGain: GainNode | null = null;
+  private cellarEchoGain: GainNode | null = null;
+
+  private motifTimer: number | null = null;
+  private cellarDropTimer: number | null = null;
+  private motifPhraseIndex = 0;
 
   private isMuted = false;
   private isStarted = false;
@@ -58,6 +63,133 @@ class CafeAudioEngine {
     return this.ctx;
   }
 
+  /**
+   * Original procedural Nigredo musical motif (provisional Web Audio synthesis).
+   * Sparse felt-piano phrases in D Dorian / minor supported by a gentle low cello fifth,
+   * separated by generous 7–13 second silences — never a continuous drone or lounge loop.
+   */
+  private scheduleNextNigredoMotif(): void {
+    if (typeof window === 'undefined') return;
+    if (this.motifTimer !== null) {
+      window.clearTimeout(this.motifTimer);
+    }
+    const pauseMs = 7500 + Math.floor(Math.random() * 5500);
+    this.motifTimer = window.setTimeout(() => {
+      this.playNigredoMotifPhrase();
+      this.scheduleNextNigredoMotif();
+    }, pauseMs);
+  }
+
+  private playNigredoMotifPhrase(): void {
+    if (this.isMuted || !this.ctx || !this.musicGain || this.volumes.music <= 0.01) return;
+    if (this.currentEnv === 'street') return; // Outdoors in the rain: only rain & wind, no indoor music
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime + 0.05;
+
+    // Three contemplative sparse phrases (D minor / Dorian)
+    const phrases: Array<Array<{ freq: number; offset: number; dur: number; amp: number }>> = [
+      [
+        { freq: 293.66, offset: 0.0, dur: 2.8, amp: 0.042 }, // D4
+        { freq: 349.23, offset: 1.35, dur: 2.4, amp: 0.032 }, // F4
+        { freq: 329.63, offset: 2.75, dur: 3.6, amp: 0.036 }, // E4
+      ],
+      [
+        { freq: 220.0, offset: 0.0, dur: 3.1, amp: 0.038 }, // A3
+        { freq: 261.63, offset: 1.5, dur: 2.6, amp: 0.03 }, // C4
+        { freq: 293.66, offset: 3.05, dur: 4.0, amp: 0.036 }, // D4
+      ],
+      [
+        { freq: 329.63, offset: 0.0, dur: 2.5, amp: 0.032 }, // E4
+        { freq: 293.66, offset: 1.4, dur: 2.9, amp: 0.036 }, // D4
+        { freq: 220.0, offset: 3.0, dur: 4.4, amp: 0.034 }, // A3
+      ],
+    ];
+
+    const phrase = phrases[this.motifPhraseIndex % phrases.length];
+    this.motifPhraseIndex += 1;
+
+    // Soft bowed low cello root beneath the phrase (decays cleanly into silence)
+    const celloOsc = ctx.createOscillator();
+    const celloFilter = ctx.createBiquadFilter();
+    const celloGain = ctx.createGain();
+    celloOsc.type = 'sawtooth';
+    celloOsc.frequency.value = this.currentEnv === 'cellar' ? 73.42 : 146.83; // D2 cellar / D3 table
+    celloFilter.type = 'lowpass';
+    celloFilter.frequency.value = 210;
+    celloGain.gain.setValueAtTime(0.0005, now);
+    celloGain.gain.exponentialRampToValueAtTime(0.024, now + 1.4);
+    celloGain.gain.exponentialRampToValueAtTime(0.0005, now + 6.4);
+    celloOsc.connect(celloFilter);
+    celloFilter.connect(celloGain);
+    celloGain.connect(this.musicGain);
+    celloOsc.start(now);
+    celloOsc.stop(now + 6.6);
+
+    // Muted felt-piano notes (warm triangle + sine fundamental through gentle lowpass)
+    for (const note of phrase) {
+      const start = now + note.offset;
+      const osc = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.value = note.freq;
+      harmonic.type = 'sine';
+      harmonic.frequency.value = note.freq * 2;
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, start);
+      filter.frequency.exponentialRampToValueAtTime(340, start + note.dur);
+
+      const harmGain = ctx.createGain();
+      harmGain.gain.value = 0.16;
+
+      gain.gain.setValueAtTime(0.0004, start);
+      gain.gain.exponentialRampToValueAtTime(note.amp, start + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0004, start + note.dur);
+
+      osc.connect(filter);
+      harmonic.connect(harmGain);
+      harmGain.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.musicGain);
+
+      osc.start(start);
+      harmonic.start(start);
+      osc.stop(start + note.dur + 0.1);
+      harmonic.stop(start + note.dur + 0.1);
+    }
+  }
+
+  private scheduleNextCellarDrop(): void {
+    if (typeof window === 'undefined') return;
+    if (this.cellarDropTimer !== null) {
+      window.clearTimeout(this.cellarDropTimer);
+    }
+    const waitMs = 3600 + Math.floor(Math.random() * 4800);
+    this.cellarDropTimer = window.setTimeout(() => {
+      if (!this.isMuted && this.ctx && this.cellarEchoGain && this.currentEnv === 'cellar') {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        const base = 760 + Math.random() * 340;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base, now);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.38, now + 0.075);
+        g.gain.setValueAtTime(0.0005, now);
+        g.gain.exponentialRampToValueAtTime(0.036, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0004, now + 0.32);
+        osc.connect(g);
+        g.connect(this.cellarEchoGain);
+        osc.start(now);
+        osc.stop(now + 0.36);
+      }
+      this.scheduleNextCellarDrop();
+    }, waitMs);
+  }
+
   public startAmbience(initialEnv: AcousticEnvironment = this.currentEnv): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.ambienceGain || !this.musicGain) return;
@@ -68,7 +200,7 @@ class CafeAudioEngine {
     this.isStarted = true;
     this.currentEnv = initialEnv;
 
-    // 1. Continuous Rain Noise Layer (shaped dynamically by street vs interior filter)
+    // 1. Continuous Rain Noise Layer (shaped dynamically by acoustic zone filter)
     const rainBufSize = ctx.sampleRate * 4;
     const rainBuf = ctx.createBuffer(1, rainBufSize, ctx.sampleRate);
     const rainData = rainBuf.getChannelData(0);
@@ -85,12 +217,14 @@ class CafeAudioEngine {
 
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'lowpass';
-    rainFilter.frequency.value = initialEnv === 'street' ? 1400 : initialEnv === 'interior' ? 420 : 300;
+    rainFilter.frequency.value =
+      initialEnv === 'street' ? 1450 : initialEnv === 'interior' ? 420 : initialEnv === 'cellar' ? 180 : 290;
     rainFilter.Q.value = 0.7;
     this.rainFilter = rainFilter;
 
     const rainLevel = ctx.createGain();
-    rainLevel.gain.value = initialEnv === 'street' ? 0.14 : initialEnv === 'interior' ? 0.068 : 0.052;
+    rainLevel.gain.value =
+      initialEnv === 'street' ? 0.145 : initialEnv === 'interior' ? 0.068 : initialEnv === 'cellar' ? 0.018 : 0.048;
     this.rainLevelGain = rainLevel;
 
     rainSource.connect(rainFilter);
@@ -98,7 +232,7 @@ class CafeAudioEngine {
     rainLevel.connect(this.ambienceGain);
     rainSource.start();
 
-    // 2. Cold Street Wind Layer (fades almost completely out indoors)
+    // 2. Cold Morning Street Wind Layer (fades out indoors)
     const windBuf = ctx.createBuffer(1, rainBufSize, ctx.sampleRate);
     const windData = windBuf.getChannelData(0);
     for (let i = 0; i < rainBufSize; i++) {
@@ -123,15 +257,15 @@ class CafeAudioEngine {
     windLevel.connect(this.ambienceGain);
     windSource.start();
 
-    // 3. Warm Sheltered Interior Room Tone (emerges softly inside the wooden café)
+    // 3. Sheltered Wooden Room Tone (very faint warmth inside café; deeper mineral hollow in cellar)
     const roomOsc = ctx.createOscillator();
     roomOsc.type = 'sine';
-    roomOsc.frequency.value = 73.42; // Warm low D2 room hum
+    roomOsc.frequency.value = 73.42;
     const roomFilter = ctx.createBiquadFilter();
     roomFilter.type = 'lowpass';
-    roomFilter.frequency.value = 140;
+    roomFilter.frequency.value = 130;
     const roomGain = ctx.createGain();
-    roomGain.gain.value = initialEnv === 'street' ? 0.001 : 0.014;
+    roomGain.gain.value = initialEnv === 'street' ? 0.001 : 0.012;
     this.roomToneGain = roomGain;
 
     roomOsc.connect(roomFilter);
@@ -139,22 +273,15 @@ class CafeAudioEngine {
     roomGain.connect(this.ambienceGain);
     roomOsc.start();
 
-    // 4. Minimalist Nigredo Contemplative Bed (subtle warm dark harmonic pad on musicGain)
-    const droneFreqs = [110.0, 164.81]; // A2 + E3 open fifth, dark & spacious
-    droneFreqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = idx === 0 ? 'triangle' : 'sine';
-      osc.frequency.value = freq;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 240;
-      const g = ctx.createGain();
-      g.gain.value = idx === 0 ? 0.018 : 0.011;
-      osc.connect(lp);
-      lp.connect(g);
-      g.connect(this.musicGain!);
-      osc.start();
-    });
+    // 4. Cellar Distant Drop Bus (only audible in 'cellar' acoustic zone)
+    const cellarGain = ctx.createGain();
+    cellarGain.gain.value = initialEnv === 'cellar' ? 0.85 : 0.0;
+    cellarGain.connect(this.ambienceGain);
+    this.cellarEchoGain = cellarGain;
+
+    // 5. Start spaced Nigredo motif scheduler (genuine silence between phrases — no constant drone!)
+    this.scheduleNextNigredoMotif();
+    this.scheduleNextCellarDrop();
   }
 
   public setAcousticEnvironment(env: AcousticEnvironment): void {
@@ -173,14 +300,23 @@ class CafeAudioEngine {
         this.rainFilter.frequency.setTargetAtTime(420, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(0.068, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.004, now, tau);
-        this.roomToneGain.gain.setTargetAtTime(0.014, now, tau);
+        this.roomToneGain.gain.setTargetAtTime(0.012, now, tau);
+      } else if (env === 'cellar') {
+        this.rainFilter.frequency.setTargetAtTime(175, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(0.018, now, tau);
+        this.windLevelGain.gain.setTargetAtTime(0.001, now, tau);
+        this.roomToneGain.gain.setTargetAtTime(0.02, now, tau);
       } else {
         // 'table' — intimate close acoustic space
         this.rainFilter.frequency.setTargetAtTime(290, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(0.048, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.002, now, tau);
-        this.roomToneGain.gain.setTargetAtTime(0.018, now, tau);
+        this.roomToneGain.gain.setTargetAtTime(0.014, now, tau);
       }
+    }
+
+    if (this.cellarEchoGain) {
+      this.cellarEchoGain.gain.setTargetAtTime(env === 'cellar' ? 0.85 : 0.0, now, tau);
     }
   }
 
@@ -218,6 +354,15 @@ class CafeAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return null;
     return this.sfxGain;
+  }
+
+  /** Warm copper kettle simmer + fresh pour when Bode brews a new kettle */
+  public playKettleBrew(): void {
+    if (this.isMuted) return;
+    this.playMaterialTouch('copper');
+    window.setTimeout(() => {
+      if (!this.isMuted) this.playPour();
+    }, 240);
   }
 
   public playThresholdEntry(): void {

@@ -275,15 +275,15 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   <span className="text-[11px] italic text-[#6d5336]">Opcional</span>
                 </div>
                 <p className="text-xs italic text-[#4a3723] leading-relaxed">
-                  O que em você ainda vive no porão — e o que aconteceria se você apenas lhe
-                  oferecesse uma cadeira, sem obedecer nem expulsar?
+                  “Escutar não é obedecer. Dar cadeira não é entregar o trono.” Se quiser, guarde à
+                  margem o que ficou ecoando deste primeiro café.
                 </p>
                 <textarea
                   id="caderno-gole-silencio-input"
                   value={goleDeSilencioNote}
                   onChange={(e) => onUpdateGoleDeSilencio?.(e.target.value)}
                   rows={3}
-                  placeholder="Se quiser, deixe aqui uma frase apenas para você. Não é obrigatório responder."
+                  placeholder="Espaço livre para uma nota breve, se desejar..."
                   className="w-full p-3 text-sm text-[#281b10] bg-[#e8dcc5] border border-[#8e6b3e]/40 rounded-sm placeholder:text-[#7e694d] resize-none leading-relaxed"
                 />
               </div>

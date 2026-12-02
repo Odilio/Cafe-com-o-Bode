@@ -1,72 +1,89 @@
 import { concludeEpisode } from './dramaturgia';
-import { updateNarrativeObject } from './narrativeObjects';
-import { createCoffeeDrink, moveTableObject } from './simulation';
 import {
-  BodePose,
+  applyBodeIdleCycle,
+  EncounterAudioCue,
+  EncounterBeatView,
+  EncounterTransitionResult,
+  enterDwellingSilence,
+  exitDwellingSilence,
+  replenishKettleFreshBrew,
+  transferCoffeeFromKettleToCup,
+  validateEncounterChoice,
+} from './encounterEngine';
+import { updateNarrativeObject } from './narrativeObjects';
+import { createCoffeeDrink, createInitialTableObjects, moveTableObject } from './simulation';
+import {
   CameraFraming,
   Encounter001State,
   Encounter001StepId,
   WorldState,
 } from './types';
 
-export type EncounterAudioCue =
-  | 'threshold'
-  | 'pour'
-  | 'cup_slide'
-  | 'sip'
-  | 'ceramic'
-  | 'steam_presence'
-  | 'wood_creak'
-  | 'none';
-
-export interface Encounter001Choice {
-  id: string;
-  label: string;
-  kind: 'speech' | 'action' | 'silence';
-  nextStepId?: Encounter001StepId;
-}
-
-export interface Encounter001StepView {
-  stepId: Encounter001StepId;
-  movement: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
-  movementTitle: string;
-  speaker: 'O Bode' | 'Você' | 'Silêncio' | null;
-  stageDirection?: string;
-  lines: string[];
-  bodePose: BodePose;
-  recommendedFraming: CameraFraming;
-  choices: Encounter001Choice[];
-  canManipulateCup: boolean;
-  canInspectDoor: boolean;
-  showSteamStaircase: boolean;
-  isFreeLingering: boolean;
-}
-
-export interface EncounterTransitionResult {
-  world: WorldState;
-  audioCue: EncounterAudioCue;
-  changed: boolean;
-}
+export type { EncounterAudioCue, EncounterTransitionResult };
+export type Encounter001StepView = EncounterBeatView<Encounter001StepId>;
+export { applyBodeIdleCycle, enterDwellingSilence, exitDwellingSilence };
 
 export function createInitialEncounter001State(): Encounter001State {
   return {
     stepId: 'mov1_rua',
     framing: 'plano_amplo',
-    bodePose: 'servindo',
+    bodePose: 'servir_cafe',
+    bodeIdleBehavior: null,
+    isDwellingInSilence: false,
+    coffeeOfferStatus: 'unoffered',
+    earlySteamForeshadowed: false,
     devilQuestionAsked: false,
     coffeeServedInEncounter: false,
     cupTouched: false,
     sipsTaken: 0,
     cupMovedInEncounter: false,
     bodeRefillCount: 0,
+    pourEventCount: 0,
+    sipAnimationNonce: 0,
     steamStaircaseActive: false,
+    steamSource: 'none',
     doorAttentionDirected: false,
     doorDiscovered: false,
     cupPushedCloser: false,
-    silentContemplationUsed: false,
-    silenceChoicesCount: 0,
     conversationFinished: false,
     goleDeSilencioNote: '',
+  };
+}
+
+/**
+ * Cleanly resets Xícara 001 inside an isolated Sandbox revisit so the player can replay
+ * from the beginning without touching or mutating the saved main campaign.
+ */
+export function resetEncounter001ForSandbox(world: WorldState): WorldState {
+  const freshObjects = createInitialTableObjects();
+  return {
+    ...world,
+    perspective: 'sala',
+    currentDrink: null,
+    coffeeRings: [],
+    tableObjects: freshObjects,
+    lastObservation:
+      'A chuva escura da manhã bate nos vidros altos. Sob a lâmpada baixa, o bule de cobre aquece devagar.',
+    dramaturgia: {
+      ...world.dramaturgia,
+      activeEpisodeId: '001',
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        arrivedFromRain: true,
+        scene001FirstCoffeeServed: false,
+        scene001SteamStairsObserved: false,
+        cellarDoorDiscovered: false,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+      },
+    },
+    encounter001: {
+      ...createInitialEncounter001State(),
+      stepId: 'mov2_limiar',
+      framing: 'plano_amplo',
+      bodePose: 'servir_cafe',
+    },
   };
 }
 
@@ -75,7 +92,7 @@ function makeFirstEncounterCoffee() {
     grain: 'meia_noite',
     aroma: 'cedro_fumaca',
     method: 'bule_cobre',
-    customName: 'Café da Chegada',
+    customName: 'Café da Manhã Escura',
     prepMode: 'artesanal',
     grindFineness: 68,
     pourRhythm: 72,
@@ -83,35 +100,55 @@ function makeFirstEncounterCoffee() {
   });
 }
 
-function serveCoffeeIntoWorld(world: WorldState, isRefill: boolean): WorldState {
+function pourEncounterCoffeeConserved(
+  world: WorldState,
+  isRefill: boolean
+): { world: WorldState; audioCue: EncounterAudioCue; poured: boolean; brewedFresh: boolean } {
+  let workingObjects = world.tableObjects;
+  let brewedFresh = false;
+
+  // If the kettle is empty, Bode visibly brews a fresh kettle before pouring — never invents mass invisibly
+  if (workingObjects.bule.fill < 0.14) {
+    workingObjects = replenishKettleFreshBrew(workingObjects);
+    brewedFresh = true;
+  }
+
+  const targetPour = isRefill ? 0.65 : 0.88;
+  const transfer = transferCoffeeFromKettleToCup(workingObjects, targetPour);
+
+  if (transfer.transferred <= 0.01) {
+    return {
+      world: {
+        ...world,
+        lastObservation: 'A xícara já está cheia até a borda.',
+      },
+      audioCue: 'ceramic',
+      poured: false,
+      brewedFresh,
+    };
+  }
+
   const drink = world.currentDrink ?? makeFirstEncounterCoffee();
   const nextRings =
     world.coffeeRings.length > 0
       ? world.coffeeRings
-      : [{ x: world.tableObjects.xicara.x, y: world.tableObjects.xicara.y, opacity: 0.22 }];
+      : [{ x: transfer.objects.xicara.x, y: transfer.objects.xicara.y, opacity: 0.22 }];
 
-  return {
+  const nextObjects = {
+    ...transfer.objects,
+    xicara: {
+      ...transfer.objects.xicara,
+      name: 'Primeira Xícara',
+      subtitle: 'Café escuro servido pelo Bode',
+    },
+  };
+
+  const nextWorld: WorldState = {
     ...world,
     hasMetBode: true,
     currentDrink: drink,
     coffeeRings: nextRings,
-    tableObjects: {
-      ...world.tableObjects,
-      xicara: {
-        ...world.tableObjects.xicara,
-        name: 'Primeira Xícara',
-        subtitle: 'Café escuro servido pelo Bode',
-        fill: isRefill ? 0.88 : Math.max(0.9, world.tableObjects.xicara.fill),
-        heat: 0.94,
-        active: true,
-      },
-      bule: {
-        ...world.tableObjects.bule,
-        fill: Math.max(0.45, world.tableObjects.bule.fill - 0.14),
-        heat: 0.95,
-        active: true,
-      },
-    },
+    tableObjects: nextObjects,
     narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
       present: true,
       status: isRefill
@@ -122,7 +159,9 @@ function serveCoffeeIntoWorld(world: WorldState, isRefill: boolean): WorldState 
       event: {
         episodeId: '001',
         text: isRefill
-          ? 'O Bode renovou o café quente na primeira xícara para manter o calor vivo.'
+          ? brewedFresh
+            ? 'O Bode preparou novo café no bule de cobre e renovou a primeira xícara.'
+            : 'O Bode renovou o café quente na primeira xícara a partir do bule de cobre.'
           : 'Recebeu o primeiro café servido pelo Bode ao sentar-se à mesa.',
       },
     }),
@@ -134,10 +173,26 @@ function serveCoffeeIntoWorld(world: WorldState, isRefill: boolean): WorldState 
         scene001FirstCoffeeServed: true,
       },
     },
+    encounter001: {
+      ...world.encounter001,
+      coffeeOfferStatus: 'served',
+      coffeeServedInEncounter: true,
+      pourEventCount: world.encounter001.pourEventCount + 1,
+      bodeRefillCount: isRefill
+        ? world.encounter001.bodeRefillCount + 1
+        : world.encounter001.bodeRefillCount,
+    },
+  };
+
+  return {
+    world: nextWorld,
+    audioCue: brewedFresh ? 'kettle_brew' : 'pour',
+    poured: true,
+    brewedFresh,
   };
 }
 
-/** Enters the café from the rainy street into Movimento II — O limiar */
+/** Enters the café from the rainy morning street into Movimento II — O limiar */
 export function enterCafeIntoEncounter001(world: WorldState): EncounterTransitionResult {
   const next: WorldState = {
     ...world,
@@ -156,10 +211,12 @@ export function enterCafeIntoEncounter001(world: WorldState): EncounterTransitio
       framing:
         world.encounter001.stepId === 'mov1_rua' ? 'plano_amplo' : world.encounter001.framing,
       bodePose:
-        world.encounter001.stepId === 'mov1_rua' ? 'servindo' : world.encounter001.bodePose,
+        world.encounter001.stepId === 'mov1_rua' ? 'servir_cafe' : world.encounter001.bodePose,
+      isDwellingInSilence: false,
+      bodeIdleBehavior: null,
     },
     lastObservation:
-      'A porta fecha atrás de você. A chuva fica abafada nos vidros, e lá dentro alguém prepara café sem pressa.',
+      'A porta fecha atrás de você. A chuva da manhã fica abafada nos vidros, e lá dentro alguém prepara café sem pressa.',
   };
 
   return { world: next, audioCue: 'threshold', changed: true };
@@ -190,14 +247,14 @@ export function setEncounter001Framing(
 /** Player touches the ceramic cup directly on the table during the encounter */
 export function touchCupInEncounter001(world: WorldState): EncounterTransitionResult {
   const enc = world.encounter001;
-  if (!enc.coffeeServedInEncounter && world.tableObjects.xicara.fill <= 0.05) {
-    return { world, audioCue: 'none', changed: false };
-  }
+  const cup = world.tableObjects.xicara;
 
   const warmthDesc =
-    world.tableObjects.xicara.heat > 0.55
-      ? 'A cerâmica está quente sob os dedos. O calor atravessa a palma devagar.'
-      : 'A cerâmica guarda um calor calmo, quase morno, sob a ponta dos dedos.';
+    cup.fill <= 0.05
+      ? 'A cerâmica está vazia e fria sob os dedos, aguardando sobre o pires.'
+      : cup.heat > 0.55
+        ? 'A cerâmica está quente sob os dedos. O calor atravessa a palma devagar.'
+        : 'A cerâmica guarda um calor calmo, quase morno, sob a ponta dos dedos.';
 
   const updated: WorldState = {
     ...world,
@@ -219,18 +276,21 @@ export function sipCupInEncounter001(world: WorldState): EncounterTransitionResu
     return {
       world: {
         ...world,
-        lastObservation: 'A xícara guarda apenas um último rastro escuro no fundo.',
+        lastObservation:
+          enc.coffeeOfferStatus === 'waiting'
+            ? 'A xícara está vazia sobre o pires. Se quiser café agora, basta pedir ao Bode.'
+            : 'A xícara guarda apenas um último rastro escuro no fundo.',
       },
       audioCue: 'ceramic',
       changed: false,
     };
   }
 
-  const nextFill = Math.max(0, Number((cup.fill - 0.22).toFixed(2)));
+  const nextFill = Math.max(0, Number((cup.fill - 0.24).toFixed(2)));
   const obs =
     nextFill <= 0.08
       ? 'Você toma o último gole. O amargor quente permanece na garganta e a xícara repousa quase vazia.'
-      : 'Você bebe um gole devagar. O café é escuro, firme e aquece por dentro.';
+      : 'Você ergue a xícara e bebe um gole devagar. O café é escuro, firme e aquece por dentro.';
 
   const updated: WorldState = {
     ...world,
@@ -256,6 +316,7 @@ export function sipCupInEncounter001(world: WorldState): EncounterTransitionResu
       ...enc,
       cupTouched: true,
       sipsTaken: enc.sipsTaken + 1,
+      sipAnimationNonce: enc.sipAnimationNonce + 1,
     },
   };
 
@@ -307,31 +368,53 @@ export function moveCupInEncounter001(
   };
 }
 
-/** Bode gently refills the cup if the player drank it all or let it cool */
-export function refillCupInEncounter001(world: WorldState): EncounterTransitionResult {
-  const refilled = serveCoffeeIntoWorld(world, true);
+/**
+ * Player asks Bode for coffee (either after initially waiting or to refill an empty/cooled cup).
+ * Strictly conserves liquid from bule -> xicara, brewing fresh coffee only when bule is empty.
+ */
+export function requestOrRefillCoffeeInEncounter001(world: WorldState): EncounterTransitionResult {
+  const isRefill = world.encounter001.coffeeServedInEncounter;
+  const res = pourEncounterCoffeeConserved(world, isRefill);
+  if (!res.poured) {
+    return { world: res.world, audioCue: res.audioCue, changed: false };
+  }
+
   return {
     world: {
-      ...refilled,
-      lastObservation:
-        'O Bode inclina o bule de cobre sem pressa e renova o café quente na sua xícara.',
+      ...res.world,
+      lastObservation: res.brewedFresh
+        ? 'O Bode prepara café novo no bule de cobre e serve uma medida quente na sua xícara.'
+        : isRefill
+          ? 'O Bode inclina o bule de cobre sem pressa e renova o café quente na sua xícara.'
+          : 'O Bode inclina o bule de cobre e serve o café escuro na sua xícara. Ainda está quente.',
       encounter001: {
-        ...refilled.encounter001,
-        bodePose: 'servindo',
-        coffeeServedInEncounter: true,
-        bodeRefillCount: refilled.encounter001.bodeRefillCount + 1,
+        ...res.world.encounter001,
+        bodePose: 'servir_cafe',
+        bodeIdleBehavior: null,
+        steamSource:
+          res.world.encounter001.steamStaircaseActive
+            ? 'player_cup'
+            : res.world.encounter001.steamSource,
       },
     },
-    audioCue: 'pour',
+    audioCue: res.audioCue,
     changed: true,
   };
 }
 
-/** Player looks at / clicks the cellar door in the background shadows */
+/** Backwards-compatible alias used by App & tests */
+export const refillCupInEncounter001 = requestOrRefillCoffeeInEncounter001;
+
+/** Player looks at / clicks the narrow dark ajar cellar door in the background shadows */
 export function inspectCellarDoorInEncounter001(world: WorldState): EncounterTransitionResult {
   const enc = world.encounter001;
-  // Before Movimento VII, noticing the back wall only produces a quiet impression without breaking causality
-  if (!enc.doorAttentionDirected && enc.stepId !== 'mov7_olhar_porta' && enc.stepId !== 'mov8_silencio_livre') {
+  if (
+    !enc.doorAttentionDirected &&
+    enc.stepId !== 'mov7_olhar_porta' &&
+    enc.stepId !== 'mov7_luz_desce' &&
+    enc.stepId !== 'mov8_empurra_xicara' &&
+    enc.stepId !== 'mov8_silencio_livre'
+  ) {
     return {
       world: {
         ...world,
@@ -343,18 +426,18 @@ export function inspectCellarDoorInEncounter001(world: WorldState): EncounterTra
     };
   }
 
-  let next: WorldState = {
+  const next: WorldState = {
     ...world,
     lastObservation:
-      'Na parede ao fundo, sob o arco escuro, uma porta de madeira antiga se destaca — como se sempre tivesse estado ali.',
+      'Na parede ao fundo à direita, uma porta estreita de madeira escura está apenas entreaberta — como se sempre tivesse estado ali.',
     narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
       present: true,
-      status: 'Percebida ao fundo da sala; fechada por enquanto',
-      addProperties: ['descoberta_no_encontro'],
+      status: 'Porta estreita e entreaberta percebida ao fundo da sala',
+      addProperties: ['descoberta_no_encontro', 'entreaberta'],
       event: !enc.doorDiscovered
         ? {
             episodeId: '001',
-            text: 'Percebida ao fundo da cafeteria quando o vapor se elevou em degraus.',
+            text: 'Percebida entreaberta ao fundo da cafeteria quando o vapor se elevou em degraus.',
           }
         : undefined,
     }),
@@ -367,12 +450,14 @@ export function inspectCellarDoorInEncounter001(world: WorldState): EncounterTra
     },
     encounter001: {
       ...enc,
+      isDwellingInSilence: false,
+      bodeIdleBehavior: null,
       doorDiscovered: true,
-      // Discovering the door in mov7_olhar_porta NEVER ends the conversation prematurely —
+      // Discovering the door NEVER concludes Xícara 001 prematurely —
       // it flows into Bode's canonical line "A luz de verdade não posa de santa lá em cima. Desce."
       stepId: enc.stepId === 'mov7_olhar_porta' ? 'mov7_luz_desce' : enc.stepId,
       framing: enc.stepId === 'mov7_olhar_porta' ? 'plano_aproximado' : enc.framing,
-      bodePose: enc.stepId === 'mov7_olhar_porta' ? 'inclinando' : enc.bodePose,
+      bodePose: enc.stepId === 'mov7_olhar_porta' ? 'inclinacao_cabeca' : enc.bodePose,
     },
   };
 
@@ -394,20 +479,28 @@ export function setGoleDeSilencioNote(world: WorldState, note: string): WorldSta
   };
 }
 
-/** Deterministic state transitions for all 8 movements of Xícara 001 */
+/** Deterministic, choice-validated state transitions for all 8 movements of Xícara 001 */
 export function advanceEncounter001(
   world: WorldState,
   choiceId: string
 ): EncounterTransitionResult {
-  const enc = world.encounter001;
-  const isSilenceChoice = choiceId.includes('silencio');
-  const nextSilenceCount = isSilenceChoice ? enc.silenceChoicesCount + 1 : enc.silenceChoicesCount;
-  const nextSilentUsed = enc.silentContemplationUsed || isSilenceChoice;
+  const beat = getEncounter001Step(world);
+  const validation = validateEncounterChoice(beat, choiceId);
+  if (!validation.valid) {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: validation.reason,
+    };
+  }
 
+  const enc = world.encounter001;
   const baseEnc: Encounter001State = {
     ...enc,
-    silenceChoicesCount: nextSilenceCount,
-    silentContemplationUsed: nextSilentUsed,
+    isDwellingInSilence: false,
+    bodeIdleBehavior: null,
   };
 
   switch (enc.stepId) {
@@ -420,12 +513,13 @@ export function advanceEncounter001(
           ...world,
           hasMetBode: true,
           lastObservation:
-            'Você se aproxima do brilho baixo da lâmpada. O anfitrião não se sobressalta com sua entrada.',
+            'Você se aproxima do brilho baixo da lâmpada. O vapor do bule de cobre hesita no ar em um desenho breve antes de se desfazer.',
           encounter001: {
             ...baseEnc,
+            earlySteamForeshadowed: true,
             stepId: 'mov3_contato_preparo',
             framing: 'plano_encontro',
-            bodePose: 'servindo',
+            bodePose: 'servir_cafe',
           },
         },
         audioCue: 'wood_creak',
@@ -442,7 +536,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov3_pergunta_diabo',
             framing: 'plano_encontro',
-            bodePose: 'escutando',
+            bodePose: 'escuta',
           },
         },
         audioCue: 'none',
@@ -451,7 +545,7 @@ export function advanceEncounter001(
     }
 
     case 'mov3_pergunta_diabo': {
-      // CAUSAL RULE: Bode's answer ONLY unlocks after the devil question is explicitly asked (or perceived in silence)
+      // CAUSAL RULE: Bode's answer ONLY unlocks after the devil question is explicitly asked
       return {
         world: {
           ...world,
@@ -460,7 +554,7 @@ export function advanceEncounter001(
             devilQuestionAsked: true,
             stepId: 'mov3_resposta_bode',
             framing: 'plano_aproximado',
-            bodePose: 'sorrindo',
+            bodePose: 'sorriso_discreto',
           },
         },
         audioCue: 'none',
@@ -471,16 +565,37 @@ export function advanceEncounter001(
     case 'mov3_resposta_bode': {
       // Safety guard: never proceed without devilQuestionAsked
       if (!enc.devilQuestionAsked) {
-        return { world, audioCue: 'none', changed: false };
+        return {
+          world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'A resposta exige que a pergunta tenha ocorrido antes.',
+        };
+      }
+      if (choiceId === 'retrucar_enigma') {
+        return {
+          world: {
+            ...world,
+            encounter001: {
+              ...baseEnc,
+              stepId: 'mov3_retruca_enigma',
+              framing: 'plano_aproximado',
+              bodePose: 'sorriso_discreto',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
       }
       return {
         world: {
           ...world,
           encounter001: {
             ...baseEnc,
-            stepId: 'mov4_mesa_oferece',
-            framing: 'plano_encontro',
-            bodePose: 'servindo',
+            stepId: 'mov3_pergunta_lugar',
+            framing: 'plano_amplo',
+            bodePose: 'olhar_janela',
           },
         },
         audioCue: 'none',
@@ -488,22 +603,156 @@ export function advanceEncounter001(
       };
     }
 
-    case 'mov4_mesa_oferece': {
-      const served = serveCoffeeIntoWorld(world, false);
+    case 'mov3_retruca_enigma':
+    case 'mov3_pergunta_lugar': {
       return {
         world: {
-          ...served,
-          lastObservation:
-            'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou movê-la sobre a madeira.',
+          ...world,
           encounter001: {
             ...baseEnc,
-            stepId: 'mov4_mesa_servida',
+            coffeeOfferStatus: 'offered',
+            stepId: 'mov4_oferta_cafe',
             framing: 'plano_encontro',
-            bodePose: 'repouso',
-            coffeeServedInEncounter: true,
+            bodePose: 'servir_cafe',
           },
         },
-        audioCue: 'pour',
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
+    case 'mov4_oferta_cafe': {
+      if (choiceId === 'aceitar_cafe') {
+        const served = pourEncounterCoffeeConserved(world, false);
+        return {
+          world: {
+            ...served.world,
+            lastObservation:
+              'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou deslizar o pires sobre o carvalho.',
+            encounter001: {
+              ...served.world.encounter001,
+              isDwellingInSilence: false,
+              bodeIdleBehavior: null,
+              stepId: 'mov4_mesa_servida',
+              framing: 'plano_encontro',
+              bodePose: 'repouso',
+            },
+          },
+          audioCue: served.audioCue,
+          changed: true,
+        };
+      }
+
+      if (choiceId === 'perguntar_que_cafe') {
+        // Offering coffee does NOT imply acceptance — cup remains EMPTY
+        return {
+          world: {
+            ...world,
+            encounter001: {
+              ...baseEnc,
+              coffeeOfferStatus: 'asked_about',
+              stepId: 'mov4_que_cafe',
+              framing: 'plano_aproximado',
+              bodePose: 'sorriso_discreto',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
+      }
+
+      // choiceId === 'esperar_cafe' — Bode respects waiting; cup remains EMPTY
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'A xícara permanece vazia sobre a madeira. O bule de cobre segue quente ao alcance.',
+          encounter001: {
+            ...baseEnc,
+            coffeeOfferStatus: 'waiting',
+            stepId: 'mov4_aguardar_cafe',
+            framing: 'plano_encontro',
+            bodePose: 'inclinacao_cabeca',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
+    case 'mov4_que_cafe': {
+      if (choiceId === 'aceitar_cafe') {
+        const served = pourEncounterCoffeeConserved(world, false);
+        return {
+          world: {
+            ...served.world,
+            lastObservation:
+              'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou deslizar o pires sobre o carvalho.',
+            encounter001: {
+              ...served.world.encounter001,
+              isDwellingInSilence: false,
+              bodeIdleBehavior: null,
+              stepId: 'mov4_mesa_servida',
+              framing: 'plano_encontro',
+              bodePose: 'repouso',
+            },
+          },
+          audioCue: served.audioCue,
+          changed: true,
+        };
+      }
+      // choiceId === 'esperar_cafe'
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'A xícara permanece vazia sobre a madeira. Você pode pedir café ao Bode quando quiser.',
+          encounter001: {
+            ...baseEnc,
+            coffeeOfferStatus: 'waiting',
+            stepId: 'mov4_aguardar_cafe',
+            framing: 'plano_encontro',
+            bodePose: 'inclinacao_cabeca',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
+    case 'mov4_aguardar_cafe': {
+      if (choiceId === 'pedir_cafe_agora') {
+        const served = pourEncounterCoffeeConserved(world, false);
+        return {
+          world: {
+            ...served.world,
+            lastObservation:
+              'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou deslizar o pires sobre o carvalho.',
+            encounter001: {
+              ...served.world.encounter001,
+              isDwellingInSilence: false,
+              bodeIdleBehavior: null,
+              stepId: 'mov4_mesa_servida',
+              framing: 'plano_encontro',
+              bodePose: 'repouso',
+            },
+          },
+          audioCue: served.audioCue,
+          changed: true,
+        };
+      }
+      // Continue conversation cleanly with an empty cup (NEVER forces coffee!)
+      return {
+        world: {
+          ...world,
+          encounter001: {
+            ...baseEnc,
+            stepId: 'mov5_pergunta_humana_1',
+            framing: 'plano_encontro',
+            bodePose: 'escuta',
+          },
+        },
+        audioCue: 'none',
         changed: true,
       };
     }
@@ -516,7 +765,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov5_pergunta_humana_1',
             framing: 'plano_encontro',
-            bodePose: 'escutando',
+            bodePose: 'escuta',
           },
         },
         audioCue: 'none',
@@ -532,7 +781,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov5_pergunta_humana_2',
             framing: 'plano_encontro',
-            bodePose: 'escutando',
+            bodePose: 'escuta',
           },
         },
         audioCue: 'none',
@@ -548,7 +797,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov6_raizes',
             framing: 'plano_aproximado',
-            bodePose: 'inclinando',
+            bodePose: 'inclinacao_cabeca',
           },
         },
         audioCue: 'none',
@@ -564,7 +813,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov6_cao_trancado',
             framing: 'plano_encontro',
-            bodePose: 'escutando',
+            bodePose: 'escuta',
           },
         },
         audioCue: 'none',
@@ -573,14 +822,75 @@ export function advanceEncounter001(
     }
 
     case 'mov6_cao_trancado': {
+      if (choiceId === 'resistir_sombra') {
+        return {
+          world: {
+            ...world,
+            encounter001: {
+              ...baseEnc,
+              stepId: 'mov6_resistencia_sombra',
+              framing: 'plano_aproximado',
+              bodePose: 'inclinacao_cabeca',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
+      }
+      if (enc.coffeeServedInEncounter) {
+        return {
+          world: {
+            ...world,
+            encounter001: {
+              ...baseEnc,
+              stepId: 'mov6_toque_xicara',
+              framing: 'plano_detalhe',
+              bodePose: 'olhar_xicara',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
+      }
       return {
         world: {
           ...world,
           encounter001: {
             ...baseEnc,
-            stepId: 'mov6_toque_xicara',
-            framing: 'plano_detalhe',
-            bodePose: 'repouso',
+            stepId: 'mov6_aceitar_pergunta',
+            framing: 'plano_encontro',
+            bodePose: 'escuta',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
+    case 'mov6_resistencia_sombra': {
+      if (enc.coffeeServedInEncounter && choiceId === 'pousar_dedos_xicara') {
+        return {
+          world: {
+            ...world,
+            encounter001: {
+              ...baseEnc,
+              stepId: 'mov6_toque_xicara',
+              framing: 'plano_detalhe',
+              bodePose: 'olhar_xicara',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
+      }
+      return {
+        world: {
+          ...world,
+          encounter001: {
+            ...baseEnc,
+            stepId: 'mov6_aceitar_pergunta',
+            framing: 'plano_encontro',
+            bodePose: 'escuta',
           },
         },
         audioCue: 'none',
@@ -589,23 +899,20 @@ export function advanceEncounter001(
     }
 
     case 'mov6_toque_xicara': {
-      const touched = choiceId === 'tocar_xicara' ? true : baseEnc.cupTouched;
       return {
         world: {
           ...world,
           lastObservation:
-            choiceId === 'tocar_xicara'
-              ? 'Você envolve a xícara com as mãos. O calor da cerâmica ancora o silêncio.'
-              : world.lastObservation,
+            'Você envolve a xícara com as mãos. O calor da cerâmica ancora o silêncio.',
           encounter001: {
             ...baseEnc,
-            cupTouched: touched,
+            cupTouched: true,
             stepId: 'mov6_aceitar_pergunta',
             framing: 'plano_encontro',
-            bodePose: 'escutando',
+            bodePose: 'escuta',
           },
         },
-        audioCue: choiceId === 'tocar_xicara' ? 'ceramic' : 'none',
+        audioCue: 'ceramic',
         changed: true,
       };
     }
@@ -618,7 +925,7 @@ export function advanceEncounter001(
             ...baseEnc,
             stepId: 'mov6_aceitar_riso',
             framing: 'plano_aproximado',
-            bodePose: 'sorrindo',
+            bodePose: 'sorriso_discreto',
           },
         },
         audioCue: 'none',
@@ -643,40 +950,44 @@ export function advanceEncounter001(
     }
 
     case 'mov6_escutar_trono': {
-      // ANTI-SOFTLOCK: If the cup cooled down or was emptied before Movimento VII,
-      // Bode naturally pours fresh hot coffee so the steam staircase always manifests organically.
-      const needsRefill =
-        world.tableObjects.xicara.fill < 0.22 || world.tableObjects.xicara.heat < 0.38;
-      const prepared = needsRefill ? serveCoffeeIntoWorld(world, true) : world;
+      // ANTI-SOFTLOCK WITHOUT VIOLATING MATERIAL TRUTH:
+      // - If player's cup has warm coffee, the steam staircase rises from the player's cup.
+      // - If player declined coffee OR finished/cooled their cup, the staircase rises naturally
+      //   from Bode's own steaming cup on the shared oak table — zero forced refill and zero softlock!
+      const playerCupHot =
+        enc.coffeeServedInEncounter &&
+        world.tableObjects.xicara.fill >= 0.14 &&
+        world.tableObjects.xicara.heat >= 0.3;
+      const source = playerCupHot ? 'player_cup' : 'bode_cup';
 
       return {
         world: {
-          ...prepared,
-          lastObservation: needsRefill
-            ? 'O Bode renova o café quente. Do líquido escuro, o vapor sobe formando degraus lentos no ar.'
-            : 'Sem aviso, o vapor que sobe da sua xícara deixa de se dispersar e desenha degraus lentos no ar.',
+          ...world,
+          lastObservation:
+            source === 'player_cup'
+              ? 'Sem aviso, o vapor que sobe da sua xícara deixa de se dispersar e desenha degraus lentos no ar.'
+              : 'Do café quente diante do Bode, o vapor deixa de se dispersar e desenha degraus lentos sobre a mesa.',
           portal1: {
-            ...prepared.portal1,
+            ...world.portal1,
             observedSteamStairs: true,
           },
           dramaturgia: {
-            ...prepared.dramaturgia,
+            ...world.dramaturgia,
             sceneRuntime: {
-              ...prepared.dramaturgia.sceneRuntime,
+              ...world.dramaturgia.sceneRuntime,
               scene001SteamStairsObserved: true,
             },
           },
           encounter001: {
             ...baseEnc,
-            coffeeServedInEncounter: true,
-            bodeRefillCount: needsRefill ? baseEnc.bodeRefillCount + 1 : baseEnc.bodeRefillCount,
             steamStaircaseActive: true,
+            steamSource: source,
             stepId: 'mov7_vapor_escada',
             framing: 'plano_encontro',
-            bodePose: needsRefill ? 'servindo' : 'repouso',
+            bodePose: 'olhar_xicara',
           },
         },
-        audioCue: needsRefill ? 'pour' : 'steam_presence',
+        audioCue: 'steam_presence',
         changed: true,
       };
     }
@@ -686,14 +997,14 @@ export function advanceEncounter001(
         world: {
           ...world,
           lastObservation:
-            'O Bode desvia o olhar devagar para o fundo à direita da sala, onde a sombra guarda uma porta de madeira.',
+            'No fundo à direita da cafeteria, entre a estante e a parede sombreada, uma porta estreita de madeira escura está entreaberta.',
           encounter001: {
             ...baseEnc,
             steamStaircaseActive: true,
             doorAttentionDirected: true,
             stepId: 'mov7_olhar_porta',
             framing: 'plano_amplo',
-            bodePose: 'olhando_porta',
+            bodePose: 'direcionar_porta',
           },
         },
         audioCue: 'none',
@@ -702,7 +1013,7 @@ export function advanceEncounter001(
     }
 
     case 'mov7_olhar_porta': {
-      // Both clicking the door directly and choosing to follow Bode's gaze run the exact same state update
+      // Clicking the ajar door directly OR following Bode's gaze executes the exact same mutation
       return inspectCellarDoorInEncounter001({
         ...world,
         encounter001: baseEnc,
@@ -710,70 +1021,83 @@ export function advanceEncounter001(
     }
 
     case 'mov7_luz_desce': {
-      // Movimento VIII: Bode gently pushes the cup a little closer across the oak surface
-      const curCup = world.tableObjects.xicara;
-      const nudgedObjs = moveTableObject(
-        world.tableObjects,
-        'xicara',
-        curCup.x,
-        Math.min(620, curCup.y + 38)
-      );
+      // Movimento VIII: if the player's cup was served, Bode gently nudges it closer across the oak
+      if (enc.coffeeServedInEncounter) {
+        const curCup = world.tableObjects.xicara;
+        const nudgedObjs = moveTableObject(
+          world.tableObjects,
+          'xicara',
+          curCup.x,
+          Math.min(620, curCup.y + 36)
+        );
+        return {
+          world: {
+            ...world,
+            tableObjects: nudgedObjs,
+            lastObservation:
+              'A xícara desliza alguns centímetros em sua direção sobre o carvalho.',
+            encounter001: {
+              ...baseEnc,
+              cupPushedCloser: true,
+              stepId: 'mov8_empurra_xicara',
+              framing: 'plano_encontro',
+              bodePose: 'empurrar_xicara',
+            },
+          },
+          audioCue: 'cup_slide',
+          changed: true,
+        };
+      }
 
       return {
         world: {
           ...world,
-          tableObjects: nudgedObjs,
-          lastObservation: 'O Bode empurra a xícara alguns centímetros em sua direção sobre o carvalho.',
+          lastObservation: 'A manhã segue chuvosa lá fora. A mesa permanece quieta entre vocês.',
           encounter001: {
             ...baseEnc,
-            cupPushedCloser: true,
             stepId: 'mov8_empurra_xicara',
             framing: 'plano_encontro',
             bodePose: 'repouso',
           },
         },
-        audioCue: 'cup_slide',
+        audioCue: 'none',
         changed: true,
       };
     }
 
     case 'mov8_empurra_xicara': {
-      // Conclude Xícara 001 naturally — NEVER auto-advance to 002, NEVER show victory/score
-      const outcomeMode =
-        baseEnc.silenceChoicesCount >= 4 || choiceId === 'permanecer_silencio_final'
-          ? 'observed'
-          : 'realized';
-
-      const concluded = concludeEpisode(
-        {
-          ...world,
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              arrivedFromRain: true,
-              scene001FirstCoffeeServed: true,
-              scene001SteamStairsObserved: true,
-              cellarDoorDiscovered: true,
-            },
-          },
-          encounter001: {
-            ...baseEnc,
-            conversationFinished: true,
-            stepId: 'mov8_silencio_livre',
-            framing: 'plano_encontro',
-            bodePose: 'repouso',
+      // SINGLE AUTHORITY: Conclusion NEVER retroactively fabricates events that did not occur!
+      // - scene001FirstCoffeeServed reflects ONLY whether coffee was actually served.
+      // - cellarDoorDiscovered reflects ONLY whether the door was actually discovered.
+      // - NEVER auto-advances to Xícara 002.
+      const preConclude: WorldState = {
+        ...world,
+        dramaturgia: {
+          ...world.dramaturgia,
+          sceneRuntime: {
+            ...world.dramaturgia.sceneRuntime,
+            arrivedFromRain: true,
+            scene001FirstCoffeeServed: baseEnc.coffeeServedInEncounter,
+            scene001SteamStairsObserved: baseEnc.steamStaircaseActive,
+            cellarDoorDiscovered: baseEnc.doorDiscovered,
           },
         },
-        '001',
-        { outcomeMode }
-      );
+        encounter001: {
+          ...baseEnc,
+          conversationFinished: true,
+          stepId: 'mov8_silencio_livre',
+          framing: 'plano_encontro',
+          bodePose: 'repouso',
+        },
+      };
+
+      const concluded = concludeEpisode(preConclude, '001', { outcomeMode: 'realized' });
 
       return {
         world: {
           ...concluded,
           lastObservation:
-            'A chuva continua lá fora. Você pode permanecer à mesa quanto quiser, terminar o café ou abrir o Caderno.',
+            'A chuva continua lá fora. Você pode permanecer à mesa quanto quiser, beber o café ou abrir o Caderno.',
         },
         audioCue: 'none',
         changed: true,
@@ -786,10 +1110,17 @@ export function advanceEncounter001(
   }
 }
 
-/** Pure selector returning exact literary lines, acting direction, pose, framing, and choices for each beat */
+/**
+ * Pure authorial selector returning strictly separated voices (narration vs protagonist vs Bode),
+ * internal acting metadata (actingCue), genuine choices (zero redundant fakes), and scene flags.
+ */
 export function getEncounter001Step(world: WorldState): Encounter001StepView {
   const enc = world.encounter001;
   const cup = world.tableObjects.xicara;
+  const cupServed = enc.coffeeServedInEncounter;
+  const canAskForCoffeeNow =
+    enc.coffeeOfferStatus === 'waiting' ||
+    (cupServed && (cup.fill <= 0.16 || cup.heat <= 0.3));
 
   switch (enc.stepId) {
     case 'mov1_rua':
@@ -797,14 +1128,18 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov1_rua',
         movement: 1,
         movementTitle: 'A rua',
+        voiceKind: 'narration',
         speaker: null,
         lines: ['Entrei porque chovia.', 'Não do lado de fora.', 'Dentro.'],
-        bodePose: 'servindo',
+        bodePose: 'servir_cafe',
         recommendedFraming: 'plano_amplo',
         choices: [{ id: 'entrar_porta', label: 'Empurrar a porta sem placa', kind: 'action' }],
+        allowDwellingSilence: false,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -813,22 +1148,22 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov2_limiar',
         movement: 2,
         movementTitle: 'O limiar',
+        voiceKind: 'narration',
         speaker: null,
-        stageDirection:
-          'A chuva fica para trás, abafada nos vidros altos. Sob uma lâmpada baixa, uma figura de chifres curvos prepara café antes de dizer qualquer palavra.',
+        actingCue: 'bode_preparo_fundo_sem_virar',
         lines: [
-          'O ar cheira a grão escuro, madeira antiga e lã molhada.',
-          'Ele ainda não se virou, mas parece já saber que há alguém na porta.',
+          'A manhã escura fica abafada nos vidros altos.',
+          'O ar cheira a grão moído, madeira antiga e chuva fria.',
         ],
-        bodePose: 'servindo',
+        bodePose: 'servir_cafe',
         recommendedFraming: 'plano_amplo',
-        choices: [
-          { id: 'aproximar_mesa', label: 'Aproximar-se e sentar à mesa', kind: 'action' },
-          { id: 'observar_limiar_silencio', label: 'Permanecer em silêncio por um instante', kind: 'silence' },
-        ],
+        choices: [{ id: 'aproximar_mesa', label: 'Aproximar-se da mesa', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -837,19 +1172,21 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_contato_preparo',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection:
-          'Um fio fino de vapor sobe do bule de cobre e se dobra no ar como algo que hesita antes de desaparecer.',
-        lines: ['— A chuva sempre traz quem cansou de fingir que está seco. Sente-se.'],
-        bodePose: 'servindo',
+        actingCue: 'preparo_vapor_breve_escada',
+        sensoryProse:
+          'Por um instante, o fio de vapor do bule parece dobrar-se no ar antes de se desfazer.',
+        lines: ['— A chuva desta manhã sempre traz quem cansou de fingir que está seco. Sente-se.'],
+        bodePose: 'servir_cafe',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'sentar_diante', label: 'Sentar-se diante dele', kind: 'action' },
-          { id: 'sentar_silencio', label: 'Sentar-se em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'sentar_diante', label: 'Sentar-se diante dele', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: true,
         isFreeLingering: false,
       };
 
@@ -858,19 +1195,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_pergunta_diabo',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        voiceKind: 'protagonist_speech',
         speaker: 'Você',
-        stageDirection:
-          'A luz âmbar pousa nos chifres escuros e nos olhos serenos do outro lado da mesa. A pergunta escapa antes da prudência.',
+        actingCue: 'olhar_frontal_pergunta_direta',
         lines: ['— Você é o diabo?'],
-        bodePose: 'escutando',
+        bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'perguntar_diabo', label: 'Sustentar o olhar e esperar a resposta', kind: 'speech' },
-          { id: 'perguntar_diabo_silencio', label: 'Deixar a pergunta suspensa em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'perguntar_diabo', label: 'Aguardar a resposta', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -879,38 +1216,145 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_resposta_bode',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'Ele sorri sem pressa. Não há triunfo nem ofensa no gesto.',
+        actingCue: 'sorriso_seco_sem_triunfo',
         lines: ['— Sou aquilo que você aprendeu a temer antes de conhecer.'],
-        bodePose: 'sorrindo',
+        bodePose: 'sorriso_discreto',
         recommendedFraming: 'plano_aproximado',
         choices: [
-          { id: 'ouvir_mais', label: '“E por que esta porta estava aberta?”', kind: 'speech' },
-          { id: 'permanecer_silencio_mov3', label: 'Permanecer em silêncio', kind: 'silence' },
+          { id: 'retrucar_enigma', label: '— Isso não responde nada.', kind: 'speech' },
+          { id: 'perguntar_lugar', label: '— Que lugar é este?', kind: 'speech' },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
-    case 'mov4_mesa_oferece':
+    case 'mov3_retruca_enigma':
       return {
-        stepId: 'mov4_mesa_oferece',
-        movement: 4,
-        movementTitle: 'A mesa',
+        stepId: 'mov3_retruca_enigma',
+        movement: 3,
+        movementTitle: 'O primeiro contato',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'Ele ergue o bule de cobre martelado com calma antiga.',
-        lines: ['— Porque a noite lá fora não escuta ninguém. Aceita um café?'],
-        bodePose: 'servindo',
-        recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'aceitar_cafe', label: '“Aceito.”', kind: 'speech' },
-          { id: 'aceitar_silencio', label: 'Assentir em silêncio', kind: 'silence' },
+        actingCue: 'humor_seco_olhar_calmo',
+        lines: [
+          '— Responde, sim. Só não traz o rótulo fácil que você esperava pendurar na minha testa.',
         ],
+        bodePose: 'sorriso_discreto',
+        recommendedFraming: 'plano_aproximado',
+        choices: [{ id: 'seguir_para_mesa', label: 'Continuar', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: false,
+        canAskForCoffee: false,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
+        isFreeLingering: false,
+      };
+
+    case 'mov3_pergunta_lugar':
+      return {
+        stepId: 'mov3_pergunta_lugar',
+        movement: 3,
+        movementTitle: 'O primeiro contato',
+        voiceKind: 'bode_speech',
+        speaker: 'O Bode',
+        actingCue: 'olhar_janela_chuva_manha',
+        lines: [
+          '— Uma cafeteria sem placa numa manhã escura demais. Entra quem cansou de correr do próprio barulho.',
+        ],
+        bodePose: 'olhar_janela',
+        recommendedFraming: 'plano_amplo',
+        choices: [{ id: 'seguir_para_mesa', label: 'Continuar', kind: 'action' }],
+        allowDwellingSilence: true,
+        canManipulateCup: false,
+        canAskForCoffee: false,
+        canInspectDoor: false,
+        showSteamStaircase: false,
+        steamForeshadowPulse: false,
+        isFreeLingering: false,
+      };
+
+    case 'mov4_oferta_cafe':
+      return {
+        stepId: 'mov4_oferta_cafe',
+        movement: 4,
+        movementTitle: 'A mesa',
+        voiceKind: 'bode_speech',
+        speaker: 'O Bode',
+        actingCue: 'ergue_bule_oferece_sem_insistir',
+        lines: ['— Café?'],
+        bodePose: 'servir_cafe',
+        recommendedFraming: 'plano_encontro',
+        choices: [
+          { id: 'aceitar_cafe', label: '— Aceito.', kind: 'speech' },
+          { id: 'perguntar_que_cafe', label: '— O que tem nesse café?', kind: 'speech' },
+          { id: 'esperar_cafe', label: '— Prefiro esperar um pouco.', kind: 'speech' },
+        ],
+        allowDwellingSilence: true,
+        canManipulateCup: true,
+        canAskForCoffee: false,
+        canInspectDoor: false,
+        showSteamStaircase: false,
+        steamForeshadowPulse: false,
+        isFreeLingering: false,
+      };
+
+    case 'mov4_que_cafe':
+      return {
+        stepId: 'mov4_que_cafe',
+        movement: 4,
+        movementTitle: 'A mesa',
+        voiceKind: 'bode_speech',
+        speaker: 'O Bode',
+        actingCue: 'resposta_seca_sem_presumir_aceite',
+        lines: ['— Água, grão escuro e tempo. O resto quem traz é você.'],
+        bodePose: 'sorriso_discreto',
+        recommendedFraming: 'plano_aproximado',
+        choices: [
+          { id: 'aceitar_cafe', label: '— Então aceito.', kind: 'speech' },
+          { id: 'esperar_cafe', label: '— Prefiro esperar um pouco.', kind: 'speech' },
+        ],
+        allowDwellingSilence: true,
+        canManipulateCup: true,
+        canAskForCoffee: false,
+        canInspectDoor: false,
+        showSteamStaircase: false,
+        steamForeshadowPulse: false,
+        isFreeLingering: false,
+      };
+
+    case 'mov4_aguardar_cafe':
+      return {
+        stepId: 'mov4_aguardar_cafe',
+        movement: 4,
+        movementTitle: 'A mesa',
+        voiceKind: 'bode_speech',
+        speaker: 'O Bode',
+        actingCue: 'respeita_espera_bule_fica',
+        lines: ['— Fica no bule, então. Quando quiser, peça.'],
+        bodePose: 'inclinacao_cabeca',
+        recommendedFraming: 'plano_encontro',
+        choices: [
+          {
+            id: 'seguir_sem_cafe',
+            label: '— Eu tento ser bom, calmo… mas existe algo aqui dentro que não cede.',
+            kind: 'speech',
+          },
+          { id: 'pedir_cafe_agora', label: '— Mudei de ideia. Aceito o café.', kind: 'speech' },
+        ],
+        allowDwellingSilence: true,
+        canManipulateCup: true,
+        canAskForCoffee: true,
+        canInspectDoor: false,
+        showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -919,27 +1363,25 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov4_mesa_servida',
         movement: 4,
         movementTitle: 'A mesa',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection:
-          'O café escuro repousa diante de você. A xícara é real sobre a madeira — você pode tocá-la, deslizar o pires ou beber um gole enquanto conversa.',
-        lines: ['— Sem açúcar por enquanto. O calor ajuda a dizer o que veio apertando o peito.'],
+        actingCue: 'repouso_apos_servir',
+        lines: ['— Ainda está quente. Sem açúcar por enquanto.'],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'falar_esforco',
-            label: '“Eu tento ser bom, calmo… mas existe algo aqui dentro que não cede.”',
+            label: '— Eu tento ser bom, calmo… mas existe algo aqui dentro que não cede.',
             kind: 'speech',
           },
-          {
-            id: 'falar_silencio_mov4',
-            label: 'Permanecer em silêncio diante da xícara',
-            kind: 'silence',
-          },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -948,21 +1390,24 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov5_pergunta_humana_1',
         movement: 5,
         movementTitle: 'A pergunta humana',
+        voiceKind: 'protagonist_speech',
         speaker: 'Você',
-        stageDirection: 'A voz sai mais baixa do que você esperava, acompanhada pela chuva nos vidros.',
+        actingCue: 'bode_escuta_calma',
         lines: [
           '— Eu tento ficar leve, decente, em paz.',
-          '— Mas a raiva volta. O medo volta. A vontade de fugir e os pensamentos que eu não queria ter.',
+          '— Mas a raiva volta. O medo volta. E os pensamentos que eu não queria ter.',
         ],
-        bodePose: 'escutando',
+        bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
         choices: [
-          { id: 'perguntar_arrancar', label: '“Como eu arranco isso de mim?”', kind: 'speech' },
-          { id: 'silencio_mov5_1', label: 'Abaixar o olhar em silêncio', kind: 'silence' },
+          { id: 'perguntar_arrancar', label: '— Como eu arranco isso de mim?', kind: 'speech' },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -971,22 +1416,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov5_pergunta_humana_2',
         movement: 5,
         movementTitle: 'A pergunta humana',
-        speaker: enc.silentContemplationUsed ? 'O Bode' : 'Você',
-        stageDirection: enc.silentContemplationUsed
-          ? 'Ele observa o peso nas suas mãos sobre a madeira e dá voz ao que você calou.'
-          : 'O silêncio da sala devolve a pergunta inteira, sem disfarce.',
-        lines: enc.silentContemplationUsed
-          ? ['— Eu conheço esse silêncio. Você quer saber como arrancar essa parte de dentro.']
-          : ['— Como eu arranco isso de mim?'],
-        bodePose: 'escutando',
+        voiceKind: 'protagonist_speech',
+        speaker: 'Você',
+        actingCue: 'silencio_devolve_pergunta',
+        lines: ['— Como eu arranco isso de mim?'],
+        bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'esperar_resposta_raizes', label: 'Escutar', kind: 'action' },
-          { id: 'silencio_mov5_2', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'esperar_resposta_raizes', label: 'Escutar', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -995,18 +1437,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_raizes',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'Ele inclina o tronco um pouco para frente, sem erguer o tom de voz.',
+        actingCue: 'inclinacao_suave_voz_baixa',
         lines: ['— Arrancar? Você já viu uma árvore arrancar as próprias raízes para ficar mais pura?'],
-        bodePose: 'inclinando',
+        bodePose: 'inclinacao_cabeca',
         recommendedFraming: 'plano_aproximado',
-        choices: [
-          { id: 'continuar_cao', label: 'Continuar ouvindo', kind: 'action' },
-          { id: 'silencio_mov6_1', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'continuar_cao', label: 'Continuar ouvindo', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1015,18 +1458,70 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_cao_trancado',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'O silêncio entre as frases tem peso próprio.',
+        actingCue: 'peso_da_frase',
         lines: ['— Sua sombra não é lixo. É o cão que você trancou. Agora rosna até para você.'],
-        bodePose: 'escutando',
+        bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
         choices: [
-          { id: 'pausa_calor', label: 'Pousar os dedos na xícara', kind: 'action' },
-          { id: 'silencio_mov6_2', label: 'Deixar a frase assentar em silêncio', kind: 'silence' },
+          {
+            id: 'resistir_sombra',
+            label: '— Mas eu não quero alimentar o que me destrói.',
+            kind: 'speech',
+          },
+          cupServed
+            ? { id: 'pausa_calor', label: 'Pousar os dedos na xícara', kind: 'action' }
+            : {
+                id: 'perguntar_aceitar_direto',
+                label: '— Então eu devo aceitar tudo em mim?',
+                kind: 'speech',
+              },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
+        isFreeLingering: false,
+      };
+
+    case 'mov6_resistencia_sombra':
+      return {
+        stepId: 'mov6_resistencia_sombra',
+        movement: 6,
+        movementTitle: 'A resposta',
+        voiceKind: 'bode_speech',
+        speaker: 'O Bode',
+        actingCue: 'resposta_firme_sem_sermao',
+        lines: [
+          '— Trancar no escuro não enfraquece bicho nenhum. Só deixa o bicho cego e faminto. Dar ar não é soltar a coleira.',
+        ],
+        bodePose: 'inclinacao_cabeca',
+        recommendedFraming: 'plano_aproximado',
+        choices: cupServed
+          ? [
+              { id: 'pousar_dedos_xicara', label: 'Pousar os dedos na xícara', kind: 'action' },
+              {
+                id: 'perguntar_aceitar_apos_resistir',
+                label: '— Então eu devo aceitar tudo em mim?',
+                kind: 'speech',
+              },
+            ]
+          : [
+              {
+                id: 'perguntar_aceitar_apos_resistir',
+                label: '— Então eu devo aceitar tudo em mim?',
+                kind: 'speech',
+              },
+            ],
+        allowDwellingSilence: true,
+        canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
+        canInspectDoor: false,
+        showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1035,21 +1530,29 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_toque_xicara',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'narration',
         speaker: null,
-        stageDirection:
+        actingCue: 'detalhe_calor_ceramica',
+        lines: [
           cup.heat > 0.35
-            ? 'O calor da cerâmica sobe pelas pontas dos dedos. O Bode espera sem pressa.'
-            : 'A cerâmica repousa quieta sobre a madeira escura. O Bode espera sem pressa.',
-        lines: ['O calor na palma lembra que ainda há algo vivo aqui.'],
-        bodePose: 'repouso',
+            ? 'O calor da cerâmica sobe devagar pelas palmas.'
+            : 'A cerâmica repousa firme e quieta sob as palmas.',
+        ],
+        bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_detalhe',
         choices: [
-          { id: 'tocar_xicara', label: 'Sentir o calor e perguntar', kind: 'action' },
-          { id: 'silencio_mov6_toque', label: 'Permanecer em silêncio', kind: 'silence' },
+          {
+            id: 'tocar_xicara',
+            label: '— Então eu devo aceitar tudo em mim?',
+            kind: 'speech',
+          },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1058,18 +1561,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_aceitar_pergunta',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'protagonist_speech',
         speaker: 'Você',
-        stageDirection: 'A palavra sai como uma tentativa de acordo limpo.',
+        actingCue: 'tentativa_de_acordo_limpo',
         lines: ['— Então eu devo aceitar tudo em mim?'],
-        bodePose: 'escutando',
+        bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'ouvir_riso', label: 'Aguardar a resposta dele', kind: 'speech' },
-          { id: 'silencio_mov6_aceitar', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'ouvir_riso', label: 'Aguardar', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1078,18 +1582,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_aceitar_riso',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'Um riso curto, seco e manso escapa antes da frase.',
+        actingCue: 'riso_curto_seco_manso',
         lines: ['— Aceitar… Você ainda quer palavra bonita para não descer.'],
-        bodePose: 'sorrindo',
+        bodePose: 'sorriso_discreto',
         recommendedFraming: 'plano_aproximado',
-        choices: [
-          { id: 'ouvir_trono', label: '“E o que seria descer?”', kind: 'speech' },
-          { id: 'silencio_mov6_riso', label: 'Sustentar a pausa em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'ouvir_trono', label: '— E o que seria descer?', kind: 'speech' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1098,18 +1603,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_escutar_trono',
         movement: 6,
         movementTitle: 'A resposta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection: 'A voz dele baixa meio tom e firma-se como madeira velha.',
+        actingCue: 'voz_firme_madeira_velha',
         lines: ['— Escutar não é obedecer. Dar cadeira não é entregar o trono.'],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'olhar_xicara_vapor', label: 'Olhar para a xícara', kind: 'action' },
-          { id: 'silencio_mov6_trono', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'olhar_xicara_vapor', label: 'Olhar para o vapor na mesa', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: false,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1118,21 +1624,23 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_vapor_escada',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        voiceKind: 'narration',
         speaker: null,
-        stageDirection:
-          enc.bodeRefillCount > 0
-            ? 'Com o café recém-renovado, o vapor volta a subir firme — e, sem se desfazer, desenha degraus lentos no ar.'
-            : 'O vapor da xícara não se desfaz no ar. Ele se organiza em degraus tênues que parecem descer para além da luz.',
-        lines: ['O Bode acompanha o desenho do vapor com calma, como quem já conhece o caminho.'],
-        bodePose: 'repouso',
-        recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'seguir_olhar_bode', label: 'Seguir o gesto dele', kind: 'action' },
-          { id: 'silencio_mov7_vapor', label: 'Ficar em silêncio diante do vapor', kind: 'silence' },
+        actingCue: 'vapor_organiza_em_degraus',
+        lines: [
+          enc.steamSource === 'bode_cup'
+            ? 'Da xícara quente diante do Bode, o vapor deixa de se desfazer e desenha degraus lentos no ar.'
+            : 'O vapor da sua xícara deixa de se desfazer e desenha degraus lentos no ar.',
         ],
+        bodePose: 'olhar_xicara',
+        recommendedFraming: 'plano_encontro',
+        choices: [{ id: 'seguir_olhar_bode', label: 'Acompanhar o silêncio', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: false,
         showSteamStaircase: true,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1141,19 +1649,25 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_olhar_porta',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection:
-          'Ele volta o rosto devagar para o fundo à direita da cafeteria e ergue ligeiramente a mão. Na parede sombreada, uma porta antiga de madeira emerge do escuro.',
+        actingCue: 'direcionar_porta_entreaberta_fundo_direita',
         lines: ['— Ali atrás. Você não tinha reparado nela quando entrou, tinha?'],
-        bodePose: 'olhando_porta',
+        bodePose: 'direcionar_porta',
         recommendedFraming: 'plano_amplo',
         choices: [
-          { id: 'olhar_porta_fundo', label: 'Fixar o olhar na porta do fundo', kind: 'action' },
-          { id: 'silencio_mov7_porta', label: 'Acompanhar o olhar dele em silêncio', kind: 'silence' },
+          {
+            id: 'olhar_porta_fundo',
+            label: 'Olhar para a porta entreaberta ao fundo',
+            kind: 'action',
+          },
         ],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: true,
         showSteamStaircase: true,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1162,19 +1676,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_luz_desce',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection:
-          'A porta permanece fechada ao fundo — não há pressa nem ordem de descer hoje.',
+        actingCue: 'porta_entreaberta_sem_ordem_de_descer',
         lines: ['— A luz de verdade não posa de santa lá em cima. Desce.'],
-        bodePose: 'inclinando',
+        bodePose: 'inclinacao_cabeca',
         recommendedFraming: 'plano_aproximado',
-        choices: [
-          { id: 'continuar_final', label: 'Assentir devagar', kind: 'action' },
-          { id: 'silencio_mov7_desce', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'continuar_final', label: 'Continuar', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: true,
         showSteamStaircase: true,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1183,19 +1697,19 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov8_empurra_xicara',
         movement: 8,
         movementTitle: 'O silêncio',
+        voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        stageDirection:
-          'Com um toque leve de dois dedos na borda do pires, ele empurra a xícara um pouco mais para perto de você.',
+        actingCue: 'empurra_xicara_fechamento_sereno',
         lines: ['— Sem plateia. Sem nojo. Sem pressa de sair limpa.'],
-        bodePose: 'repouso',
+        bodePose: enc.coffeeServedInEncounter ? 'empurrar_xicara' : 'repouso',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          { id: 'ficar_a_mesa', label: 'Ficar à mesa em silêncio', kind: 'action' },
-          { id: 'permanecer_silencio_final', label: 'Permanecer em silêncio', kind: 'silence' },
-        ],
+        choices: [{ id: 'ficar_a_mesa', label: 'Ficar à mesa', kind: 'action' }],
+        allowDwellingSilence: true,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: true,
         showSteamStaircase: true,
+        steamForeshadowPulse: false,
         isFreeLingering: false,
       };
 
@@ -1205,14 +1719,21 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov8_silencio_livre',
         movement: 8,
         movementTitle: 'O silêncio',
+        voiceKind: null,
         speaker: null,
         lines: [],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [],
+        allowDwellingSilence: false,
         canManipulateCup: true,
+        canAskForCoffee: canAskForCoffeeNow,
         canInspectDoor: true,
-        showSteamStaircase: cup.fill > 0.12 && cup.heat > 0.35,
+        showSteamStaircase:
+          enc.steamStaircaseActive &&
+          ((enc.steamSource === 'player_cup' && cup.fill > 0.12 && cup.heat > 0.3) ||
+            enc.steamSource === 'bode_cup'),
+        steamForeshadowPulse: false,
         isFreeLingering: true,
       };
   }

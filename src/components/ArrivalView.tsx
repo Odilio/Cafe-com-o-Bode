@@ -104,10 +104,10 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
       aria-label="Chegada pela rua chuvosa"
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] flex flex-col justify-end select-none"
     >
-      {/* Layer 1: Backdrop — Cold rainy street outside the unmarked café */}
+      {/* Layer 1: Backdrop — Dark rainy early morning street outside the unmarked café */}
       <img
         src={ASSETS.ruaChuvosa}
-        alt="Rua noturna sob chuva diante de uma cafeteria antiga sem placa, com porta de madeira entreaberta e luz âmbar baixa"
+        alt="Rua sob chuva numa manhã escura diante de uma cafeteria antiga sem placa, com porta de madeira entreaberta e luz âmbar baixa"
         referrerPolicy="no-referrer"
         className="absolute inset-0 h-full w-full object-cover object-center"
       />
@@ -138,13 +138,14 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
         type="button"
         onClick={handleEnter}
         aria-label="Empurrar a porta de madeira sem placa e entrar na cafeteria"
-        className="group absolute left-[12%] top-[18%] w-[24%] h-[66%] z-10 cursor-pointer bg-transparent border-0 focus-visible:outline-2"
+        className="group absolute left-[12%] top-[18%] w-[24%] h-[66%] z-10 cursor-pointer bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/45"
       >
         <span className="sr-only">Entrar pela porta sem placa</span>
         <span
-          className="pointer-events-none absolute inset-4 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+          className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
           style={{
-            boxShadow: 'inset 0 0 42px rgba(216, 181, 121, 0.24)',
+            background:
+              'radial-gradient(ellipse at 50% 50%, rgba(216, 181, 121, 0.18) 0%, rgba(216, 181, 121, 0) 70%)',
           }}
         />
       </button>
@@ -158,7 +159,7 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
         </div>
 
         <p className="mt-4 text-xs sm:text-sm text-[#a99b88] leading-relaxed">
-          Não há placa na fachada. Apenas o cheiro de café escuro escapando pela fresta morna da madeira.
+          É uma manhã escura demais lá fora. Não há placa na fachada — apenas o cheiro de café escuro escapando pela fresta morna da madeira.
         </p>
 
         <div className="mt-6 flex justify-center">

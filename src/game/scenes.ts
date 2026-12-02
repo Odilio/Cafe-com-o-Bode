@@ -1916,7 +1916,7 @@ export function completeArrivalFromRain(world: WorldState): WorldState {
       framing:
         world.encounter001.stepId === 'mov1_rua' ? 'plano_amplo' : world.encounter001.framing,
       bodePose:
-        world.encounter001.stepId === 'mov1_rua' ? 'servindo' : world.encounter001.bodePose,
+        world.encounter001.stepId === 'mov1_rua' ? 'servir_cafe' : world.encounter001.bodePose,
     },
     lastObservation:
       'A chuva fica para trás. Dentro da cafeteria silenciosa, o Bode prepara o primeiro café diante de uma xícara ainda vazia.',

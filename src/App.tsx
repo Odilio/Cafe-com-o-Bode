@@ -26,16 +26,21 @@ import {
 } from './game/dramaturgia';
 import {
   advanceEncounter001,
+  applyBodeIdleCycle,
   EncounterAudioCue,
   enterCafeIntoEncounter001,
+  enterDwellingSilence,
+  exitDwellingSilence,
   inspectCellarDoorInEncounter001,
   moveCupInEncounter001,
   refillCupInEncounter001,
+  resetEncounter001ForSandbox,
   setEncounter001Framing,
   setGoleDeSilencioNote,
   sipCupInEncounter001,
   touchCupInEncounter001,
 } from './game/encounter001';
+import { stepEncounterWorldTime } from './game/encounterEngine';
 import { updateNarrativeObject } from './game/narrativeObjects';
 import {
   advanceCampaignToNextEpisode,
@@ -89,6 +94,9 @@ function playEncounterAudioCue(cue: EncounterAudioCue): void {
       return;
     case 'pour':
       cafeAudio.playPour();
+      return;
+    case 'kettle_brew':
+      cafeAudio.playKettleBrew();
       return;
     case 'cup_slide':
       cafeAudio.playCupSlide();
@@ -367,6 +375,24 @@ export default function App() {
     });
   }, []);
 
+  const handleEncounterEnterSilence = useCallback(() => {
+    setWorld((prev) => enterDwellingSilence(prev).world);
+  }, []);
+
+  const handleEncounterExitSilence = useCallback(() => {
+    setWorld((prev) => exitDwellingSilence(prev).world);
+  }, []);
+
+  const handleEncounterCycleBodeIdle = useCallback(() => {
+    setWorld((prev) => {
+      const res = applyBodeIdleCycle(prev);
+      if (res.changed && res.audioCue !== 'none') {
+        playEncounterAudioCue(res.audioCue);
+      }
+      return res.world;
+    });
+  }, []);
+
   // Unified executable Scene Engine dispatcher (for episodes 002..036 & optional companion)
   const handleSceneAction = useCallback((episodeId: EpisodeId, actionId: string, payload?: unknown) => {
     setWorld((prev) => {
@@ -575,6 +601,20 @@ export default function App() {
     }
   }, [screen, world, limiarResonance]);
 
+  // Shared contemplative world time tick: cools coffee gently across BOTH frontal encounter and Mesa Viva,
+  // and freezes cleanly whenever Pause / Caderno / PortalMap overlay is active.
+  useEffect(() => {
+    const isPausedOrOverlay = screen !== 'playing' || journalOpen || portalMapOpen;
+    if (isPausedOrOverlay) return;
+    // MesaVivaView already steps simulation at higher cadence while active on 'mesa';
+    // when on 'sala', 'bancada', or 'limiar', advance shared world time every second so coffee temperature stays coherent!
+    if (world.perspective === 'mesa') return;
+    const handle = window.setInterval(() => {
+      setWorld((prev) => stepEncounterWorldTime(prev, 1, limiarResonance));
+    }, 1000);
+    return () => window.clearInterval(handle);
+  }, [screen, journalOpen, portalMapOpen, world.perspective, limiarResonance]);
+
   // Isolated Sandbox jump from PortalMapModal (NEVER corrupts or overwrites saved campaign)
   const handleJumpToEpisodeSandbox = useCallback(
     (episodeId: EpisodeId) => {
@@ -586,10 +626,16 @@ export default function App() {
         if (!sandboxCampaignBackup) {
           setSandboxCampaignBackup(cloneWorldState(prev));
         }
+        if (episodeId === '001') {
+          const fresh001 = resetEncounter001ForSandbox(cloneWorldState(prev));
+          sceneEntrySnapshotRef.current = cloneWorldState(fresh001);
+          lastTrackedEpisodeRef.current = '001';
+          return fresh001;
+        }
         const entered = enterEpisode(prev, episodeId);
         const next: WorldState = {
           ...entered,
-          perspective: episodeId === '001' ? 'sala' : ep.perspective,
+          perspective: ep.perspective,
           lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
         };
         sceneEntrySnapshotRef.current = cloneWorldState(next);
@@ -947,6 +993,9 @@ export default function App() {
             world={world}
             paused={anyOverlayPaused}
             onAdvance={handleEncounterAdvance}
+            onEnterSilence={handleEncounterEnterSilence}
+            onExitSilence={handleEncounterExitSilence}
+            onCycleBodeIdle={handleEncounterCycleBodeIdle}
             onChangeFraming={handleEncounterFraming}
             onTouchCup={handleEncounterTouchCup}
             onSipCup={handleEncounterSipCup}

@@ -409,13 +409,19 @@ export type CameraFraming =
 
 export type BodePose =
   | 'repouso'
-  | 'escutando'
-  | 'sorrindo'
-  | 'inclinando'
-  | 'servindo'
-  | 'olhando_porta';
+  | 'escuta'
+  | 'olhar_xicara'
+  | 'olhar_janela'
+  | 'sorriso_discreto'
+  | 'inclinacao_cabeca'
+  | 'servir_cafe'
+  | 'empurrar_xicara'
+  | 'beber'
+  | 'direcionar_porta';
 
-export type AcousticEnvironment = 'street' | 'interior' | 'table';
+export type AcousticEnvironment = 'street' | 'interior' | 'table' | 'cellar';
+
+export type CoffeeOfferStatus = 'unoffered' | 'offered' | 'asked_about' | 'waiting' | 'served';
 
 export type Encounter001StepId =
   | 'mov1_rua'
@@ -423,12 +429,17 @@ export type Encounter001StepId =
   | 'mov3_contato_preparo'
   | 'mov3_pergunta_diabo'
   | 'mov3_resposta_bode'
-  | 'mov4_mesa_oferece'
+  | 'mov3_retruca_enigma'
+  | 'mov3_pergunta_lugar'
+  | 'mov4_oferta_cafe'
+  | 'mov4_que_cafe'
+  | 'mov4_aguardar_cafe'
   | 'mov4_mesa_servida'
   | 'mov5_pergunta_humana_1'
   | 'mov5_pergunta_humana_2'
   | 'mov6_raizes'
   | 'mov6_cao_trancado'
+  | 'mov6_resistencia_sombra'
   | 'mov6_toque_xicara'
   | 'mov6_aceitar_pergunta'
   | 'mov6_aceitar_riso'
@@ -443,18 +454,25 @@ export interface Encounter001State {
   stepId: Encounter001StepId;
   framing: CameraFraming;
   bodePose: BodePose;
+  /** Non-intrusive idle behavior while inhabiting silence or resting at the table */
+  bodeIdleBehavior: BodePose | null;
+  /** True silence state: hides/softens dialogue into peaceful habitation without advancing the script */
+  isDwellingInSilence: boolean;
+  coffeeOfferStatus: CoffeeOfferStatus;
+  earlySteamForeshadowed: boolean;
   devilQuestionAsked: boolean;
   coffeeServedInEncounter: boolean;
   cupTouched: boolean;
   sipsTaken: number;
   cupMovedInEncounter: boolean;
   bodeRefillCount: number;
+  pourEventCount: number;
+  sipAnimationNonce: number;
   steamStaircaseActive: boolean;
+  steamSource: 'none' | 'player_cup' | 'bode_cup';
   doorAttentionDirected: boolean;
   doorDiscovered: boolean;
   cupPushedCloser: boolean;
-  silentContemplationUsed: boolean;
-  silenceChoicesCount: number;
   conversationFinished: boolean;
   goleDeSilencioNote: string;
 }

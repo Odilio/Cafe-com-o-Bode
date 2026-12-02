@@ -9,12 +9,15 @@ export const ASSETS = {
   xicara: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_31-8_5146abe8.png',
   // Rainy arrival backdrop
   ruaChuvosa: '/src/assets/images/nigredo_rua_chuvosa_1796220739432.jpg',
-  // Seated eye-level encounter layers (Xícara 001 vertical slice)
+  // Seated eye-level encounter layers (Xícara 001 — consistent rainy morning café + master Bode cloak)
   encontroFundo: '/assets/encounter/encontro_fundo_cadeira.jpg',
+  cafeteriaHabitada: '/assets/encounter/encontro_fundo_cadeira.jpg',
   mesaFrontal: '/assets/encounter/mesa_frontal.png',
   bodeRepouso: '/assets/encounter/bode_repouso.png',
   bodeSorriso: '/assets/encounter/bode_sorriso.png',
   bodeServindo: '/assets/encounter/bode_servindo.png',
+  bodeBebendo: '/assets/encounter/bode_sorriso.png',
+  bodeJanela: '/assets/encounter/bode_repouso.png',
   bodePorta: '/assets/encounter/bode_porta.png',
   // True 32-bit RGBA alpha-transparent painterly tabletop sprites (no baked shadows, flames, or glare)
   buleSprite: '/assets/sprites/bule.png',

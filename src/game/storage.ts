@@ -145,11 +145,61 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     ...(parsed.dramaturgia?.sceneRuntime ?? {}),
   };
 
-  // Infer encounter001 state gracefully when migrating an older v3 save
+  // Infer & migrate encounter001 state gracefully from v3 or earlier v4 saves
   const baseEncounter = createInitialEncounter001State();
-  const parsedEncounter = parsed.encounter001;
+  const parsedEncounter = parsed.encounter001 as Partial<WorldState['encounter001']> | undefined;
+
+  const migrateLegacyPose = (pose: string | undefined): WorldState['encounter001']['bodePose'] => {
+    switch (pose) {
+      case 'escutando':
+        return 'escuta';
+      case 'sorrindo':
+        return 'sorriso_discreto';
+      case 'inclinando':
+        return 'inclinacao_cabeca';
+      case 'servindo':
+        return 'servir_cafe';
+      case 'olhando_porta':
+        return 'direcionar_porta';
+      case 'repouso':
+      case 'escuta':
+      case 'olhar_xicara':
+      case 'olhar_janela':
+      case 'sorriso_discreto':
+      case 'inclinacao_cabeca':
+      case 'servir_cafe':
+      case 'empurrar_xicara':
+      case 'beber':
+      case 'direcionar_porta':
+        return pose;
+      default:
+        return 'repouso';
+    }
+  };
+
+  const migrateLegacyStep = (
+    stepId: string | undefined
+  ): WorldState['encounter001']['stepId'] => {
+    if (stepId === 'mov4_mesa_oferece') return 'mov4_oferta_cafe';
+    return (stepId as WorldState['encounter001']['stepId']) ?? baseEncounter.stepId;
+  };
+
   const migratedEncounter = parsedEncounter
-    ? { ...baseEncounter, ...parsedEncounter }
+    ? {
+        ...baseEncounter,
+        ...parsedEncounter,
+        stepId: migrateLegacyStep(parsedEncounter.stepId),
+        bodePose: migrateLegacyPose(parsedEncounter.bodePose),
+        bodeIdleBehavior: parsedEncounter.bodeIdleBehavior
+          ? migrateLegacyPose(parsedEncounter.bodeIdleBehavior)
+          : null,
+        coffeeOfferStatus:
+          parsedEncounter.coffeeOfferStatus ??
+          (parsedEncounter.coffeeServedInEncounter ? 'served' : 'unoffered'),
+        steamSource:
+          parsedEncounter.steamSource ??
+          (parsedEncounter.steamStaircaseActive ? 'player_cup' : 'none'),
+      }
     : {
         ...baseEncounter,
         stepId: parsed.dramaturgia?.completedEpisodes?.includes('001')
@@ -159,8 +209,14 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             : mergedRuntime.arrivedFromRain
               ? ('mov2_limiar' as const)
               : ('mov1_rua' as const),
+        coffeeOfferStatus: mergedRuntime.scene001FirstCoffeeServed
+          ? ('served' as const)
+          : ('unoffered' as const),
         coffeeServedInEncounter: mergedRuntime.scene001FirstCoffeeServed,
         steamStaircaseActive: mergedRuntime.scene001SteamStairsObserved,
+        steamSource: mergedRuntime.scene001SteamStairsObserved
+          ? ('player_cup' as const)
+          : ('none' as const),
         doorDiscovered: mergedRuntime.cellarDoorDiscovered,
         conversationFinished: Boolean(parsed.dramaturgia?.completedEpisodes?.includes('001')),
       };

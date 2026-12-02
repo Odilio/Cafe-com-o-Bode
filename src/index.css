@@ -96,6 +96,52 @@ body,
   }
 }
 
+@keyframes cupSipGesture {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  28% {
+    transform: translate3d(-12px, -46px, 0) rotate(-8deg) scale(1.09);
+  }
+  56% {
+    transform: translate3d(-18px, -58px, 0) rotate(-14deg) scale(1.13);
+  }
+  78% {
+    transform: translate3d(-8px, -26px, 0) rotate(-5deg) scale(1.05);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes coffeePourStream {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  18% {
+    opacity: 0.92;
+    transform: scaleY(1);
+  }
+  78% {
+    opacity: 0.88;
+    transform: scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(0.4);
+  }
+}
+
+.animate-cup-sip {
+  animation: cupSipGesture 1.15s cubic-bezier(0.36, 0.08, 0.22, 1) forwards;
+}
+
+.animate-pour-stream {
+  transform-origin: top center;
+  animation: coffeePourStream 0.95s ease-in-out forwards;
+}
+
 .animate-breath {
   animation: gentleBreath 6.5s ease-in-out infinite;
 }
