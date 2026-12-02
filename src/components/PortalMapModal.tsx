@@ -1,0 +1,212 @@
+import React, { useState } from 'react';
+import { X } from 'lucide-react';
+import {
+  getEpisode,
+  getPortalForEpisode,
+  PORTALS,
+} from '../game/dramaturgia';
+import { EpisodeId, PortalId } from '../game/types';
+
+interface PortalMapModalProps {
+  activeEpisodeId: EpisodeId;
+  completedEpisodes: EpisodeId[];
+  onSelectEpisode: (episodeId: EpisodeId) => void;
+  onClose: () => void;
+}
+
+const PERSPECTIVE_LABELS: Record<string, string> = {
+  sala: 'Sala',
+  bancada: 'Bancada',
+  mesa: 'Mesa Viva',
+  limiar: 'Limiar',
+};
+
+const LOOP_STEPS = [
+  { title: 'Xícara Literária', desc: 'História, objeto e reflexão' },
+  { title: 'Situação Jogável', desc: 'Algo acontece na cafeteria' },
+  { title: 'Gesto do Jogador', desc: 'Manipulação, escolha ou observação' },
+  { title: 'Transformação', desc: 'O ambiente ou a relação se modifica' },
+  { title: 'Vestígio', desc: 'Uma possibilidade permanece no mundo' },
+];
+
+export const PortalMapModal: React.FC<PortalMapModalProps> = ({
+  activeEpisodeId,
+  completedEpisodes,
+  onSelectEpisode,
+  onClose,
+}) => {
+  const initialPortal = getPortalForEpisode(activeEpisodeId).id;
+  const [selectedPortalId, setSelectedPortalId] = useState<PortalId>(initialPortal);
+
+  const currentPortal = PORTALS.find((p) => p.id === selectedPortalId) ?? PORTALS[0];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Livro I — Nigredo · Dramaturgia Jogável"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#070504]/86"
+    >
+      <div className="relative w-full max-w-5xl max-h-[88vh] flex flex-col rounded-sm overflow-hidden border border-[#c8964e]/45 shadow-[0_28px_72px_rgba(0,0,0,0.94)] bg-[#140d08] text-[#ede2cc]">
+        {/* Header */}
+        <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 bg-[#1b120c] border-b border-[#c8964e]/30">
+          <div>
+            <p className="text-xs tracking-[0.2em] text-[#bfa888]">
+              Livro I — Nigredo · 36 Xícaras · 2 Rupturas · 3 Portais
+            </p>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f5e8d0] mt-0.5">
+              A Dramaturgia Jogável
+            </h2>
+            <p className="text-xs text-[#cbb899] mt-1 max-w-2xl">
+              A sequência literária organiza os acontecimentos principais — não é um calendário nem
+              uma lista de tarefas. Escolha qualquer xícara ou câmara liminar para vivê-la.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar Mapa de Nigredo"
+            className="flex items-center justify-center w-9 h-9 text-[#d9c7aa] hover:bg-[#2c1d13] rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 5-step cycle strip */}
+        <div className="shrink-0 px-6 py-3 bg-[#100a06] border-b border-[#c8964e]/20">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {LOOP_STEPS.map((step, i) => (
+              <div
+                key={step.title}
+                className="px-3 py-1.5 bg-[#1d130c] border border-[#c8964e]/25 rounded-sm flex flex-col justify-between"
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-medium text-[#e7bd73]">
+                  <span>{step.title}</span>
+                  {i < LOOP_STEPS.length - 1 && (
+                    <span aria-hidden="true" className="hidden lg:inline text-[#8e6a3a] text-[11px]">
+                      →
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#b49f81] leading-snug mt-0.5">{step.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Portal Tabs */}
+        <div
+          role="tablist"
+          aria-label="Portais do Livro I — Nigredo"
+          className="shrink-0 flex flex-wrap items-center gap-2 px-6 py-3 bg-[#160f0a] border-b border-[#c8964e]/25"
+        >
+          {PORTALS.map((portal) => {
+            const active = portal.id === selectedPortalId;
+            return (
+              <button
+                key={portal.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedPortalId(portal.id)}
+                className={`px-4 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#2c1d12] border-[#d49b4b] text-[#f6e9d1]'
+                    : 'bg-[#1a110b] border-[#c8964e]/22 text-[#bfa98a] hover:bg-[#24170f] hover:text-[#eee1ca]'
+                }`}
+              >
+                <div className="font-display text-base font-semibold leading-tight">
+                  {portal.title}
+                </div>
+                <div className="text-[11px] text-[#b8a283] mt-0.5">{portal.rangeLabel}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected Portal Episodes & Liminal Rupture Chamber */}
+        <div className="min-h-0 flex-1 p-6 space-y-5 overflow-y-auto nigredo-scroll">
+          <div className="pb-3 border-b border-[#c8964e]/22">
+            <h3 className="font-display text-2xl font-semibold text-[#f3e5cc]">
+              {currentPortal.title}
+            </h3>
+            <p className="font-display italic text-base text-[#d9bc8e] mt-0.5">
+              “{currentPortal.subtitle}”
+            </p>
+            <p className="text-xs sm:text-sm text-[#bfb097] mt-1.5 max-w-3xl leading-relaxed">
+              {currentPortal.summary}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {currentPortal.episodeIds.map((epId) => {
+              const ep = getEpisode(epId);
+              const isActive = epId === activeEpisodeId;
+              const isDone = completedEpisodes.includes(epId);
+              const isRupture = ep.kind === 'ruptura';
+
+              return (
+                <button
+                  key={epId}
+                  type="button"
+                  onClick={() => onSelectEpisode(epId)}
+                  className={`text-left p-4 rounded-sm border transition-colors cursor-pointer flex flex-col justify-between gap-2.5 ${
+                    isRupture ? 'md:col-span-2 lg:col-span-3' : ''
+                  } ${
+                    isActive
+                      ? 'bg-[#2c1d12] border-[#d49b4b]'
+                      : isRupture
+                        ? 'bg-[#20160f] border-[#d49b4b]/55 hover:bg-[#2b1d13]'
+                        : isDone
+                          ? 'bg-[#1c140d] border-[#8c6c3b]/45 hover:bg-[#251910]'
+                          : 'bg-[#18100a] border-[#c8964e]/22 hover:bg-[#22160e] hover:border-[#c8964e]/45'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2 text-xs text-[#bfa98a]">
+                      <span className="tabular-nums text-[#d49b4b] font-medium">
+                        {isRupture ? `Câmara Liminar · ${ep.codeLabel}` : `Xícara ${ep.codeLabel}`}
+                      </span>
+                      <span>
+                        {PERSPECTIVE_LABELS[ep.perspective]}
+                        {isDone ? ' · Vestígio conservado' : isActive ? ' · Em curso' : ''}
+                      </span>
+                    </div>
+                    <h4 className="font-display text-lg font-semibold text-[#f4e7cf] mt-1 leading-snug">
+                      {ep.title}
+                    </h4>
+                    <p className="text-xs italic text-[#d4bc96] mt-1 leading-relaxed">
+                      “{ep.originalQuote}”
+                    </p>
+                    {isRupture && ep.seal && (
+                      <p className="text-xs text-[#e5be76] mt-1.5">
+                        Selo original: {ep.seal}
+                      </p>
+                    )}
+                  </div>
+
+                  {isDone ? (
+                    <p className="text-[11px] italic text-[#d8b77d] border-t border-[#c8964e]/20 pt-2">
+                      Vestígio: {ep.vestigeTitle}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-[#9f8d74] border-t border-[#c8964e]/15 pt-2 line-clamp-2">
+                      {ep.situation}
+                    </p>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {currentPortal.partial && (
+            <p className="text-xs italic text-[#a89477] pt-2 border-t border-[#c8964e]/18">
+              Nota da obra: o Portal III (Razão e Intuição) é parcial nesta versão (Xícaras 035–036);
+              as xícaras 037–365 e a Ruptura III ainda não constam nos textos disponíveis.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

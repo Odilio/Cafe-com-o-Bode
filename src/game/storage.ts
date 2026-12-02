@@ -1,0 +1,127 @@
+import { createInitialTableObjects } from './simulation';
+import { WorldState } from './types';
+
+const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v1';
+
+export function createInitialWorldState(): WorldState {
+  return {
+    perspective: 'sala',
+    nightStage: 1,
+    hasMetBode: false,
+    jardineiraArrived: true,
+    servedBodeCount: 0,
+    servedJardineiraCount: 0,
+    showedRamoToJardineira: false,
+    limiarMirrorAwakened: false,
+    limiarResonanceAngle: 42,
+    cadeiraTurned: false,
+    currentDrink: null,
+    savedDrinks: [],
+    tableObjects: createInitialTableObjects(),
+    coffeeRings: [
+      { x: 415, y: 455, opacity: 0.22 },
+      { x: 635, y: 310, opacity: 0.14 },
+    ],
+    journalEntries: [],
+    playerNotes: '',
+    lastObservation: 'A chuva bate nas vidraças. O café é a hospitalidade; a mesa é o instrumento.',
+    muted: false,
+    largeText: false,
+    portal1: {
+      activeCupId: '001',
+      completedCups: [],
+      lastCompletedCupId: null,
+      observedSteamStairs: false,
+      sugarCleaned: false,
+      cellarKeyTurned: false,
+      tastedBitterCoffee: false,
+      heardDoorVoice: false,
+      saltRingDrawn: false,
+      rangNoBell: false,
+      ropeCut: false,
+      lanternLitOnStairs: false,
+      tableReorganizedFreely: false,
+    },
+    dramaturgia: {
+      activeEpisodeId: '001',
+      completedEpisodes: [],
+      episodeVariations: {},
+      medoLabeled: false,
+      sugarSweetenedAfter: false,
+      adultChairPlaced: false,
+      ruptura1Uncovered: false,
+      ruptura1ChosenObject: null,
+      struckRuleIndex: null,
+      agendaStained: false,
+      napkinUnfolded: false,
+      shardsGathered: false,
+      windowOpen: false,
+      doorListened: false,
+      doughResting: false,
+      drawerCleared: false,
+      otherTableRespected: false,
+      wrongOrderChoice: null,
+      queueObserved: false,
+      stoveRegulated: false,
+      clockAdjusted: false,
+      mapStained: false,
+      tableShifted: false,
+      ruptura2Seated: false,
+      cadeiraPequenaSideways: false,
+      spoonPreTouchHeard: false,
+      thermometerReadings: 0,
+      drankBeforeMeasuring: false,
+    },
+  };
+}
+
+export function loadWorldState(): { state: WorldState; hasSavedSession: boolean } {
+  if (typeof window === 'undefined') {
+    return { state: createInitialWorldState(), hasSavedSession: false };
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { state: createInitialWorldState(), hasSavedSession: false };
+    }
+    const parsed = JSON.parse(raw) as Partial<WorldState>;
+    const base = createInitialWorldState();
+    const merged: WorldState = {
+      ...base,
+      ...parsed,
+      tableObjects: {
+        ...base.tableObjects,
+        ...(parsed.tableObjects ?? {}),
+      },
+      portal1: {
+        ...base.portal1,
+        ...(parsed.portal1 ?? {}),
+      },
+      dramaturgia: {
+        ...base.dramaturgia,
+        ...(parsed.dramaturgia ?? {}),
+      },
+    };
+    return { state: merged, hasSavedSession: true };
+  } catch {
+    return { state: createInitialWorldState(), hasSavedSession: false };
+  }
+}
+
+export function saveWorldState(state: WorldState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / private mode errors gracefully
+  }
+}
+
+export function clearWorldState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}

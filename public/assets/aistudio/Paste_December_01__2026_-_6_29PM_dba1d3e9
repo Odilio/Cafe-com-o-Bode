@@ -1,0 +1,754 @@
+ROTEIRO DE CONTEÚDO PARA O JOGO
+
+Café com o Bode
+
+A Dramaturgia Jogável
+
+Livro I — Nigredo  |  Xícaras 001–036 e rupturas I–II
+
+Este documento converte as xícaras já escritas em cenas interativas, mantendo os acontecimentos, a linguagem e a continuidade da obra. É um roteiro funcional para a equipe criativa e para uma IA de desenvolvimento, complementar ao Game Design Document e à especificação A Mesa Viva.
+
+Como usar as fichas
+
+Base literária: resumo do episódio original. No jogo: ações que o jogador realiza. Acontecimento e saída: resposta do mundo e forma de encerrar. Trecho original: fala ou passagem selecionada da obra. Continuidade: o que permanece e retorna. Produção e teste: elementos visuais, efeitos, sons e comportamento a validar.
+
+Regra de adaptação
+
+A cena conserva o gesto e a descoberta do texto, mas o jogador pode observar, manipular, conversar ou permanecer. A sequência literária organiza os acontecimentos principais; não é um calendário real nem uma lista de tarefas. Um episódio pode terminar depois de seu acontecimento central, com a opção de observar uma versão breve quando a interação não for realizada. Ações opcionais não impedem a passagem; a cena conserva os fatos indispensáveis e registra apenas aquilo que ocorreu.
+
+Os exemplos de interação, variações, condições e testes são propostas para o jogo. As falas entre aspas vêm do texto de cada xícara; não são respostas psicológicas geradas a partir da vida pessoal do jogador. Não há avaliação espiritual, pontuação de virtude ou punição por ausência.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+Mapa de conteúdo
+
+36 xícaras adaptadas • 2 rupturas • 3 portais, sendo o terceiro parcial.
+
+Portal I — Luz e Sombra
+
+001–017. Reconhecer o oculto: luz, reflexo, nomeação, presença, limite, ferramenta e descida. A ruptura I reúne os vestígios e abre a reação de controle do Portal II.
+
+Portal II — Ordem e Caos
+
+018–034. Da ordem defensiva à ordem viva: alinhamento, regras, preparo, marcas, reparação, circulação, respeito ao outro, regulação e mudança espacial. A ruptura II desloca a casa inteira.
+
+Portal III — Razão e Intuição
+
+035–036. O som percebido antes da explicação e o calor que se perde durante a análise. O restante deste portal ainda não consta nos textos disponíveis.
+
+Fluxo de produção
+
+1. Montar os objetos e os estados da cena. 2. Implementar os gestos compartilhados. 3. Encadear as manifestações autorais e as falas. 4. Registrar vestígios e condições de retorno. 5. Testar a cena isoladamente e sua continuidade com a próxima.
+
+Base consultada: arquivo Café com o Bode (portais I, II e III; Documento de Rupturas), oito xícaras revisadas avulsas (018, 022, 023, 024, 026, 028, 032, 034), A Cafeteria do Limiar e A Mesa Viva. As revisões avulsas prevalecem; duplicatas anteriores não são contadas. As xícaras 037–365 e a ruptura III não são roteirizadas aqui.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 001–002
+
+001 — O Porão da Luz
+
+Base literária.  A chegada sem placa; o Bode passa café, o vapor desenha uma escada e uma porta estreita é percebida ao fundo.
+
+No jogo.  Entrar pela fachada, aproximar-se do balcão, receber a xícara e arrastá-la sobre a mesa. Alternar o olhar entre vapor e fundo da sala. A forma da escada aparece uma vez na cena e pode reaparecer ao observar o café.
+
+Acontecimento e saída.  A porta torna-se um ponto de observação, ainda sem descida. Beber, conversar ou sair são igualmente possíveis.
+
+“Sou aquilo que você aprendeu a temer antes de conhecer.”
+
+Continuidade.  Porta reconhecida; primeira xícara e referência visual à escada.
+
+Produção e teste.  Fachada, salão, Bode servindo, xícara, vapor normal e em escada, porta, sino de entrada. Testar se a passagem é percebida sem seta obrigatória.
+
+002 — A Máscara da Luz
+
+Base literária.  Lâmpada branca excessiva; rosto aparentemente sereno no café e sorriso tenso na colher polida. O Bode usa um pano para reduzir a luz.
+
+No jogo.  Girar a colher, observar seu reflexo e deslocar um anteparo de tecido junto à luz (sem contato com a lâmpada). Comparar o reflexo sob iluminação direta e filtrada.
+
+Acontecimento e saída.  O brilho diminui e o rosto se torna distinguível; o sorriso desaparece na manifestação autoral. O jogador pode devolver o pano à mesa.
+
+“Máscara também brilha quando está bem polida.”
+
+Continuidade.  Pano escuro manchado; colher; descoberta de contraste, útil na 006 e 016.
+
+Produção e teste.  Luminária, colher com reflexo, pano em posições, rosto refletido, som metálico. Testar luz filtrada versus direta.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 003–004
+
+003 — O Nome no Escuro
+
+Base literária.  Frascos sem rótulo, quadro negro com palavras apagadas e xícara rachada. Ao abrir um frasco, Medo reaparece; a xícara vaza na negação do protagonista.
+
+No jogo.  Examinar os frascos, abrir o escolhido, observar o quadro e tocar a rachadura. O diálogo do protagonista pode reconhecer ou hesitar; o Bode revela o nome sem avaliar o jogador real.
+
+Acontecimento e saída.  A palavra Medo permanece no quadro e o Bode etiqueta o frasco. A porta fica mais nítida. O caderno recebe o registro opcional.
+
+“Então alguma coisa em você vai parar de usar máscara para ser ouvida.”
+
+Continuidade.  Frasco Medo, rachadura, registro; frasco retorna na 016 e 017.
+
+Produção e teste.  Frascos, fumaça, rótulo, giz, quadro, gota de café. Testar que a cena não exige confissão pessoal.
+
+004 — A Sombra no Outro
+
+Base literária.  Duas xícaras, cadeira vazia à frente e gato preto. A segunda bebida reflete rostos em vez do teto.
+
+No jogo.  Girar e aproximar as duas xícaras; observar os reflexos alternados da segunda. O gato surge por iniciativa própria. O jogador pode conversar ou acompanhar o rangido da cadeira.
+
+Acontecimento e saída.  O reflexo passa por alguém desprezado, invejado e por algo do protagonista. Não identificar rostos de pessoas reais do jogador; são imagens da história.
+
+“Culpa é palavra fácil. Espelho dá mais trabalho.”
+
+Continuidade.  Segunda xícara, cadeira vazia e gato; a cadeira aproxima-se na 009.
+
+Produção e teste.  Duas xícaras, gato, pires, reflexos autorais, rangido. Testar comparação sem tratar toda semelhança como verdade.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 005–006
+
+005 — A Bondade como Máscara
+
+Base literária.  Açúcar pegajoso, guardanapo que espalha a mancha, quadro com Sim e mesa baixa com outro guardanapo imaculado.
+
+No jogo.  Arrastar o guardanapo sobre o açúcar; observar que espalha a mancha. Examinar o quadro, usar o apagador sobre as duas linhas. Depois, decidir se adoça a bebida.
+
+Acontecimento e saída.  O quadro fica escuro; o açucareiro volta a estar disponível. O pano ou papel rasgado permanece. O guardanapo pequeno é apenas um prenúncio, não um item coletável.
+
+“Açúcar depois da verdade é tempero. Antes dela, é esconderijo.”
+
+Continuidade.  Marca e guardanapo rasgado; prenúncio da mesa baixa retomado na 022.
+
+Produção e teste.  Açúcar, açucareiro, apagador, giz, papel rasgável, mesa baixa. Testar que adoçar não é tratado como erro.
+
+006 — A Sombra do Iluminado
+
+Base literária.  Xícara branca de interior escuro, espelho manchado e música que repete um arranhão. A porcelana estala sem quebrar.
+
+No jogo.  Girar e inclinar a xícara para ver interior e exterior; aproximar o espelho e comparar a expressão refletida. Segurar a xícara com as duas mãos por comando simples.
+
+Acontecimento e saída.  A fissura aparece na cena; o som interrompe-se. O calor continua presente. A reflexão não precisa de uma combinação secreta.
+
+“Disciplina não é mutilar o fogo. É construir uma lareira.”
+
+Continuidade.  Espelho manchado e xícara de contraste; calor como propriedade reutilizável.
+
+Produção e teste.  Xícara branca/escura, fissura, espelho, retrato, disco arranhado, áudio de porcelana. Testar que a cor não representa qualidade moral.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 007–008
+
+007 — A Porta do Porão
+
+Base literária.  Porta úmida no fundo, faca sendo afiada, café sob tampa preta e chave enferrujada.
+
+No jogo.  Retirar e recolocar a tampa; perceber a mudança do vapor. Pegar a chave, aproximar-se da porta e ouvir o rangido. O jogador pode recuar, sem precisar abrir o porão.
+
+Acontecimento e saída.  A maçaneta gira discretamente; a porta fica acessível para observação. A descida completa não é antecipada: ocorre na 016.
+
+“A sombra não arromba a casa quando encontra uma porta.”
+
+Continuidade.  Chave e tampa; passagem reconhecida como limite, não como prêmio.
+
+Produção e teste.  Porta, maçaneta, chave, tampa, vapor escuro, faca ao fundo. Testar recuo sem bloqueio de progresso.
+
+008 — O Café Amargo
+
+Base literária.  A mesa contém apenas café sem açúcar; o protagonista encontra o amargo antes de explicá-lo.
+
+No jogo.  Pegar a xícara, beber ou examinar o vapor. O primeiro gole tem reação corporal autoral; diálogo oferece a possibilidade de reconhecer o sabor sem alterar a bebida.
+
+Acontecimento e saída.  A cena termina sem converter o amargo em cura. O jogador pode pedir outra bebida depois, sem nota de desempenho.
+
+“Então não beba como quem entendeu.”
+
+Continuidade.  Registro opcional do sabor e possibilidade de beber antes de modificar.
+
+Produção e teste.  Xícara escura, animação de gole, expressão, sons de bebida. Testar que não se exige uma resposta íntima do jogador.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 009–010
+
+009 — A Cadeira Vazia
+
+Base literária.  Cadeira vazia agora ao lado, duas xícaras; o Bode serve a segunda e a cadeira range.
+
+No jogo.  Posicionar a segunda xícara e aproximar a cadeira dentro da área permitida. Beber da própria xícara; deixar a outra disponível. Não é possível obrigar alguém a ocupar o assento.
+
+Acontecimento e saída.  A segunda bebida esfria; a cadeira continua vazia, mas passa a integrar o espaço. O evento não exige invocar uma presença.
+
+“Dar cadeira não é entregar o trono.”
+
+Continuidade.  Lugar adicional persistente; prepara a porta atrás da cadeira na 010.
+
+Produção e teste.  Cadeira vazia adulta, duas xícaras, bule de ferro, som de madeira. Testar que deixar o lugar intacto é suficiente.
+
+010 — A Voz Atrás da Porta
+
+Base literária.  Porta baixa atrás da cadeira; a voz diz Não, Chega e Eu avisei. O café diante da passagem diminui sozinho.
+
+No jogo.  Aproximar-se, ouvir os fragmentos e, se desejar, registrar no guardanapo a frase iniciada no texto. É possível voltar à mesa enquanto a voz continua.
+
+Acontecimento e saída.  A bebida diminui por evento autoral. O jogador distingue ouvir de responder; a cena pode terminar sem completar o guardanapo.
+
+“Está dizendo onde dói.”
+
+Continuidade.  Guardanapo com frase incompleta; voz e porta persistem.
+
+Produção e teste.  Porta baixa com marcas, xícara vazia/cheia, redução de líquido, voz legendada, guardanapo. Testar reconhecimento sem diálogo obrigatório de confissão.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 011–012
+
+011 — O Animal Ferido
+
+Base literária.  Três marcas de sangue seco, olhos e pata atrás da porta; tigela de água e pano limpo.
+
+No jogo.  Mover a tigela para perto da abertura e deixar o pano ao lado. Aproximar-se ou afastar-se por zonas; o animal recua diante de aproximação brusca. Sentar e tomar café permite ao animal agir sozinho.
+
+Acontecimento e saída.  O animal fareja, lambe a borda e bebe por iniciativa própria quando encontra espaço. Pode adiar a aproximação; não há domesticação, medidor ou punição.
+
+“Deixe a água onde está.”
+
+Continuidade.  Tigela, pano e presença animal; prepara respiração silenciosa da 012.
+
+Produção e teste.  Olhos, pata e focinho parcialmente visíveis, tigela, pano, marcas discretas, rosnado e água. Testar autonomia sem contagem de afagos.
+
+012 — A Raiva que Guardava o Limite
+
+Base literária.  Linha de sal entre a xícara e a cadeira; fósforos acesos e apagados pelo Bode. A voz reaparece sem gritar.
+
+No jogo.  Examinar a linha, mover a xícara até o limite e observar sua parada extraordinária. Experimentar uma linha local de delimitação com sal e a chama em animação controlada, sem transformar em ritual de combate.
+
+Acontecimento e saída.  A passagem continua aberta; o animal respira. O sal delimita esta situação, não se torna uma proteção universal nem um teste moral.
+
+“A raiva costuma chegar tarde quando o limite foi ignorado cedo.”
+
+Continuidade.  Linha de sal mantida para 013; distinção entre fronteira e expulsão.
+
+Produção e teste.  Sal, caixa de fósforos, chama/fumaça, xícara, áudio da voz. Testar fronteira sem eliminar a presença.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 013–014
+
+013 — O Primeiro Não
+
+Base literária.  Sino de metal, guardanapo com Não e açucareiro. A voz atrás da porta diz que não quer.
+
+No jogo.  Pegar o açucareiro; tocar o sino para interromper o gesto. Pode pousar o açúcar, usá-lo posteriormente ou devolver o objeto. O protagonista canônico baixa o açucareiro na cena principal.
+
+Acontecimento e saída.  A voz diz Hoje não e agradece no percurso autoral. O café continua amargo; nenhuma opção registra virtude ou falha pessoal.
+
+“Para ouvir um não antes de justificá-lo.”
+
+Continuidade.  Sino e guardanapo do primeiro não; reaparecem entre objetos do porão.
+
+Produção e teste.  Sino, texto Não, açucareiro, animação de mão, voz. Testar interrupção e retomada sem pressão.
+
+014 — A Marca na Xícara
+
+Base literária.  Xícara velha com mancha, lasca e rachadura; ainda pode ser utilizada pelo lado intacto.
+
+No jogo.  Girar a porcelana em vista próxima; identificar o setor lascado. Na opção de beber, orientar automaticamente para uma borda segura ou escolher outra xícara.
+
+Acontecimento e saída.  A marca continua, mas o modo de uso muda. Não reparar automaticamente nem apagar a identidade da peça.
+
+“A cicatriz tem memória. Não tem coroa.”
+
+Continuidade.  Xícara marcada; reaparece na 017. A rotação continua disponível em outros objetos.
+
+Produção e teste.  Xícara em ângulos consistentes, lasca, mancha, animação de giro. Testar que a alternativa segura não exige precisão fina.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 015–016
+
+015 — A Faca Limpa
+
+Base literária.  Faca pequena limpa, corda ligando a asa da xícara ao pé da cadeira vazia; a voz pede corte.
+
+No jogo.  Tentar deslocar a xícara, observar a tensão da corda. Usar a ferramenta apenas no ponto autorizado da corda ou solicitar ajuda do Bode. A ação é contextual, não um sistema de violência.
+
+Acontecimento e saída.  A ligação se desfaz, a xícara pode ser movida e o Bode limpa e guarda a faca. A cadeira permanece.
+
+“Ferramenta na mesa. Não trono no centro.”
+
+Continuidade.  Corda cortada e função de ferramenta recuperada; faca reaparece na 016/017.
+
+Produção e teste.  Faca, corda presa/solta, xícara, pano, som de fibras. Testar que a ferramenta não permite atingir personagens.
+
+016 — A Luz que Desce
+
+Base literária.  Lamparina apagada e primeiro degrau visível; prateleira no porão com frasco, pano, faca e guardanapo.
+
+No jogo.  Ativar a lamparina por gesto contextual; levá-la até a porta e avançar por dois pontos de observação na escada. Orientar a luz para parede e prateleira; retornar quando quiser.
+
+Acontecimento e saída.  A luz mostra poeira, umidade e objetos sem destruir a escuridão. Não revelar toda a história do porão nesta etapa.
+
+“Mostrando sem mentir.”
+
+Continuidade.  Lamparina e prateleira reconhecidas; prepara reunião de objetos na 017 e ruptura I.
+
+Produção e teste.  Escada, prateleira, lamparina apagada/acesa, luz dinâmica, sombras e passos. Testar acesso e retorno sem exigir coragem ou tempo mínimo.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL I — LUZ E SOMBRA   /   XÍCARAS 017–017
+
+017 — Antes da Ordem
+
+Base literária.  Mesa em fileira com objetos anteriores, xícara marcada com lasca escondida e cadeira pequena voltada à parede.
+
+No jogo.  Arrumar ou deixar os objetos; girar a xícara; observar o Bode afastar a faca e deslocar a cadeira vazia adulta. Experimentar outra disposição preservando funções.
+
+Acontecimento e saída.  A voz pede para não ser presa novamente. A porta fica entreaberta. A cadeira pequena permanece imóvel; não é a cadeira vazia.
+
+“Você ainda pensa em grade ou abandono.”
+
+Continuidade.  Configuração da mesa e cadeira pequena; abre a ruptura I, não diretamente o Portal II.
+
+Produção e teste.  Todos os objetos anteriores, cadeira pequena separada, animação de reorganização e vapor. Testar que alinhamento não recebe nota.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+CÂMARA LIMINAR  /  FORA DA NUMERAÇÃO DAS XÍCARAS
+
+Ruptura I — O Espelho do Porão
+
+Base literária.  O Bode não serve café. Descobre um espelho escurecido diante da xícara rachada, frasco Medo, guardanapo rasgado, faca limpa, lamparina, pano, cadeira vazia, sal e uma gota de café seco. O leitor escolhe aquilo que ainda evita tocar.
+
+No jogo.  Entrar na câmara, descobrir o espelho e escolher um objeto disponível. Colocá-lo no campo do reflexo. O objeto pode apresentar um vestígio de sua história: a marca da xícara, o nome do frasco ou a corda já cortada. Essas respostas são manifestações autorais propostas, não propriedades universais de todos os espelhos.
+
+Encaramento.  Permitir observar o reflexo sem cronômetro, registrar uma frase ficcional ou escolher silêncio. A frase “eu vi” pertence ao rito; não exigir que o jogador revele dados pessoais.
+
+“Escolha o que ainda olha de volta.”
+
+Selo original.  Ver a sombra não muda a casa. Parar de fingir que não viu, muda.
+
+Ponte.  Retornar à sala e, ao iniciar o próximo episódio, encontrar a configuração excessivamente alinhada da 018. Nenhum objeto precisa ser selecionado corretamente.
+
+Produção e teste.  Espelho escurecido e coberto, câmara, estados dos objetos conhecidos, reflexos específicos, sons sutis. Confirmar que qualquer escolha, inclusive observar em silêncio, permite a transição. Não substituir a cadeira pequena pela cadeira vazia.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 018–019
+
+018 — A Mesa Alinhada
+
+Base literária.  Cafeteria alinhada, cadeira pequena ainda diante da parede, colher ligeiramente torta e gota irregular.
+
+No jogo.  Girar a colher, observar o Bode devolvê-la à inclinação inicial. Escutar a gota fora de compasso; colocar a xícara no pires em qualquer posição estável.
+
+Acontecimento e saída.  A colher pode permanecer torta sem impedir o café. A cena distingue arrumação útil de alinhamento compulsório, sem avaliar o jogador.
+
+“Nem toda mesa arrumada abriga uma alma em ordem.”
+
+Continuidade.  Colher torta e gota; cadeira pequena permanece fixa. Prepara 019 e 027.
+
+Produção e teste.  Salão alinhado, colher rotacionável, pires, gota irregular. Testar que a posição não bloqueia a saída.
+
+019 — O Cardápio das Regras
+
+Base literária.  Cardápio de couro Regras da Casa, seis normas e lápis. O protagonista risca Não sentir sem motivo claro.
+
+No jogo.  Abrir e folhear; ler as regras ficcionais. Riscar uma delas ou observar o Bode indicar a primeira; a linha permanece legível. Não solicitar regras pessoais do jogador.
+
+Acontecimento e saída.  O risco permanece; a última página apresenta a possibilidade de revisão. Não destruir o cardápio nem converter em bônus.
+
+“Toda regra que não pode ser revista talvez já tenha deixado de servir à vida.”
+
+Continuidade.  Cardápio riscado, lápis e regra revisável; reaparece na ruptura II.
+
+Produção e teste.  Cardápio com páginas e texto real, lápis quebrável, traço persistente. Testar revisão sem apagar o texto.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 020–021
+
+020 — O Medo do Improviso
+
+Base literária.  Lista dobrada, bule vazio, filtro de pano, grãos e chaleira. O Bode recusa fornecer a medida exata.
+
+No jogo.  Preparar café: dosar grãos, aquecer, despejar e ajustar a vazão pela resposta do filtro. O quase transbordamento sinaliza excesso; reduzir o fluxo. Servir duas xícaras.
+
+Acontecimento e saída.  A bebida conserva diferenças de intensidade e temperatura, sem avaliação. A lista continua disponível, não precisa ser rasgada.
+
+“O café não pediu sua perfeição. Pediu sua mão.”
+
+Continuidade.  Preparo artesanal reutilizável, lista e bule; capacidade disponível fora do episódio.
+
+Produção e teste.  Bancada, filtro, grãos, chaleira, bule, duas xícaras, líquido/vapor. Testar variações sem receita perfeita ou falha punitiva.
+
+021 — A Agenda do Pânico
+
+Base literária.  Agenda com horários e ordens disfarçadas; uma segunda xícara mancha a frase Adiar o que dói. Página seguinte em branco.
+
+No jogo.  Folhear, mover a xícara na página e observar a mancha autoral. Usar ou deixar o lápis; contemplar a página sem cronômetro. Continuar quando desejar.
+
+Acontecimento e saída.  A palavra adiar desaparece; a página recebe a inscrição Horário reservado para não fugir. Não é uma tarefa diária.
+
+“Está livre.”
+
+Continuidade.  Agenda manchada e página reservada; reaparece na ruptura II.
+
+Produção e teste.  Agenda, texto legível, mancha animada, lápis, xícara. Testar que a página pode permanecer em branco e a cena avançar.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 022–023
+
+022 — O Guardanapo Dobrado
+
+Base literária.  Guardanapo manchado dobrado até esconder a marca; outro igual sobre a mesa baixa. O Bode o abre; ouve-se a cadeira pequena.
+
+No jogo.  Dobrar/desdobrar o tecido por gestos discretos; observar a marca e os vincos. Usar o pano aberto para limpar a boca ou apenas deixá-lo sobre a mesa.
+
+Acontecimento e saída.  O guardanapo ganha uma segunda marca na cena canônica; o ruído da cadeira é discreto, sem revelar quem a ocupou.
+
+“Você ainda limpa para alguém que nem está mais na sala.”
+
+Continuidade.  Guardanapo aberto que será usado na 023; eco da 005 e da cadeira pequena.
+
+Produção e teste.  Tecido aberto/dobrado, marcas, mesa baixa, som de cadeira. Testar continuidade visual do mesmo pano na próxima cena.
+
+023 — A Louça Quebrada
+
+Base literária.  Xícara branca cai sozinha; cacos e café no chão. O protagonista corta levemente o dedo e usa o guardanapo da véspera.
+
+No jogo.  Observar a queda autoral sem responsabilizar o jogador. Recolher cacos por grupos, usando ferramenta/tecido de proteção ou ajuda do Bode. O pequeno corte pertence à narrativa, não pune habilidade.
+
+Acontecimento e saída.  Cacos recolhidos, café ainda deixa marca; outra xícara é servida. A perda não é imediatamente convertida em recompensa.
+
+“Antes de se defender, veja o que pede cuidado.”
+
+Continuidade.  Guardanapo usado no dedo, fragmentos e nova xícara marcada perto da asa.
+
+Produção e teste.  Xícara intacta/quebrada, cacos, mancha, pano, som de quebra moderado. Testar reparação sem tela de falha.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 024–025
+
+024 — A Ordem que Não Respira
+
+Base literária.  Salão impecável, janelas fechadas, xícaras cobertas; café sem vapor nem aroma. O Bode abre a janela.
+
+No jogo.  Abrir/fechar a janela, retirar panos das xícaras e observar vento, vapor e partículas. Guardar panos no balcão; escolher uma configuração confortável.
+
+Acontecimento e saída.  O aroma retorna representado por sinais audiovisuais; a mancha aparece no pano. A janela pode ser regulada depois.
+
+“Ordem sem ar conserva a forma e perde a vida.”
+
+Continuidade.  Janela entreaberta, circulação e panos amassados; condição inicial da 025.
+
+Produção e teste.  Janelas com estados, tecidos, xícaras, poeira e corrente de ar. Testar abertura parcial, fechamento e reutilização da passagem.
+
+025 — O Caos que Bate à Porta
+
+Base literária.  Batidas na porta; folhas secas entram por baixo. Ao escutar, o protagonista percebe chuva e vento e não abre.
+
+No jogo.  Aproximar-se da porta, ouvir pelo ponto de escuta, observar maçaneta e folhas. Pode voltar à mesa, abrir depois ou manter fechada. Colocar a folha do pires ao lado da xícara.
+
+Acontecimento e saída.  A batida cessa; a origem é ambiental. A folha permanece como vestígio, sem obrigar abertura indiscriminada.
+
+“Ordem madura não abre tudo.”
+
+Continuidade.  Folha seca e porta reconhecida como limite regulável.
+
+Produção e teste.  Porta externa, folhas, maçaneta, batidas/vento/chuva, pires. Testar que escutar antes de abrir é possível e não se exige abertura.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 026–027
+
+026 — A Farinha no Chão
+
+Base literária.  Cozinha com farinha no chão, massa informe, tigela e pano. O Bode ensina a amassar e cobre a massa para repousar.
+
+No jogo.  Virar a massa na bancada, pressionar e dobrar com gesto simples; observar textura mudar. Cobrir a tigela com o pano. Escolher retomar depois ou ir tomar café.
+
+Acontecimento e saída.  A massa permanece em repouso, sem temporizador real ou obrigação de completar pão nesta xícara. Farinha aparece na asa da xícara.
+
+“O meio não é falha.”
+
+Continuidade.  Massa em repouso, pano e farinha; preparo e maturação disponíveis depois.
+
+Produção e teste.  Bancada, massa em estados, tigela, farinha, pano, mãos. Testar que o repouso pode ser deixado sem punição.
+
+027 — A Gaveta que Não Fecha
+
+Base literária.  Gaveta entreaberta com guardanapo, fósforo, chave, barbante, papel e colher torta atravessada no trilho.
+
+No jogo.  Abrir gaveta, deslocar objetos e ler Depois eu vejo isso. Retirar a colher que obstrui o trilho; experimentar fechar sem esvaziar tudo.
+
+Acontecimento e saída.  A gaveta fecha melhor, mas não completamente. Pode permanecer entreaberta; o restante continua acessível.
+
+“Escolha o que está atravessado.”
+
+Continuidade.  Gaveta parcialmente aberta, papel e colher; reaparecem na ruptura II.
+
+Produção e teste.  Gaveta e trilho, seis objetos, resistência/som de madeira. Testar resolução por obstáculo espacial, não por contagem de itens.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 028–029
+
+028 — A Mesa Alheia
+
+Base literária.  Mesa alheia junto à janela, açúcar derramado, xícara fora do pires e guardanapo amassado. Uma pessoa chega, usa a mesa e sai.
+
+No jogo.  Observar a mesa; ao tentar tocar objetos, o Bode pergunta se ela pediu. O jogador pode oferecer ajuda ou retornar à sua própria mesa. A presença anônima usa a disposição existente.
+
+Acontecimento e saída.  A mesa permanece usada, não perfeita; a pessoa altera o guardanapo. Não transformar o visitante em missão.
+
+“Nem toda ajuda é cuidado. Às vezes, é controle usando avental limpo.”
+
+Continuidade.  Limites de manipulação de objetos alheios; visitante mantém autonomia.
+
+Produção e teste.  Mesa com estados, visitante anônimo, açúcar, pano, xícara. Testar que a cena não permite alterar bens alheios sem autorização.
+
+029 — O Pedido Errado
+
+Base literária.  Pedido escrito minuciosamente; Bode traz xícara azul, café mais claro, colher à esquerda e açúcar no pires.
+
+No jogo.  Ler/escrever o pedido ficcional; observar a diferença. Pode provar, pedir outro ou recusar. Açúcar permanece separado da bebida; pedidos essenciais podem ser reafirmados.
+
+Acontecimento e saída.  No percurso literário, o protagonista prova o café e o Bode escreve no verso. Alternativas recebem falas adequadas sem julgamento.
+
+“Nem tudo que chega diferente veio contra você.”
+
+Continuidade.  Xícara azul e pedido com verso; preferências continuam legítimas.
+
+Produção e teste.  Bloco, lápis, xícaras branca e azul, pires, açúcar. Testar recusa e novo pedido sem punição.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 030–031
+
+030 — A Fila Parada
+
+Base literária.  Fila de xícaras vazias sobre o balcão; a do protagonista é a última. O Bode serve na ordem de chegada.
+
+No jogo.  Observar a fila, conversar, permanecer ou realizar ações leves enquanto o Bode serve. Avanço por acontecimentos ficcionais curtos, não por espera real compulsória.
+
+Acontecimento e saída.  A xícara chega morna, pronta para beber. Pode solicitar pausa/encerrar antes; não há pontos de paciência.
+
+“Quem se irrita com a espera talvez ainda ache que o tempo trabalha para ele.”
+
+Continuidade.  Ordem de atendimento como contexto, não como sistema comercial.
+
+Produção e teste.  Fila de xícaras, bule, animações de servir, sons. Testar que esperar não exige ficar imóvel ou online.
+
+031 — A Tampa do Bule
+
+Base literária.  Bule antigo no fogão com tampa batendo; o protagonista tenta segurá-la e o Bode diminui o fogo.
+
+No jogo.  Examinar a vibração, ajustar o regulador e observar a redução da fervura. Se tentar pressionar a tampa, o Bode interrompe a ação antes de dano jogável; a reação do texto pode aparecer como cena.
+
+Acontecimento e saída.  O vapor encontra saída e a tampa se estabiliza. O calor continua útil para preparar café.
+
+“Você chama de controlar aquilo que ainda não aprendeu a regular.”
+
+Continuidade.  Regulação da fonte de calor; reutilizável no preparo de bebidas.
+
+Produção e teste.  Fogão, bule, tampa vibrante, vapor, regulador, áudio. Testar resposta gradual do calor sem minijogo de reflexos.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 032–033
+
+032 — O Relógio Adiantado
+
+Base literária.  Relógio sete minutos adiantado; o protagonista ajusta os ponteiros e o café esfria independentemente.
+
+No jogo.  Girar o ajuste do relógio; comparar o estado da bebida antes e depois. Permitir beber antes de ajustar; a cena canônica mostra o café morno.
+
+Acontecimento e saída.  O horário muda, a temperatura não volta. O Bode oferece mais café, sem castigar quem preferiu experimentar.
+
+“O relógio voltou. O café, não.”
+
+Continuidade.  Relógio ajustável, distinção entre indicação temporal e transformação; reaparece parado na ruptura II.
+
+Produção e teste.  Relógio/ponteiros, xícara em estados térmicos, som de mecanismo. Testar que alterar o relógio não altera a simulação do calor.
+
+033 — O Mapa Manchado
+
+Base literária.  Mapa da cafeteria sofre uma gota; tinta borra e aparece mesa pequena sem legenda. A porta real permanece.
+
+No jogo.  Abrir mapa, observar mancha, tentar absorver a água ou comparar com o salão. A limpeza não recupera a tinta já dissolvida; usar o próprio cenário para orientar-se.
+
+Acontecimento e saída.  Mapa manchado conservado; a mesa pequena é pista discreta. Não transformar a porta em objetivo de caça ao tesouro.
+
+“Mapa que nunca manchou não conhece chuva.”
+
+Continuidade.  Mapa manchado e mesa sem legenda; prepara mudança física na 034 e ruptura II.
+
+Produção e teste.  Mapa com camadas de tinta, gota, pano, cenário consistente. Testar orientação sem mapa e persistência da mancha.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL II — ORDEM E CAOS   /   XÍCARAS 034–034
+
+034 — A Mesa que Mudou de Lugar
+
+Base literária.  Mesa deslocada para longe da parede, janela entreaberta e mesa instável; outras cadeiras movem-se. A pequena continua diante da parede.
+
+No jogo.  Escolher assento na nova disposição, apoiar a xícara e perceber a oscilação. Pode ajustar a posição local ou deixar a mesa mover-se levemente. Não requer segurar com precisão.
+
+Acontecimento e saída.  O café permanece na xícara durante a oscilação canônica; a antiga posição vira espaço livre. Não deslocar ainda a cadeira pequena.
+
+“Ordem é saber para onde voltar.”
+
+Continuidade.  Mesa em nova posição; cadeira pequena imóvel até ruptura II.
+
+Produção e teste.  Duas configurações da mesa, janela, fumaça curva, oscilação, cadeiras animadas. Testar estabilidade sem teste de destreza.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+CÂMARA LIMINAR  /  FORA DA NUMERAÇÃO DAS XÍCARAS
+
+Ruptura II — A Cafeteria Fora do Lugar
+
+Base literária.  A cafeteria inteira está reorganizada, não destruída. A cadeira vazia ocupa o centro; o quadro negro está no chão; o mapa está invertido; a colher alinhada repousa em uma mesa inesperada. A cadeira pequena, até então voltada à parede, agora está de lado.
+
+No jogo.  Usar uma configuração alternativa do salão. Permitir percorrer pontos de aproximação, reconhecer agenda, cardápio, bule, mapa, gaveta, farinha e relógio parado. Durante esta cena, a organização global permanece fora da edição livre; o jogador pode observar e experimentar o novo espaço.
+
+Encaramento.  Encontrar um lugar disponível e sentar-se. A ficha original orienta: “Sente-se onde a casa deixou espaço.” O jogador pode permanecer, registrar o deslocamento no caderno ou seguir após a breve cena.
+
+“Entre sem corrigir.”
+
+Selo original.  Não é a sala que desaba quando a mesa muda. É o rei pequeno que morava na sua planta baixa.
+
+Ponte.  Ao iniciar a 035, reduzir a mesa a xícara vazia, pires e colher. A busca de prova sucede à perda da geometria familiar.
+
+Produção e teste.  Segunda configuração do salão, objetos deslocados, relógio parado, cadeira pequena em vista lateral, quadro apoiado e mapa invertido. Testar reconhecimento das posições antigas sem necessidade de restaurá-las.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+PORTAL III — RAZÃO E INTUIÇÃO   /   XÍCARAS 035–036
+
+035 — A Colher que Sabia
+
+Base literária.  Mesa quase vazia. A colher bate no pires antes do toque; reação corporal do protagonista, seguida de tentativa de explicação.
+
+No jogo.  Estender a mão, ouvir o primeiro tinido, observar a colher parada e comparar com o som ao tocá-la. Registrar a observação opcionalmente, sem escolher explicação final.
+
+Acontecimento e saída.  O café é servido após a conversa; o som pode reaparecer, mas não se transforma em detector infalível de verdade.
+
+“Pressentimento não é ordem.”
+
+Continuidade.  Primeiro som registrado ou apenas vivido; colher quieta na 036.
+
+Produção e teste.  Xícara vazia, pires, colher, som antes/depois do toque, legenda visual. Testar que percepção não exige áudio nem conclusão.
+
+036 — O Café que Esfriou Enquanto Eu Provava
+
+Base literária.  Café quente, termômetro, lápis e papel Prove; o protagonista mede tanto que a bebida esfria.
+
+No jogo.  Tocar a xícara, inserir o termômetro, observar vapor e números ficcionais, anotar ou beber. Cada medição consome uma pequena etapa ficcional; o tempo não corre fora da sessão.
+
+Acontecimento e saída.  O calor diminui se houver medições repetidas; é possível beber antes e ouvir diálogo alternativo. O Bode recolhe o termômetro na cena literária.
+
+“Você confundiu prova com permissão.”
+
+Continuidade.  Termômetro como ferramenta contextual, anotação e marca na porcelana. Portal III permanece em desenvolvimento.
+
+Produção e teste.  Termômetro, lápis, papel, líquido e vapor em estados. Testar medição útil e opção de beber imediatamente.
+
+
+Nigredo  •  
+
+CAFÉ COM O BODE   /   DRAMATURGIA JOGÁVEL
+
+Continuidade e implementação
+
+As fichas descrevem o conteúdo, não exigem 36 motores diferentes. O mesmo gesto deve funcionar em vários episódios: mover, orientar, transferir, ativar, interromper e registrar. Separar as regras compartilhadas das manifestações escritas especificamente para cada cena.
+
+Luz e reflexo.  002, 004, 006, 016 e ruptura I. Incidência, contraste, reflexos autorais e transporte de luz. A sombra independente do protótipo pode ser explorada como conteúdo complementar, não como substituição da escada de vapor da 001.
+
+Recipientes e transformação.  001, 007, 008, 014, 020, 024, 029, 031, 032, 036. Estados de conteúdo, temperatura, cobertura, orientação e transferência. O preparo completo entra na 020; antes disso é possível receber café e interagir com a bebida.
+
+Vestígios da matéria.  003, 005, 010, 013, 017, 019, 021, 022, 023, 027, 033. Rótulo, risco, mancha, dobra, caco e anotação permanecem associados ao objeto, e não a pontos de experiência.
+
+Espaço e autonomia.  009–012, 025, 028, 030, 034 e ruptura II. Lugares disponíveis, presença autônoma, limite de acesso, espera ficcional e mudança da geometria. A cadeira vazia é adulta; a cadeira pequena é um arco distinto, com mudança de orientação na ruptura II.
+
+Escuta e investigação.  010, 011, 018, 025, 035, 036. Som, gesto, comparação e medição. Oferecer pistas visuais/legendas, alternativas a arrastar e opções de reduzir sustos e flashes.
+
+Prioridade para a primeira entrega jogável
+
+Implementar 001–003 após validar a Mesa Viva: entrada, xícara, vapor, luz filtrável, colher, frasco e quadro. Expandir para 004–017 somente após testar a qualidade do gesto e da atmosfera. Em seguida, introduzir o preparo completo e a cozinha no Portal II. As rupturas são cenas autorais de passagem, não contadores de tarefas.
+
+A adaptação é uma especificação de conteúdo, não um jogo já implementado. As imagens existentes podem servir de referência; ainda são necessários estados gráficos, animações, áudio e testes de consistência.

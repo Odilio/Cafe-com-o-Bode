@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-body: "Lora", Georgia, serif;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-nigredo: #0c0907;
+  --surface-wood: #1a110b;
+  --surface-wood-elevated: #241710;
+  --border-brass: rgba(202, 152, 82, 0.28);
+  --border-brass-strong: rgba(218, 170, 96, 0.55);
+  --text-ivory: #ede3cf;
+  --text-muted: #b7a68d;
+  --accent-amber: #d49b4b;
+  --accent-wine: #6e262f;
+  --accent-moss: #5b6d46;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--bg-nigredo);
+  color: var(--text-ivory);
+  font-family: var(--font-body);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+/* Text scale accessibility modes */
+.text-scale-large {
+  font-size: 112.5%;
+}
+
+/* Subtle breathing animations for characters and flame */
+@keyframes gentleBreath {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.006);
+  }
+}
+
+@keyframes flameFlicker {
+  0%, 100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.06, 0.95) rotate(1.5deg);
+    opacity: 1;
+  }
+}
+
+@keyframes shimmerSlow {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-breath {
+  animation: gentleBreath 6s ease-in-out infinite;
+}
+
+.animate-flame {
+  animation: flameFlicker 1.9s ease-in-out infinite;
+}
+
+.animate-shimmer {
+  animation: shimmerSlow 4.2s ease-in-out infinite;
+}
+
+/* Custom subtle dark scrollbars for journal and dialogue */
+.nigredo-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.nigredo-scroll::-webkit-scrollbar-track {
+  background: rgba(16, 11, 8, 0.5);
+}
+.nigredo-scroll::-webkit-scrollbar-thumb {
+  background: rgba(186, 138, 72, 0.35);
+  border-radius: 3px;
+}
+.nigredo-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 155, 75, 0.55);
+}
+
+/* Accessible focus rings */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #d49b4b;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-breath,
+  .animate-flame,
+  .animate-shimmer {
+    animation: none !important;
+  }
+}

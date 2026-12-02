@@ -1,0 +1,818 @@
+# CAFÉ COM O BODE
+## A Cafeteria do Limiar — Visão integral do jogo
+
+### 1. Conceito geral
+
+Café com o Bode é um jogo de aventura contemplativa, descoberta, criação sistêmica e convivência, ambientado em uma cafeteria misteriosa que existe no limiar entre o cotidiano e o impossível.
+
+O projeto deriva de uma obra literária homônima, estruturada em quatro estações alquímicas, 22 portais, 22 rupturas e 365 reflexões chamadas de xícaras.
+
+A referência inicial de experiência é Coffee Talk, especialmente pela intimidade do ambiente, pela convivência com personagens e pela atmosfera acolhedora. Entretanto, Café com o Bode possui uma mecânica fundamentalmente diferente.
+
+O jogador não se limita a preparar bebidas e acompanhar diálogos. Ele manipula objetos, estabelece relações entre propriedades, descobre fenômenos extraordinários, realiza composições mágicas, transforma o ambiente e participa da construção da história daquele lugar.
+
+A proposta é construir uma cafeteria suficientemente agradável para que o jogador deseje permanecer nela, mesmo quando não existe nenhum objetivo a cumprir.
+
+**O café é a hospitalidade. A mesa é o instrumento. A magia é a relação. A descoberta é aprender a perceber.**
+
+### 2. Identidade do jogo
+
+- **Gênero:** aventura contemplativa, exploração narrativa, experimentação e criação sistêmica.
+- **Perspectiva proposta:** 2D ilustrado, com diferentes perspectivas conectadas.
+- **Experiência:** individual, intimista, sensorial e imersiva.
+- **Mecânica central:** Composição Viva.
+- **Progressão:** conhecimento, percepção, relações e autoria criativa.
+- **Narrativa:** história autoral enriquecida por acontecimentos condicionais e emergentes.
+- **Atmosfera:** fantasia alquímica, surrealismo, mistério, simbolismo e hospitalidade.
+- **Estrutura:** quatro estações alquímicas.
+- **Ritmo:** livre, contemplativo e sem mecanismos de cobrança.
+- **Plataforma e motor:** ainda não definidos.
+
+O jogo não é um simulador comercial de cafeteria, um RPG de combate, um jogo de gerenciamento de recursos ou uma visual novel convencional.
+
+Sua identidade nasce da possibilidade de manipular um mundo pequeno que possui grande profundidade.
+
+### 3. Filosofia da experiência
+
+O jogo deve ser agradável de jogar no presente.
+
+Não deve utilizar mecanismos artificiais de retenção, recompensas compulsivas, tarefas diárias obrigatórias, sequências de login, notificações insistentes, escassez artificial ou sistemas que explorem a ansiedade do jogador.
+
+O jogador deve poder permanecer, experimentar, criar, contemplar, interromper sua experiência e retornar livremente.
+
+Uma sessão de quinze minutos preparando café e ouvindo a chuva pode ser tão legítima quanto uma sessão longa explorando os mistérios do porão.
+
+A filosofia central consiste em integrar diferenças sem destruir suas particularidades.
+
+Luz e sombra, ordem e caos, razão e intuição, atividade e receptividade não são forças que precisam derrotar umas às outras. Cada uma possui funções legítimas, limites e possibilidades de participação.
+
+Essa filosofia deve ser expressa pela jogabilidade e pelos acontecimentos, não por discursos constantes ou sistemas de avaliação espiritual.
+
+### 4. O universo
+
+A cafeteria está localizada no cruzamento da Rua da Dúvida com a Avenida do Desejo.
+
+Não possui uma placa convencional. É um lugar antigo, misterioso e aparentemente maior por dentro do que deveria ser.
+
+Sua arquitetura contém mesas de madeira, janelas chuvosas, luminárias antigas, espelhos, livros, plantas, instrumentos, objetos esquecidos, uma bancada de preparo de café e uma porta que conduz ao porão.
+
+O estabelecimento possui uma história anterior à chegada do protagonista.
+
+Seus objetos conservam memórias. Certas sombras não obedecem inteiramente à iluminação. Alguns reflexos mostram estados diferentes da realidade. Determinadas portas conduzem a lugares que não poderiam existir naquela configuração espacial.
+
+O extraordinário não está separado do cotidiano. Ambos coexistem.
+
+A própria cafeteria funciona como uma personagem, transformando-se ao longo da experiência e conservando vestígios daquilo que acontece dentro dela.
+
+### 5. O Bode
+
+O Bode é o anfitrião enigmático da cafeteria.
+
+Sua aparência é antropomórfica, com cabeça caprina, chifres longos e imponentes, rosto austero, olhos profundos e inteligentes, presença ancestral e vestimentas escuras com detalhes alquímicos discretos.
+
+Na Nigredo, sua aparência é particularmente misteriosa, séria e solene.
+
+Ele não deve possuir uma estética cartunesca, excessivamente amigável ou caricatural. Também não deve ser apresentado simplesmente como um monstro, uma entidade maligna ou um vilão.
+
+Sua personalidade combina inteligência, silêncio, humor seco, firmeza e hospitalidade.
+
+O Bode utiliza objetos como frases. Muitas vezes, mover uma xícara ou oferecer uma cadeira comunica mais do que uma explicação.
+
+Ele não humilha. Ele desarma.
+
+Não é um mestre espiritual que exige obediência, um terapeuta que diagnostica todos os visitantes ou um personagem que distribui missões.
+
+Ao longo das quatro estações, sua função muda:
+
+- Nigredo: anfitrião misterioso e provocador da curiosidade.
+- Albedo: interlocutor e conhecedor das relações do mundo.
+- Citrinitas: participante das criações do jogador.
+- Rubedo: presença que gradualmente deixa de ser necessária.
+
+A trajetória final não consiste em transformar o protagonista em outro Bode, mas em permitir que encontre sua própria autonomia.
+
+### 6. O protagonista
+
+O jogador começa como um visitante comum que encontra a cafeteria durante uma noite chuvosa.
+
+É uma figura humana, introspectiva e curiosa, vestida com roupas escuras de aparência atemporal, misturando elementos contemporâneos e antigos.
+
+O protagonista não deve começar como um mago poderoso, guerreiro ou escolhido de uma profecia.
+
+Sua trajetória passa da condição de visitante à de participante, criador e anfitrião capaz de estabelecer relações próprias.
+
+Sua evolução acontece principalmente pela compreensão do mundo, não pela aquisição de níveis, atributos ou poderes superiores.
+
+### 7. A mecânica central — Composição Viva
+
+A Composição Viva é a capacidade de manipular elementos, modificar suas condições, colocá-los em relação e observar aquilo que acontece entre eles.
+
+O núcleo jogável possui três atividades fundamentais:
+
+**Preparar:** transformar o estado das coisas.
+
+**Compor:** estabelecer relações entre objetos, propriedades, lugares e condições.
+
+**Compartilhar:** oferecer criações, conhecimentos e experiências a outras presenças.
+
+Exemplo:
+
+O jogador prepara uma xícara de café. Aproxima-a de um espelho. O vapor modifica a superfície refletora. Uma inscrição aparece. O jogador registra o desenho e posteriormente o mostra a uma visitante.
+
+A descoberta nasce naturalmente da composição.
+
+Não existem receitas mágicas obrigatórias para todas as manifestações.
+
+O objetivo é desenvolver propriedades compartilhadas e reutilizáveis, permitindo que o jogador experimente e encontre diferentes aplicações para aquilo que aprendeu.
+
+### 8. Os verbos fundamentais
+
+As interações devem ser realizadas preferencialmente por manipulação direta dos objetos.
+
+Os seis verbos mínimos são:
+
+| Verbo | Aplicações |
+|---|---|
+| Mover | Aproximar, afastar, reorganizar e posicionar. |
+| Orientar | Girar, alinhar, direcionar e refletir. |
+| Transferir | Despejar, preencher, esvaziar e oferecer. |
+| Ativar | Acender, aquecer, tocar e colocar em funcionamento. |
+| Interromper | Apagar, fechar, cobrir e bloquear. |
+| Registrar | Desenhar, anotar e conservar descobertas. |
+
+Os controles devem transmitir materialidade.
+
+Mover uma xícara precisa parecer diferente de mover uma folha de papel. O contato com a madeira, o peso aparente, a resistência visual, o som e a resposta ambiental precisam contribuir para o prazer da interação.
+
+Evitar transformar a experiência em uma sucessão de menus, sliders e combinações selecionadas por botões.
+
+### 9. A mesa como unidade fundamental
+
+A mesa é o principal espaço de interação do jogo.
+
+Funciona simultaneamente como lugar de convivência, superfície de experimentação, instrumento ritual e espaço de criação.
+
+O jogador pode colocar sobre ela xícaras, velas, espelhos, cartas, plantas, panos, colheres e outros elementos.
+
+A posição, a orientação, a proximidade e o estado desses objetos modificam as relações possíveis.
+
+A mesa deve possuir uma superfície suficientemente ampla e legível para manipulação direta.
+
+O primeiro protótipo pode existir inteiramente sobre uma única mesa, antes da construção da cafeteria completa.
+
+### 10. A física simbólica
+
+Os objetos não são apenas imagens ou itens de inventário. Possuem capacidades.
+
+Uma xícara recebe, conserva e reflete. Uma vela emite luz e calor. Um espelho redireciona influências. Um pano absorve ou bloqueia. Uma planta responde às condições ambientais.
+
+O mundo é organizado por sete princípios:
+
+- Incidência: uma influência precisa alcançar aquilo que pode receber seu efeito.
+- Proximidade: determinadas relações dependem da disposição espacial.
+- Passagem: aberturas e barreiras modificam a circulação.
+- Ressonância: elementos relacionados podem compartilhar transformações.
+- Transformação: mudanças de estado produzem novas possibilidades.
+- Memória: acontecimentos deixam vestígios.
+- Maturação: certos processos precisam de condições sustentadas, não de intervenção constante.
+
+Esses princípios são internos ao funcionamento do jogo. Não precisam aparecer como categorias explícitas na interface.
+
+### 11. Propriedades e funções dos objetos
+
+As propriedades podem incluir luz, calor, água, umidade, som, movimento, aroma, reflexo, sombra e memória simbólica.
+
+Os objetos podem exercer diferentes funções:
+
+| Função | Exemplo |
+|---|---|
+| Fonte | Uma vela emite luz. |
+| Condutor | Um espelho redireciona luz. |
+| Receptor | Uma planta recebe iluminação. |
+| Transformador | Um instrumento converte vento em som. |
+| Reservatório | Uma xícara conserva calor. |
+| Regulador | Uma janela modifica a circulação de ar. |
+| Barreira | Um pano interrompe uma influência. |
+| Portador | Uma carta conserva informação. |
+
+Um mesmo objeto pode possuir múltiplas funções.
+
+A profundidade do jogo deve nascer da reutilização dessas propriedades, e não da introdução constante de novas ferramentas.
+
+### 12. A gramática do impossível
+
+A magia é uma característica constitutiva do universo.
+
+Os fenômenos extraordinários são organizados em seis famílias:
+
+**Reflexos independentes:** imagens que apresentam objetos, lugares ou estados ausentes do espaço visível.
+
+**Sombras independentes:** sombras que conservam formas e propriedades diferentes da matéria que aparentemente as produz.
+
+**Passagens:** conexões entre lugares que não dependem exclusivamente da distância física.
+
+**Temporalidades:** coexistência de diferentes estados de um mesmo lugar ou objeto.
+
+**Correspondências:** elementos ligados por uma história ou procedência que compartilham determinadas transformações.
+
+**Metamorfoses:** mudanças de forma que preservam a continuidade da identidade de uma coisa.
+
+Exemplos de manifestações:
+
+- Uma colher que possui duas sombras.
+- Uma planta seca cuja sombra está florida.
+- Uma xícara que reflete um céu estrelado.
+- Um espelho que apresenta outra configuração da cafeteria.
+- Uma porta que conduz ao mesmo lugar em outra época.
+- Uma chave que se transforma em um ramo.
+- Uma música que modifica a forma de determinadas flores.
+
+Cada fenômeno extraordinário deve possuir procedência, condições de realização, expressão perceptível e consequências coerentes.
+
+O impossível precisa ser misterioso, mas não arbitrário.
+
+### 13. Magia como experiência habitável
+
+A magia não existe principalmente para combater inimigos ou acumular poder.
+
+O jogador aprende a produzir o extraordinário para habitá-lo.
+
+Pode criar um céu estrelado dentro da cafeteria, um jardim que existe parcialmente no espelho, uma luminária que projeta formas impossíveis ou uma janela que transmite a chuva de outro lugar.
+
+Uma manifestação pode possuir valor simplesmente por sua beleza.
+
+O ritual consiste em preparar e sustentar condições para que algo encontre possibilidade de realização.
+
+Não deve ser reduzido a uma lista rígida de ingredientes, senhas ou sequências de botões.
+
+### 14. O preparo de café
+
+Preparar café é uma atividade sensorial central.
+
+O jogador pode escolher recipientes, transferir água, utilizar diferentes grãos, preparar infusões e modificar propriedades das bebidas.
+
+As bebidas possuem características como temperatura, aroma, cor, sabor e vapor.
+
+Essas características também participam das composições mágicas.
+
+Não existe necessidade de atribuir uma nota à qualidade de cada bebida.
+
+O preparo deve admitir três formas de participação:
+
+- Preparo artesanal, com manipulação direta.
+- Reprodução simplificada de bebidas anteriormente conhecidas.
+- Receber um café preparado por outro personagem.
+
+O jogador não deve ser obrigado a repetir o processo completo sempre que desejar uma bebida.
+
+### 15. O ateliê e a criação livre
+
+A cafeteria também é um ateliê.
+
+O jogador pode desenvolver conhecimentos associados a diferentes ofícios:
+
+- Barista.
+- Jardineiro.
+- Restaurador.
+- Iluminador.
+- Músico.
+- Artesão.
+- Alquimista.
+
+Esses ofícios não constituem classes, árvores de habilidades ou profissões com níveis.
+
+São maneiras diferentes de utilizar as propriedades compartilhadas do mundo.
+
+O jogador pode criar bebidas, cultivar plantas, reparar objetos, desenvolver instrumentos, produzir arranjos luminosos e estabelecer composições extraordinárias.
+
+As criações podem receber nomes e passar a integrar a história da cafeteria.
+
+Uma visitante pode retornar e solicitar novamente uma bebida inventada pelo jogador. Um músico pode experimentar um instrumento que ele construiu. Uma viajante pode levar uma criação para outro lugar.
+
+A autoria deve ser reconhecida pelo próprio mundo, não apenas por conquistas externas.
+
+### 16. Personagens e visitantes
+
+Os visitantes possuem vidas próprias e relações que não dependem exclusivamente do protagonista.
+
+Personagens inicialmente propostos:
+
+- A Jardineira: conhece plantas e suas propriedades extraordinárias.
+- O Relojoeiro: compreende mecanismos, movimentos e objetos antigos.
+- O Músico: investiga sons, instrumentos e ressonâncias.
+- A Viajante: estabelece relações entre a cafeteria e outros lugares.
+
+Cada personagem possui preferências, conhecimentos, iniciativas, memórias e limites.
+
+Os personagens podem conversar entre si, modificar o ambiente, oferecer conhecimentos, reconhecer objetos e desenvolver atividades próprias.
+
+Não devem funcionar apenas como distribuidores de missões.
+
+Também não devem ser reduzidos a pessoas emocionalmente feridas que precisam ser corrigidas pelo jogador.
+
+Devem possuir humor, interesses, criatividade, contradições e desejos próprios.
+
+### 17. A ecologia da cafeteria
+
+O mundo não deve apenas responder ao jogador. Seus elementos também devem responder uns aos outros.
+
+Exemplo:
+
+Uma visitante abre uma janela. O vento movimenta um instrumento. O instrumento produz som. Uma planta reage à vibração. Sua sombra modifica-se. O jogador percebe que o espelho próximo começou a apresentar outra imagem.
+
+Essa circulação pode acontecer sem intervenção constante.
+
+Existem quatro dimensões ecológicas:
+
+- Material: circulação de objetos e substâncias.
+- Sensorial: circulação de luz, calor, som, aroma e vento.
+- Narrativa: circulação de histórias e conhecimentos.
+- Simbólica: circulação de propriedades extraordinárias.
+
+A ecologia não deve transformar-se em um sistema de automação produtiva ou acumulação infinita de recursos.
+
+Sua finalidade é produzir experiências, atmosferas e possibilidades.
+
+### 18. A memória do mundo
+
+Os acontecimentos deixam consequências persistentes.
+
+Uma xícara pode conservar sua rachadura. Uma mesa pode receber uma marca. Uma carta pode permanecer onde foi deixada. Uma planta pode adquirir determinada forma.
+
+Os visitantes também podem recordar experiências anteriores.
+
+A cafeteria deve preservar:
+
+- Estados relevantes dos objetos.
+- Composições criadas pelo jogador.
+- Desenhos e registros.
+- Transformações narrativas.
+- Relações desenvolvidas.
+- Mudanças ambientais importantes.
+
+O jogador também possui um caderno de descobertas, inspirado no Caderno do Porão da obra literária.
+
+Ele permite preservar desenhos, observações, composições e conhecimentos.
+
+Não deve funcionar como uma lista compulsiva de colecionáveis, com porcentagens de conclusão ou espaços vazios que pressionem o jogador.
+
+O mundo não deve punir ausências em tempo real.
+
+### 19. As quatro estações alquímicas
+
+O jogo acompanha uma transformação gradual da cafeteria, da narrativa e da maneira como o jogador participa do mundo.
+
+#### Nigredo — A Descida ao Porão
+
+Atmosfera escura, séria, misteriosa e intimista.
+
+O jogador encontra elementos esquecidos, sombras independentes, objetos com memória e as primeiras manifestações impossíveis.
+
+O porão representa aquilo que ainda não encontrou lugar na experiência visível.
+
+A estação concentra-se no reconhecimento do oculto.
+
+#### Albedo — A Limpeza da Visão
+
+A iluminação torna-se mais clara, com vidro, água, prata e luz difusa.
+
+O jogador aprende a distinguir procedências, estabelecer limites e compreender a circulação das influências.
+
+Reflexos, contrastes e diferentes perspectivas recebem maior importância.
+
+#### Citrinitas — A Maturação do Centro
+
+Atmosfera dourada, orgânica e artesanal.
+
+A cafeteria desenvolve plenamente sua dimensão de ateliê.
+
+O jogador utiliza os conhecimentos adquiridos para produzir criações próprias, instrumentos e manifestações.
+
+O conhecimento torna-se capacidade criativa.
+
+#### Rubedo — A Integração no Mundo
+
+Atmosfera de cobre, brasas, terracota e abertura para o exterior.
+
+Os conhecimentos e as criações começam a circular para além da cafeteria.
+
+O Bode deixa gradualmente espaço para a autonomia do protagonista.
+
+A experiência encontra seu encerramento no retorno ao mundo.
+
+### 20. Os 22 portais
+
+Os portais são princípios estruturantes da narrativa e da jogabilidade.
+
+Não precisam constituir 22 fases isoladas ou desafios obrigatórios.
+
+| Estação | Portal | Expressão jogável |
+|---|---|---|
+| Nigredo | I — Luz e Sombra | Iluminar, ocultar e revelar. |
+| Nigredo | II — Ordem e Caos | Conservar estruturas e permitir transformação. |
+| Nigredo | III — Razão e Intuição | Investigar hipóteses e relações. |
+| Nigredo | IV — Masculino e Feminino | Intervir e sustentar condições. |
+| Nigredo | V — Apego e Desapego | Conservar, oferecer e devolver. |
+| Albedo | VI — Prazer e Disciplina | Desfrutar e aprofundar um ofício. |
+| Albedo | VII — Força e Vulnerabilidade | Proteger e permitir contato. |
+| Albedo | VIII — Fé e Dúvida | Explorar o desconhecido. |
+| Albedo | IX — Solidão e Relação | Habitar espaços individuais e compartilhados. |
+| Albedo | X — Palavra e Silêncio | Comunicar por diferentes meios. |
+| Citrinitas | XI — Tradição e Rebeldia | Reproduzir e reinventar. |
+| Citrinitas | XII — Trabalho e Ócio | Criar e contemplar. |
+| Citrinitas | XIII — Corpo e Espírito | Relacionar matéria e manifestação. |
+| Citrinitas | XIV — Selvagem e Doméstico | Cultivar sem eliminar a espontaneidade. |
+| Citrinitas | XV — Poder e Serviço | Disponibilizar capacidades. |
+| Citrinitas | XVI — Vida e Morte | Transformar formas que encerraram sua função. |
+| Rubedo | XVII — Amor e Liberdade | Criar vínculos sem controlar. |
+| Rubedo | XVIII — Certeza e Mistério | Integrar conhecimento e desconhecido. |
+| Rubedo | XIX — Eu e o Outro | Compartilhar autoria. |
+| Rubedo | XX — Erro e Acerto | Reparar e reconsiderar. |
+| Rubedo | XXI — Tempo e Eternidade | Relacionar estados temporais. |
+| Rubedo | XXII — O Retorno ao Todo | Criar e viver com autonomia. |
+
+As polaridades não devem receber pontuações, barras de equilíbrio ou avaliações morais.
+
+Devem ser experimentadas por meio de situações concretas.
+
+### 21. As rupturas
+
+As rupturas são acontecimentos extraordinários que transformam a compreensão das regras anteriormente conhecidas.
+
+Não devem invalidar arbitrariamente as capacidades adquiridas. Devem revelar possibilidades que ainda não haviam sido percebidas.
+
+A primeira ruptura é **O Espelho do Porão**.
+
+O jogador desce ao porão e encontra um espelho que reflete outra configuração da cafeteria.
+
+Pode experimentar a circulação de determinadas propriedades entre os dois espaços.
+
+A segunda ruptura é **A Cafeteria Fora do Lugar**.
+
+O jogador retorna e encontra a arquitetura reorganizada. As mesas, o balcão, a iluminação e as passagens possuem relações diferentes.
+
+O Bode diz:
+
+— Entre sem corrigir.
+
+O desafio não consiste em restaurar obrigatoriamente a configuração anterior, mas em descobrir o que a nova disposição permite.
+
+As rupturas posteriores ampliam progressivamente a experiência, culminando em A Mesa Sem o Bode.
+
+### 22. A progressão
+
+A progressão possui três movimentos independentes:
+
+**Habitar:** permanecer e desfrutar do lugar.
+
+**Aprofundar:** compreender propriedades e descobrir novas relações.
+
+**Atravessar:** participar de transformações narrativas.
+
+A história principal possui direção autoral, mas não deve exigir que o jogador complete todos os segredos, criações ou acontecimentos opcionais.
+
+Uma passagem pode tornar-se disponível e permanecer aberta até que o jogador deseje atravessá-la.
+
+Não existem avaliações espirituais escondidas, quantidades mínimas de cafés servidos ou barras de experiência necessárias para avançar.
+
+O conhecimento anterior continua relevante em todas as estações.
+
+### 23. A cadeira pequena
+
+Um dos elementos narrativos mais importantes é uma pequena cadeira de madeira voltada para a parede.
+
+Sua presença atravessa toda a experiência.
+
+Ela está relacionada a uma história oculta, desenvolvida no livro como O Menino da Mesa Limpa.
+
+Não deve receber explicação imediata.
+
+O jogador encontra vestígios, mudanças discretas de orientação, reflexos divergentes e acontecimentos que gradualmente permitem compreender sua procedência.
+
+A cadeira não deve ser tratada como um objeto descartável de decoração.
+
+Sua transformação final possui importância narrativa e simbólica.
+
+### 24. A primeira noite
+
+O jogo começa em uma rua chuvosa.
+
+O protagonista encontra uma cafeteria iluminada, sem placa.
+
+Ao entrar, ouve um sino. A chuva torna-se abafada.
+
+O Bode ergue os olhos e pergunta:
+
+— Café?
+
+A primeira experiência ensina a preparar uma bebida por meio de gestos simples.
+
+Posteriormente, o jogador percebe que uma colher possui duas sombras.
+
+Uma acompanha a iluminação. A outra permanece independente.
+
+Ele pode mover a colher, alterar a luz, apagar a luminária, aproximar um papel e registrar a forma extraordinária.
+
+A sombra revela o desenho de um ramo.
+
+Uma jardineira chega carregando uma planta quase seca.
+
+O jogador pode conversar com ela, compartilhar café ou reconhecer que a planta possui uma propriedade semelhante à da colher.
+
+Uma composição entre os elementos pode produzir uma pequena manifestação floral.
+
+Nenhuma dessas descobertas é obrigatória para encerrar a noite.
+
+Ao sair, o jogador pode perguntar se a cafeteria estará aberta novamente.
+
+O Bode responde:
+
+— A porta estará aqui.
+
+### 25. Direção artística
+
+A identidade visual deve seguir as referências originais da fase Nigredo de Café com o Bode.
+
+O estilo é uma pintura digital semirrealista, altamente atmosférica, com influência gótica, alquímica, simbolista e de fantasia sombria.
+
+A Nigredo deve possuir tonalidade escura e séria, mas não ser monocromática.
+
+Paleta principal:
+
+- Madeira escura e castanho profundo.
+- Preto envelhecido.
+- Âmbar e dourado antigo.
+- Cobre e bronze.
+- Vinho e bordô.
+- Verde-oliva e verde-musgo.
+- Azul noturno e petróleo.
+- Marfim envelhecido.
+
+Materiais importantes: madeira desgastada, pedra antiga, cerâmica rachada, couro, pergaminho, ferro, latão, cobre, vidro e tecidos antigos.
+
+A iluminação deve ser cinematográfica, com contraste entre fontes quentes e sombras frias.
+
+A cafeteria precisa parecer misteriosa, ancestral e acolhedora ao mesmo tempo.
+
+Evitar estética infantil, caricaturas, excesso de saturação, aparência genérica de fantasia medieval e terror explícito.
+
+A magia deve inicialmente aparecer de maneira delicada: vapor, reflexos impossíveis, sombras, pequenas luzes e transformações.
+
+As manifestações posteriores podem adquirir maior grandiosidade.
+
+### 26. Assets visuais
+
+Os elementos gráficos devem ser produzidos separadamente, mantendo consistência estética e perspectiva.
+
+**Personagens:**
+
+- Bode em corpo inteiro.
+- Bode em retratos e diferentes expressões.
+- Bode sentado, preparando café e segurando uma lamparina.
+- Protagonista em corpo inteiro e diferentes poses.
+- Jardineira e demais visitantes.
+- Elementos individuais para futuras animações.
+
+**Cenários:**
+
+- Fachada da cafeteria.
+- Rua chuvosa.
+- Interior principal.
+- Balcão.
+- Bancada de preparo.
+- Mesa de interação.
+- Região junto à janela.
+- Porta do porão.
+- Escadaria.
+- Interior do porão.
+- Espaços oníricos e manifestações.
+
+**Objetos interativos:**
+
+- Xícaras vazias e preenchidas.
+- Pires.
+- Bule.
+- Colher.
+- Vela.
+- Espelho.
+- Papel.
+- Caderno.
+- Pano.
+- Planta.
+- Vasos.
+- Chave.
+- Relógio.
+- Lamparina.
+- Cadeira pequena.
+- Instrumentos e recipientes.
+
+**Efeitos separados:**
+
+- Vapor.
+- Chamas.
+- Chuva.
+- Gotas.
+- Reflexos.
+- Sombras comuns.
+- Sombras extraordinárias.
+- Partículas luminosas.
+- Manifestações mágicas.
+
+Personagens e objetos móveis devem possuir fundo transparente real. Cenários devem possuir versões sem os elementos que serão manipulados separadamente.
+
+A iluminação dinâmica e as sombras devem ser produzidas pelo jogo sempre que a interação exigir sua transformação.
+
+### 27. Interface e navegação
+
+A interface deve ser discreta, elegante e integrada ao ambiente.
+
+A proposta utiliza quatro perspectivas conectadas:
+
+**Sala:** observar a cafeteria, encontrar personagens e escolher onde permanecer.
+
+**Mesa:** manipular objetos e realizar composições.
+
+**Bancada:** preparar bebidas e transformar materiais.
+
+**Limiar:** explorar o porão, sonhos, passagens e rupturas.
+
+A navegação pode ocorrer por aproximação de elementos, sem exigir movimentação convencional constante de um personagem pelo cenário.
+
+O jogador deve conseguir arrastar, girar, aproximar e utilizar objetos diretamente.
+
+A interface não deve parecer um painel de gerenciamento.
+
+Evitar barras excessivas, notificações, indicadores de produtividade, minimapas desnecessários e menus que interrompam a atmosfera.
+
+Oferecer recursos de acessibilidade, como tamanho de texto ajustável, descrições de propriedades, alternativas a gestos precisos e controles de áudio.
+
+### 28. Direção sonora
+
+O som é parte da mecânica.
+
+Existem quatro camadas:
+
+- Ambiente: chuva, vento, madeira, rua e silêncio.
+- Matéria: porcelana, metal, papel, tecido, líquidos e grãos.
+- Presença: passos, gestos, respiração e movimentação.
+- Manifestação: ressonâncias, sons impossíveis e harmonias extraordinárias.
+
+O jogador pode reconhecer fenômenos por suas respostas auditivas.
+
+A trilha musical deve ser delicada, atmosférica e capaz de admitir intervalos de silêncio.
+
+O áudio precisa contribuir para o prazer da manipulação dos objetos.
+
+### 29. Arquitetura técnica conceitual
+
+O funcionamento pode ser dividido em três camadas principais.
+
+**Camada de simulação:** administra propriedades, posições, orientações, estados, emissão, recepção, bloqueio e transferência.
+
+**Camada de manifestação:** reconhece condições nas quais propriedades extraordinárias podem encontrar expressão.
+
+**Camada de dramaturgia:** determina como acontecimentos relevantes ingressam na narrativa e como personagens podem reagir a eles.
+
+É importante evitar programar toda interação como uma combinação exclusiva de objetos.
+
+Por exemplo, não limitar a revelação de uma inscrição à presença específica de uma vela, um espelho e uma carta.
+
+A regra compartilhada deve considerar se determinada influência alcançou uma superfície capaz de recebê-la.
+
+Acontecimentos narrativos particulares podem utilizar condições autorais específicas quando necessário.
+
+Não é preciso simular a física real com precisão científica. As regras devem ser consistentes, legíveis e suficientemente simples para permitir experimentação.
+
+### 30. Primeiro protótipo — A Mesa Viva
+
+O desenvolvimento deve começar pequeno.
+
+O primeiro protótipo não precisa implementar a cafeteria completa, todos os personagens ou as quatro estações.
+
+Deve conter uma mesa interativa com oito objetos:
+
+1. Xícara.
+2. Bule.
+3. Vela.
+4. Espelho.
+5. Pano.
+6. Colher.
+7. Papel.
+8. Planta.
+
+As propriedades iniciais são luz, calor, água e sombra independente.
+
+O jogador deve poder mover objetos, orientá-los, transferir líquidos, ativar fontes, bloquear influências e registrar descobertas.
+
+O protótipo precisa demonstrar:
+
+- Manipulação direta agradável.
+- Propriedades com respostas perceptíveis.
+- Relações espaciais compreensíveis.
+- Uma manifestação extraordinária consistente.
+- Reutilização de um conhecimento adquirido.
+- Possibilidade de criar uma composição própria.
+- Preservação de estados relevantes.
+- Prazer de permanecer sem objetivos obrigatórios.
+
+Não começar por um sistema de economia, combate, mundo aberto, fabricação complexa, dezenas de ingredientes ou inteligência artificial narrativa generalizada.
+
+Primeiro, validar a mesa.
+
+### 31. Etapas de desenvolvimento
+
+**Estágio I — A Mesa Viva**
+
+Construção da interação fundamental, manipulação de objetos e simulação mínima.
+
+**Estágio II — As Três Noites**
+
+Introdução do Bode, da jardineira, da preparação de café, dos acontecimentos narrativos e da persistência entre sessões.
+
+**Estágio III — A Primeira Ruptura**
+
+Construção da cafeteria principal, do porão e do espelho que estabelece relações com outra configuração do mundo.
+
+**Estágio IV — A Travessia**
+
+Expansão gradual das propriedades, personagens, ofícios, estações alquímicas, portais, rupturas e desfecho narrativo.
+
+Cada estágio deve validar suas mecânicas antes da expansão seguinte.
+
+### 32. Critérios de validação
+
+O sucesso do primeiro protótipo não deve ser medido pela quantidade de conteúdo produzido ou pelo tempo que consegue reter o jogador.
+
+É necessário observar se:
+
+- Manipular objetos oferece prazer próprio.
+- Preparar café é sensorialmente agradável.
+- As propriedades podem ser compreendidas por experimentação.
+- Uma descoberta pode ser reutilizada em outro contexto.
+- O jogador consegue criar algo não solicitado.
+- O extraordinário produz espanto sem parecer arbitrário.
+- O ambiente continua interessante depois da descoberta de seus segredos.
+- O jogador consegue permanecer sem procurar recompensas.
+- O jogador pode encerrar a sessão sem sentir cobrança.
+- Ao retornar, reconhece consequências de suas ações anteriores.
+
+Se o jogador apenas procurar combinações corretas, o sistema estará funcionando como um jogo de enigmas disfarçado.
+
+Se começar a experimentar, compor, criar e contemplar espontaneamente, estaremos mais próximos da experiência desejada.
+
+### 33. O desfecho
+
+Ao final da Rubedo, o protagonista retorna à cafeteria.
+
+A porta está aberta.
+
+O café está quente.
+
+O Bode não está.
+
+Os objetos preservam vestígios de toda a travessia.
+
+O jogador pode preparar café, receber alguém, contemplar suas criações ou simplesmente sair pela porta.
+
+A história encontra um encerramento verdadeiro.
+
+A cafeteria pode continuar disponível depois dos créditos, mas o jogo não deve fabricar novas obrigações para impedir que a experiência termine.
+
+A finalidade da travessia não é tornar o jogador dependente do Bode, da cafeteria ou do próprio jogo.
+
+É permitir que aquilo que encontrou naquele lugar possa retornar ao mundo.
+
+### 34. Constituição do projeto
+
+Qualquer decisão futura de desenvolvimento deve respeitar os seguintes princípios:
+
+1. Presença antes da recompensa.
+2. Profundidade antes da quantidade.
+3. Relação antes da acumulação.
+4. Descoberta antes da explicação.
+5. Autonomia antes do controle.
+6. Integração antes da substituição.
+7. Mistério antes da arbitrariedade.
+8. Travessia antes da obrigação.
+9. Continuidade antes da repetição.
+10. Liberdade antes da retenção.
+
+### 35. Orientação para a IA responsável pelo desenvolvimento
+
+Utilize este documento como referência central do projeto.
+
+Não transforme automaticamente a proposta em um simulador de cafeteria convencional, visual novel, jogo de sobrevivência, RPG de combate ou sistema de gerenciamento de recursos.
+
+Preserve a identidade visual e filosófica de Café com o Bode.
+
+Priorize a qualidade da manipulação direta, a atmosfera, a coerência das propriedades, a experimentação e a liberdade criativa.
+
+Separe os elementos gráficos do cenário, dos personagens, dos objetos móveis e dos efeitos dinâmicos.
+
+Desenvolva inicialmente uma arquitetura modular e extensível, capaz de sustentar as propriedades e relações dos objetos sem exigir uma implementação exclusiva para cada combinação.
+
+Considere as funcionalidades mais amplas como horizonte de desenvolvimento, não como requisitos imediatos do primeiro protótipo.
+
+As decisões ainda não definidas, como plataforma, motor gráfico, duração, escala final e arquitetura específica de implementação, devem ser avaliadas de acordo com os fundamentos apresentados.
+
+**A prioridade inicial é construir A Mesa Viva: uma pequena superfície na qual um mundo inteiro possa acontecer.**

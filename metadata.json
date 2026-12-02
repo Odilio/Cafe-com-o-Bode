@@ -1,0 +1,6 @@
+{
+  "name": "Café com o Bode",
+  "description": "Um jogo de aventura contemplativa, convivência e Composição Viva na Cafeteria do Limiar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
