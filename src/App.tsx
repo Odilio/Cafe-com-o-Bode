@@ -3,17 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrivalView } from './components/ArrivalView';
-import { BancadaView } from './components/BancadaView';
-import { CadernoModal } from './components/CadernoModal';
 import { Encounter001View } from './components/Encounter001View';
-import { LimiarView } from './components/LimiarView';
-import { MesaVivaView } from './components/MesaVivaView';
-import { PauseModal } from './components/PauseModal';
-import { PortalCupCompanion } from './components/PortalCupCompanion';
-import { PortalMapModal } from './components/PortalMapModal';
-import { SalaView } from './components/SalaView';
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
 import { cafeAudio } from './game/audio';
@@ -23,10 +15,12 @@ import {
   enterEpisode,
   getEpisode,
   isEpisodeSatisfiedByWorld,
+  recordReferenceReading,
 } from './game/dramaturgia';
 import {
   advanceEncounter001,
   applyBodeIdleCycle,
+  askEverydayTopicInEncounter001,
   EncounterAudioCue,
   enterCafeIntoEncounter001,
   enterDwellingSilence,
@@ -46,12 +40,39 @@ import {
   advanceCampaignToNextEpisode,
   advanceContemplativeScene,
   beginContemplativeScene,
+  canAccessLimiarPerspective,
   cancelContemplativeScene,
   executeSceneAction,
   getContemplativeBeats,
   navigateToPerspective,
   syncScene002FromTable,
+  syncScene014FromTable,
 } from './game/scenes';
+
+const BancadaView = lazy(() =>
+  import('./components/BancadaView').then((m) => ({ default: m.BancadaView }))
+);
+const CadernoModal = lazy(() =>
+  import('./components/CadernoModal').then((m) => ({ default: m.CadernoModal }))
+);
+const LimiarView = lazy(() =>
+  import('./components/LimiarView').then((m) => ({ default: m.LimiarView }))
+);
+const MesaVivaView = lazy(() =>
+  import('./components/MesaVivaView').then((m) => ({ default: m.MesaVivaView }))
+);
+const PauseModal = lazy(() =>
+  import('./components/PauseModal').then((m) => ({ default: m.PauseModal }))
+);
+const PortalCupCompanion = lazy(() =>
+  import('./components/PortalCupCompanion').then((m) => ({ default: m.PortalCupCompanion }))
+);
+const PortalMapModal = lazy(() =>
+  import('./components/PortalMapModal').then((m) => ({ default: m.PortalMapModal }))
+);
+const SalaView = lazy(() =>
+  import('./components/SalaView').then((m) => ({ default: m.SalaView }))
+);
 import {
   evaluateTableSimulation,
   MANIFESTATION_CATALOG,
@@ -393,6 +414,16 @@ export default function App() {
     });
   }, []);
 
+  const handleEncounterAskEverydayTopic = useCallback((topicId: string) => {
+    setWorld((prev) => {
+      const res = askEverydayTopicInEncounter001(prev, topicId);
+      if (res.changed && res.audioCue !== 'none') {
+        playEncounterAudioCue(res.audioCue);
+      }
+      return res.world;
+    });
+  }, []);
+
   // Unified executable Scene Engine dispatcher (for episodes 002..036 & optional companion)
   const handleSceneAction = useCallback((episodeId: EpisodeId, actionId: string, payload?: unknown) => {
     setWorld((prev) => {
@@ -473,11 +504,16 @@ export default function App() {
           },
         },
       };
-      const synced = syncScene002FromTable(updated);
-      if (synced?.sensory?.audio) {
-        cafeAudio.playSceneCue(synced.sensory.audio);
+      const synced002 = syncScene002FromTable(updated);
+      if (synced002?.sensory?.audio) {
+        cafeAudio.playSceneCue(synced002.sensory.audio);
       }
-      return synced ? synced.world : updated;
+      const after002 = synced002 ? synced002.world : updated;
+      const synced014 = syncScene014FromTable(after002);
+      if (synced014?.sensory?.audio) {
+        cafeAudio.playSceneCue(synced014.sensory.audio);
+      }
+      return synced014 ? synced014.world : after002;
     });
   }, []);
 
@@ -632,7 +668,33 @@ export default function App() {
           lastTrackedEpisodeRef.current = '001';
           return fresh001;
         }
-        const entered = enterEpisode(prev, episodeId);
+        let entered = enterEpisode(prev, episodeId);
+        if (episodeId === 'ruptura_1') {
+          entered = {
+            ...entered,
+            dramaturgia: {
+              ...entered.dramaturgia,
+              completedEpisodes: entered.dramaturgia.completedEpisodes.filter(
+                (id) => id !== 'ruptura_1'
+              ),
+              ruptura1Uncovered: false,
+              ruptura1ChosenObject: null,
+            },
+          };
+        } else if (episodeId === '014') {
+          entered = {
+            ...entered,
+            dramaturgia: {
+              ...entered.dramaturgia,
+              completedEpisodes: entered.dramaturgia.completedEpisodes.filter((id) => id !== '014'),
+              sceneRuntime: {
+                ...entered.dramaturgia.sceneRuntime,
+                scene014MarkExamined: false,
+                scene014FacingChoice: 'none',
+              },
+            },
+          };
+        }
         const next: WorldState = {
           ...entered,
           perspective: ep.perspective,
@@ -719,6 +781,11 @@ export default function App() {
     },
     []
   );
+
+  const handleRecordReferenceReading = useCallback((episodeId: EpisodeId) => {
+    cafeAudio.playMaterialTouch('paper');
+    setWorld((prev) => recordReferenceReading(prev, episodeId));
+  }, []);
 
   const handleStartContemplative = useCallback((episodeId: EpisodeId) => {
     setWorld((prev) => {
@@ -847,12 +914,8 @@ export default function App() {
           case 'open_limiar':
             return { ...prev, hasMetBode: true };
           case 'shift_cadeira':
-            cafeAudio.playWoodCreak();
-            return {
-              ...prev,
-              cadeiraTurned: true,
-              lastObservation: 'A pequena cadeira girou levemente em direção à mesa.',
-            };
+            // Cadeira Pequena cannot be turned before Ruptura II
+            return prev;
           case 'go_bancada':
             cafeAudio.playMaterialTouch('copper');
             return navigateToPerspective({ ...prev, hasMetBode: true }, 'bancada', { isSandbox });
@@ -921,7 +984,7 @@ export default function App() {
           muted={world.muted}
           hasCoffee={Boolean(world.currentDrink)}
           coffeeName={world.currentDrink?.name}
-          showLimiarTab={rt.cellarDoorDiscovered || world.limiarMirrorAwakened}
+          showLimiarTab={canAccessLimiarPerspective(world, { isSandbox })}
           onSelectPerspective={handleSelectPerspective}
           onOpenJournal={() => {
             cafeAudio.playMaterialTouch('paper');
@@ -969,23 +1032,26 @@ export default function App() {
       )}
 
       {/* Optional Scene Aid Panel (hidden by default; toggleable via Pause menu or [G]) */}
-      {world.showCompanionAid && !rt.contemplativeActive && (
-        <PortalCupCompanion
-          world={world}
-          dramaturgia={world.dramaturgia}
-          cupHeat={world.tableObjects.xicara.heat}
-          currentPerspective={world.perspective}
-          onGoToPerspective={handleSelectPerspective}
-          onEpisodeAction={handleEpisodeAction}
-          onStartContemplative={handleStartContemplative}
-          onAdvanceToEpisode={handleAdvanceFromAid}
-          onOpenPortalMap={() => {
-            cafeAudio.playMaterialTouch('paper');
-            setPortalMapOpen(true);
-          }}
-          onHideAid={() => setWorld((prev) => ({ ...prev, showCompanionAid: false }))}
-        />
-      )}
+      <Suspense fallback={null}>
+        {world.showCompanionAid && !rt.contemplativeActive && (
+          <PortalCupCompanion
+            world={world}
+            dramaturgia={world.dramaturgia}
+            cupHeat={world.tableObjects.xicara.heat}
+            currentPerspective={world.perspective}
+            onGoToPerspective={handleSelectPerspective}
+            onEpisodeAction={handleEpisodeAction}
+            onRecordReferenceReading={handleRecordReferenceReading}
+            onStartContemplative={handleStartContemplative}
+            onAdvanceToEpisode={handleAdvanceFromAid}
+            onOpenPortalMap={() => {
+              cafeAudio.playMaterialTouch('paper');
+              setPortalMapOpen(true);
+            }}
+            onHideAid={() => setWorld((prev) => ({ ...prev, showCompanionAid: false }))}
+          />
+        )}
+      </Suspense>
 
       <main className="h-full w-full">
         {isEncounter001Active ? (
@@ -1002,6 +1068,7 @@ export default function App() {
             onMoveCup={handleEncounterMoveCup}
             onRefillCup={handleEncounterRefillCup}
             onInspectDoor={handleEncounterInspectDoor}
+            onAskEverydayTopic={handleEncounterAskEverydayTopic}
             onOpenCaderno={() => {
               cafeAudio.playMaterialTouch('paper');
               setPortalMapOpen(false);
@@ -1015,10 +1082,11 @@ export default function App() {
             }}
           />
         ) : (
-          <>
+          <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
             {world.perspective === 'sala' && (
               <SalaView
                 world={world}
+                isSandbox={isSandbox}
                 onApplyChoiceEffect={handleApplyDialogueEffect}
                 onSelectPerspective={handleSelectPerspective}
                 onMeetBode={() => setWorld((prev) => ({ ...prev, hasMetBode: true }))}
@@ -1070,29 +1138,33 @@ export default function App() {
 
             {world.perspective === 'limiar' && (
               <LimiarView
-                awakened={world.limiarMirrorAwakened}
-                resonanceAngle={world.limiarResonanceAngle}
-                journalCount={world.journalEntries.length}
+                world={world}
+                isSandbox={isSandbox}
                 registeredIds={registeredIds}
                 lanternLit={world.portal1.lanternLitOnStairs}
                 heardVoice={world.portal1.heardDoorVoice}
                 dramaturgia={world.dramaturgia}
-                onChangeAngle={(angle) =>
-                  setWorld((prev) => ({ ...prev, limiarResonanceAngle: angle }))
-                }
-                onAwakenMirror={() =>
+                onUncoverRuptura1Mirror={() =>
                   setWorld((prev) => ({
                     ...prev,
                     limiarMirrorAwakened: true,
-                    lastObservation: 'O Espelho do Porão revela a outra face da cafeteria.',
+                    lastObservation: 'O Bode retira o pano escuro diante do Espelho do Porão.',
+                    dramaturgia: {
+                      ...prev.dramaturgia,
+                      ruptura1Uncovered: true,
+                    },
                   }))
+                }
+                onSelectRuptura1Object={(objectId) =>
+                  handleEpisodeAction('ruptura_1', 'ruptura1_object', objectId)
                 }
                 onRegisterCellarMirror={() => handleRegisterManifestation('espelho_porao')}
                 onSelectPerspective={handleSelectPerspective}
                 onSceneAction={handleSceneAction}
+                onAdvanceCampaignEpisode={handleAdvanceCampaignEpisode}
               />
             )}
-          </>
+          </Suspense>
         )}
       </main>
 
@@ -1139,78 +1211,80 @@ export default function App() {
         </div>
       )}
 
-      {portalMapOpen && (
-        <PortalMapModal
-          activeEpisodeId={world.dramaturgia.activeEpisodeId}
-          completedEpisodes={world.dramaturgia.completedEpisodes}
-          episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
-          isSandbox={isSandbox}
-          onSelectEpisode={handleJumpToEpisodeSandbox}
-          onExitSandbox={isSandbox ? handleExitSandbox : undefined}
-          onClose={() => setPortalMapOpen(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {portalMapOpen && (
+          <PortalMapModal
+            activeEpisodeId={world.dramaturgia.activeEpisodeId}
+            completedEpisodes={world.dramaturgia.completedEpisodes}
+            episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
+            isSandbox={isSandbox}
+            onSelectEpisode={handleJumpToEpisodeSandbox}
+            onExitSandbox={isSandbox ? handleExitSandbox : undefined}
+            onClose={() => setPortalMapOpen(false)}
+          />
+        )}
 
-      {journalOpen && (
-        <CadernoModal
-          entries={world.journalEntries}
-          completedEpisodes={world.dramaturgia.completedEpisodes}
-          episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
-          narrativeObjects={world.narrativeObjects}
-          savedDrinks={world.savedDrinks}
-          playerNotes={world.playerNotes}
-          showGoleDeSilencio={
-            world.encounter001.conversationFinished ||
-            world.dramaturgia.completedEpisodes.includes('001')
-          }
-          goleDeSilencioNote={world.encounter001.goleDeSilencioNote}
-          onUpdateGoleDeSilencio={(note) =>
-            setWorld((prev) => setGoleDeSilencioNote(prev, note))
-          }
-          onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
-          onClose={() => setJournalOpen(false)}
-        />
-      )}
+        {journalOpen && (
+          <CadernoModal
+            entries={world.journalEntries}
+            completedEpisodes={world.dramaturgia.completedEpisodes}
+            episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
+            narrativeObjects={world.narrativeObjects}
+            savedDrinks={world.savedDrinks}
+            playerNotes={world.playerNotes}
+            showGoleDeSilencio={
+              world.encounter001.conversationFinished ||
+              world.dramaturgia.completedEpisodes.includes('001')
+            }
+            goleDeSilencioNote={world.encounter001.goleDeSilencioNote}
+            onUpdateGoleDeSilencio={(note) =>
+              setWorld((prev) => setGoleDeSilencioNote(prev, note))
+            }
+            onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
+            onClose={() => setJournalOpen(false)}
+          />
+        )}
 
-      {screen === 'paused' && (
-        <PauseModal
-          muted={world.muted}
-          ambienceVolume={world.ambienceVolume}
-          musicVolume={world.musicVolume}
-          sfxVolume={world.sfxVolume}
-          largeText={world.largeText}
-          reducedMotion={world.reducedMotion}
-          showCompanionAid={world.showCompanionAid}
-          activeEpisodeLabel={`${activeEpisode.codeLabel} — ${activeEpisode.title}`}
-          isSandbox={isSandbox}
-          onResume={() => setScreen('playing')}
-          onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
-          onChangeVolumes={(next) =>
-            setWorld((prev) => ({
-              ...prev,
-              ambienceVolume: next.ambience ?? prev.ambienceVolume,
-              musicVolume: next.music ?? prev.musicVolume,
-              sfxVolume: next.sfx ?? prev.sfxVolume,
-            }))
-          }
-          onToggleLargeText={() => setWorld((prev) => ({ ...prev, largeText: !prev.largeText }))}
-          onToggleReducedMotion={() =>
-            setWorld((prev) => ({ ...prev, reducedMotion: !prev.reducedMotion }))
-          }
-          onToggleCompanionAid={() =>
-            setWorld((prev) => ({ ...prev, showCompanionAid: !prev.showCompanionAid }))
-          }
-          onOpenPortalMap={() => {
-            setScreen('playing');
-            setJournalOpen(false);
-            setPortalMapOpen(true);
-          }}
-          onRestartCurrentScene={handleRestartCurrentScene}
-          onEndNight={handleEndNight}
-          onStartNewGame={() => enterCafe(true)}
-          onExitSandbox={isSandbox ? handleExitSandbox : undefined}
-        />
-      )}
+        {screen === 'paused' && (
+          <PauseModal
+            muted={world.muted}
+            ambienceVolume={world.ambienceVolume}
+            musicVolume={world.musicVolume}
+            sfxVolume={world.sfxVolume}
+            largeText={world.largeText}
+            reducedMotion={world.reducedMotion}
+            showCompanionAid={world.showCompanionAid}
+            activeEpisodeLabel={`${activeEpisode.codeLabel} — ${activeEpisode.title}`}
+            isSandbox={isSandbox}
+            onResume={() => setScreen('playing')}
+            onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
+            onChangeVolumes={(next) =>
+              setWorld((prev) => ({
+                ...prev,
+                ambienceVolume: next.ambience ?? prev.ambienceVolume,
+                musicVolume: next.music ?? prev.musicVolume,
+                sfxVolume: next.sfx ?? prev.sfxVolume,
+              }))
+            }
+            onToggleLargeText={() => setWorld((prev) => ({ ...prev, largeText: !prev.largeText }))}
+            onToggleReducedMotion={() =>
+              setWorld((prev) => ({ ...prev, reducedMotion: !prev.reducedMotion }))
+            }
+            onToggleCompanionAid={() =>
+              setWorld((prev) => ({ ...prev, showCompanionAid: !prev.showCompanionAid }))
+            }
+            onOpenPortalMap={() => {
+              setScreen('playing');
+              setJournalOpen(false);
+              setPortalMapOpen(true);
+            }}
+            onRestartCurrentScene={handleRestartCurrentScene}
+            onEndNight={handleEndNight}
+            onStartNewGame={() => enterCafe(true)}
+            onExitSandbox={isSandbox ? handleExitSandbox : undefined}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

@@ -332,6 +332,8 @@ test('Ruptura I completes with either a Portal I vestige object or silent observ
 
 test('Xícara 036 thermometer cools coffee across measurements while drinking early completes without penalty', () => {
   let w0 = createInitialWorldState();
+  // Cross the rainy threshold first (serve_first_coffee canonically requires arrivedFromRain)
+  w0 = completeArrivalFromRain(w0);
   // Ensure cup has hot coffee before measuring
   w0 = executeSceneAction(w0, '001', 'serve_first_coffee').world;
   const initialHeat = w0.tableObjects.xicara.heat;

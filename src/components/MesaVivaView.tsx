@@ -78,6 +78,17 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const announcedRef = useRef<Set<ManifestationId>>(new Set(['segunda_sombra']));
 
+  useEffect(() => {
+    const ep = dramaturgia.activeEpisodeId;
+    if (ep === '002') {
+      setSelectedId('colher');
+    } else if (ep === '005') {
+      setSelectedId('pano');
+    } else if (ep === '006' || ep === '007' || ep === '014') {
+      setSelectedId('xicara');
+    }
+  }, [dramaturgia.activeEpisodeId]);
+
   const snapshot = useMemo(
     () => evaluateTableSimulation(objects, limiarResonance),
     [objects, limiarResonance]
@@ -840,6 +851,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   const show005MaskPanel = activeEp === '005' && !activeEpCompleted;
   const show006ContrastPanel = activeEp === '006' && !activeEpCompleted;
   const show007TablePanel = activeEp === '007' && !activeEpCompleted;
+  const show014MarkPanel = activeEp === '014' && !activeEpCompleted;
 
   const showSameRoomNextPrompt =
     !isSandbox && activeEpCompleted && Boolean(nextEp) && activeEp !== '001';
@@ -1028,44 +1040,63 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
             </p>
             <div className="mt-2.5 grid grid-cols-2 gap-2.5">
               <div className="p-2.5 bg-[#0e0906] border border-[#c8964e]/25 rounded-sm text-center">
-                <svg viewBox="0 0 60 60" className="w-12 h-12 mx-auto" aria-hidden="true">
-                  <circle cx="30" cy="30" r="26" fill="#1a110b" stroke="#7d5830" strokeWidth="1.2" />
-                  <circle cx="23" cy="26" r="2" fill="#d9c6a6" opacity="0.7" />
-                  <circle cx="37" cy="26" r="2" fill="#d9c6a6" opacity="0.7" />
-                  <path d="M23 38 Q30 39 37 38" stroke="#d9c6a6" strokeWidth="1.5" fill="none" opacity="0.75" />
+                <svg viewBox="0 0 64 64" className="w-12 h-12 mx-auto" aria-hidden="true">
+                  <defs>
+                    <radialGradient id="coffeeMeniscus002" cx="46%" cy="42%" r="54%">
+                      <stop offset="0%" stopColor="#2c1d13" />
+                      <stop offset="68%" stopColor="#140c07" />
+                      <stop offset="100%" stopColor="#090604" />
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="26" fill="url(#coffeeMeniscus002)" stroke="#7d5830" strokeWidth="1.2" />
+                  <path d="M16 24 A18 18 0 0 1 40 15" stroke="#d8b579" strokeWidth="1.1" fill="none" opacity="0.55" strokeLinecap="round" />
+                  <ellipse cx="32" cy="34" rx="13" ry="6" fill="none" stroke="#c89b56" strokeWidth="0.7" opacity="0.32" />
+                  <path d="M22 40 C26 37, 38 37, 42 40" stroke="#9e8564" strokeWidth="0.8" fill="none" opacity="0.45" />
                 </svg>
                 <p className="mt-1 text-[11px] font-medium text-[#ede0c8]">No Café</p>
-                <p className="text-[10px] text-[#b4a083]">Rosto sereno</p>
+                <p className="text-[10px] text-[#b4a083]">Superfície serena</p>
               </div>
 
               <div
                 className={`p-2.5 rounded-sm text-center border ${
                   rt.scene002GlareFiltered
                     ? 'bg-[#171412] border-[#c8964e]/35'
-                    : 'bg-[#2a2f36] border-[#d6e2f2]/55'
+                    : 'bg-[#1d2228] border-[#c5d3e3]/45'
                 }`}
               >
-                <svg viewBox="0 0 60 60" className="w-12 h-12 mx-auto" aria-hidden="true">
+                <svg viewBox="0 0 64 64" className="w-12 h-12 mx-auto" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="spoonSpecular002" x1="18%" y1="12%" x2="82%" y2="88%">
+                      <stop offset="0%" stopColor={rt.scene002GlareFiltered ? '#4a433a' : '#eef4fa'} />
+                      <stop offset="48%" stopColor={rt.scene002GlareFiltered ? '#2a241e' : '#9aa7b5'} />
+                      <stop offset="100%" stopColor={rt.scene002GlareFiltered ? '#181410' : '#4a5562'} />
+                    </linearGradient>
+                  </defs>
                   <ellipse
-                    cx="30"
-                    cy="30"
-                    rx="20"
+                    cx="32"
+                    cy="32"
+                    rx="19"
                     ry="25"
-                    fill={rt.scene002GlareFiltered ? '#2b2722' : '#d6dfe8'}
-                    stroke="#a99d8b"
+                    fill="url(#spoonSpecular002)"
+                    stroke={rt.scene002GlareFiltered ? '#8c765a' : '#cfdbe8'}
                     strokeWidth="1.2"
                   />
-                  <circle cx="24" cy="25" r="2" fill={rt.scene002GlareFiltered ? '#e2d2b7' : '#2a2f36'} />
-                  <circle cx="36" cy="25" r="2" fill={rt.scene002GlareFiltered ? '#e2d2b7' : '#2a2f36'} />
                   {rt.scene002GlareFiltered ? (
-                    <path d="M23 38 Q30 39 37 38" stroke="#e2d2b7" strokeWidth="1.5" fill="none" />
+                    <>
+                      <path d="M22 24 C26 19, 38 19, 42 24" stroke="#d8be92" strokeWidth="0.9" fill="none" opacity="0.48" />
+                      <ellipse cx="32" cy="34" rx="10" ry="13" fill="none" stroke="#a69074" strokeWidth="0.7" opacity="0.38" />
+                    </>
                   ) : (
-                    <path d="M20 35 Q30 45 40 35" stroke="#1f252c" strokeWidth="2.1" fill="none" />
+                    <>
+                      <path d="M20 20 L44 38" stroke="#ffffff" strokeWidth="2.4" opacity="0.78" strokeLinecap="round" />
+                      <path d="M24 14 L46 30" stroke="#e4effa" strokeWidth="1.1" opacity="0.55" strokeLinecap="round" />
+                      <path d="M18 36 C25 44, 39 44, 46 36" stroke="#242c35" strokeWidth="1.4" fill="none" opacity="0.65" />
+                    </>
                   )}
                 </svg>
                 <p className="mt-1 text-[11px] font-medium text-[#ede0c8]">Na Colher</p>
                 <p className="text-[10px] text-[#b4a083]">
-                  {rt.scene002GlareFiltered ? 'Traço sem máscara' : 'Sorriso tenso'}
+                  {rt.scene002GlareFiltered ? 'Metal sem disfarce' : 'Brilho tenso'}
                 </p>
               </div>
             </div>
@@ -1345,6 +1376,57 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 )
               )}
             </div>
+          </aside>
+        )}
+
+        {/* Scene 014: A Marca na Xícara — Ceramic Chip & Honest Orientation Choice */}
+        {show014MarkPanel && (
+          <aside
+            data-testid="scene-014-mark-panel"
+            aria-label="Xícara 014 — A Marca na Xícara"
+            className="absolute right-3 top-16 z-25 w-76 bg-[#140d09]/95 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_16px_42px_rgba(0,0,0,0.88)] space-y-2.5"
+          >
+            <p className="text-[11px] tracking-widest text-[#d49b4b] uppercase">
+              014 · A Marca na Xícara
+            </p>
+            <p className="text-xs italic text-[#e0c8a0]">
+              “A cicatriz tem memória. Não tem coroa.”
+            </p>
+            <p className="text-xs text-[#d7c8ae] leading-relaxed">
+              {!rt.scene014MarkExamined
+                ? 'A cerâmica tem uma pequena lasca na borda e uma linha fina descendo pelo esmalte. Ainda segura o café quente sem vazar.'
+                : 'Você pode girar a xícara (também pelos botões Girar − / + ou teclas Q / E) para beber pelo lado intacto ou manter a marca diante dos olhos.'}
+            </p>
+
+            {!rt.scene014MarkExamined ? (
+              <button
+                type="button"
+                data-testid="scene-014-examine-btn"
+                onClick={() => onSceneAction('014', 'examine_mark_014')}
+                className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+              >
+                Observar a lasca e a fissura na borda
+              </button>
+            ) : (
+              <div className="space-y-1.5 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="scene-014-intact-btn"
+                  onClick={() => onSceneAction('014', 'choose_cup_facing_014', 'intact_toward_self')}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  Girar para beber pelo lado intacto
+                </button>
+                <button
+                  type="button"
+                  data-testid="scene-014-mark-btn"
+                  onClick={() => onSceneAction('014', 'choose_cup_facing_014', 'mark_toward_self')}
+                  className="w-full px-3 py-1.5 text-xs font-medium text-[#f2e4cc] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/45 rounded-sm cursor-pointer"
+                >
+                  Manter a marca à vista
+                </button>
+              </div>
+            )}
           </aside>
         )}
 

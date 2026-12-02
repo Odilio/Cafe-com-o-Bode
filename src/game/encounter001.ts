@@ -47,6 +47,73 @@ export function createInitialEncounter001State(): Encounter001State {
     cupPushedCloser: false,
     conversationFinished: false,
     goleDeSilencioNote: '',
+    exploredEverydayTopics: [],
+    activeEverydayReply: null,
+  };
+}
+
+export interface EverydayTopic001 {
+  id: string;
+  question: string;
+  reply: string;
+  pose: 'olhar_janela' | 'olhar_xicara' | 'sorriso_discreto';
+}
+
+/**
+ * Optional, non-mandatory everyday micro-conversations (Seção 10).
+ * Coherent with Bode's serene, dry persona; never alters or hijacks the canonical spine.
+ */
+export const EVERYDAY_TOPICS_001: readonly EverydayTopic001[] = [
+  {
+    id: 'chuva_manha',
+    question: '— A chuva desta manhã não dá trégua.',
+    reply:
+      '— Manhã assim espanta quem só passa com pressa. Quem entra fica tempo bastante para o café esfriar no ritmo certo.',
+    pose: 'olhar_janela',
+  },
+  {
+    id: 'bule_cobre',
+    question: '— Esse bule de cobre já está aqui há muito tempo?',
+    reply:
+      '— Mais do que eu me importo em contar. Cobre guarda calor sem fazer discurso sobre isso.',
+    pose: 'olhar_xicara',
+  },
+  {
+    id: 'sem_placa',
+    question: '— Por que não há placa na porta lá fora?',
+    reply:
+      '— Quem precisa da cafeteria encontra pela luz no vidro. Placa só atrai quem procura cardápio rápido.',
+    pose: 'sorriso_discreto',
+  },
+];
+
+export function askEverydayTopicInEncounter001(
+  world: WorldState,
+  topicId: string
+): EncounterTransitionResult {
+  const topic = EVERYDAY_TOPICS_001.find((t) => t.id === topicId);
+  if (!topic) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter001;
+  const nextExplored = enc.exploredEverydayTopics.includes(topic.id)
+    ? enc.exploredEverydayTopics
+    : [...enc.exploredEverydayTopics, topic.id];
+
+  return {
+    world: {
+      ...world,
+      lastObservation: topic.reply,
+      encounter001: {
+        ...enc,
+        isDwellingInSilence: false,
+        bodeIdleBehavior: topic.pose,
+        exploredEverydayTopics: nextExplored,
+        activeEverydayReply: topic.reply,
+      },
+    },
+    audioCue: 'none',
+    changed: true,
   };
 }
 
@@ -501,6 +568,7 @@ export function advanceEncounter001(
     ...enc,
     isDwellingInSilence: false,
     bodeIdleBehavior: null,
+    activeEverydayReply: null,
   };
 
   switch (enc.stepId) {

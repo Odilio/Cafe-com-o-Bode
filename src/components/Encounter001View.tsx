@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
-import { getEncounter001Step } from '../game/encounter001';
+import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
 
 interface Encounter001ViewProps {
@@ -18,6 +18,7 @@ interface Encounter001ViewProps {
   onMoveCup: (logicalX: number, logicalY: number) => void;
   onRefillCup: () => void;
   onInspectDoor: () => void;
+  onAskEverydayTopic?: (topicId: string) => void;
   onOpenCaderno: () => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
@@ -67,8 +68,8 @@ const POSE_ASSET_MAP: Record<
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
-    src: ASSETS.bodeServindo,
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1.014)',
+    src: ASSETS.bodeRepouso,
+    transformStyle: 'translate3d(0px, 3px, 0) scale(1.014)',
     altPose: 'servindo café escuro com o bule de cobre martelado',
   },
   empurrar_xicara: {
@@ -127,6 +128,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onMoveCup,
   onRefillCup,
   onInspectDoor,
+  onAskEverydayTopic,
   onOpenCaderno,
   onToggleMute,
   onOpenPause,
@@ -146,6 +148,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [warmthPulse, setWarmthPulse] = useState<boolean>(false);
   const [isSippingAnim, setIsSippingAnim] = useState<boolean>(false);
   const [isPouringAnim, setIsPouringAnim] = useState<boolean>(false);
+  const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
+  const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -640,6 +644,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             e.currentTarget.blur();
+            setDoorWhisperNonce((n) => n + 1);
             onInspectDoor();
           }}
           aria-label={
@@ -762,7 +767,23 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           />
         </div>
 
-        {/* Coordinated Animated Copper-Kettle Coffee Pour Stream into Player's Cup */}
+        {/* Coordinated Hammered Copper Kettle + Pour Stream during servir_cafe / pour */}
+        {(isPouringAnim || effectiveBodePose === 'servir_cafe') && (
+          <img
+            src={ASSETS.buleSprite}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute z-[23] w-[142px] h-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.82)] transition-all duration-700"
+            style={{
+              left: isPouringAnim ? `${cupStagePos.x - 110}px` : '895px',
+              top: isPouringAnim ? `${cupStagePos.y - 265}px` : '446px',
+              transform: isPouringAnim ? 'rotate(26deg) scale(1.04)' : 'rotate(-4deg) scale(0.92)',
+              opacity: isPouringAnim ? 0.96 : 0.86,
+            }}
+          />
+        )}
+
         {isPouringAnim && showPlayerCup && (
           <div
             data-testid="encounter-pour-stream"
@@ -1001,12 +1022,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         />
       </div>
 
-      {/* DISCREET CORNER CONTROLS — Zero permanent top nav bar, zero gamey telemetry */}
-      <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
+      {/* DISCREET CORNER CONTROLS — Zero permanent top nav bar, responsive & never clipping */}
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1 sm:gap-1.5 max-w-[calc(100vw-1.5rem)]">
         <div
           role="group"
           aria-label="Enquadramento"
-          className="hidden sm:flex items-center bg-[#17191E]/65 backdrop-blur-xs rounded-sm px-1.5 py-1 mr-1"
+          className="hidden sm:flex items-center bg-[#17191E]/65 backdrop-blur-xs rounded-sm px-1.5 py-1 mr-1 shrink-0"
         >
           {(
             [
@@ -1049,7 +1070,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={onOpenCaderno}
           aria-label="Abrir Caderno do Porão (J)"
           title="Caderno (J)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           <BookOpen className="w-4 h-4" />
         </button>
@@ -1060,7 +1081,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={onToggleMute}
           aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
           title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -1071,23 +1092,28 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={onOpenPause}
           aria-label="Pausa e configurações (Esc)"
           title="Pausa (Esc)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           <Pause className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Subtle sensory whisper when player manipulates the cup or lingers */}
-      {world.lastObservation && (step.isFreeLingering || enc.cupTouched || enc.isDwellingInSilence) && (
-        <div
-          data-testid="encounter-sensory-note"
-          className="fixed top-4 left-6 z-30 max-w-md pointer-events-none"
-        >
-          <p className="text-xs italic text-[#E0CCAC]/76 bg-[#17191E]/62 backdrop-blur-xs px-3 py-1.5 rounded-sm">
-            {world.lastObservation}
-          </p>
-        </div>
-      )}
+      {/* Subtle sensory whisper when player manipulates cup, clicks early door, asks everyday topic, or lingers */}
+      {world.lastObservation &&
+        (step.isFreeLingering ||
+          enc.cupTouched ||
+          enc.isDwellingInSilence ||
+          doorWhisperNonce > 0 ||
+          Boolean(enc.activeEverydayReply)) && (
+          <div
+            data-testid="encounter-sensory-note"
+            className="fixed top-3 left-3 sm:top-4 sm:left-6 z-30 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none"
+          >
+            <p className="text-xs italic text-[#E0CCAC]/82 bg-[#17191E]/72 backdrop-blur-xs px-3 py-1.5 rounded-sm border-l border-[#B17D43]/40">
+              {world.lastObservation}
+            </p>
+          </div>
+        )}
 
       {/* DIMENSION 1: HABITAÇÃO — True Contemplative Silence (does NOT advance dialogue or invent lines) */}
       {!step.isFreeLingering && enc.isDwellingInSilence && (
@@ -1266,66 +1292,103 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           className="fixed inset-x-0 bottom-0 z-30 pointer-events-none"
           style={{
             background:
-              'linear-gradient(to top, rgba(23, 25, 30, 0.88) 0%, rgba(23, 25, 30, 0.35) 68%, rgba(23, 25, 30, 0) 100%)',
+              'linear-gradient(to top, rgba(23, 25, 30, 0.92) 0%, rgba(23, 25, 30, 0.45) 68%, rgba(23, 25, 30, 0) 100%)',
           }}
         >
-          <div className="pointer-events-auto max-w-3xl mx-auto px-6 pt-8 pb-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm italic text-[#E0CCAC]/78">
-              A chuva da manhã continua nos vidros. O Bode permanece sentado em silêncio diante de você.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {enc.coffeeServedInEncounter && cup.fill > 0.08 ? (
-                <button
-                  type="button"
-                  data-testid="lingering-sip-btn"
-                  onClick={onSipCup}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#B17D43]/45 hover:border-[#D8B579] transition-colors cursor-pointer"
-                >
-                  <Coffee className="w-3.5 h-3.5" />
-                  Beber um gole
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="lingering-refill-btn"
-                  onClick={onRefillCup}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/75 border-b border-[#D8B579]/55 transition-colors cursor-pointer"
-                >
-                  <Coffee className="w-3.5 h-3.5" />
-                  {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="lingering-mesa-btn"
-                onClick={() => onChangeFraming('vista_superior')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
+          <div className="pointer-events-auto max-w-3xl mx-auto px-5 sm:px-6 pt-8 pb-5 space-y-2.5">
+            {everydayMenuOpen && onAskEverydayTopic && (
+              <div
+                data-testid="everyday-topics-panel"
+                className="p-3 bg-[#17191E]/88 border-l-2 border-[#B17D43]/50 space-y-1.5"
               >
-                <Eye className="w-3.5 h-3.5" />
-                Olhar a mesa de cima
-              </button>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#D8B579]">
+                  Conversa cotidiana à mesa
+                </p>
+                <div className="flex flex-col gap-1">
+                  {EVERYDAY_TOPICS_001.map((topic) => (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      data-testid={`everyday-topic-${topic.id}`}
+                      onClick={() => onAskEverydayTopic(topic.id)}
+                      className="text-left text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
+                    >
+                      {topic.question}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-              <button
-                type="button"
-                data-testid="lingering-caderno-btn"
-                onClick={onOpenCaderno}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                Caderno
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm italic text-[#E0CCAC]/78">
+                A chuva da manhã continua nos vidros. O Bode permanece sentado em silêncio diante de você.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {enc.coffeeServedInEncounter && cup.fill > 0.08 ? (
+                  <button
+                    type="button"
+                    data-testid="lingering-sip-btn"
+                    onClick={onSipCup}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#B17D43]/45 hover:border-[#D8B579] transition-colors cursor-pointer"
+                  >
+                    <Coffee className="w-3.5 h-3.5" />
+                    Beber um gole
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="lingering-refill-btn"
+                    onClick={onRefillCup}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/75 border-b border-[#D8B579]/55 transition-colors cursor-pointer"
+                  >
+                    <Coffee className="w-3.5 h-3.5" />
+                    {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café'}
+                  </button>
+                )}
 
-              {onExploreCafe && (
+                {onAskEverydayTopic && (
+                  <button
+                    type="button"
+                    data-testid="lingering-everyday-btn"
+                    onClick={() => setEverydayMenuOpen((v) => !v)}
+                    className="px-3 py-1.5 text-xs text-[#E0CCAC]/88 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
+                  >
+                    {everydayMenuOpen ? 'Fechar conversa' : 'Conversar com o Bode'}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  data-testid="lingering-explore-btn"
-                  onClick={onExploreCafe}
-                  className="px-3 py-1.5 text-xs text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
+                  data-testid="lingering-mesa-btn"
+                  onClick={() => onChangeFraming('vista_superior')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
                 >
-                  Explorar a cafeteria
+                  <Eye className="w-3.5 h-3.5" />
+                  Olhar a mesa de cima
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  data-testid="lingering-caderno-btn"
+                  onClick={onOpenCaderno}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  Caderno
+                </button>
+
+                {onExploreCafe && (
+                  <button
+                    type="button"
+                    data-testid="lingering-explore-btn"
+                    onClick={onExploreCafe}
+                    className="px-3 py-1.5 text-xs text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
+                  >
+                    Explorar a cafeteria
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -74,27 +74,46 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
             )}
 
             {contrastCupMode && (
-              <>
-                <ellipse
-                  cx="47"
-                  cy="31"
-                  rx="22"
-                  ry="9"
-                  fill="#0b0908"
-                  stroke="#f4efe5"
-                  strokeWidth="1.8"
+              <ellipse
+                cx="47"
+                cy="31"
+                rx="22"
+                ry="9"
+                fill="#0b0908"
+                stroke="#f4efe5"
+                strokeWidth="1.8"
+                opacity="0.92"
+              />
+            )}
+
+            {hairlineCrack && (
+              <g data-testid="xicara-hairline-crack">
+                {/* Small ceramic rim chip */}
+                <path
+                  d="M62 32 L67 35 L64 38 L59 35 Z"
+                  fill="#24150c"
+                  stroke="#e3cfa8"
+                  strokeWidth="0.9"
                   opacity="0.92"
                 />
-                {hairlineCrack && (
-                  <path
-                    d="M57 38 L61 48 L58 58 L62 66"
-                    stroke="#2b1b11"
-                    strokeWidth="1.2"
-                    fill="none"
-                    opacity="0.88"
-                  />
-                )}
-              </>
+                {/* Fine hairline fissure descending the ceramic body */}
+                <path
+                  d="M61 36 L64 46 L59 56 L63 66"
+                  stroke="#24150c"
+                  strokeWidth="1.5"
+                  fill="none"
+                  opacity="0.94"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M61.8 36.5 L64.8 46.2 L59.8 56.2 L63.6 66"
+                  stroke="#e7d4b3"
+                  strokeWidth="0.6"
+                  fill="none"
+                  opacity="0.6"
+                  strokeLinecap="round"
+                />
+              </g>
             )}
 
             {starryActive && obj.fill > 0.3 && !blackLidOn && (

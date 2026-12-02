@@ -1,29 +1,40 @@
+/**
+ * Organized runtime asset manifest for Café com o Bode — A Cafeteria do Limiar.
+ * Master source files are preserved intact in /assets-master (outside public/ and dist/).
+ * Everyday Bode poses share a single dark-apron + coarse-shirt visual identity;
+ * the allegorical lantern portrait is kept separately for title/symbolic framing.
+ */
 export const ASSETS = {
-  bode: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_23-1_b60dba32.png',
-  protagonista: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_24-2_a4349089.png',
-  sala: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_25-3_45bd8199.png',
-  bancada: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_26-4_2ccb2e02.png',
-  mesa: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_27-5_f7da0b3c.png',
-  porao: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_28-6_cf8ec57f.png',
-  cadeira: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_29-7_14380094.png',
-  xicara: '/assets/aistudio/Imagem_do_ChatGPT_1_de_dez._de_2026__17_28_31-8_5146abe8.png',
-  // Rainy arrival backdrop
-  ruaChuvosa: '/src/assets/images/nigredo_rua_chuvosa_1796220739432.jpg',
-  // Seated eye-level encounter layers (Xícara 001 — consistent rainy morning café + master Bode cloak)
-  encontroFundo: '/assets/encounter/encontro_fundo_cadeira.jpg',
-  cafeteriaHabitada: '/assets/encounter/encontro_fundo_cadeira.jpg',
-  mesaFrontal: '/assets/encounter/mesa_frontal.png',
-  bodeRepouso: '/assets/encounter/bode_repouso.png',
-  bodeSorriso: '/assets/encounter/bode_sorriso.png',
-  bodeServindo: '/assets/encounter/bode_servindo.png',
-  bodeBebendo: '/assets/encounter/bode_sorriso.png',
-  bodeJanela: '/assets/encounter/bode_repouso.png',
-  bodePorta: '/assets/encounter/bode_porta.png',
-  // True 32-bit RGBA alpha-transparent painterly tabletop sprites (no baked shadows, flames, or glare)
-  buleSprite: '/assets/sprites/bule.png',
-  velaSprite: '/assets/sprites/vela_apagada.png',
-  espelhoSprite: '/assets/sprites/espelho.png',
-  colherSprite: '/assets/sprites/colher.png',
-  plantaSprite: '/assets/sprites/planta.png',
-  panoSprite: '/assets/sprites/pano.png',
+  // Allegorical lantern Bode (Title screen / archival emblem)
+  bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
+  // Everyday café host Bode (coarse charcoal-brown shirt + dark apron — 5 distinct poses)
+  bode: '/assets/runtime/bode/bode_repouso.webp',
+  bodeRepouso: '/assets/runtime/bode/bode_repouso.webp',
+  bodeSorriso: '/assets/runtime/bode/bode_sorriso.webp',
+  bodeBebendo: '/assets/runtime/bode/bode_bebendo.webp',
+  bodeJanela: '/assets/runtime/bode/bode_janela.webp',
+  bodePorta: '/assets/runtime/bode/bode_porta.webp',
+
+  // Supporting characters
+  protagonista: '/assets/runtime/personagens/protagonista.webp',
+
+  // Architectural & atmospheric backdrops
+  ruaChuvosa: '/assets/runtime/cenarios/rua_chuvosa.webp',
+  encontroFundo: '/assets/runtime/cenarios/encontro_fundo.webp',
+  cafeteriaHabitada: '/assets/runtime/cenarios/encontro_fundo.webp',
+  mesaFrontal: '/assets/runtime/cenarios/mesa_frontal.webp',
+  sala: '/assets/runtime/cenarios/sala_principal.webp',
+  bancada: '/assets/runtime/cenarios/bancada.webp',
+  mesa: '/assets/runtime/cenarios/mesa_superior.webp',
+  porao: '/assets/runtime/cenarios/porta_porao.webp',
+
+  // Furniture & true RGBA alpha-transparent painterly tabletop objects
+  cadeira: '/assets/runtime/objetos/cadeira_pequena.webp',
+  xicara: '/assets/runtime/objetos/xicara.webp',
+  buleSprite: '/assets/runtime/objetos/bule.webp',
+  velaSprite: '/assets/runtime/objetos/vela_apagada.webp',
+  espelhoSprite: '/assets/runtime/objetos/espelho.webp',
+  colherSprite: '/assets/runtime/objetos/colher.webp',
+  plantaSprite: '/assets/runtime/objetos/planta.webp',
+  panoSprite: '/assets/runtime/objetos/pano.webp',
 } as const;

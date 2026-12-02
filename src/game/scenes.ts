@@ -176,7 +176,12 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         id: 'serve_first_coffee',
         label: 'Aceitar o primeiro café do Bode',
         perspective: 'any',
-        canExecute: () => ok(),
+        canExecute: (world) =>
+          world.dramaturgia.sceneRuntime.arrivedFromRain
+            ? ok()
+            : fail(
+                'Você ainda está na rua sob a chuva. Entre na cafeteria antes de receber o primeiro café.'
+              ),
         execute: (world) => {
           const next = applyServeFirstCoffee(world);
           return {
@@ -243,6 +248,19 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
           if (!world.dramaturgia.sceneRuntime.scene001SteamStairsObserved) {
             return fail('A penumbra dos fundos ainda parece parede fechada. Observe primeiro o vapor da xícara na Mesa Viva.');
           }
+          const enc = world.encounter001;
+          const inActiveSeatedEncounterBeforeDoor =
+            enc.stepId !== 'mov1_rua' &&
+            enc.stepId !== 'mov2_limiar' &&
+            !enc.conversationFinished &&
+            !enc.doorAttentionDirected &&
+            enc.stepId !== 'mov7_olhar_porta' &&
+            enc.stepId !== 'mov7_luz_desce' &&
+            enc.stepId !== 'mov8_empurra_xicara' &&
+            enc.stepId !== 'mov8_silencio_livre';
+          if (inActiveSeatedEncounterBeforeDoor) {
+            return fail('A conversa à mesa ainda está em andamento; siga o olhar do Bode quando o vapor se erguer.');
+          }
           return ok();
         },
         execute: (world) => {
@@ -257,14 +275,24 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
                 cellarDoorDiscovered: true,
               },
             },
+            encounter001: {
+              ...world.encounter001,
+              doorDiscovered: true,
+            },
           };
-          const concluded = concludeEpisode(staged, '001', {
-            variation: 'door_discovered',
-            customObservation: observation,
-            outcomeMode: 'realized',
-          });
+          // If still inside the active seated encounter 001 before Mov VIII, record discovery without cutting the conversation short
+          const isMidEncounter =
+            world.encounter001.stepId === 'mov7_olhar_porta' ||
+            world.encounter001.stepId === 'mov7_luz_desce';
+          const resolved = isMidEncounter
+            ? { ...staged, lastObservation: observation }
+            : concludeEpisode(staged, '001', {
+                variation: 'door_discovered',
+                customObservation: observation,
+                outcomeMode: 'realized',
+              });
           return {
-            world: concluded,
+            world: resolved,
             applied: true,
             sensory: {
               audio: 'manifestation',
@@ -1579,6 +1607,176 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
     ],
     consequenceSummary: 'Chave enferrujada e tampa preta registradas; limiar do porão reconhecido sem descida prematura.',
   },
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 014 — A MARCA NA XÍCARA (validação representativa fora da abertura)
+  // ═══════════════════════════════════════════════════════════════════
+  '014': {
+    id: '014',
+    title: 'A Marca na Xícara',
+    primaryPerspective: 'mesa',
+    gestures: [
+      {
+        id: 'examine_mark_014',
+        label: 'Observar de perto a lasca, a mancha antiga e a fissura na borda da xícara',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene014MarkExamined,
+      },
+      {
+        id: 'choose_cup_facing_014',
+        label: 'Girar a xícara na Mesa Viva e escolher se bebe pelo lado intacto ou mantém a marca à vista',
+        perspective: 'mesa',
+        done: (w) => w.dramaturgia.sceneRuntime.scene014FacingChoice !== 'none',
+      },
+    ],
+    actions: {
+      examine_mark_014: {
+        id: 'examine_mark_014',
+        label: 'Examinar a lasca e a rachadura da xícara',
+        perspective: 'mesa',
+        canExecute: () => ok(),
+        execute: (world) => {
+          const observation =
+            'Na borda frontal da porcelana antiga há uma lasca clara, uma mancha de café velho e uma fissura fina. A xícara continua quente e firme — não pede descarte nem altar.';
+          const next: WorldState = {
+            ...world,
+            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
+              present: true,
+              status: 'Lasca, mancha e fissura observadas de perto sobre a madeira',
+              event: {
+                episodeId: '014',
+                text: 'Teve a lasca e a fissura observadas de perto sem tentativa de disfarce.',
+              },
+            }),
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene014MarkExamined: true,
+              },
+            },
+            lastObservation: observation,
+          };
+          return {
+            world: next,
+            applied: true,
+            sensory: { audio: 'ceramic', observation },
+          };
+        },
+      },
+      choose_cup_facing_014: {
+        id: 'choose_cup_facing_014',
+        label: 'Orientar a xícara marcada sobre a mesa',
+        perspective: 'mesa',
+        canExecute: (world, payload) => {
+          if (!world.dramaturgia.sceneRuntime.scene014MarkExamined) {
+            return fail('Observe primeiro a lasca e a fissura da xícara antes de escolher como orientá-la.');
+          }
+          if (payload !== 'intact_toward_self' && payload !== 'mark_toward_self') {
+            return fail('Escolha entre girar para o lado intacto ou manter a marca voltada para si.');
+          }
+          return ok();
+        },
+        execute: (world, payload) => {
+          const choice = payload as 'intact_toward_self' | 'mark_toward_self';
+          const targetAngle = choice === 'intact_toward_self' ? 180 : 18;
+          const observation =
+            choice === 'intact_toward_self'
+              ? 'Você gira a cerâmica devagar até pousar os lábios no lado intacto. A lasca continua visível do outro lado — “A cicatriz tem memória. Não tem coroa.”'
+              : 'Você mantém a marca voltada para si sem drama nem orgulho. O café continua bebível e quente — “A cicatriz tem memória. Não tem coroa.”';
+
+          const staged: WorldState = {
+            ...world,
+            tableObjects: {
+              ...world.tableObjects,
+              xicara: {
+                ...world.tableObjects.xicara,
+                name: 'Xícara Marcada',
+                subtitle:
+                  choice === 'intact_toward_self'
+                    ? 'Orientada pelo lado intacto; cicatriz preservada'
+                    : 'Cicatriz mantida à vista sem dramatização',
+                angle: targetAngle,
+              },
+            },
+            dramaturgia: {
+              ...world.dramaturgia,
+              sceneRuntime: {
+                ...world.dramaturgia.sceneRuntime,
+                scene014FacingChoice: choice,
+              },
+            },
+          };
+
+          const concluded = concludeEpisode(staged, '014', {
+            variation: choice,
+            customObservation: observation,
+            outcomeMode: 'realized',
+          });
+
+          return {
+            world: concluded,
+            applied: true,
+            sensory: {
+              audio: 'manifestation',
+              observation,
+              manifestationLabel: 'A Marca na Xícara',
+            },
+          };
+        },
+      },
+    },
+    contemplativeBeats: [
+      {
+        actor: 'O Bode',
+        text: 'O Bode pousa diante de você a xícara velha — com a lasca na borda, a mancha antiga e a rachadura fina à vista.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
+            present: true,
+            status: 'Pousada pelo Bode com a marca voltada à luz',
+            event: { episodeId: '014', text: 'Apresentada em silêncio sobre a mesa com sua marca antiga.' },
+          }),
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene014MarkExamined: true,
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: 'Com dois dedos calmos, ele gira a porcelana meio turno sobre a madeira, deixando o lado intacto voltado para você sem apagar a lasca.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          tableObjects: {
+            ...world.tableObjects,
+            xicara: {
+              ...world.tableObjects.xicara,
+              angle: 180,
+            },
+          },
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene014FacingChoice: 'intact_toward_self',
+            },
+          },
+        }),
+      },
+      {
+        actor: 'O Bode',
+        text: '“A cicatriz tem memória. Não tem coroa.” O café continua quente e utilizável.',
+        audio: 'manifestation',
+      },
+    ],
+    consequenceSummary: 'Xícara marcada reorientada sem descarte; história da porcelana preservada.',
+  },
 };
 
 export function getSceneBlueprint(id: EpisodeId): SceneDefinition | null {
@@ -1626,15 +1824,60 @@ export function executeSceneAction(
 }
 
 /**
+ * Canonical authority for Câmara Liminar / Ruptura I (O Espelho do Porão).
+ * NEVER unlocked prematurely after Xícara 001–007: requires completing Xícara 017
+ * (or entering Ruptura I directly inside an isolated sandbox revisit).
+ */
+export function canEnterRuptura1Chamber(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): boolean {
+  const d = world.dramaturgia;
+  if (d.completedEpisodes.includes('017') || d.completedEpisodes.includes('ruptura_1')) {
+    return true;
+  }
+  if (d.activeEpisodeId === 'ruptura_1') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Canonical authority for entering the Limiar perspective at all:
+ * - Threshold-only episodes (007, 010, 016) may inspect the door/stairs threshold when active.
+ * - Full Câmara Liminar / Ruptura I only unlocks after Xícara 017 (or explicit Ruptura I sandbox).
+ * - Discovering the door in Xícara 001 NEVER opens Câmara Liminar.
+ */
+export function canAccessLimiarPerspective(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): boolean {
+  if (canEnterRuptura1Chamber(world, options)) {
+    return true;
+  }
+  const active = world.dramaturgia.activeEpisodeId;
+  return active === '007' || active === '010' || active === '016';
+}
+
+/**
  * Centralized navigation gateway used by TopNavigation, Sala/Limiar portals,
  * Dialogue effects, and keyboard shortcuts (1-4).
- * Handles organic continuous progression across the entire campaign (001 -> 002 -> 003 -> 004 -> ... -> 036).
+ * Enforces canonical Limiar/Ruptura I gating across ALL entry paths and handles
+ * organic continuous progression across the campaign.
  */
 export function navigateToPerspective(
   world: WorldState,
   target: PerspectiveId,
   options?: { isSandbox?: boolean }
 ): WorldState {
+  if (target === 'limiar' && !canAccessLimiarPerspective(world, options)) {
+    return {
+      ...world,
+      lastObservation:
+        'A porta estreita permanece apenas reconhecida ao fundo. Ainda não é hora de descer ao porão.',
+    };
+  }
+
   let next: WorldState = {
     ...world,
     perspective: target,
@@ -1651,7 +1894,7 @@ export function navigateToPerspective(
   if (activeCompleted && nextEpId) {
     const nextEp = getEpisode(nextEpId);
     // Advance organically whenever entering the perspective where the next episode unfolds,
-    // OR when returning to the active perspective after stepping away on same-room arcs (e.g. 004 -> 005).
+    // without bypassing the Limiar gate.
     if (nextEp.perspective === target) {
       next = enterEpisode(next, nextEpId);
       next = { ...next, perspective: target };
@@ -1697,6 +1940,37 @@ export function syncScene002FromTable(world: WorldState): SceneActionResult | nu
 
   if (candleOff || clothFiltering) {
     return executeSceneAction(world, '002', 'filter_glare_002');
+  }
+  return null;
+}
+
+/**
+ * Organic Mesa Viva reactivity hook for Scene 014 (A Marca na Xícara):
+ * rotating the marked ceramic cup on the table automatically examines the mark and,
+ * once oriented toward the intact rim (60°..300°), routes through the exact same
+ * shared executable scene action.
+ */
+export function syncScene014FromTable(world: WorldState): SceneActionResult | null {
+  if (world.dramaturgia.activeEpisodeId !== '014') return null;
+  const rt = world.dramaturgia.sceneRuntime;
+  if (rt.scene014FacingChoice !== 'none') return null;
+
+  const angle = ((world.tableObjects.xicara.angle % 360) + 360) % 360;
+  const diff = Math.abs(angle - ((rt.enteredCupAngle % 360) + 360) % 360);
+  const delta = Math.min(diff, 360 - diff);
+  if (delta < 20) return null;
+
+  let working = world;
+  if (!rt.scene014MarkExamined) {
+    const examined = executeSceneAction(working, '014', 'examine_mark_014');
+    working = examined.world;
+    if (!(angle >= 60 && angle <= 300)) {
+      return examined;
+    }
+  }
+
+  if (angle >= 60 && angle <= 300) {
+    return executeSceneAction(working, '014', 'choose_cup_facing_014', 'intact_toward_self');
   }
   return null;
 }
@@ -1751,9 +2025,11 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
         audio: 'manifestation',
         apply: (world) => ({
           ...world,
+          cadeiraTurned: true,
           dramaturgia: {
             ...world.dramaturgia,
             ruptura2Seated: true,
+            smallChairOrientation: 'side',
             cadeiraPequenaSideways: true,
           },
         }),

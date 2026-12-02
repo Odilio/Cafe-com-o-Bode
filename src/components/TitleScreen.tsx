@@ -150,7 +150,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* O Bode standing serenely in the right third */}
       <div className="absolute right-[3%] bottom-0 h-[88vh] max-h-[820px] hidden md:flex items-end pointer-events-none">
         <img
-          src={ASSETS.bode}
+          src={ASSETS.bodeAlegorico}
           alt="O Bode, anfitrião da Cafeteria do Limiar, segurando uma lamparina acesa e uma xícara fumegante"
           referrerPolicy="no-referrer"
           className="h-full w-auto object-contain animate-breath drop-shadow-[0_24px_48px_rgba(0,0,0,0.85)]"

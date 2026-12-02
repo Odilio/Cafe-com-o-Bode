@@ -245,13 +245,13 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     literaryExcerpt:
       'Preparar um lugar sem ocupá-lo é o gesto mais discreto de hospitalidade que existe.',
     situation:
-      'Na Sala, a pequena cadeira de madeira continua voltada para a parede, guardando o anel antigo de uma xícara.',
+      'Na Sala, uma cadeira vazia adulta repousa ao lado da mesa enquanto o Bode serve a segunda xícara.',
     gesturePrompt:
-      'Na Sala, toque a Cadeira Pequena para voltá-la gentilmente à mesa e disponibilizar um lugar vazio.',
+      'Na Sala, disponibilize a Cadeira Vazia adulta junto à mesa sem obrigar ninguém a sentar-se.',
     transformation:
-      'A cadeira gira alguns graus em direção à mesa sem perder seu silêncio. O espaço agora acolhe sem exigir presença.',
+      'A madeira range de leve enquanto a segunda xícara esfria devagar. O espaço agora acolhe sem exigir presença.',
     vestigeTitle: 'Lugar Disponível',
-    vestigeNote: 'A pequena cadeira agora volta-se à mesa, oferecendo espaço sem pressa nem posse.',
+    vestigeNote: 'A cadeira vazia adulta permanece à mesa, oferecendo espaço sem pressa nem posse.',
   },
   {
     id: '010',
@@ -460,7 +460,7 @@ export function isCupGestureSatisfiedByWorld(
     case '008':
       return p.tastedBitterCoffee;
     case '009':
-      return world.cadeiraTurned;
+      return world.dramaturgia.adultChairPlaced;
     case '010':
       return p.heardDoorVoice;
     case '011': {

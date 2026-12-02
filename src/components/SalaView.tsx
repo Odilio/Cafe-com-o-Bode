@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { EPISODE_ORDER } from '../game/dramaturgia';
 import { getDialogueNode } from '../game/narrative';
+import { canAccessLimiarPerspective } from '../game/scenes';
 import { CharacterId, DialogueChoice, PerspectiveId, WorldState } from '../game/types';
 
 interface SalaViewProps {
   world: WorldState;
+  isSandbox?: boolean;
   onApplyChoiceEffect: (effect: NonNullable<DialogueChoice['effect']>) => void;
   onSelectPerspective: (p: PerspectiveId) => void;
   onMeetBode: () => void;
@@ -14,6 +17,7 @@ interface SalaViewProps {
 
 export const SalaView: React.FC<SalaViewProps> = ({
   world,
+  isSandbox = false,
   onApplyChoiceEffect,
   onSelectPerspective,
   onMeetBode,
@@ -24,6 +28,10 @@ export const SalaView: React.FC<SalaViewProps> = ({
     characterId: CharacterId;
     nodeId: string;
   } | null>(() => (world.hasMetBode ? null : { characterId: 'bode', nodeId: 'bode_intro' }));
+
+  useEffect(() => {
+    setActiveDialogue(null);
+  }, [world.dramaturgia.activeEpisodeId]);
 
   // Subtle ambient rain streaks outside the gothic arched window on the left
   useEffect(() => {
@@ -110,7 +118,14 @@ export const SalaView: React.FC<SalaViewProps> = ({
   const rt = world.dramaturgia.sceneRuntime;
   const isRuptura2Active = world.dramaturgia.activeEpisodeId === 'ruptura_2';
   // Cadeira Pequena ONLY flips sideways when Ruptura II is genuinely realized/observed!
-  const pequenaSideways = world.dramaturgia.cadeiraPequenaSideways;
+  const pequenaSideways = world.dramaturgia.smallChairOrientation === 'side';
+  const epIndex = EPISODE_ORDER.indexOf(world.dramaturgia.activeEpisodeId);
+  const index017 = EPISODE_ORDER.indexOf('017');
+  const showSmallChair =
+    (epIndex >= 0 && index017 >= 0 && epIndex >= index017) ||
+    world.dramaturgia.completedEpisodes.includes('017') ||
+    world.dramaturgia.completedEpisodes.includes('ruptura_2');
+  const canEnterLimiar = canAccessLimiarPerspective(world, { isSandbox });
   const doorRevealReady =
     rt.scene001SteamStairsObserved || rt.cellarDoorDiscovered || world.limiarMirrorAwakened;
   const adultChairPresent = world.dramaturgia.adultChairPlaced || world.narrativeObjects.cadeira_vazia.present;
@@ -200,46 +215,29 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </button>
         )}
 
-        {/* Cadeira Pequena — strictly flips sideways ONLY when Ruptura II is enacted */}
-        <button
-          type="button"
-          data-testid="sala-cadeira-pequena"
-          data-sideways={pequenaSideways ? 'true' : 'false'}
-          onClick={() => openDialogue('cadeira', 'cadeira_intro')}
-          aria-label={
-            pequenaSideways
-              ? 'Observar a Cadeira Pequena agora voltada de lado'
-              : 'Observar a Cadeira Pequena voltada para a parede'
-          }
-          className="group pointer-events-auto absolute bottom-[22%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0 focus-visible:outline-2"
-          style={{
-            left: pequenaSideways ? '26%' : '20%',
-            transition: 'left 600ms ease',
-          }}
-        >
-          <img
-            src={ASSETS.cadeira}
-            alt={
-              pequenaSideways
-                ? 'Pequena cadeira de madeira escura agora de lado'
-                : 'Pequena cadeira de madeira escura voltada para a parede'
-            }
-            referrerPolicy="no-referrer"
-            className="h-36 sm:h-44 w-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.9)] group-hover:scale-105 transition-transform duration-500"
+        {/* Cadeira Pequena — silent background visual from Xícara 017 onward; turns sideways ONLY in Ruptura II */}
+        {showSmallChair && (
+          <div
+            data-testid="sala-cadeira-pequena"
+            data-sideways={pequenaSideways ? 'true' : 'false'}
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-[22%] flex flex-col items-center select-none"
             style={{
-              transform: pequenaSideways
-                ? 'scaleX(-1) rotate(-6deg)'
-                : world.cadeiraTurned
-                  ? 'rotate(-4deg)'
-                  : 'rotate(2deg)',
+              left: pequenaSideways ? '26%' : '20%',
+              transition: 'left 600ms ease',
             }}
-          />
-          {!currentNode && (
-            <span className="mt-1 px-2.5 py-0.5 text-xs text-[#e5d7be] bg-[#140d08]/90 border border-[#c8964e]/35 rounded-sm opacity-90 group-hover:opacity-100 whitespace-nowrap">
-              {pequenaSideways ? 'Cadeira Pequena (de lado)' : 'Cadeira Pequena'}
-            </span>
-          )}
-        </button>
+          >
+            <img
+              src={ASSETS.cadeira}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-36 sm:h-44 w-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.9)] transition-transform duration-700"
+              style={{
+                transform: pequenaSideways ? 'scaleX(-1) rotate(-6deg)' : 'rotate(2deg)',
+              }}
+            />
+          </div>
+        )}
 
         {/* Adult Empty Chair introduced in 004 / 009 — distinct from Cadeira Pequena */}
         {adultChairPresent && !currentNode && (
@@ -336,22 +334,27 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </div>
         )}
 
-        {/* O Bode — full-body character layer */}
+        {/* O Bode — everyday dark-apron host grounded behind the counter edge */}
         <button
           type="button"
           data-testid="sala-bode-btn"
           onClick={() => openDialogue('bode', 'bode_intro')}
           aria-label="Conversar com O Bode"
-          className="group pointer-events-auto absolute right-[8%] bottom-[7%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
+          className="group pointer-events-auto absolute right-[4%] bottom-0 flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
         >
           <img
             src={ASSETS.bode}
             alt="O Bode, anfitrião da cafeteria"
             referrerPolicy="no-referrer"
-            className="h-[60vh] max-h-[540px] w-auto object-contain animate-breath drop-shadow-[0_24px_40px_rgba(0,0,0,0.9)] group-hover:scale-[1.02] transition-transform duration-200"
+            className="h-[54vh] max-h-[470px] w-auto object-contain animate-breath drop-shadow-[0_18px_32px_rgba(0,0,0,0.88)] group-hover:scale-[1.015] transition-transform duration-200 translate-y-2"
+          />
+          {/* Subtle dark oak counter ledge grounding the waist-up portrait */}
+          <span
+            aria-hidden="true"
+            className="relative z-10 w-[86%] h-3 -mt-2 rounded-t-sm border-t border-[#8b6337]/40 bg-gradient-to-b from-[#25170e] to-[#0f0906] shadow-[0_-6px_18px_rgba(0,0,0,0.85)]"
           />
           {!currentNode && (
-            <span className="relative z-20 mt-1 px-3.5 py-1 text-xs font-medium tracking-wide text-[#f4e6cc] bg-[#160e09]/95 border border-[#d49b4b]/50 rounded-sm whitespace-nowrap">
+            <span className="relative z-20 -mt-9 mb-3 px-3.5 py-1 text-xs font-medium tracking-wide text-[#f4e6cc] bg-[#160e09]/95 border border-[#d49b4b]/50 rounded-sm whitespace-nowrap shadow-[0_6px_16px_rgba(0,0,0,0.8)]">
               O Bode · Anfitrião
             </span>
           )}
@@ -386,7 +389,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
             >
               Sentar à Mesa Viva
             </button>
-            {(rt.cellarDoorDiscovered || world.limiarMirrorAwakened) && (
+            {canEnterLimiar && (
               <button
                 type="button"
                 onClick={() => onSelectPerspective('limiar')}

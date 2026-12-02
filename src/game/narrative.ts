@@ -1,3 +1,4 @@
+import { canAccessLimiarPerspective } from './scenes';
 import { CharacterId, DialogueNode, WorldState } from './types';
 
 export function getDialogueNode(
@@ -149,7 +150,8 @@ export function getDialogueNode(
           ],
         };
 
-      case 'bode_cellar_door_found':
+      case 'bode_cellar_door_found': {
+        const canEnterLimiar = canAccessLimiarPerspective(world);
         return {
           id: 'bode_cellar_door_found',
           speaker: 'O Bode',
@@ -157,12 +159,16 @@ export function getDialogueNode(
           text: '— Ela sempre esteve ali, mas ninguém enxerga o porão enquanto está com pressa. Não precisa descer hoje. Basta saber que a porta existe.',
           whisper: 'A porta estreita nos fundos permanece nítida na penumbra.',
           choices: [
-            {
-              id: 'bode_view_limiar_after_001',
-              label: 'Olhar a porta do porão de perto',
-              nextNodeId: 'CLOSE',
-              effect: 'go_limiar',
-            },
+            ...(canEnterLimiar
+              ? [
+                  {
+                    id: 'bode_view_limiar_after_001',
+                    label: 'Aproximar-se da soleira da porta',
+                    nextNodeId: 'CLOSE',
+                    effect: 'go_limiar' as const,
+                  },
+                ]
+              : []),
             {
               id: 'bode_return_table_after_001',
               label: 'Voltar à Mesa Viva',
@@ -176,6 +182,7 @@ export function getDialogueNode(
             },
           ],
         };
+      }
 
       case 'bode_bancada_hint':
         return {
@@ -261,22 +268,29 @@ export function getDialogueNode(
           ],
         };
 
-      case 'bode_limiar_reply':
+      case 'bode_limiar_reply': {
+        const canEnterLimiar = canAccessLimiarPerspective(world);
         return {
           id: 'bode_limiar_reply',
           speaker: 'O Bode',
           characterId: 'bode',
-          text: world.limiarMirrorAwakened
-            ? '— Você viu a outra sala no espelho do porão. Entre sem corrigir. Quando o lugar muda de lugar, ele não pede conserto: pede atenção.'
-            : '— O porão guarda aquilo que ainda não encontrou lugar na sala de cima. Há um espelho no pé da escada. Desça quando quiser — sem pressa e sem tentar consertar o que vir.',
-          whisper: 'A lamparina na mão do Bode oscila por um instante.',
+          text: canEnterLimiar
+            ? world.dramaturgia.ruptura1Uncovered
+              ? '— Ver a sombra não muda a casa. Parar de fingir que não viu, muda. A porta continua ali quando quiser olhar outra vez.'
+              : '— O porão guarda o que ainda olha de volta. Não há pressa, nem obrigação de descer antes da hora.'
+            : '— A porta sempre esteve nos fundos, mas hoje basta saber que ela existe. Ainda há café na mesa antes de qualquer descida.',
+          whisper: 'A chuva continua firme nas vidraças altas.',
           choices: [
-            {
-              id: 'bode_to_limiar',
-              label: 'Aproximar-se da Porta do Porão',
-              nextNodeId: 'CLOSE',
-              effect: 'go_limiar',
-            },
+            ...(canEnterLimiar
+              ? [
+                  {
+                    id: 'bode_to_limiar',
+                    label: 'Aproximar-se da Porta do Porão',
+                    nextNodeId: 'CLOSE',
+                    effect: 'go_limiar' as const,
+                  },
+                ]
+              : []),
             {
               id: 'bode_door_question',
               label: '— A cafeteria estará aberta novamente?',
@@ -284,6 +298,7 @@ export function getDialogueNode(
             },
           ],
         };
+      }
 
       case 'bode_door_will_be_here':
       default:
@@ -442,29 +457,19 @@ export function getDialogueNode(
     }
   }
 
-  // Cadeira Pequena
+  // Cadeira Pequena: silenciosa, sem explicação e nunca virada antes da Ruptura II
   return {
     id: 'cadeira_intro',
     speaker: 'Observação',
     characterId: 'cadeira',
-    text: world.cadeiraTurned
-      ? 'A pequena cadeira de madeira já não está inteiramente voltada para a parede. Ela girou alguns graus em direção à mesa, como se alguém tivesse escutado o murmúrio das xícaras.'
-      : 'Uma pequena cadeira de madeira escura, discretamente voltada para a parede. No assento gasto há um anel antigo de café — vestígio de alguém que costumava deixar a mesa limpa antes de partir.',
-    whisper: 'O Bode nunca explica esta cadeira. Ela simplesmente atravessa a noite.',
+    text:
+      world.dramaturgia.smallChairOrientation === 'side'
+        ? 'No canto da sala, a pequena cadeira de madeira está voltada discretamente de lado.'
+        : 'No canto mais silencioso, uma pequena cadeira de madeira permanece voltada para a parede.',
     choices: [
-      ...(!world.cadeiraTurned
-        ? [
-            {
-              id: 'cadeira_touch',
-              label: 'Tocar o encosto de madeira com delicadeza',
-              nextNodeId: 'CLOSE',
-              effect: 'shift_cadeira' as const,
-            },
-          ]
-        : []),
       {
         id: 'cadeira_leave',
-        label: 'Deixá-la em seu silêncio',
+        label: 'Afastar o olhar',
         nextNodeId: 'CLOSE',
       },
     ],

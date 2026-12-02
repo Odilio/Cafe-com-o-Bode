@@ -233,7 +233,11 @@ export type EpisodeId =
   | '035'
   | '036';
 
-export type EpisodeOutcomeMode = 'realized' | 'observed';
+export type EpisodeOutcomeMode = 'realized' | 'observed' | 'reference_reading';
+
+export type EpisodeImplementationStatus = 'playable' | 'reference_only';
+
+export type SmallChairOrientation = 'wall' | 'side';
 
 /** Manipulable apothecary jars on the Bancada for Xícara 003 */
 export type JarId = 'cinza_umida' | 'raiz_fria' | 'medo_escuro' | 'cedro_antigo';
@@ -330,6 +334,9 @@ export interface SceneRuntimeState {
   scene007RustyKeyTaken: boolean;
   scene007DoorApproached: boolean;
   scene007DoorOutcome: 'none' | 'turned_latch' | 'stepped_back';
+  /** Scene 014 — A Marca na Xícara */
+  scene014MarkExamined: boolean;
+  scene014FacingChoice: 'none' | 'mark_toward_self' | 'intact_toward_self';
   /** Entry baselines preventing spurious auto-completion from prior states */
   enteredEpisodeId: EpisodeId;
   enteredSpoonAngle: number;
@@ -375,6 +382,9 @@ export interface DramaturgiaState {
   tableShifted: boolean;
   /** Ruptura II — A Cafeteria Fora do Lugar (Cadeira Pequena turns sideways ONLY when enacted) */
   ruptura2Seated: boolean;
+  /** Canonical single source of truth for Cadeira Pequena orientation ('wall' until Ruptura II, 'side' only after Ruptura II) */
+  smallChairOrientation: SmallChairOrientation;
+  /** Mirrored boolean kept strictly synchronized with smallChairOrientation === 'side' for backwards compatibility */
   cadeiraPequenaSideways: boolean;
   /** Portal III — Razão e Intuição */
   spoonPreTouchHeard: boolean;
@@ -475,6 +485,9 @@ export interface Encounter001State {
   cupPushedCloser: boolean;
   conversationFinished: boolean;
   goleDeSilencioNote: string;
+  /** Optional everyday café/object/host micro-conversations explored during the seated encounter */
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
 }
 
 export interface WorldState {

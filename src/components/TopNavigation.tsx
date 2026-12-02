@@ -40,26 +40,29 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
 
   return (
     <header
-      className="fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-4 px-4 sm:px-6 h-14 border-b border-[#c8964e]/25 pointer-events-auto"
+      className="fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-6 h-14 border-b border-[#c8964e]/25 pointer-events-auto"
       style={{
         background:
           'linear-gradient(180deg, rgba(14, 9, 6, 0.94) 0%, rgba(20, 13, 8, 0.86) 100%)',
       }}
     >
       {/* Left: Quiet World Title + Current Coffee Name */}
-      <div className="flex items-center gap-3 min-w-0 shrink-0">
-        <span className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[#f0e3ca] whitespace-nowrap">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
+        <span className="hidden md:inline font-display text-lg sm:text-xl font-semibold tracking-wide text-[#f0e3ca] whitespace-nowrap">
           Café com o Bode
         </span>
+        <span className="md:hidden font-display text-sm font-semibold tracking-wide text-[#f0e3ca] whitespace-nowrap">
+          O Bode
+        </span>
         {hasCoffee && coffeeName && (
-          <span className="hidden lg:inline-block text-xs text-[#cbb899] truncate max-w-[200px]">
+          <span className="hidden xl:inline-block text-xs text-[#cbb899] truncate max-w-[200px]">
             · {coffeeName}
           </span>
         )}
       </div>
 
       {/* Center: Connected Perspectives of the Café */}
-      <nav aria-label="Perspectivas da Cafeteria" className="flex items-center gap-1 sm:gap-2">
+      <nav aria-label="Perspectivas da Cafeteria" className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
         {visiblePerspectives.map((item) => {
           const active = perspective === item.id;
           return (
@@ -72,7 +75,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
                 e.currentTarget.blur();
                 onSelectPerspective(item.id);
               }}
-              className={`px-3 sm:px-4 py-1.5 text-sm font-medium rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 border ${
+              className={`px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 border ${
                 active
                   ? 'bg-[#2e1e13] text-[#f5e7cc] border-[#d49b4b]/65'
                   : 'bg-transparent text-[#c2b197] border-transparent hover:text-[#f3e6ce] hover:bg-[#22160e]/70'
@@ -85,7 +88,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
       </nav>
 
       {/* Right: Caderno do Porão + Quiet Utility Controls */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           tabIndex={-1}
@@ -94,7 +97,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
             onOpenJournal();
           }}
           aria-label="Abrir Caderno do Porão"
-          className="flex items-center gap-2 px-3 py-1.5 text-sm text-[#e8dac1] bg-[#21150d] hover:bg-[#301f13] border border-[#c8964e]/35 rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+          className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm text-[#e8dac1] bg-[#21150d] hover:bg-[#301f13] border border-[#c8964e]/35 rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
         >
           <BookOpen className="w-4 h-4 text-[#d49b4b]" aria-hidden="true" />
           <span className="hidden sm:inline">Caderno</span>

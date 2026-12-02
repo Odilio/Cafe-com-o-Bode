@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Compass, Thermometer, X } from 'lucide-react';
 import {
   getEpisode,
+  getEpisodeImplementationStatus,
   getNextEpisodeId,
   getPortalForEpisode,
   getThermometerTempC,
@@ -22,6 +23,7 @@ interface PortalCupCompanionProps {
     mode: 'primary' | 'secondary' | 'observe' | 'rule' | 'ruptura1_object' | 'thermometer',
     payload?: string | number
   ) => void;
+  onRecordReferenceReading?: (episodeId: EpisodeId) => void;
   onStartContemplative: (episodeId: EpisodeId) => void;
   onAdvanceToEpisode: (episodeId: EpisodeId) => void;
   onOpenPortalMap: () => void;
@@ -42,6 +44,7 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
   currentPerspective,
   onGoToPerspective,
   onEpisodeAction,
+  onRecordReferenceReading,
   onStartContemplative,
   onAdvanceToEpisode,
   onOpenPortalMap,
@@ -56,6 +59,8 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
   const nextId = getNextEpisodeId(activeId);
   const completed = dramaturgia.completedEpisodes.includes(activeId);
   const outcomeMode = dramaturgia.sceneRuntime.episodeOutcomes[activeId];
+  const isReferenceOnly = getEpisodeImplementationStatus(activeId) === 'reference_only';
+  const referenceRead = outcomeMode === 'reference_reading';
   const inRightPlace = currentPerspective === ep.perspective;
 
   const sideClass =
@@ -134,11 +139,41 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
       <div className="min-h-0 overflow-y-auto nigredo-scroll px-4 py-3 space-y-2.5">
         <p className="text-xs italic text-[#e0c9a2] leading-relaxed">“{ep.originalQuote}”</p>
 
-        {!completed ? (
+        {isReferenceOnly && !completed ? (
+          <div data-testid="companion-reference-only" className="space-y-2.5">
+            <p className="text-[11px] uppercase tracking-wider text-[#c99b56]">
+              Referência literária · encenação jogável pendente
+            </p>
+            <p className="text-xs text-[#e8dcc5] leading-relaxed">{ep.literaryBase}</p>
+            <p className="text-[11px] text-[#bfa98a] leading-relaxed border-t border-[#c8964e]/18 pt-2">
+              Esta xícara ainda não possui encenação jogável nesta versão. A leitura de referência
+              não altera o estado do mundo nem fabrica consequências materiais.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {onRecordReferenceReading && (
+                <button
+                  type="button"
+                  data-testid="record-reference-reading-btn"
+                  onClick={() => onRecordReferenceReading(activeId)}
+                  className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  {referenceRead ? 'Leitura registrada' : 'Registrar leitura de referência'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenPortalMap}
+                className="px-2.5 py-1.5 text-xs text-[#cbb899] hover:text-[#f3e6ce] cursor-pointer whitespace-nowrap"
+              >
+                Abrir Mapa
+              </button>
+            </div>
+          </div>
+        ) : !completed ? (
           <>
             <p className="text-xs text-[#e8dcc5] leading-relaxed">{ep.situation}</p>
 
-            {/* Formal Scene Gestures overview for deep scenes 001–003 */}
+            {/* Formal Scene Gestures overview for deep scenes */}
             {blueprint && (
               <div className="p-2.5 bg-[#19110b] border border-[#c8964e]/25 rounded-sm space-y-1.5">
                 <p className="text-[10px] tracking-wider uppercase text-[#c99b56]">

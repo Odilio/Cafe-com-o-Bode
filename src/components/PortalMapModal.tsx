@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { getEpisode, getPortalForEpisode, PORTALS } from '../game/dramaturgia';
+import {
+  getEpisode,
+  getEpisodeImplementationStatus,
+  getPortalForEpisode,
+  PORTALS,
+} from '../game/dramaturgia';
 import { EpisodeId, EpisodeOutcomeMode, PortalId } from '../game/types';
 
 interface PortalMapModalProps {
@@ -157,21 +162,28 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
               const isActive = epId === activeEpisodeId;
               const isDone = completedEpisodes.includes(epId);
               const outcome = episodeOutcomes[epId];
+              const implStatus = getEpisodeImplementationStatus(epId);
+              const isReferenceOnly = implStatus === 'reference_only';
               const isRupture = ep.kind === 'ruptura';
 
               const statusText = isDone
                 ? outcome === 'observed'
                   ? ' · Contemplada em silêncio'
                   : ' · Vivida na cena'
-                : isActive
-                  ? ' · Em curso'
-                  : '';
+                : outcome === 'reference_reading'
+                  ? ' · Leitura registrada'
+                  : isActive
+                    ? ' · Em curso'
+                    : isReferenceOnly
+                      ? ' · Referência literária'
+                      : ' · Jogável';
 
               return (
                 <button
                   key={epId}
                   type="button"
                   data-testid={`map-ep-${epId}`}
+                  data-impl-status={implStatus}
                   onClick={() => onSelectEpisode(epId)}
                   className={`text-left p-4 rounded-sm border transition-colors cursor-pointer flex flex-col justify-between gap-2.5 ${
                     isRupture ? 'md:col-span-2 lg:col-span-3' : ''
@@ -182,7 +194,9 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
                         ? 'bg-[#20160f] border-[#d49b4b]/55 hover:bg-[#2b1d13]'
                         : isDone
                           ? 'bg-[#1c140d] border-[#8c6c3b]/45 hover:bg-[#251910]'
-                          : 'bg-[#18100a] border-[#c8964e]/22 hover:bg-[#22160e] hover:border-[#c8964e]/45'
+                          : isReferenceOnly
+                            ? 'bg-[#140e09] border-[#c8964e]/16 hover:bg-[#1d140d] hover:border-[#c8964e]/35'
+                            : 'bg-[#18100a] border-[#c8964e]/28 hover:bg-[#22160e] hover:border-[#c8964e]/50'
                   }`}
                 >
                   <div>
@@ -190,7 +204,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
                       <span className="tabular-nums text-[#d49b4b] font-medium">
                         {isRupture ? `Câmara Liminar · ${ep.codeLabel}` : `Xícara ${ep.codeLabel}`}
                       </span>
-                      <span>
+                      <span className="text-right">
                         {PERSPECTIVE_LABELS[ep.perspective]}
                         {statusText}
                       </span>
@@ -212,8 +226,12 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
                     <p className="text-[11px] italic text-[#d8b77d] border-t border-[#c8964e]/20 pt-2">
                       Vestígio: {ep.vestigeTitle}
                     </p>
+                  ) : isReferenceOnly ? (
+                    <p className="text-[11px] text-[#9c8a72] border-t border-[#c8964e]/15 pt-2">
+                      Referência literária · encenação jogável pendente
+                    </p>
                   ) : (
-                    <p className="text-[11px] text-[#9f8d74] border-t border-[#c8964e]/15 pt-2 line-clamp-2">
+                    <p className="text-[11px] text-[#a9967c] border-t border-[#c8964e]/15 pt-2 line-clamp-2">
                       {ep.situation}
                     </p>
                   )}

@@ -41,6 +41,8 @@ export function createInitialSceneRuntime(): SceneRuntimeState {
     scene007RustyKeyTaken: false,
     scene007DoorApproached: false,
     scene007DoorOutcome: 'none',
+    scene014MarkExamined: false,
+    scene014FacingChoice: 'none',
     enteredEpisodeId: '001',
     enteredSpoonAngle: normalizeAngle(objs.colher.angle),
     enteredCupAngle: normalizeAngle(objs.xicara.angle),
@@ -123,6 +125,7 @@ export function createInitialWorldState(): WorldState {
       mapStained: false,
       tableShifted: false,
       ruptura2Seated: false,
+      smallChairOrientation: 'wall',
       cadeiraPequenaSideways: false,
       spoonPreTouchHeard: false,
       thermometerReadings: 0,
@@ -199,6 +202,8 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         steamSource:
           parsedEncounter.steamSource ??
           (parsedEncounter.steamStaircaseActive ? 'player_cup' : 'none'),
+        exploredEverydayTopics: parsedEncounter.exploredEverydayTopics ?? [],
+        activeEverydayReply: parsedEncounter.activeEverydayReply ?? null,
       }
     : {
         ...baseEncounter,
@@ -221,9 +226,19 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         conversationFinished: Boolean(parsed.dramaturgia?.completedEpisodes?.includes('001')),
       };
 
+  // Canonical Small Chair orientation authority: remains 'wall' until Ruptura II is genuinely enacted.
+  // Heals any legacy save where the old SalaView/009 bug turned `cadeiraTurned` prematurely.
+  const isRuptura2Enacted = Boolean(
+    parsed.dramaturgia?.ruptura2Seated ||
+      parsed.dramaturgia?.completedEpisodes?.includes('ruptura_2')
+  );
+  const canonicalSmallChairOrientation = isRuptura2Enacted ? ('side' as const) : ('wall' as const);
+
   return {
     ...base,
     ...parsed,
+    // Keep legacy cadeiraTurned strictly bound to Ruptura II so it can never conflict with canon
+    cadeiraTurned: isRuptura2Enacted,
     tableObjects: {
       ...base.tableObjects,
       ...(parsed.tableObjects ?? {}),
@@ -239,6 +254,8 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     dramaturgia: {
       ...base.dramaturgia,
       ...(parsed.dramaturgia ?? {}),
+      smallChairOrientation: canonicalSmallChairOrientation,
+      cadeiraPequenaSideways: isRuptura2Enacted,
       sceneRuntime: mergedRuntime,
     },
     encounter001: migratedEncounter,
