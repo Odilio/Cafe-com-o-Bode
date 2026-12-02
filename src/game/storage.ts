@@ -1,8 +1,10 @@
+import { createInitialEncounter001State } from './encounter001';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
 import { SceneRuntimeState, WorldState } from './types';
 
-const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v3';
+export const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v4';
+export const LEGACY_STORAGE_KEY_V3 = 'cafe_com_o_bode_nigredo_v3';
 
 export function createInitialSceneRuntime(): SceneRuntimeState {
   const objs = createInitialTableObjects();
@@ -75,7 +77,11 @@ export function createInitialWorldState(): WorldState {
     playerNotes: '',
     lastObservation: 'A chuva bate nas vidraças. O café é a hospitalidade; a mesa é o instrumento.',
     muted: false,
+    ambienceVolume: 0.75,
+    musicVolume: 0.42,
+    sfxVolume: 0.85,
     largeText: false,
+    reducedMotion: false,
     showCompanionAid: false,
     portal1: {
       activeCupId: '001',
@@ -123,6 +129,7 @@ export function createInitialWorldState(): WorldState {
       drankBeforeMeasuring: false,
       sceneRuntime: createInitialSceneRuntime(),
     },
+    encounter001: createInitialEncounter001State(),
   };
 }
 
@@ -130,42 +137,74 @@ export function cloneWorldState(state: WorldState): WorldState {
   return JSON.parse(JSON.stringify(state)) as WorldState;
 }
 
+/** Pure hydration / migration helper (supports v3 -> v4 cleanly in both browser and unit tests) */
+export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
+  const base = createInitialWorldState();
+  const mergedRuntime = {
+    ...base.dramaturgia.sceneRuntime,
+    ...(parsed.dramaturgia?.sceneRuntime ?? {}),
+  };
+
+  // Infer encounter001 state gracefully when migrating an older v3 save
+  const baseEncounter = createInitialEncounter001State();
+  const parsedEncounter = parsed.encounter001;
+  const migratedEncounter = parsedEncounter
+    ? { ...baseEncounter, ...parsedEncounter }
+    : {
+        ...baseEncounter,
+        stepId: parsed.dramaturgia?.completedEpisodes?.includes('001')
+          ? ('mov8_silencio_livre' as const)
+          : mergedRuntime.scene001FirstCoffeeServed
+            ? ('mov4_mesa_servida' as const)
+            : mergedRuntime.arrivedFromRain
+              ? ('mov2_limiar' as const)
+              : ('mov1_rua' as const),
+        coffeeServedInEncounter: mergedRuntime.scene001FirstCoffeeServed,
+        steamStaircaseActive: mergedRuntime.scene001SteamStairsObserved,
+        doorDiscovered: mergedRuntime.cellarDoorDiscovered,
+        conversationFinished: Boolean(parsed.dramaturgia?.completedEpisodes?.includes('001')),
+      };
+
+  return {
+    ...base,
+    ...parsed,
+    tableObjects: {
+      ...base.tableObjects,
+      ...(parsed.tableObjects ?? {}),
+    },
+    narrativeObjects: {
+      ...base.narrativeObjects,
+      ...(parsed.narrativeObjects ?? {}),
+    },
+    portal1: {
+      ...base.portal1,
+      ...(parsed.portal1 ?? {}),
+    },
+    dramaturgia: {
+      ...base.dramaturgia,
+      ...(parsed.dramaturgia ?? {}),
+      sceneRuntime: mergedRuntime,
+    },
+    encounter001: migratedEncounter,
+  };
+}
+
 export function loadWorldState(): { state: WorldState; hasSavedSession: boolean } {
   if (typeof window === 'undefined') {
     return { state: createInitialWorldState(), hasSavedSession: false };
   }
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const rawV4 = window.localStorage.getItem(STORAGE_KEY);
+    const raw = rawV4 ?? window.localStorage.getItem(LEGACY_STORAGE_KEY_V3);
     if (!raw) {
       return { state: createInitialWorldState(), hasSavedSession: false };
     }
     const parsed = JSON.parse(raw) as Partial<WorldState>;
-    const base = createInitialWorldState();
-    const merged: WorldState = {
-      ...base,
-      ...parsed,
-      tableObjects: {
-        ...base.tableObjects,
-        ...(parsed.tableObjects ?? {}),
-      },
-      narrativeObjects: {
-        ...base.narrativeObjects,
-        ...(parsed.narrativeObjects ?? {}),
-      },
-      portal1: {
-        ...base.portal1,
-        ...(parsed.portal1 ?? {}),
-      },
-      dramaturgia: {
-        ...base.dramaturgia,
-        ...(parsed.dramaturgia ?? {}),
-        sceneRuntime: {
-          ...base.dramaturgia.sceneRuntime,
-          ...(parsed.dramaturgia?.sceneRuntime ?? {}),
-        },
-      },
-    };
-    return { state: merged, hasSavedSession: true };
+    const hydrated = hydrateWorldState(parsed);
+    if (!rawV4) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated));
+    }
+    return { state: hydrated, hasSavedSession: true };
   } catch {
     return { state: createInitialWorldState(), hasSavedSession: false };
   }
@@ -184,6 +223,7 @@ export function clearWorldState(): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY_V3);
   } catch {
     // Ignore
   }

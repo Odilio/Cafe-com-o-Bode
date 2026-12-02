@@ -400,6 +400,65 @@ export interface Portal1State {
   tableReorganizedFreely: boolean;
 }
 
+export type CameraFraming =
+  | 'plano_amplo'
+  | 'plano_encontro'
+  | 'plano_aproximado'
+  | 'plano_detalhe'
+  | 'vista_superior';
+
+export type BodePose =
+  | 'repouso'
+  | 'escutando'
+  | 'sorrindo'
+  | 'inclinando'
+  | 'servindo'
+  | 'olhando_porta';
+
+export type AcousticEnvironment = 'street' | 'interior' | 'table';
+
+export type Encounter001StepId =
+  | 'mov1_rua'
+  | 'mov2_limiar'
+  | 'mov3_contato_preparo'
+  | 'mov3_pergunta_diabo'
+  | 'mov3_resposta_bode'
+  | 'mov4_mesa_oferece'
+  | 'mov4_mesa_servida'
+  | 'mov5_pergunta_humana_1'
+  | 'mov5_pergunta_humana_2'
+  | 'mov6_raizes'
+  | 'mov6_cao_trancado'
+  | 'mov6_toque_xicara'
+  | 'mov6_aceitar_pergunta'
+  | 'mov6_aceitar_riso'
+  | 'mov6_escutar_trono'
+  | 'mov7_vapor_escada'
+  | 'mov7_olhar_porta'
+  | 'mov7_luz_desce'
+  | 'mov8_empurra_xicara'
+  | 'mov8_silencio_livre';
+
+export interface Encounter001State {
+  stepId: Encounter001StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  devilQuestionAsked: boolean;
+  coffeeServedInEncounter: boolean;
+  cupTouched: boolean;
+  sipsTaken: number;
+  cupMovedInEncounter: boolean;
+  bodeRefillCount: number;
+  steamStaircaseActive: boolean;
+  doorAttentionDirected: boolean;
+  doorDiscovered: boolean;
+  cupPushedCloser: boolean;
+  silentContemplationUsed: boolean;
+  silenceChoicesCount: number;
+  conversationFinished: boolean;
+  goleDeSilencioNote: string;
+}
+
 export interface WorldState {
   perspective: PerspectiveId;
   nightStage: number;
@@ -420,8 +479,13 @@ export interface WorldState {
   playerNotes: string;
   lastObservation: string;
   muted: boolean;
+  ambienceVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
   largeText: boolean;
+  reducedMotion: boolean;
   showCompanionAid: boolean;
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
+  encounter001: Encounter001State;
 }

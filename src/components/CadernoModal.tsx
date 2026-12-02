@@ -18,6 +18,9 @@ interface CadernoModalProps {
   narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
   savedDrinks: CoffeeDrink[];
   playerNotes: string;
+  showGoleDeSilencio?: boolean;
+  goleDeSilencioNote?: string;
+  onUpdateGoleDeSilencio?: (note: string) => void;
   onUpdateNotes: (notes: string) => void;
   onClose: () => void;
 }
@@ -84,6 +87,9 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   narrativeObjects,
   savedDrinks,
   playerNotes,
+  showGoleDeSilencio = false,
+  goleDeSilencioNote = '',
+  onUpdateGoleDeSilencio,
   onUpdateNotes,
   onClose,
 }) => {
@@ -253,6 +259,35 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 </ul>
               )}
             </div>
+
+            {showGoleDeSilencio && (
+              <div
+                data-testid="caderno-gole-de-silencio"
+                className="pt-4 border-t border-[#8e6b3e]/30 space-y-2"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <label
+                    htmlFor="caderno-gole-silencio-input"
+                    className="font-display text-xl font-semibold text-[#332113]"
+                  >
+                    Gole de Silêncio · Xícara 001
+                  </label>
+                  <span className="text-[11px] italic text-[#6d5336]">Opcional</span>
+                </div>
+                <p className="text-xs italic text-[#4a3723] leading-relaxed">
+                  O que em você ainda vive no porão — e o que aconteceria se você apenas lhe
+                  oferecesse uma cadeira, sem obedecer nem expulsar?
+                </p>
+                <textarea
+                  id="caderno-gole-silencio-input"
+                  value={goleDeSilencioNote}
+                  onChange={(e) => onUpdateGoleDeSilencio?.(e.target.value)}
+                  rows={3}
+                  placeholder="Se quiser, deixe aqui uma frase apenas para você. Não é obrigatório responder."
+                  className="w-full p-3 text-sm text-[#281b10] bg-[#e8dcc5] border border-[#8e6b3e]/40 rounded-sm placeholder:text-[#7e694d] resize-none leading-relaxed"
+                />
+              </div>
+            )}
 
             <div className="flex-1 flex flex-col pt-4 border-t border-[#8e6b3e]/30">
               <label

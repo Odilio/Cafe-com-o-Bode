@@ -3,11 +3,20 @@ import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 
 interface ArrivalViewProps {
+  reducedMotion?: boolean;
   onEnterDoor: () => void;
 }
 
-export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
+export const ArrivalView: React.FC<ArrivalViewProps> = ({
+  reducedMotion = false,
+  onEnterDoor,
+}) => {
   const rainRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    // Establish exterior rainy street acoustics as soon as arrival view mounts
+    cafeAudio.setAcousticEnvironment('street');
+  }, []);
 
   useEffect(() => {
     const canvas = rainRef.current;
@@ -16,12 +25,12 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
     if (!ctx) return;
 
     let rafId = 0;
-    const drops = Array.from({ length: 120 }, () => ({
+    const drops = Array.from({ length: 135 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      len: 16 + Math.random() * 26,
-      speed: 0.55 + Math.random() * 0.55,
-      alpha: 0.08 + Math.random() * 0.2,
+      len: 16 + Math.random() * 28,
+      speed: 0.62 + Math.random() * 0.58,
+      alpha: 0.08 + Math.random() * 0.22,
     }));
 
     const resize = () => {
@@ -32,6 +41,27 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
     resize();
     window.addEventListener('resize', resize);
 
+    const drawStaticRain = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 1;
+      for (const d of drops) {
+        const px = d.x * canvas.width;
+        const py = d.y * canvas.height;
+        ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha * 0.75})`;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - d.len * 0.14, py + d.len);
+        ctx.stroke();
+      }
+    };
+
+    if (reducedMotion) {
+      drawStaticRain();
+      return () => {
+        window.removeEventListener('resize', resize);
+      };
+    }
+
     let last = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -41,14 +71,14 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
 
       for (const d of drops) {
         d.y += d.speed * dt;
-        d.x -= d.speed * dt * 0.12;
+        d.x -= d.speed * dt * 0.13;
         if (d.y > 1.05) {
           d.y = -0.05;
           d.x = Math.random() * 1.15;
         }
         const px = d.x * canvas.width;
         const py = d.y * canvas.height;
-        ctx.strokeStyle = `rgba(186, 206, 224, ${d.alpha})`;
+        ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha})`;
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(px - d.len * 0.14, py + d.len);
@@ -62,33 +92,39 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, []);
+  }, [reducedMotion]);
 
   const handleEnter = () => {
-    cafeAudio.startAmbience();
-    cafeAudio.playDoorBell();
+    cafeAudio.playThresholdEntry();
     onEnterDoor();
   };
 
   return (
     <main
       aria-label="Chegada pela rua chuvosa"
-      className="relative h-screen w-screen overflow-hidden bg-[#090706] flex flex-col justify-end"
+      className="relative h-screen w-screen overflow-hidden bg-[#17191E] flex flex-col justify-end select-none"
     >
-      {/* Layer 1: Backdrop — Rainy street outside the unmarked café */}
+      {/* Layer 1: Backdrop — Cold rainy street outside the unmarked café */}
       <img
         src={ASSETS.ruaChuvosa}
-        alt="Rua estreita de paralelepípedos sob chuva noturna diante de uma cafeteria antiga sem placa, com porta entreaberta e luz âmbar"
+        alt="Rua noturna sob chuva diante de uma cafeteria antiga sem placa, com porta de madeira entreaberta e luz âmbar baixa"
         referrerPolicy="no-referrer"
         className="absolute inset-0 h-full w-full object-cover object-center"
       />
 
-      {/* Layer 2: Atmosphere — Warm threshold glow & vignette */}
+      {/* Layer 2: Nigredo Atmospheric Cold-Exterior / Warm-Threshold Contrast */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse at 52% 48%, rgba(212, 155, 75, 0.08) 0%, rgba(9, 7, 6, 0.45) 62%, rgba(7, 5, 4, 0.90) 100%)',
+            'radial-gradient(ellipse at 25% 52%, rgba(216, 181, 121, 0.16) 0%, rgba(37, 61, 72, 0.28) 42%, rgba(23, 25, 30, 0.84) 100%)',
+        }}
+      />
+      <div
+        className="absolute inset-x-0 bottom-0 h-[44%] pointer-events-none"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(23, 25, 30, 0.94) 0%, rgba(23, 25, 30, 0.56) 58%, rgba(23, 25, 30, 0) 100%)',
         }}
       />
       <canvas
@@ -97,7 +133,7 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
         aria-hidden="true"
       />
 
-      {/* Interactive doorway click target aligned over the open wooden door */}
+      {/* Direct diegetic click target over the unmarked wooden door */}
       <button
         type="button"
         onClick={handleEnter}
@@ -105,25 +141,32 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({ onEnterDoor }) => {
         className="group absolute left-[12%] top-[18%] w-[24%] h-[66%] z-10 cursor-pointer bg-transparent border-0 focus-visible:outline-2"
       >
         <span className="sr-only">Entrar pela porta sem placa</span>
+        <span
+          className="pointer-events-none absolute inset-4 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+          style={{
+            boxShadow: 'inset 0 0 42px rgba(216, 181, 121, 0.24)',
+          }}
+        />
       </button>
 
-      {/* Layer 3: Quiet narrative threshold at lower edge */}
-      <div className="relative z-20 max-w-2xl mx-auto w-[92%] mb-10 px-6 py-5 bg-[#120b07]/90 border border-[#c8964e]/35 rounded-sm shadow-[0_20px_55px_rgba(0,0,0,0.88)] text-center">
-        <p className="text-xs tracking-[0.22em] text-[#c99b56] uppercase">
-          Xícara 001 · O Porão da Luz
+      {/* Layer 3: Literary opening — minimal, borderless-feeling Nigredo presentation */}
+      <div className="relative z-20 max-w-xl mx-auto w-[92%] mb-11 px-6 py-4 text-center">
+        <div className="space-y-1 font-display text-2xl sm:text-3xl text-[#E0CCAC] leading-snug tracking-[0.01em] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
+          <p>Entrei porque chovia.</p>
+          <p className="text-[#E0CCAC]/88">Não do lado de fora.</p>
+          <p className="italic text-[#D8B579]">Dentro.</p>
+        </div>
+
+        <p className="mt-4 text-xs sm:text-sm text-[#a99b88] leading-relaxed">
+          Não há placa na fachada. Apenas o cheiro de café escuro escapando pela fresta morna da madeira.
         </p>
-        <p className="mt-2 font-display text-xl sm:text-2xl text-[#f3e6cf] leading-snug">
-          Não há placa na fachada. Apenas a chuva nas pedras e uma luz baixa atrás da porta entreaberta.
-        </p>
-        <p className="mt-1.5 text-sm italic text-[#bfa98a]">
-          O cheiro de café escuro escapa pela fresta e mistura-se ao ar frio da rua.
-        </p>
-        <div className="mt-5 flex justify-center">
+
+        <div className="mt-6 flex justify-center">
           <button
             type="button"
             data-testid="enter-unmarked-door"
             onClick={handleEnter}
-            className="px-7 py-2.5 text-sm sm:text-base font-medium tracking-wide text-[#160e08] bg-[#d49b4b] hover:bg-[#e5ae60] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer"
+            className="px-7 py-2.5 text-sm sm:text-base font-medium tracking-wide text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] active:bg-[#B17D43] rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.82)] transition-colors duration-200 cursor-pointer"
           >
             Empurrar a porta sem placa
           </button>

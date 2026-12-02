@@ -1909,7 +1909,16 @@ export function completeArrivalFromRain(world: WorldState): WorldState {
         arrivedFromRain: true,
       },
     },
+    encounter001: {
+      ...world.encounter001,
+      stepId:
+        world.encounter001.stepId === 'mov1_rua' ? 'mov2_limiar' : world.encounter001.stepId,
+      framing:
+        world.encounter001.stepId === 'mov1_rua' ? 'plano_amplo' : world.encounter001.framing,
+      bodePose:
+        world.encounter001.stepId === 'mov1_rua' ? 'servindo' : world.encounter001.bodePose,
+    },
     lastObservation:
-      'A chuva fica para trás. Dentro da cafeteria silenciosa, o Bode aguarda atrás do balcão diante de uma primeira xícara ainda vazia.',
+      'A chuva fica para trás. Dentro da cafeteria silenciosa, o Bode prepara o primeiro café diante de uma xícara ainda vazia.',
   };
 }
