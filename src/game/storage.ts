@@ -292,14 +292,60 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       sceneRuntime: mergedRuntime,
     },
     encounter001: migratedEncounter,
-    encounter002: {
-      ...base.encounter002,
-      ...(parsed.encounter002 ?? {}),
-    },
-    encounter003: {
-      ...base.encounter003,
-      ...(parsed.encounter003 ?? {}),
-    },
+    encounter002: (() => {
+      const merged002 = {
+        ...base.encounter002,
+        ...(parsed.encounter002 ?? {}),
+      };
+      const clothOnLamp = Boolean(merged002.clothOnLamp);
+      return {
+        ...merged002,
+        clothPosition:
+          parsed.encounter002?.clothPosition ?? (clothOnLamp ? ('lamp' as const) : ('table' as const)),
+        affectedLightSource:
+          parsed.encounter002?.affectedLightSource ??
+          (clothOnLamp ? ('overhead_lamp' as const) : ('none' as const)),
+        hadFilteredLamp:
+          parsed.encounter002?.hadFilteredLamp ??
+          Boolean(clothOnLamp || merged002.clothReturnedToTable || mergedRuntime.scene002GlareFiltered),
+        reflectionSmileState:
+          parsed.encounter002?.reflectionSmileState ??
+          (merged002.lampFlickered || merged002.conversationFinished
+            ? ('settled_true' as const)
+            : clothOnLamp
+              ? ('softened' as const)
+              : ('harsh_tense' as const)),
+      };
+    })(),
+    encounter003: (() => {
+      const merged003 = {
+        ...base.encounter003,
+        ...(parsed.encounter003 ?? {}),
+      };
+      // Migrate away any legacy non-canonical chalkboard words ("Calma" / "Ordem")
+      const cleanChalkWord =
+        merged003.chalkWord === 'Calma' || merged003.chalkWord === 'Ordem'
+          ? ''
+          : merged003.chalkWord;
+      const cleanErasedWords = (merged003.chalkErasedWords ?? []).filter(
+        (w) => w !== 'Calma' && w !== 'Ordem'
+      );
+      const cleanWrittenWords = (merged003.chalkWordsWritten ?? []).filter(
+        (w) => w !== 'Calma' && w !== 'Ordem'
+      );
+      return {
+        ...merged003,
+        chalkWord: cleanChalkWord,
+        chalkWordsWritten: cleanWrittenWords,
+        chalkErasedWords: cleanErasedWords,
+        medoSpokenByProtagonist:
+          parsed.encounter003?.medoSpokenByProtagonist ??
+          Boolean(merged003.labelWrittenByBode || mergedRuntime.scene003MedoNamed),
+        cafeBreathed:
+          parsed.encounter003?.cafeBreathed ??
+          Boolean(merged003.jarPlacedOnShelf || merged003.conversationFinished),
+      };
+    })(),
     encounter014: {
       ...base.encounter014,
       ...(parsed.encounter014 ?? {}),

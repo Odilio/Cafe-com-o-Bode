@@ -12,6 +12,13 @@ export type EncounterAudioCue =
   | 'cup_slide'
   | 'sip'
   | 'ceramic'
+  | 'silver'
+  | 'cloth'
+  | 'chalk'
+  | 'cork'
+  | 'glass'
+  | 'lamp_flicker'
+  | 'crack'
   | 'steam_presence'
   | 'wood_creak'
   | 'none';

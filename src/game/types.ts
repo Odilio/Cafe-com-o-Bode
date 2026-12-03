@@ -514,8 +514,13 @@ export type Encounter002StepId =
   | 'm002_luz_excessiva'
   | 'm002_explorar_colher'
   | 'm002_filtrar_luz'
+  | 'm002_pano_retirado'
   | 'm002_comparacao'
   | 'm002_silencio_livre';
+
+export type ClothPosition002 = 'table' | 'lamp' | 'held';
+export type AffectedLightSource002 = 'none' | 'overhead_lamp';
+export type ReflectionSmileState002 = 'harsh_tense' | 'softened' | 'settled_true';
 
 export interface Encounter002State {
   stepId: Encounter002StepId;
@@ -523,14 +528,24 @@ export interface Encounter002State {
   bodePose: BodePose;
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
-  /** 1.0 = excessive harsh white overhead lamp; 0.25 = filtered by burgundy cloth */
+  /** Live physical intensity of the white overhead lamp (1.0 = harsh white glare; 0.26 = cloth-filtered; 0.56 = post-flicker calm) */
   lampHarshness: number;
+  /** Live physical position of the burgundy cloth (strictly separate from historical filtering) */
+  clothPosition: ClothPosition002;
+  /** Which light source the cloth is currently affecting (candle blocking NEVER sets overhead_lamp) */
+  affectedLightSource: AffectedLightSource002;
   clothOnLamp: boolean;
+  /** Historical memory: true once the cloth has filtered the white overhead lamp at least once */
+  hadFilteredLamp: boolean;
   clothReturnedToTable: boolean;
   spoonObserved: boolean;
   spoonRotationCount: number;
+  earlySpoonTouched: boolean;
+  earlyClothTouched: boolean;
   coffeeReflectionObserved: boolean;
   bodeAdjustedCloth: boolean;
+  lampFlickered: boolean;
+  reflectionSmileState: ReflectionSmileState002;
   reflectionsCompared: boolean;
   coffeeServed: boolean;
   sipsTaken: number;
@@ -544,8 +559,11 @@ export interface Encounter002State {
 export type Encounter003StepId =
   | 'm003_chegada'
   | 'm003_quadro_palavras'
+  | 'm003_volta_sozinha'
   | 'm003_frascos_prateleira'
+  | 'm003_medo_reaparece'
   | 'm003_resistencia_xicara'
+  | 'm003_nome_dito'
   | 'm003_rotulo_medo'
   | 'm003_silencio_livre';
 
@@ -556,12 +574,23 @@ export interface Encounter003State {
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
   chalkWord: string;
+  /** Canonical six words written on the chalkboard by Bode before erasing */
+  chalkWordsWritten: string[];
+  chalkWordsErased: boolean;
   chalkErasedWords: string[];
   medoReappeared: boolean;
+  jarOfferedOnTable: boolean;
+  earlyJarOpened: boolean;
   openedJars: JarId[];
+  crackNoticedEarly: boolean;
   crackTouched: boolean;
-  /** Visual leak triggered strictly during protagonist's authorial resistance (never a player detector) */
+  resistanceSpoken: boolean;
+  /** Visual leak triggered strictly during protagonist's authorial resistance ("cansaço") — never before! */
   cupLeaking: boolean;
+  leakDropCreated: boolean;
+  /** True ONLY after protagonist explicitly speaks "Medo" before Bode writes the label */
+  medoSpokenByProtagonist: boolean;
+  cafeBreathed: boolean;
   labelWrittenByBode: boolean;
   playerParticipatedLabel: boolean;
   jarPlacedOnShelf: boolean;

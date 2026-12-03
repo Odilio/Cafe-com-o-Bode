@@ -699,6 +699,55 @@ class CafeAudioEngine {
     osc.stop(now + 0.05);
   }
 
+  /** Soft hollow cork release followed by faint apothecary glass resonance */
+  public playCorkPop(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.075, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.125);
+    osc.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    window.setTimeout(() => {
+      if (!this.isMuted) this.playMaterialTouch('brass_glass');
+    }, 65);
+  }
+
+  /** Subtle brief filament flicker when the harsh white lamp in 002 yields */
+  public playLampFlicker(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    [0, 0.11].forEach((offset, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 180 : 120, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(75, now + offset + 0.07);
+      gain.gain.setValueAtTime(0.0008, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.028, now + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + offset + 0.08);
+      osc.connect(gain);
+      gain.connect(target);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.09);
+    });
+  }
+
   public playPour(): void {
     if (this.isMuted) return;
     const target = this.getSfxTarget();

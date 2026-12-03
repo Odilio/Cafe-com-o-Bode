@@ -1331,7 +1331,6 @@ export function isEpisodeSatisfiedByWorld(
   switch (id) {
     case '001':
       return (
-        rt.scene001FirstCoffeeServed &&
         rt.scene001SteamStairsObserved &&
         rt.cellarDoorDiscovered
       );
@@ -1472,6 +1471,25 @@ export function concludeEpisode(
 ): WorldState {
   const ep = getEpisode(id);
   const outcomeMode: EpisodeOutcomeMode = options?.outcomeMode ?? 'realized';
+
+  // Event authority guard for consolidated mornings 001–003:
+  // NEVER mark 001, 002, or 003 as 'realized' or fabricate aftermath when required lived events did not happen.
+  if (outcomeMode === 'realized' && (id === '001' || id === '002' || id === '003')) {
+    const rt = world.dramaturgia.sceneRuntime;
+    const hasLivedEvents =
+      id === '001'
+        ? rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered
+        : id === '002'
+          ? rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared
+          : rt.scene003OpenedJars.includes('medo_escuro') &&
+            rt.scene003ChalkMedoVisible &&
+            rt.scene003MedoNamed &&
+            world.dramaturgia.medoLabeled;
+    if (!hasLivedEvents) {
+      return world;
+    }
+  }
+
   const alreadyDone = world.dramaturgia.completedEpisodes.includes(id);
   const nextCompleted = alreadyDone
     ? world.dramaturgia.completedEpisodes

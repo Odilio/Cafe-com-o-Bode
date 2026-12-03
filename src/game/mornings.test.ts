@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { concludeEpisode } from './dramaturgia';
 import {
   advanceEncounter001,
   askEverydayTopicInEncounter001,
@@ -13,6 +14,7 @@ import {
   advanceEncounter002,
   advanceEncounter003,
   advanceEncounter014,
+  CANONICAL_WORDS_003,
   getEncounter002Step,
   getEncounter003Step,
   getEncounter014Step,
@@ -25,8 +27,10 @@ import {
 } from './mornings';
 import {
   advanceCampaignToNextEpisode,
+  executeSceneAction,
   navigateToPerspective,
   prepareMorningVisitState,
+  syncScene002FromTable,
 } from './scenes';
 import { createInitialWorldState, hydrateWorldState } from './storage';
 import { WorldState } from './types';
@@ -48,6 +52,17 @@ function completeMorning001(refuseCoffeeFirst = false): WorldState {
     }
     w = advanceEncounter001(w, step.choices[0].id).world;
   }
+  return w;
+}
+
+function completeMorning002(after001: WorldState): WorldState {
+  let w = advanceCampaignToNextEpisode(after001);
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
+  w = advanceEncounter002(w, 'erguer_pano_002').world;
+  w = advanceEncounter002(w, 'retirar_pano_002').world;
+  w = advanceEncounter002(w, 'observar_contraste_002').world;
+  w = advanceEncounter002(w, 'permanecer_manha_002').world;
   return w;
 }
 
@@ -82,6 +97,8 @@ test('001 conclusion enters lingering; perspective switches NEVER auto-advance t
   assert.equal(w002.preferences.refusedFirstCoffeeInitially, true);
   assert.equal(w002.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
   assert.equal(w002.encounter002.stepId, 'm002_chegada');
+  // Bode starts Morning 002 polishing the silver spoon!
+  assert.equal(w002.encounter002.bodePose, 'manipular_objeto');
 
   // Bode gently remembers the player's hesitation/refusal from Morning 001
   const greeting002 = getEncounter002Step(w002).lines.join(' ');
@@ -103,92 +120,267 @@ test('Dwelling silence blocks dialogue, everyday topics, and refills in 001 unti
   assert.equal(advanceEncounter001(resumed, firstChoiceId).changed, true);
 });
 
-test('Morning 002 (A Máscara da Luz): glare filter NEVER auto-concludes, cloth stain persists, and canonical line closes into lingering', () => {
+test('Morning 002 (A Máscara da Luz): full canonical flow, cloth removal restores glare while preserving stain, canonical line & lamp flicker', () => {
   const w001Done = completeMorning001(false);
   let w = advanceCampaignToNextEpisode(w001Done);
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
+  assert.equal(w.encounter002.bodePose, 'manipular_objeto');
+  assert.equal(w.encounter002.clothPosition, 'table');
+  assert.equal(w.encounter002.affectedLightSource, 'none');
   assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
 
+  // Step 1 -> Step 2: Observe coffee & harsh white lamp; human question on light as mask is present
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
-  w = rotateSpoonIn002(w, 30).world;
+  assert.equal(w.encounter002.stepId, 'm002_luz_excessiva');
+  assert.ok(
+    getEncounter002Step(w).choices.some((c) => c.id === 'perguntar_mascara_luz_002')
+  );
+
+  // Step 2 -> Step 3: Ask about light as mask / inspect spoon
+  const askRes = advanceEncounter002(w, 'perguntar_mascara_luz_002');
+  assert.equal(askRes.audioCue, 'silver');
+  w = askRes.world;
+  assert.equal(w.encounter002.stepId, 'm002_explorar_colher');
   assert.equal(w.encounter002.spoonObserved, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
 
-  // Filtering the harsh white lamp NEVER auto-concludes 002!
-  const filtered = toggleClothFilterIn002(w, false);
+  // Step 3 -> Step 4: Partial cloth filter over overhead lamp (NEVER auto-concludes 002!)
+  const filtered = advanceEncounter002(w, 'erguer_pano_002');
   assert.equal(filtered.changed, true);
+  assert.equal(filtered.audioCue, 'cloth');
   w = filtered.world;
+  assert.equal(w.encounter002.stepId, 'm002_filtrar_luz');
   assert.equal(w.encounter002.clothOnLamp, true);
+  assert.equal(w.encounter002.clothPosition, 'lamp');
+  assert.equal(w.encounter002.affectedLightSource, 'overhead_lamp');
+  assert.equal(w.encounter002.hadFilteredLamp, true);
+  assert.equal(w.encounter002.reflectionSmileState, 'softened');
   assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
 
-  // Explicit comparison brings Bode's canonical line
-  w = advanceEncounter002(w, 'observar_contraste_002').world;
-  const compStep = getEncounter002Step(w);
-  assert.ok(compStep.lines.some((line) => line.includes('Máscara também brilha quando está bem polida.')));
+  // Step 4 -> Step 5: Removing cloth from lamp restores PRESENT harsh glare while keeping stain & hadFilteredLamp!
+  const removed = advanceEncounter002(w, 'retirar_pano_002');
+  assert.equal(removed.changed, true);
+  w = removed.world;
+  assert.equal(w.encounter002.stepId, 'm002_pano_retirado');
+  assert.equal(w.encounter002.clothOnLamp, false);
+  assert.equal(w.encounter002.clothPosition, 'table');
+  assert.equal(w.encounter002.clothReturnedToTable, true);
+  assert.equal(w.encounter002.hadFilteredLamp, true);
+  assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
+  assert.ok(w.encounter002.lampHarshness >= 0.9);
+  assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
+
+  // Canonical line about true vs false light is spoken here
+  const removedStep = getEncounter002Step(w);
+  assert.ok(
+    removedStep.lines.some((line) =>
+      line.includes('A luz verdadeira deixa você mais inteiro. A falsa deixa você mais aceitável.')
+    )
+  );
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
 
-  // Closing returns stained cloth to table & enters lingering without jumping to 003
-  w = advanceEncounter002(w, 'devolver_pano_mesa_002').world;
+  // Step 5 -> Step 6: Overhead lamp flickers and reflection loses forced smile
+  const flickered = advanceEncounter002(w, 'observar_contraste_002');
+  assert.equal(flickered.audioCue, 'lamp_flicker');
+  w = flickered.world;
+  assert.equal(w.encounter002.stepId, 'm002_comparacao');
+  assert.equal(w.encounter002.lampFlickered, true);
+  assert.equal(w.encounter002.reflectionSmileState, 'settled_true');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
+
+  // Step 6 -> Step 7: Closes cleanly into lingering without jumping to 003
+  w = advanceEncounter002(w, 'permanecer_manha_002').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
   assert.equal(w.encounter002.stepId, 'm002_silencio_livre');
-  assert.equal(w.encounter002.clothReturnedToTable, true);
   assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
   assert.equal(w.visit.phase, 'lingering');
-
-  // Switching to Mesa Viva during lingering does NOT advance to 003
   assert.equal(navigateToPerspective(w, 'mesa').dramaturgia.activeEpisodeId, '002');
 });
 
-test('Morning 003 (O Nome no Escuro): chalkboard Medo, unlabeled jars, authorial hesitation leak, Bode label, and sharper door', () => {
-  const w001Done = completeMorning001(false);
-  let w002 = advanceCampaignToNextEpisode(w001Done);
-  w002 = advanceEncounter002(w002, 'olhar_mesa_002').world;
-  w002 = advanceEncounter002(w002, 'girar_colher_002').world;
-  w002 = advanceEncounter002(w002, 'erguer_pano_002').world;
-  w002 = advanceEncounter002(w002, 'observar_contraste_002').world;
-  w002 = advanceEncounter002(w002, 'devolver_pano_mesa_002').world;
+test('Morning 002 early spoon & cloth initiatives are recognized WITHOUT skipping m002_chegada/m002_luz_excessiva, and candle blocking NEVER filters overhead white lamp', () => {
+  let w002 = advanceCampaignToNextEpisode(completeMorning001());
+  assert.equal(w002.encounter002.stepId, 'm002_chegada');
 
-  let w = advanceCampaignToNextEpisode(w002);
+  // Early spoon rotation MUST NOT skip m002_chegada!
+  const spun = rotateSpoonIn002(w002, 32);
+  assert.equal(spun.changed, true);
+  assert.equal(spun.audioCue, 'silver');
+  w002 = spun.world;
+  assert.equal(w002.encounter002.stepId, 'm002_chegada');
+  assert.equal(w002.encounter002.spoonObserved, true);
+  assert.equal(w002.encounter002.earlySpoonTouched, true);
+
+  // Early cloth toggle MUST NOT skip m002_chegada!
+  const earlyCloth = toggleClothFilterIn002(w002, false);
+  assert.equal(earlyCloth.changed, true);
+  w002 = earlyCloth.world;
+  assert.equal(w002.encounter002.stepId, 'm002_chegada');
+  assert.equal(w002.encounter002.clothOnLamp, true);
+  assert.equal(w002.encounter002.earlyClothTouched, true);
+
+  // Verify no softlock when continuing with cloth already on lamp
+  w002 = advanceEncounter002(w002, 'olhar_mesa_002').world;
+  w002 = advanceEncounter002(w002, 'perguntar_mascara_luz_002').world;
+  assert.equal(w002.encounter002.stepId, 'm002_explorar_colher');
+  w002 = advanceEncounter002(w002, 'observar_luz_filtrada_002').world;
+  assert.equal(w002.encounter002.stepId, 'm002_filtrar_luz');
+
+  // Candle blocking in Mesa Viva MUST NOT count as filtering 002's white overhead lamp!
+  const fresh002 = advanceCampaignToNextEpisode(completeMorning001());
+  const candleBlockedWorld: WorldState = {
+    ...fresh002,
+    tableObjects: {
+      ...fresh002.tableObjects,
+      vela: { ...fresh002.tableObjects.vela, x: 200, y: 300, active: true },
+      pano: { ...fresh002.tableObjects.pano, x: 300, y: 300, active: true },
+      xicara: { ...fresh002.tableObjects.xicara, x: 400, y: 300 },
+    },
+  };
+  const syncRes = syncScene002FromTable(candleBlockedWorld);
+  assert.ok(syncRes);
+  assert.equal(syncRes.applied, false);
+  assert.equal(syncRes.world.encounter002.clothOnLamp, false);
+  assert.equal(syncRes.world.dramaturgia.sceneRuntime.scene002GlareFiltered, false);
+  assert.equal(syncRes.world.encounter002.stepId, 'm002_chegada');
+});
+
+test('Morning 003 (O Nome no Escuro): 6 canonical words (zero Calma/Ordem), dry crack, tabletop jar uncork, real fill loss + leak vestige, crack touch never labels, explicit Medo utterance, room breathes & door sharpens', () => {
+  const w002Done = completeMorning002(completeMorning001(false));
+  let w = advanceCampaignToNextEpisode(w002Done);
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   assert.equal(w.perspective, 'sala');
-  assert.equal(w.dramaturgia.sceneRuntime.clothStained, true); // Vestige from 002 preserved!
+  assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
   assert.equal(w.encounter003.cupLeaking, false);
+  assert.equal(w.encounter003.chalkWord, '');
 
-  w = advanceEncounter003(w, 'notar_quadro_003').world;
-  w = advanceEncounter003(w, 'apagar_quadro_003').world;
+  // Early crack touch BEFORE resistance MUST stay dry (zero leak, zero step skip, zero label!)
+  const earlyCrack = touchCrackIn003(w);
+  assert.equal(earlyCrack.changed, true);
+  w = earlyCrack.world;
+  assert.equal(w.encounter003.stepId, 'm003_chegada');
+  assert.equal(w.encounter003.cupLeaking, false);
+  assert.equal(w.encounter003.crackNoticedEarly, true);
+  assert.equal(w.encounter003.labelWrittenByBode, false);
+
+  // Early jar touch BEFORE 6 words MUST NOT skip m003_chegada or m003_quadro_palavras!
+  const earlyJar = openJarIn003(w, 'cinza_umida');
+  assert.equal(earlyJar.changed, true);
+  assert.equal(earlyJar.audioCue, 'cork');
+  w = earlyJar.world;
+  assert.equal(w.encounter003.stepId, 'm003_chegada');
+  assert.equal(w.encounter003.earlyJarOpened, true);
+
+  // Step 1 -> Step 2: 6 canonical words written & erased (ZERO Calma / Ordem)
+  const boardRes = advanceEncounter003(w, 'notar_quadro_003');
+  assert.equal(boardRes.audioCue, 'chalk');
+  w = boardRes.world;
+  assert.equal(w.encounter003.stepId, 'm003_quadro_palavras');
+  assert.deepEqual(w.encounter003.chalkWordsWritten, [...CANONICAL_WORDS_003]);
+  assert.equal(w.encounter003.chalkWordsErased, true);
+  const allBoardText = [
+    ...w.encounter003.chalkWordsWritten,
+    ...w.encounter003.chalkErasedWords,
+    getEncounter003Step(w).lines.join(' '),
+  ].join(' ');
+  assert.equal(allBoardText.includes('Calma'), false);
+  assert.equal(allBoardText.includes('Ordem'), false);
+
+  // Step 2 -> Step 3: Bode says "Para ver qual delas volta sozinha." & cracked cup is noticed DRY
+  w = advanceEncounter003(w, 'perguntar_apagar_003').world;
+  assert.equal(w.encounter003.stepId, 'm003_volta_sozinha');
+  assert.equal(w.encounter003.cupLeaking, false);
+  assert.ok(
+    getEncounter003Step(w).lines.some((line) => line.includes('Para ver qual delas volta sozinha.'))
+  );
+
+  // Step 3 -> Step 4: Bode offers dark apothecary jar materially onto oak table
+  const offerJar = advanceEncounter003(w, 'perguntar_rachadura_003');
+  assert.equal(offerJar.audioCue, 'glass');
+  w = offerJar.world;
+  assert.equal(w.encounter003.stepId, 'm003_frascos_prateleira');
+  assert.equal(w.encounter003.jarOfferedOnTable, true);
+
+  // Step 4 -> Step 5: Uncorking dark jar on table plays cork pop & makes "Medo" reappear alone
+  const uncorked = openJarIn003(w, 'medo_escuro');
+  assert.equal(uncorked.audioCue, 'cork');
+  w = uncorked.world;
+  assert.equal(w.encounter003.stepId, 'm003_medo_reaparece');
   assert.equal(w.encounter003.chalkWord, 'Medo');
   assert.equal(w.encounter003.medoReappeared, true);
-
-  w = advanceEncounter003(w, 'examinar_frascos_003').world;
-  w = openJarIn003(w, 'medo_escuro').world;
-  assert.equal(w.encounter003.openedJars.includes('medo_escuro'), true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
 
-  // Authorial hesitation triggers visual crack leak (never psychological player evaluation)
-  w = advanceEncounter003(w, 'resistir_nome_003').world;
+  // Step 5 -> Step 6: Protagonist calls it "cansaço" -> extraordinary leak with REAL fill loss & coffeeRings vestige!
+  const fillBeforeLeak = w.tableObjects.xicara.fill;
+  const ringsBeforeLeak = w.coffeeRings.length;
+  const resisted = advanceEncounter003(w, 'resistir_nome_003');
+  assert.equal(resisted.audioCue, 'crack');
+  w = resisted.world;
+  assert.equal(w.encounter003.stepId, 'm003_resistencia_xicara');
+  assert.equal(w.encounter003.resistanceSpoken, true);
   assert.equal(w.encounter003.cupLeaking, true);
+  assert.equal(w.encounter003.leakDropCreated, true);
+  assert.ok(w.tableObjects.xicara.fill < fillBeforeLeak);
+  assert.equal(w.coffeeRings.length, ringsBeforeLeak + 1);
 
-  w = touchCrackIn003(w).world;
-  assert.equal(w.encounter003.crackTouched, true);
-  assert.equal(w.encounter003.stepId, 'm003_rotulo_medo');
+  // Touching the crack during leak MUST NEVER write the label or skip speaking "Medo"!
+  const touchedLeak = touchCrackIn003(w);
+  assert.equal(touchedLeak.changed, true);
+  w = touchedLeak.world;
+  assert.equal(w.encounter003.stepId, 'm003_resistencia_xicara');
+  assert.equal(w.encounter003.labelWrittenByBode, false);
+  assert.equal(w.encounter003.medoSpokenByProtagonist, false);
 
-  const labelBeat = getEncounter003Step(w);
+  // Step 6 -> Step 7: Protagonist EXPLICITLY speaks "— Medo." -> café breathes & cellar door sharpens
+  w = advanceEncounter003(w, 'dizer_medo_003').world;
+  assert.equal(w.encounter003.stepId, 'm003_nome_dito');
+  assert.equal(w.encounter003.medoSpokenByProtagonist, true);
+  assert.equal(w.encounter003.cafeBreathed, true);
+  assert.equal(w.encounter003.cupLeaking, false);
+  assert.ok(w.narrativeObjects.porta_porao.properties.includes('nitida_003'));
   assert.ok(
-    labelBeat.lines.some((line) =>
+    getEncounter003Step(w).lines.some((line) =>
       line.includes('Então alguma coisa em você vai parar de usar máscara para ser ouvida.')
     )
   );
 
-  // Fixing label & returning jar to shelf concludes 003 into lingering and sharpens cellar door
+  // Step 7 -> Step 8: Bode writes handwritten "Medo" label on kraft paper
+  w = advanceEncounter003(w, 'acompanhar_rotulo_003').world;
+  assert.equal(w.encounter003.stepId, 'm003_rotulo_medo');
+  assert.equal(w.encounter003.labelWrittenByBode, true);
+  assert.equal(w.dramaturgia.medoLabeled, true);
+
+  // Step 8 -> Step 9: Returning jar to shelf concludes 003 into lingering
   w = advanceEncounter003(w, 'fixar_frasco_prateleira_003').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.equal(w.dramaturgia.medoLabeled, true);
   assert.equal(w.encounter003.jarPlacedOnShelf, true);
   assert.equal(w.encounter003.stepId, 'm003_silencio_livre');
   assert.equal(w.visit.phase, 'lingering');
-  assert.ok(w.narrativeObjects.porta_porao.properties.includes('nitida_003'));
+});
+
+test('Event authority: concludeEpisode refuses to fabricate realized 001/002/003 without lived events & executeSceneAction rejects inactive 001-003 mutations', () => {
+  const fresh = enterCafeIntoEncounter001(createInitialWorldState()).world;
+
+  // Cannot mark 001/002/003 realized when their lived events never occurred
+  const fake001 = concludeEpisode(fresh, '001', { outcomeMode: 'realized' });
+  assert.equal(fake001.dramaturgia.completedEpisodes.includes('001'), false);
+
+  const fake002 = concludeEpisode(fresh, '002', { outcomeMode: 'realized' });
+  assert.equal(fake002.dramaturgia.completedEpisodes.includes('002'), false);
+
+  const fake003 = concludeEpisode(fresh, '003', { outcomeMode: 'realized' });
+  assert.equal(fake003.dramaturgia.completedEpisodes.includes('003'), false);
+
+  // Inactive-episode scene actions on 002/003 MUST be rejected while 001 is active
+  const cross002 = executeSceneAction(fresh, '002', 'filter_glare_002');
+  assert.equal(cross002.applied, false);
+  assert.equal(cross002.world.dramaturgia.sceneRuntime.scene002GlareFiltered, false);
+
+  const cross003 = executeSceneAction(fresh, '003', 'open_jar_003', 'medo_escuro');
+  assert.equal(cross003.applied, false);
+  assert.equal(cross003.world.dramaturgia.sceneRuntime.scene003OpenedJars.length, 0);
 });
 
 test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or lowers coffee; decision precedes explicit sip', () => {
@@ -197,16 +389,13 @@ test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or l
   const initialFill = w.tableObjects.xicara.fill;
   assert.ok(initialFill >= 0.8);
 
-  // Enter examination beat
   w = advanceEncounter014(w, 'iniciar_exame_014').world;
   assert.equal(w.encounter014.stepId, 'm014_examinar_porcelana');
 
-  // Premature sip before deciding MUST be rejected without consuming liquid
   const earlySip = sipCupIn014(w);
   assert.equal(earlySip.changed, false);
   assert.equal(earlySip.world.tableObjects.xicara.fill, initialFill);
 
-  // Rotate freely past 180 degrees to find intact rim — MUST NEVER auto-conclude or consume coffee!
   for (let i = 0; i < 6; i++) {
     w = rotateCupIn014(w, 32).world;
   }
@@ -216,7 +405,6 @@ test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or l
   assert.equal(w.dramaturgia.completedEpisodes.includes('014'), false);
   assert.equal(w.tableObjects.xicara.fill, initialFill);
 
-  // Move to explicit decision beat and choose intact rim — STILL does NOT consume liquid!
   w = advanceEncounter014(w, 'passar_decisao_014').world;
   w = advanceEncounter014(w, 'decidir_borda_intacta_014').world;
   assert.equal(w.encounter014.orientationDecision, 'intact_rim');
@@ -224,7 +412,6 @@ test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or l
   assert.equal(w.dramaturgia.completedEpisodes.includes('014'), false);
   assert.equal(w.tableObjects.xicara.fill, initialFill);
 
-  // ONLY the explicit drinking gesture lowers coffee fill and closes with canonical line
   const sipped = sipCupIn014(w);
   assert.equal(sipped.changed, true);
   w = sipped.world;
@@ -237,7 +424,7 @@ test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or l
   assert.ok(closureBeat.lines.some((line) => line.includes('A cicatriz tem memória. Não tem coroa.')));
 });
 
-test('Hydration preserves morning state and repeated actions produce ZERO duplicate history entries', () => {
+test('Hydration preserves consolidated 002/003 state, migrates legacy Calma/Ordem saves, and produces ZERO duplicate history entries', () => {
   const w001Done = completeMorning001(true);
   let w002 = advanceCampaignToNextEpisode(w001Done);
   w002 = rotateSpoonIn002(w002, 25).world;
@@ -246,7 +433,6 @@ test('Hydration preserves morning state and repeated actions produce ZERO duplic
   w002 = toggleClothFilterIn002(w002, false).world;
   w002 = toggleClothFilterIn002(w002, false).world;
 
-  // Check zero duplicate history texts on colher_prata and pano_bordo
   const spoonHistory = w002.narrativeObjects.colher_prata.history.map(
     (h) => `${h.episodeId}:${h.event}`
   );
@@ -256,30 +442,20 @@ test('Hydration preserves morning state and repeated actions produce ZERO duplic
   );
   assert.equal(clothHistory.length, new Set(clothHistory).size);
 
-  // Round-trip save hydration preserves preferences, visit phase, and encounter002 state
-  const hydrated = hydrateWorldState(JSON.parse(JSON.stringify(w002)));
+  // Round-trip save hydration preserves preferences, new 002 fields, and cleans legacy 003 Calma/Ordem
+  const rawLegacy = JSON.parse(JSON.stringify(w002)) as Partial<WorldState>;
+  rawLegacy.encounter003 = {
+    ...w002.encounter003,
+    chalkWord: 'Calma',
+    chalkErasedWords: ['Calma', 'Ordem'],
+  };
+  const hydrated = hydrateWorldState(rawLegacy);
   assert.equal(hydrated.dramaturgia.activeEpisodeId, '002');
   assert.equal(hydrated.preferences.refusedFirstCoffeeInitially, true);
   assert.equal(hydrated.encounter002.spoonRotationCount, 2);
+  assert.equal(hydrated.encounter002.hadFilteredLamp, true);
   assert.equal(hydrated.dramaturgia.sceneRuntime.clothStained, true);
+  assert.equal(hydrated.encounter003.chalkWord, '');
+  assert.equal(hydrated.encounter003.chalkErasedWords.includes('Calma'), false);
+  assert.equal(hydrated.encounter003.chalkErasedWords.includes('Ordem'), false);
 });
-
-test('Continuidade conversacional: manipular objetos na mesa (002/003) integra-se organicamente à conversa sem trocar de modo', () => {
-  let w002 = advanceCampaignToNextEpisode(completeMorning001());
-  assert.equal(w002.dramaturgia.activeEpisodeId, '002');
-  assert.equal(w002.perspective, 'sala');
-
-  // Rotating silver spoon directly on the shared oak table integrates into conversation organically without mode switch
-  w002 = rotateSpoonIn002(w002, 32).world;
-  assert.equal(w002.perspective, 'sala');
-  assert.equal(w002.encounter002.stepId, 'm002_explorar_colher');
-  assert.equal(w002.encounter002.spoonObserved, true);
-  assert.ok(getEncounter002Step(w002).lines.length > 0);
-
-  w002 = toggleClothFilterIn002(w002, false).world;
-  assert.equal(w002.perspective, 'sala');
-  assert.equal(w002.encounter002.clothOnLamp, true);
-  assert.equal(w002.encounter002.conversationFinished, false);
-  assert.ok(getEncounter002Step(w002).lines.length > 0);
-});
-

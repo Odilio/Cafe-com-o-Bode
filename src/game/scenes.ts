@@ -726,13 +726,13 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
     contemplativeBeats: [
       {
         actor: 'O Bode',
-        text: 'Na bancada, o Bode destampa em silêncio o terceiro frasco sem rótulo. Um arrepio breve atravessa o balcão.',
-        audio: 'brass_glass',
+        text: 'O Bode escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e as apaga devagar. “Para ver qual delas volta sozinha.” Em seguida, pousa um frasco escuro sem rótulo sobre a mesa e retira a rolha.',
+        audio: 'chalk',
         apply: (world) => ({
           ...world,
           narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
             present: true,
-            status: 'Destampado pelo Bode na bancada',
+            status: 'Destampado pelo Bode sobre a mesa',
             event: { episodeId: '003', text: 'Destampado pelo Bode em silêncio.' },
           }),
           dramaturgia: {
@@ -748,7 +748,7 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
       },
       {
         actor: 'A Cafeteria',
-        text: 'No quadro negro atrás do balcão, letras finas de giz formam-se sozinhas: “MEDO”. O Bode lê sem pressa: “O que não tem nome manda em você sem precisar gritar.”',
+        text: 'No quadro negro, entre a poeira clara das seis palavras apagadas, apenas “Medo” retorna sozinha. O Bode lê sem pressa: “O que não tem nome manda em você sem precisar gritar.”',
         audio: 'chalk',
         apply: (world) => ({
           ...world,
@@ -1800,6 +1800,17 @@ export function executeSceneAction(
   actionId: string,
   payload?: unknown
 ): SceneActionResult {
+  // Event authority: actions belonging to consolidated mornings 001–003 cannot mutate state when another episode is active
+  if (
+    (episodeId === '001' || episodeId === '002' || episodeId === '003') &&
+    world.dramaturgia.activeEpisodeId !== episodeId
+  ) {
+    return {
+      world,
+      applied: false,
+      reason: `A ação "${actionId}" pertence à Xícara ${episodeId} e não pode alterar o estado enquanto a Xícara ${world.dramaturgia.activeEpisodeId} estiver ativa.`,
+    };
+  }
   const def = SCENE_DEFINITIONS[episodeId];
   if (!def) {
     return {
@@ -1980,39 +1991,25 @@ export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
 }
 
 /**
- * Organic Mesa Viva reactivity hook: evaluates table physics during 002
- * so dragging cloth to filter glare naturally synchronizes with encounter002
- * WITHOUT auto-concluding Xícara 002!
+ * Organic Mesa Viva reactivity hook during 002:
+ * STRICT PHYSICAL SEPARATION:
+ * Blocking the low brass candle on the tabletop (`blockedFromCandle`) is a tabletop shadow phenomenon
+ * and MUST NEVER be confused with filtering the harsh white overhead lamp of Xícara 002!
  */
 export function syncScene002FromTable(world: WorldState): SceneActionResult | null {
   if (world.dramaturgia.activeEpisodeId !== '002') return null;
-  const rt = world.dramaturgia.sceneRuntime;
-  if (rt.scene002GlareFiltered) return null;
 
   const snap = evaluateTableSimulation(world.tableObjects, world.limiarMirrorAwakened ? 0.55 : 0);
-  const clothFiltering =
-    snap.blockedFromCandle.xicara ||
-    snap.blockedFromCandle.colher ||
-    (world.tableObjects.pano.active && !rt.enteredClothActive);
-
-  if (clothFiltering) {
-    const res = executeSceneAction(world, '002', 'filter_glare_002');
+  const candleBlocked = snap.blockedFromCandle.xicara || snap.blockedFromCandle.colher;
+  if (candleBlocked) {
     return {
-      ...res,
       world: {
-        ...res.world,
-        encounter002: {
-          ...res.world.encounter002,
-          clothOnLamp: true,
-          lampHarshness: 0.26,
-          stepId:
-            res.world.encounter002.stepId === 'm002_chegada' ||
-            res.world.encounter002.stepId === 'm002_luz_excessiva' ||
-            res.world.encounter002.stepId === 'm002_explorar_colher'
-              ? 'm002_filtrar_luz'
-              : res.world.encounter002.stepId,
-        },
+        ...world,
+        lastObservation:
+          'O pano bordô intercepta apenas a chama baixa da vela sobre a mesa; o clarão branco da luminária no teto continua inteiro sobre a prata e o café.',
       },
+      applied: false,
+      reason: 'A sombra da vela baixa não filtra a luminária branca do teto na Xícara 002.',
     };
   }
   return null;

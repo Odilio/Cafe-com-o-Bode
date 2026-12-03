@@ -120,6 +120,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   });
   const [revealedChars, setRevealedChars] = useState(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState(false);
+  const [showOpticalAid002, setShowOpticalAid002] = useState(false);
+  const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
 
@@ -196,6 +198,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       }
     }
   }, [currentPourCount, world.reducedMotion]);
+
+  const prevLampFlickeredRef = useRef<boolean>(world.encounter002.lampFlickered);
+  useEffect(() => {
+    if (episodeId === '002' && world.encounter002.lampFlickered && !prevLampFlickeredRef.current) {
+      prevLampFlickeredRef.current = true;
+      if (!world.reducedMotion) {
+        setIsLampFlickering(true);
+        const t = window.setTimeout(() => setIsLampFlickering(false), 680);
+        return () => window.clearTimeout(t);
+      }
+    }
+    if (!world.encounter002.lampFlickered) {
+      prevLampFlickeredRef.current = false;
+    }
+  }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
 
   useEffect(() => {
     if (paused) return;
@@ -313,13 +330,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   const backdropSrc =
     episodeId === '003' ? ASSETS.cenarioManha003 : ASSETS.cafeteriaHabitada;
-  // Morning 003 feels subtly closer/more intimate while keeping exact architecture
-  const intimateOffset = episodeId === '003' ? 0.045 : 0;
+  // Morning 003 begins subtly closer/more intimate, then visibly breathes open once "Medo" is spoken
+  const intimateOffset =
+    episodeId === '003' ? (enc003.cafeBreathed || enc003.medoSpokenByProtagonist ? 0.012 : 0.055) : 0;
   const focusTarget: NarrativeFocusTarget =
     episodeId === '003' &&
-    (enc003.stepId === 'm003_frascos_prateleira' || enc003.stepId === 'm003_rotulo_medo')
+    (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
       ? 'shelf'
-      : 'default';
+      : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
+        ? 'door'
+        : 'default';
   const cameraTransform = getSharedCameraTransform(encState.framing, intimateOffset, focusTarget);
 
   const visibleText = fullText.slice(0, revealedChars);
@@ -346,12 +366,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     !encState.isDwellingInSilence &&
     episodeId !== '014' &&
     (encState.framing === 'plano_detalhe' || encState.framing === 'plano_aproximado');
-  const showReflectionStudy002 =
+  const canToggleOpticalAid002 =
     episodeId === '002' &&
     (enc002.stepId !== 'm002_chegada' ||
       enc002.spoonObserved ||
       enc002.clothOnLamp ||
       enc002.reflectionsCompared);
+  const doorSharpened003 =
+    episodeId === '003' &&
+    (enc003.cafeBreathed ||
+      enc003.medoSpokenByProtagonist ||
+      enc003.jarPlacedOnShelf ||
+      world.dramaturgia.medoLabeled);
 
   // Subtle horizontal drag to rotate porcelain in 014
   const drag014Ref = useRef<{ lastX: number } | null>(null);
@@ -361,8 +387,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       ref={rootRef}
       aria-label={episodeHeaderLabel}
       data-testid={`morning-encounter-${episodeId}`}
+      data-step={encState.stepId}
       data-framing={encState.framing}
       data-bode-pose={activePose}
+      data-cloth-pos={episodeId === '002' ? enc002.clothPosition : undefined}
+      data-smile-state={episodeId === '002' ? enc002.reflectionSmileState : undefined}
+      data-cafe-breathed={episodeId === '003' ? (enc003.cafeBreathed ? 'true' : 'false') : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
     >
       {/* Unified 1600x900 World-Space Stage */}
@@ -396,23 +426,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               <div
                 data-testid="lamp-glare-002"
                 data-harshness={enc002.lampHarshness.toFixed(2)}
-                className="absolute inset-0 transition-opacity duration-700"
+                data-lamp-flickered={enc002.lampFlickered ? 'true' : 'false'}
+                className="absolute inset-0 transition-opacity duration-500"
                 style={{
-                  opacity: enc002.lampHarshness,
+                  opacity: isLampFlickering ? 0.14 : enc002.lampHarshness,
                   background:
                     'radial-gradient(ellipse 46% 58% at 52% 16%, rgba(242,248,255,0.48) 0%, rgba(226,238,252,0.22) 38%, rgba(210,224,242,0.04) 68%, transparent 100%)',
                 }}
               />
               {/* Crisp overhead lamp bulb glow positioned at the ceiling pendant above Bode */}
               <div
-                className="absolute left-[786px] top-[52px] w-[54px] h-[54px] rounded-full transition-all duration-700"
+                className="absolute left-[786px] top-[52px] w-[54px] h-[54px] rounded-full transition-all duration-300"
                 style={{
+                  opacity: isLampFlickering ? 0.35 : 1,
                   background: enc002.clothOnLamp
                     ? 'radial-gradient(circle, rgba(228,196,142,0.72) 0%, rgba(177,125,67,0.18) 65%, transparent 100%)'
-                    : 'radial-gradient(circle, rgba(255,255,255,0.96) 0%, rgba(225,240,255,0.54) 55%, transparent 100%)',
+                    : enc002.lampFlickered
+                      ? 'radial-gradient(circle, rgba(246,236,216,0.88) 0%, rgba(216,192,158,0.34) 58%, transparent 100%)'
+                      : 'radial-gradient(circle, rgba(255,255,255,0.96) 0%, rgba(225,240,255,0.54) 55%, transparent 100%)',
                   boxShadow: enc002.clothOnLamp
                     ? '0 0 36px rgba(177,125,67,0.45)'
-                    : '0 0 76px rgba(240,248,255,0.88)',
+                    : enc002.lampFlickered
+                      ? '0 0 44px rgba(232,212,180,0.56)'
+                      : '0 0 76px rgba(240,248,255,0.88)',
                 }}
               />
               {/* Burgundy cloth draped cleanly over the ceiling lamp shade well above Bode's horns */}
@@ -443,26 +479,43 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {/* Chalkboard overlay mapped precisely to the blank slate frame in cenario_manha_003.webp */}
               <div
                 data-testid="chalkboard-003"
+                data-erased={enc003.chalkWordsErased ? 'true' : 'false'}
+                data-medo-reappeared={enc003.medoReappeared ? 'true' : 'false'}
                 className="absolute left-[1006px] top-[200px] w-[166px] h-[238px] flex flex-col items-center justify-center px-3 text-center pointer-events-none"
               >
-                {enc003.chalkErasedWords.length > 0 && (
-                  <span className="font-serif-editorial italic text-[13px] tracking-[0.16em] text-[#B8C0C8]/25 line-through mb-2">
-                    {enc003.chalkErasedWords[enc003.chalkErasedWords.length - 1]}
-                  </span>
+                {enc003.chalkWordsErased && !enc003.medoReappeared && (
+                  <div className="flex flex-col items-center gap-0.5 opacity-30">
+                    {enc003.chalkErasedWords.map((word) => (
+                      <span
+                        key={word}
+                        className="font-serif-editorial italic text-[13px] tracking-[0.14em] text-[#C8CFD6] line-through decoration-[#8E969E]/55"
+                      >
+                        {word}
+                      </span>
+                    ))}
+                  </div>
                 )}
-                <span
-                  className={`font-serif-editorial tracking-[0.14em] transition-all duration-700 ${
-                    enc003.medoReappeared
-                      ? 'text-[30px] text-[#E9E1D2] drop-shadow-[0_0_8px_rgba(233,225,210,0.35)]'
-                      : 'text-[22px] text-[#C8C2B4]/65'
-                  }`}
-                >
-                  {enc003.chalkWord}
-                </span>
                 {enc003.medoReappeared && (
-                  <span className="mt-2 text-[10px] uppercase tracking-[0.2em] text-[#B8A992]/55">
-                    giz úmido
-                  </span>
+                  <>
+                    <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 mb-2.5 opacity-18">
+                      {enc003.chalkErasedWords
+                        .filter((w) => w !== 'Medo')
+                        .map((word) => (
+                          <span
+                            key={word}
+                            className="font-serif-editorial italic text-[10px] tracking-[0.1em] text-[#B8C0C8] line-through"
+                          >
+                            {word}
+                          </span>
+                        ))}
+                    </div>
+                    <span className="font-serif-editorial tracking-[0.14em] text-[30px] text-[#EDE5D6] drop-shadow-[0_0_8px_rgba(233,225,210,0.38)] transition-all duration-700">
+                      Medo
+                    </span>
+                    <span className="mt-1.5 text-[10px] uppercase tracking-[0.2em] text-[#B8A992]/60">
+                      giz úmido
+                    </span>
+                  </>
                 )}
               </div>
 
@@ -500,26 +553,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </>
           )}
 
-          {/* Back cellar door clarity — subtly sharper after 003 labels "Medo" (arched radial light, zero square seam) */}
+          {/* Back cellar door clarity — subtly sharper after "Medo" is spoken in 003 (arched radial light, zero square seam) */}
           <div
             data-testid="cellar-door-clarity"
-            data-sharpened={
-              episodeId === '003' && (enc003.jarPlacedOnShelf || world.dramaturgia.medoLabeled)
-                ? 'true'
-                : 'false'
-            }
+            data-sharpened={doorSharpened003 ? 'true' : 'false'}
             className="absolute pointer-events-none rounded-t-[130px] transition-opacity duration-700"
             style={{
               left: `${DOOR_STAGE_RECT.left}px`,
               top: `${DOOR_STAGE_RECT.top}px`,
               width: `${DOOR_STAGE_RECT.width}px`,
               height: `${DOOR_STAGE_RECT.height}px`,
-              opacity:
-                episodeId === '003' && (enc003.jarPlacedOnShelf || world.dramaturgia.medoLabeled)
-                  ? 0.85
-                  : 0,
+              opacity: doorSharpened003 ? 0.88 : 0,
               background:
-                'radial-gradient(ellipse at 50% 52%, rgba(216,181,121,0.16) 0%, rgba(216,181,121,0.04) 55%, transparent 76%)',
+                'radial-gradient(ellipse at 50% 52%, rgba(216,181,121,0.18) 0%, rgba(216,181,121,0.05) 55%, transparent 76%)',
             }}
           />
 
@@ -727,102 +773,312 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 </span>
               </button>
 
-              {/* Polished Silver Spoon (rotatable directly during conversation, clear on right oak tabletop) */}
+              {/* Polished Silver Spoon (rotatable directly during conversation; pictorial reflection rendered directly on spoon bowl) */}
               <button
                 type="button"
                 data-testid="rotate-spoon-002"
+                data-smile-state={enc002.reflectionSmileState}
                 onClick={() => onRotateSpoon002(32)}
                 className="group absolute left-[1185px] top-[590px] w-[142px] h-[88px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
                 title="Girar a colher de prata polida sob a luz"
               >
-                <img
-                  src={ASSETS.colherSprite}
-                  alt="Colher de prata polida"
-                  className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover:scale-105"
-                  style={{
-                    transform: `rotate(${world.tableObjects.colher.angle}deg)`,
-                    filter: enc002.clothOnLamp
-                      ? 'brightness(0.92) contrast(1.02)'
-                      : 'brightness(1.28) contrast(1.22)',
-                  }}
-                />
+                <div
+                  className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
+                  style={{ transform: `rotate(${world.tableObjects.colher.angle}deg)` }}
+                >
+                  <img
+                    src={ASSETS.colherSprite}
+                    alt="Colher de prata polida"
+                    className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]"
+                    style={{
+                      filter: enc002.clothOnLamp
+                        ? 'brightness(0.92) contrast(1.02)'
+                        : enc002.reflectionSmileState === 'settled_true'
+                          ? 'brightness(0.98) contrast(1.04)'
+                          : 'brightness(1.28) contrast(1.22)',
+                    }}
+                  />
+                  {/* Direct specular reflection painted directly onto the silver spoon bowl */}
+                  <svg
+                    data-testid="spoon-surface-reflection-002"
+                    data-smile-state={enc002.reflectionSmileState}
+                    viewBox="0 0 142 88"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                  >
+                    <defs>
+                      <radialGradient id="spoonGlare002" cx="46%" cy="42%" r="54%">
+                        <stop offset="0%" stopColor="rgba(255,255,255,0.62)" />
+                        <stop offset="55%" stopColor="rgba(226,238,252,0.22)" />
+                        <stop offset="100%" stopColor="rgba(226,238,252,0)" />
+                      </radialGradient>
+                    </defs>
+                    {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
+                      <>
+                        <ellipse cx="44" cy="41" rx="22" ry="12" fill="url(#spoonGlare002)" />
+                        <path
+                          d="M32 38 L54 45"
+                          stroke="#FFFFFF"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          opacity="0.72"
+                        />
+                        <path
+                          d="M34 46 C40 51, 50 51, 55 45"
+                          stroke="#1B222C"
+                          strokeWidth="1.2"
+                          fill="none"
+                          opacity="0.62"
+                        />
+                      </>
+                    ) : enc002.clothOnLamp ? (
+                      <>
+                        <ellipse cx="44" cy="41" rx="18" ry="9" fill="rgba(214,176,120,0.16)" />
+                        <path
+                          d="M34 39 A15 7 0 0 1 54 38"
+                          stroke="#DEC296"
+                          strokeWidth="1"
+                          fill="none"
+                          opacity="0.48"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.14)" />
+                        <path
+                          d="M35 43 C41 44, 49 44, 54 43"
+                          stroke="#9E8C72"
+                          strokeWidth="0.9"
+                          fill="none"
+                          opacity="0.42"
+                        />
+                      </>
+                    )}
+                  </svg>
+                </div>
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                   Girar colher ({Math.round(world.tableObjects.colher.angle)}°)
                 </span>
               </button>
 
-              {/* Pictorial Optical Reflection Study — revealed contextually once player observes/filters light */}
-              {showReflectionStudy002 && (
+              {/* Optional Quiet Accessibility Optical Aid (hidden by default; tabletop objects are primary) */}
+              {canToggleOpticalAid002 && showOpticalAid002 && (
                 <div
                   data-testid="optical-reflection-study-002"
                   data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
+                  data-smile-state={enc002.reflectionSmileState}
                   className="absolute right-[78px] top-[342px] w-[264px] p-3.5 bg-[#15171D]/90 border border-[#B17D43]/30 rounded-sm shadow-[0_18px_40px_rgba(0,0,0,0.85)] z-[22]"
                 >
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#B8A58B] mb-2.5">
-                  Reflexos na mesa · {enc002.clothOnLamp ? 'Luz filtrada' : 'Clarão branco direto'}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Coffee surface meniscus reflection (pure light & chiaroscuro contours) */}
-                  <div className="flex flex-col items-center gap-1.5">
-                    <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#0D0A09] border border-[#6E563B]/35">
-                      <defs>
-                        <radialGradient id="coffeeSurf002" cx="46%" cy="42%" r="56%">
-                          <stop offset="0%" stopColor={enc002.clothOnLamp ? '#3B2517' : '#5E5348'} />
-                          <stop offset="65%" stopColor="#18100A" />
-                          <stop offset="100%" stopColor="#0A0705" />
-                        </radialGradient>
-                      </defs>
-                      <ellipse cx="48" cy="38" rx="40" ry="27" fill="url(#coffeeSurf002)" stroke="#7F6344" strokeWidth="1.2" />
-                      {enc002.clothOnLamp ? (
-                        <>
-                          <path d="M22 30 A30 20 0 0 1 64 20" stroke="#D8B579" strokeWidth="1.2" fill="none" opacity="0.62" strokeLinecap="round" />
-                          <ellipse cx="48" cy="40" rx="22" ry="12" fill="none" stroke="#B68B4E" strokeWidth="0.8" opacity="0.38" />
-                          <path d="M30 48 C38 44, 58 44, 66 48" stroke="#9B8263" strokeWidth="0.9" fill="none" opacity="0.45" />
-                        </>
-                      ) : (
-                        <>
-                          <ellipse cx="44" cy="28" rx="23" ry="9" fill="rgba(246,250,255,0.44)" />
-                          <path d="M26 42 C38 39, 58 39, 70 42" stroke="#DCE5F2" strokeWidth="0.9" fill="none" opacity="0.35" />
-                        </>
-                      )}
-                    </svg>
-                    <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                      {enc002.clothOnLamp ? 'Café: superfície serena' : 'Café: clarão opaco'}
-                    </span>
+                  <div className="text-[10px] uppercase tracking-[0.22em] text-[#B8A58B] mb-2.5">
+                    Detalhe dos reflexos · {enc002.clothOnLamp ? 'Luz filtrada' : enc002.lampFlickered ? 'Após oscilação' : 'Clarão branco'}
                   </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="flex flex-col items-center gap-1.5">
+                      <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#0D0A09] border border-[#6E563B]/35">
+                        <defs>
+                          <radialGradient id="coffeeSurf002" cx="46%" cy="42%" r="56%">
+                            <stop offset="0%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#3B2517' : '#5E5348'} />
+                            <stop offset="65%" stopColor="#18100A" />
+                            <stop offset="100%" stopColor="#0A0705" />
+                          </radialGradient>
+                        </defs>
+                        <ellipse cx="48" cy="38" rx="40" ry="27" fill="url(#coffeeSurf002)" stroke="#7F6344" strokeWidth="1.2" />
+                        {enc002.clothOnLamp || enc002.lampFlickered ? (
+                          <>
+                            <path d="M22 30 A30 20 0 0 1 64 20" stroke="#D8B579" strokeWidth="1.2" fill="none" opacity="0.62" strokeLinecap="round" />
+                            <path d="M32 47 C40 46, 56 46, 64 47" stroke="#9B8263" strokeWidth="0.9" fill="none" opacity="0.48" />
+                          </>
+                        ) : (
+                          <>
+                            <ellipse cx="44" cy="28" rx="23" ry="9" fill="rgba(246,250,255,0.44)" />
+                            <path d="M26 42 C38 39, 58 39, 70 42" stroke="#DCE5F2" strokeWidth="0.9" fill="none" opacity="0.35" />
+                          </>
+                        )}
+                      </svg>
+                      <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
+                        {enc002.clothOnLamp ? 'Café: contornos legíveis' : enc002.lampFlickered ? 'Café: rosto quieto' : 'Café: clarão opaco'}
+                      </span>
+                    </div>
 
-                  {/* Polished silver spoon convex specular reflection */}
-                  <div className="flex flex-col items-center gap-1.5">
-                    <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#121418] border border-[#8E96A4]/35">
-                      <defs>
-                        <linearGradient id="silverBowl002" x1="12%" y1="10%" x2="88%" y2="90%">
-                          <stop offset="0%" stopColor={enc002.clothOnLamp ? '#696259' : '#F4F8FF'} />
-                          <stop offset="50%" stopColor={enc002.clothOnLamp ? '#3D3832' : '#A6B4C4'} />
-                          <stop offset="100%" stopColor="#1D2026" />
-                        </linearGradient>
-                      </defs>
-                      <ellipse cx="48" cy="38" rx="34" ry="22" fill="url(#silverBowl002)" stroke={enc002.clothOnLamp ? '#8B7A63' : '#C8D6E6'} strokeWidth="1.2" />
-                      {enc002.clothOnLamp ? (
-                        <>
+                    <div className="flex flex-col items-center gap-1.5">
+                      <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#121418] border border-[#8E96A4]/35">
+                        <defs>
+                          <linearGradient id="silverBowl002" x1="12%" y1="10%" x2="88%" y2="90%">
+                            <stop offset="0%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#696259' : '#F4F8FF'} />
+                            <stop offset="50%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#3D3832' : '#A6B4C4'} />
+                            <stop offset="100%" stopColor="#1D2026" />
+                          </linearGradient>
+                        </defs>
+                        <ellipse cx="48" cy="38" rx="34" ry="22" fill="url(#silverBowl002)" stroke={enc002.clothOnLamp || enc002.lampFlickered ? '#8B7A63' : '#C8D6E6'} strokeWidth="1.2" />
+                        {enc002.clothOnLamp || enc002.lampFlickered ? (
                           <path d="M28 30 A24 14 0 0 1 66 28" stroke="#D8BE92" strokeWidth="1.0" fill="none" opacity="0.52" strokeLinecap="round" />
-                          <ellipse cx="48" cy="40" rx="18" ry="10" fill="none" stroke="#9F8B70" strokeWidth="0.8" opacity="0.36" />
-                        </>
-                      ) : (
-                        <>
-                          <path d="M24 26 L68 48" stroke="#FFFFFF" strokeWidth="2.8" fill="none" opacity="0.86" strokeLinecap="round" />
-                          <path d="M32 20 L72 40" stroke="#E6F0FA" strokeWidth="1.2" fill="none" opacity="0.58" strokeLinecap="round" />
-                          <path d="M26 44 C36 53, 60 53, 70 44" stroke="#1E242E" strokeWidth="1.4" fill="none" opacity="0.65" />
-                        </>
-                      )}
-                    </svg>
-                    <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                      {enc002.clothOnLamp ? 'Prata: metal sem disfarce' : 'Prata: brilho tenso'}
-                    </span>
+                        ) : (
+                          <>
+                            <path d="M24 26 L68 48" stroke="#FFFFFF" strokeWidth="2.8" fill="none" opacity="0.86" strokeLinecap="round" />
+                            <path d="M26 44 C36 53, 60 53, 70 44" stroke="#1E242E" strokeWidth="1.4" fill="none" opacity="0.65" />
+                          </>
+                        )}
+                      </svg>
+                      <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
+                        {enc002.clothOnLamp ? 'Prata: metal calmo' : enc002.lampFlickered ? 'Prata: sem pose' : 'Prata: sorriso tenso'}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
               )}
             </>
+          )}
+
+          {/* 003 MATERIAL TABLETOP OBJECT: Dark Glass Apothecary Jar with Removable Cork, Cool Mist & Kraft Label */}
+          {episodeId === '003' && enc003.jarOfferedOnTable && !enc003.jarPlacedOnShelf && (
+            <button
+              type="button"
+              data-testid="tabletop-jar-003"
+              data-uncorked={enc003.openedJars.includes('medo_escuro') ? 'true' : 'false'}
+              data-labeled={enc003.labelWrittenByBode ? 'true' : 'false'}
+              onClick={() => onOpenJar003('medo_escuro')}
+              title={
+                enc003.labelWrittenByBode
+                  ? 'Frasco escuro rotulado “Medo” sobre a mesa'
+                  : enc003.openedJars.includes('medo_escuro')
+                    ? 'Frasco escuro destampado sobre a mesa'
+                    : 'Retirar a rolha do frasco escuro sobre a mesa'
+              }
+              className="group absolute left-[822px] top-[538px] w-[104px] h-[142px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+            >
+              {/* Soft oak tabletop shadow */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 bottom-[8px] -translate-x-1/2 w-[78px] h-[20px] rounded-full bg-black/72 blur-[5px]"
+              />
+              <svg viewBox="0 0 104 142" className="relative w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.85)]">
+                <defs>
+                  <linearGradient id="darkGlassBody003" x1="18%" y1="8%" x2="86%" y2="92%">
+                    <stop offset="0%" stopColor="#3B424D" stopOpacity="0.92" />
+                    <stop offset="32%" stopColor="#1B1F27" stopOpacity="0.96" />
+                    <stop offset="76%" stopColor="#111319" stopOpacity="0.98" />
+                    <stop offset="100%" stopColor="#262A34" stopOpacity="0.94" />
+                  </linearGradient>
+                  <radialGradient id="coolMist003" cx="50%" cy="70%" r="55%">
+                    <stop offset="0%" stopColor="rgba(216,226,238,0.44)" />
+                    <stop offset="65%" stopColor="rgba(182,198,216,0.16)" />
+                    <stop offset="100%" stopColor="rgba(182,198,216,0)" />
+                  </radialGradient>
+                </defs>
+
+                {/* Cool subtle mist rising from uncorked dark glass jar */}
+                {enc003.openedJars.includes('medo_escuro') && !enc003.labelWrittenByBode && (
+                  <g data-testid="tabletop-jar-mist-003">
+                    <ellipse cx="52" cy="30" rx="22" ry="18" fill="url(#coolMist003)" />
+                    <path
+                      d="M46 46 C42 32, 54 22, 48 10"
+                      stroke="rgba(222,232,244,0.42)"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                    <path
+                      d="M57 44 C61 32, 50 22, 56 12"
+                      stroke="rgba(204,218,234,0.34)"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                  </g>
+                )}
+
+                {/* Cork stopper: fitted in neck OR resting beside jar on oak tabletop when uncorked */}
+                {!enc003.openedJars.includes('medo_escuro') || enc003.labelWrittenByBode ? (
+                  <g data-testid="tabletop-jar-cork-closed">
+                    <path
+                      d="M42 32 L62 32 L59 48 L45 48 Z"
+                      fill="#8B6846"
+                      stroke="#4E3824"
+                      strokeWidth="1.2"
+                    />
+                    <ellipse cx="52" cy="32" rx="10" ry="3.2" fill="#A6805B" />
+                  </g>
+                ) : (
+                  <g data-testid="tabletop-jar-cork-removed" transform="translate(26, 94) rotate(68)">
+                    <path
+                      d="M0 0 L18 0 L15 15 L3 15 Z"
+                      fill="#8B6846"
+                      stroke="#4E3824"
+                      strokeWidth="1.1"
+                    />
+                  </g>
+                )}
+
+                {/* Apothecary bottle neck & flared lip */}
+                <ellipse cx="52" cy="48" rx="14" ry="3.8" fill="#232730" stroke="rgba(130,122,108,0.42)" strokeWidth="0.9" />
+                <rect x="42" y="48" width="20" height="14" fill="#171A21" stroke="rgba(96,92,86,0.38)" strokeWidth="0.8" />
+
+                {/* Rounded dark glass shoulders & cylindrical apothecary body with warm oak bounce */}
+                <path
+                  d="M42 62 C30 66, 24 76, 24 88 L24 122 C24 129, 34 133, 52 133 C70 133, 80 129, 80 122 L80 88 C80 76, 74 66, 62 62 Z"
+                  fill="url(#darkGlassBody003)"
+                  stroke="rgba(128,118,104,0.36)"
+                  strokeWidth="0.9"
+                />
+                {/* Warm reflected tabletop amber along base of dark glass */}
+                <path
+                  d="M28 122 C36 130, 68 130, 76 122"
+                  stroke="rgba(196,146,84,0.36)"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                {/* Specular glass rim highlight */}
+                <path
+                  d="M32 76 C29 86, 29 108, 32 122"
+                  stroke="rgba(220,224,232,0.28)"
+                  strokeWidth="2.0"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path
+                  d="M72 80 C74 90, 74 108, 72 119"
+                  stroke="rgba(216,181,121,0.24)"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+
+                {/* Handwritten kraft paper "Medo" label attached once Bode writes it */}
+                {enc003.labelWrittenByBode && (
+                  <g data-testid="tabletop-jar-label-003" transform="rotate(-2 52 98)">
+                    <rect
+                      x="30"
+                      y="86"
+                      width="44"
+                      height="24"
+                      rx="1.5"
+                      fill="#DFC9A4"
+                      stroke="#7C6345"
+                      strokeWidth="0.9"
+                    />
+                    <text
+                      x="52"
+                      y="102"
+                      textAnchor="middle"
+                      fill="#231A14"
+                      fontSize="12"
+                      fontFamily="Georgia, serif"
+                      fontStyle="italic"
+                    >
+                      Medo
+                    </text>
+                  </g>
+                )}
+              </svg>
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                {enc003.labelWrittenByBode
+                  ? 'Frasco “Medo”'
+                  : enc003.openedJars.includes('medo_escuro')
+                    ? 'Vidro destampado'
+                    : 'Retirar rolha'}
+              </span>
+            </button>
           )}
 
           {/* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, OR 014 MARKED PORCELAIN) */}
@@ -944,6 +1200,51 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   alt="Sua xícara de café sobre a madeira"
                   className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
                 />
+                {/* 002 Direct Coffee Meniscus Reflection rendered directly ON the cup surface */}
+                {episodeId === '002' && cup.fill > 0.08 && (
+                  <svg
+                    data-testid="coffee-surface-reflection-002"
+                    data-smile-state={enc002.reflectionSmileState}
+                    viewBox="0 0 166 136"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                  >
+                    {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
+                      <>
+                        <ellipse cx="80" cy="40" rx="28" ry="9" fill="rgba(244,249,255,0.34)" />
+                        <path
+                          d="M64 42 C72 46, 88 46, 96 42"
+                          stroke="#E5EEFA"
+                          strokeWidth="1.2"
+                          fill="none"
+                          opacity="0.58"
+                        />
+                      </>
+                    ) : enc002.clothOnLamp ? (
+                      <>
+                        <ellipse cx="80" cy="40" rx="26" ry="8" fill="rgba(216,181,121,0.16)" />
+                        <path
+                          d="M62 37 A24 8 0 0 1 94 36"
+                          stroke="#D8B579"
+                          strokeWidth="1.2"
+                          fill="none"
+                          opacity="0.62"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <ellipse cx="80" cy="40" rx="25" ry="7.5" fill="rgba(220,206,184,0.14)" />
+                        <path
+                          d="M68 41 C75 42, 85 42, 92 41"
+                          stroke="#B8A386"
+                          strokeWidth="1"
+                          fill="none"
+                          opacity="0.5"
+                        />
+                      </>
+                    )}
+                  </svg>
+                )}
                 {/* 003 Visual Dark Coffee Leak trailing down the crack strictly during protagonist's resistance */}
                 {episodeId === '003' && enc003.cupLeaking && (
                   <svg
@@ -972,6 +1273,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 >
                   Gole
                 </button>
+                {episodeId === '003' && (
+                  <button
+                    type="button"
+                    data-testid="touch-crack-btn-003"
+                    onClick={onTouchCrack003}
+                    className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D8B579] rounded-sm cursor-pointer"
+                  >
+                    Tocar fissura
+                  </button>
+                )}
                 {cup.fill < 0.45 && (
                   <button
                     type="button"
@@ -1089,6 +1400,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {canToggleOpticalAid002 && (
+                <button
+                  type="button"
+                  data-testid="toggle-optical-aid-002"
+                  onClick={() => setShowOpticalAid002((v) => !v)}
+                  className="px-2 py-1 text-[11px] text-[#B9A991] hover:text-[#F0E2C8] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                >
+                  {showOpticalAid002 ? 'Ocultar detalhe' : 'Ver reflexo de perto'}
+                </button>
+              )}
               {everydayTopics.length > 0 && (
                 <button
                   type="button"

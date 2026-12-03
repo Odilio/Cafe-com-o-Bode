@@ -147,6 +147,27 @@ function playEncounterAudioCue(cue: EncounterAudioCue): void {
     case 'ceramic':
       cafeAudio.playMaterialTouch('ceramic');
       return;
+    case 'silver':
+      cafeAudio.playMaterialTouch('silver');
+      return;
+    case 'cloth':
+      cafeAudio.playMaterialTouch('cloth');
+      return;
+    case 'chalk':
+      cafeAudio.playChalkSwipe();
+      return;
+    case 'cork':
+      cafeAudio.playCorkPop();
+      return;
+    case 'glass':
+      cafeAudio.playMaterialTouch('brass_glass');
+      return;
+    case 'lamp_flicker':
+      cafeAudio.playLampFlicker();
+      return;
+    case 'crack':
+      cafeAudio.playPorcelainCrack();
+      return;
     case 'steam_presence':
       cafeAudio.playSteamPresence();
       return;
@@ -311,7 +332,12 @@ export default function App() {
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         setWorld((prev) => ({ ...prev, muted: !prev.muted }));
-      } else if (!journalOpen && !portalMapOpen && !isAnySeatedEncounterActive) {
+      } else if (
+        !journalOpen &&
+        !portalMapOpen &&
+        !isAnySeatedEncounterActive &&
+        !isContextualTabletopLook
+      ) {
         if (e.key === '1') handleSelectPerspective('sala');
         if (e.key === '2') handleSelectPerspective('bancada');
         if (e.key === '3') handleSelectPerspective('mesa');
@@ -321,7 +347,14 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, journalOpen, portalMapOpen, isAnySeatedEncounterActive, handleSelectPerspective]);
+  }, [
+    screen,
+    journalOpen,
+    portalMapOpen,
+    isAnySeatedEncounterActive,
+    isContextualTabletopLook,
+    handleSelectPerspective,
+  ]);
 
   const enterCafe = useCallback(
     (reset: boolean) => {

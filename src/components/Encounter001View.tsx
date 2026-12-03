@@ -394,33 +394,39 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
 
-      // 1. Subtle steady warmth rising from Bode's own cup on the left across the oak table
-      drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.52, 0.72);
+      // During wide architectural arrival (mov2_limiar), render gentle warmth near the room's coffee urn/table — not floating frontal-table steam
+      if (enc.stepId === 'mov2_limiar') {
+        drawWisps(1210, 420, 0.48, 0.68);
+        drawWisps(392, 610, 0.32, 0.56);
+      } else {
+        // 1. Subtle steady warmth rising from Bode's own cup on the left across the oak table
+        drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.52, 0.72);
 
-      // 2. Early brief vapor staircase foreshadowing during Movimento III while Bode prepares coffee
-      if (step.steamForeshadowPulse) {
-        const pulse = 0.35 + 0.35 * Math.max(0, Math.sin(phase * 0.85));
-        drawStaircase(790, 445, pulse * 0.65, 4);
-      }
+        // 2. Early brief vapor staircase foreshadowing during Movimento III while Bode prepares coffee (BEFORE devil question!)
+        if (step.steamForeshadowPulse) {
+          const pulse = 0.42 + 0.36 * Math.max(0, Math.sin(phase * 0.85));
+          drawStaircase(790, 445, pulse * 0.74, 5);
+        }
 
-      // 3. Player's cup steam responds strictly to real cup.fill & cup.heat (ZERO steam when empty or cold!)
-      if (enc.coffeeServedInEncounter && cup.fill > 0.06 && cup.heat > 0.22) {
-        const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
-        drawWisps(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 1);
-      }
-
-      // 4. Movimento VII & VIII extraordinary vapor staircase (from player's cup OR Bode's cup — zero softlock!)
-      if (step.showSteamStaircase || enc.steamStaircaseActive) {
-        if (
-          enc.steamSource === 'player_cup' &&
-          enc.coffeeServedInEncounter &&
-          cup.fill > 0.08 &&
-          cup.heat > 0.22
-        ) {
+        // 3. Player's cup steam responds strictly to real cup.fill & cup.heat (ZERO steam when empty or cold!)
+        if (enc.coffeeServedInEncounter && cup.fill > 0.06 && cup.heat > 0.22) {
           const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
-          drawStaircase(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 7);
-        } else if (enc.steamSource === 'bode_cup' || enc.steamStaircaseActive) {
-          drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86, 7);
+          drawWisps(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 1);
+        }
+
+        // 4. Movimento VII & VIII extraordinary vapor staircase (from player's cup OR Bode's cup — zero softlock!)
+        if (step.showSteamStaircase || enc.steamStaircaseActive) {
+          if (
+            enc.steamSource === 'player_cup' &&
+            enc.coffeeServedInEncounter &&
+            cup.fill > 0.08 &&
+            cup.heat > 0.22
+          ) {
+            const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
+            drawStaircase(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 7);
+          } else if (enc.steamSource === 'bode_cup' || enc.steamStaircaseActive) {
+            drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86, 7);
+          }
         }
       }
 
@@ -434,6 +440,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   }, [
     paused,
     world.reducedMotion,
+    enc.stepId,
     enc.coffeeServedInEncounter,
     enc.steamStaircaseActive,
     enc.steamSource,
@@ -532,9 +539,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       data-testid="encounter-001-view"
       data-step={enc.stepId}
       data-framing={enc.framing}
+      data-arrival-wide={isEstablishingArrival ? 'true' : 'false'}
+      data-backdrop={isEstablishingArrival ? 'sala_principal' : 'cafeteria_habitada'}
+      data-frontal-table={isEstablishingArrival ? 'false' : 'true'}
       data-bode-pose={effectiveBodePose}
       data-dwelling-silence={enc.isDwellingInSilence ? 'true' : 'false'}
       data-steam-staircase={step.showSteamStaircase || enc.steamStaircaseActive ? 'true' : 'false'}
+      data-steam-foreshadow={step.steamForeshadowPulse ? 'true' : 'false'}
       data-door-discovered={enc.doorDiscovered ? 'true' : 'false'}
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] select-none"
       onClick={() => {
@@ -555,12 +566,21 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           transition: world.reducedMotion ? 'none' : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
-        {/* LAYER 0: Lived-In Rainy Early Morning Café Architectural Backdrop */}
+        {/* LAYER 0: Architectural Backdrop — True wide sala_principal.webp on first entry (mov2_limiar), crossfading into seated cafeteria_habitada.webp */}
         <img
           src={ASSETS.cafeteriaHabitada}
           alt="Interior habitado da cafeteria numa manhã escura e chuvosa, com janela alta arqueada à esquerda, estante de livros antigos sob lâmpada baixa ao centro e porta estreita de madeira escura entreaberta ao fundo à direita"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-fill"
+          className="absolute inset-0 h-full w-full object-fill transition-opacity duration-700"
+          style={{ opacity: isEstablishingArrival ? 0 : 1 }}
+        />
+        <img
+          src={ASSETS.sala}
+          alt="Salão amplo da cafeteria do limiar visto da entrada, com arcos escuros, janela chuvosa à esquerda, mesas de madeira e o balcão com bule de cobre ao fundo à direita"
+          referrerPolicy="no-referrer"
+          data-testid="arrival-wide-backdrop"
+          className="absolute inset-0 h-full w-full object-fill pointer-events-none transition-opacity duration-700"
+          style={{ opacity: isEstablishingArrival ? 1 : 0 }}
         />
 
         {/* Animated cold morning rain on the left arched café window */}
@@ -574,61 +594,63 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         <div
           className="absolute inset-0 pointer-events-none z-[3]"
           style={{
-            background:
-              'radial-gradient(ellipse at 50% 34%, rgba(216, 181, 121, 0.11) 0%, rgba(23, 25, 30, 0.18) 56%, rgba(23, 25, 30, 0.56) 100%)',
+            background: isEstablishingArrival
+              ? 'radial-gradient(ellipse at 52% 38%, rgba(216, 181, 121, 0.08) 0%, rgba(16, 17, 21, 0.16) 58%, rgba(12, 13, 16, 0.52) 100%)'
+              : 'radial-gradient(ellipse at 50% 34%, rgba(216, 181, 121, 0.11) 0%, rgba(23, 25, 30, 0.18) 56%, rgba(23, 25, 30, 0.56) 100%)',
           }}
         />
 
-        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox (pixel-locked to painted door arch) */}
-        <button
-          type="button"
-          data-testid="encounter-cellar-door"
-          onClick={(e) => {
-            e.stopPropagation();
-            e.currentTarget.blur();
-            setDoorWhisperNonce((n) => n + 1);
-            onInspectDoor();
-          }}
-          aria-label={
-            enc.doorDiscovered
-              ? 'Observar a porta estreita e entreaberta do porão ao fundo'
-              : 'Olhar para o recanto escuro ao fundo à direita'
-          }
-          style={{
-            left: `${DOOR_STAGE_RECT.left}px`,
-            top: `${DOOR_STAGE_RECT.top}px`,
-            width: `${DOOR_STAGE_RECT.width}px`,
-            height: `${DOOR_STAGE_RECT.height}px`,
-          }}
-          className={`group absolute z-[6] rounded-t-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/40 transition-opacity duration-700 ${
-            canClickDoor ? 'cursor-pointer' : 'cursor-default'
-          }`}
-        >
-          {/* Subtle atmospheric shadow depth on hover — follows painted arch organically */}
-          {canClickDoor && (
-            <span
-              className="pointer-events-none absolute inset-0 rounded-t-[120px] opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 45%, rgba(216, 181, 121, 0.14) 0%, rgba(216, 181, 121, 0) 72%)',
-              }}
-            />
-          )}
-          <span className="sr-only">Porta estreita entreaberta ao fundo</span>
-        </button>
+        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox (seated perspective only — never active during wide threshold arrival) */}
+        {!isEstablishingArrival && (
+          <button
+            type="button"
+            data-testid="encounter-cellar-door"
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              setDoorWhisperNonce((n) => n + 1);
+              onInspectDoor();
+            }}
+            aria-label={
+              enc.doorDiscovered
+                ? 'Observar a porta estreita e entreaberta do porão ao fundo'
+                : 'Olhar para o recanto escuro ao fundo à direita'
+            }
+            style={{
+              left: `${DOOR_STAGE_RECT.left}px`,
+              top: `${DOOR_STAGE_RECT.top}px`,
+              width: `${DOOR_STAGE_RECT.width}px`,
+              height: `${DOOR_STAGE_RECT.height}px`,
+            }}
+            className={`group absolute z-[6] rounded-t-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/40 transition-opacity duration-700 ${
+              canClickDoor ? 'cursor-pointer' : 'cursor-default'
+            }`}
+          >
+            {canClickDoor && (
+              <span
+                className="pointer-events-none absolute inset-0 rounded-t-[120px] opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 50% 45%, rgba(216, 181, 121, 0.14) 0%, rgba(216, 181, 121, 0) 72%)',
+                }}
+              />
+            )}
+            <span className="sr-only">Porta estreita entreaberta ao fundo</span>
+          </button>
+        )}
 
-        {/* LAYER 2: O Bode — Seated or slightly deeper inside the establishing café space on mov2_limiar */}
+        {/* LAYER 2: O Bode — Integrated inside the wide café behind the carved right counter on mov2_limiar, then seated across the oak table */}
         <div
+          data-testid="bode-stage-actor-001"
           className="absolute pointer-events-none z-[10] flex items-end justify-center"
           style={{
-            left: '515px',
-            bottom: isEstablishingArrival ? '248px' : '220px',
-            width: '570px',
-            height: '585px',
-            transform: isEstablishingArrival ? 'scale(0.92)' : 'scale(1)',
+            left: isEstablishingArrival ? '1188px' : '515px',
+            bottom: isEstablishingArrival ? '372px' : '220px',
+            width: isEstablishingArrival ? '310px' : '570px',
+            height: isEstablishingArrival ? '335px' : '585px',
             transition: world.reducedMotion
               ? 'none'
-              : 'bottom 950ms cubic-bezier(0.22, 1, 0.36, 1), transform 950ms cubic-bezier(0.22, 1, 0.36, 1)',
+              : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           <img
@@ -638,41 +660,53 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             className="h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)]"
             style={{
               transform: activePose.transformStyle,
-              transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out',
+              filter: isEstablishingArrival ? 'brightness(0.84) contrast(1.04)' : 'none',
+              maskImage: isEstablishingArrival
+                ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                : undefined,
+              WebkitMaskImage: isEstablishingArrival
+                ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                : undefined,
+              transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 650ms ease-out',
             }}
           />
         </div>
 
-        {/* Soft ambient occlusion grounding O Bode behind the oak rear edge */}
-        <div
-          className="absolute inset-x-0 pointer-events-none z-[12]"
-          style={{
-            bottom: '342px',
-            height: '115px',
-            background:
-              'linear-gradient(to top, rgba(16, 14, 15, 0.84) 0%, rgba(16, 14, 15, 0) 100%)',
-          }}
-        />
+        {/* Soft ambient occlusion & frontal oak tabletop ONLY when seated at the shared table (NEVER on mov2_limiar!) */}
+        {!isEstablishingArrival && (
+          <>
+            <div
+              className="absolute inset-x-0 pointer-events-none z-[12]"
+              style={{
+                bottom: '342px',
+                height: '115px',
+                background:
+                  'linear-gradient(to top, rgba(16, 14, 15, 0.84) 0%, rgba(16, 14, 15, 0) 100%)',
+              }}
+            />
 
-        {/* LAYER 3: Clean Frontal Aged Oak Tabletop Surface */}
-        <img
-          src={ASSETS.mesaFrontal}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
-        />
+            {/* LAYER 3: Clean Frontal Aged Oak Tabletop Surface */}
+            <img
+              src={ASSETS.mesaFrontal}
+              alt=""
+              aria-hidden="true"
+              data-testid="frontal-oak-table-001"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
+            />
 
-        {/* Warm brass-lamp & live Mesa Viva candle warmth pool across the oak grain */}
-        <div
-          className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
-          style={{
-            height: '440px',
-            background: candle.active
-              ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.2) 0%, rgba(216, 181, 121, 0.11) 38%, rgba(23, 25, 30, 0.54) 100%)'
-              : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
-          }}
-        />
+            {/* Warm brass-lamp & live Mesa Viva candle warmth pool across the oak grain */}
+            <div
+              className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
+              style={{
+                height: '440px',
+                background: candle.active
+                  ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.2) 0%, rgba(216, 181, 121, 0.11) 38%, rgba(23, 25, 30, 0.54) 100%)'
+                  : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
+              }}
+            />
+          </>
+        )}
 
         {/* Shared Mesa Viva Brass Candle directly on the left edge of the oak tabletop (live simulation sync) */}
         {!isEstablishingArrival && onToggleCandle && (
@@ -733,45 +767,49 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* Shared Coffee Ring Marks from world.coffeeRings */}
-        {world.coffeeRings.map((ring, idx) => {
-          const rPos = mapCupToStageCoords(ring.x, ring.y);
-          return (
-            <div
-              key={`enc-ring-${idx}`}
-              aria-hidden="true"
-              className="pointer-events-none absolute z-[17] rounded-full border border-[#321f14]"
-              style={{
-                left: `${rPos.x}px`,
-                top: `${rPos.y + 18}px`,
-                width: '92px',
-                height: '32px',
-                transform: 'translate(-50%, -50%)',
-                opacity: ring.opacity * 1.4,
-              }}
-            />
-          );
-        })}
+        {/* Shared Coffee Ring Marks & Bode's Tabletop Cup — ONLY when seated at the oak table (NOT on mov2_limiar!) */}
+        {!isEstablishingArrival && (
+          <>
+            {world.coffeeRings.map((ring, idx) => {
+              const rPos = mapCupToStageCoords(ring.x, ring.y);
+              return (
+                <div
+                  key={`enc-ring-${idx}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-[17] rounded-full border border-[#321f14]"
+                  style={{
+                    left: `${rPos.x}px`,
+                    top: `${rPos.y + 18}px`,
+                    width: '92px',
+                    height: '32px',
+                    transform: 'translate(-50%, -50%)',
+                    opacity: ring.opacity * 1.4,
+                  }}
+                />
+              );
+            })}
 
-        {/* Bode's Own Modest Stoneware Cup (across the table; hidden briefly while he raises it to drink) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[18] transition-opacity duration-500"
-          style={{
-            left: `${BODE_CUP_STAGE_POS.x}px`,
-            top: `${BODE_CUP_STAGE_POS.y}px`,
-            transform: 'translate(-50%, -50%)',
-            opacity: effectiveBodePose === 'beber' ? 0.18 : 1,
-          }}
-        >
-          <div className="absolute left-1/2 bottom-1 w-24 h-6 -translate-x-1/2 rounded-full bg-black/62 blur-md" />
-          <img
-            src={ASSETS.xicara}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="relative w-[108px] h-auto object-contain brightness-[0.74] contrast-[1.05]"
-          />
-        </div>
+            {/* Bode's Own Modest Stoneware Cup (across the table; hidden briefly while he raises it to drink) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[18] transition-opacity duration-500"
+              style={{
+                left: `${BODE_CUP_STAGE_POS.x}px`,
+                top: `${BODE_CUP_STAGE_POS.y}px`,
+                transform: 'translate(-50%, -50%)',
+                opacity: effectiveBodePose === 'beber' ? 0.18 : 1,
+              }}
+            >
+              <div className="absolute left-1/2 bottom-1 w-24 h-6 -translate-x-1/2 rounded-full bg-black/62 blur-md" />
+              <img
+                src={ASSETS.xicara}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="relative w-[108px] h-auto object-contain brightness-[0.74] contrast-[1.05]"
+              />
+            </div>
+          </>
+        )}
 
         {/* Real dedicated bode_servindo.webp now carries the copper kettle; only animate pour stream on pour! */}
 
