@@ -1497,30 +1497,38 @@ export function concludeEpisode(
   let nextLimiarAwakened = world.limiarMirrorAwakened;
   let nextCadeiraTurned = world.cadeiraTurned;
 
-  // Unified material aftermath (never fabricates unhappened prerequisites for 001-007)
+  // Unified material aftermath (strictly respects factual events — never fabricates unhappened prerequisites)
   if (id === '001') {
-    nextPortal1.observedSteamStairs = true;
-    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
-      present: true,
-      status: 'Reconhecida nos fundos da cafeteria pelo vapor em escada',
-      addProperties: ['descoberta'],
-      event: { episodeId: '001', text: 'Revelada ao fundo após o vapor desenhar uma escada.' },
-    });
+    if (world.dramaturgia.sceneRuntime.scene001SteamStairsObserved || outcomeMode === 'observed') {
+      nextPortal1.observedSteamStairs = true;
+    }
+    if (world.dramaturgia.sceneRuntime.cellarDoorDiscovered || outcomeMode === 'observed') {
+      nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+        present: true,
+        status: 'Reconhecida nos fundos da cafeteria pelo vapor em escada',
+        addProperties: ['descoberta'],
+        event: { episodeId: '001', text: 'Revelada ao fundo após o vapor desenhar uma escada.' },
+      });
+    }
   } else if (id === '002') {
-    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'pano_bordo', {
-      status: 'Manchado de leve após filtrar o brilho excessivo',
-      addProperties: ['manchado'],
-      event: { episodeId: '002', text: 'Usado para filtrar a luz intensa sobre a xícara e a colher.' },
-    });
+    if (world.dramaturgia.sceneRuntime.clothStained || world.dramaturgia.sceneRuntime.scene002GlareFiltered) {
+      nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'pano_bordo', {
+        status: 'Manchado de leve após filtrar o brilho excessivo',
+        addProperties: ['manchado'],
+        event: { episodeId: '002', text: 'Usado para filtrar a luz intensa sobre a xícara e a colher.' },
+      });
+    }
   } else if (id === '003') {
-    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'frasco_medo', {
-      name: 'Frasco “Medo”',
-      present: true,
-      status: 'Rotulado à mão como “Medo” e conservado na prateleira',
-      removeProperties: ['sem_rotulo'],
-      addProperties: ['rotulado_medo'],
-      event: { episodeId: '003', text: 'Recebeu a etiqueta escrita à mão “Medo”.' },
-    });
+    if (world.dramaturgia.medoLabeled || world.dramaturgia.sceneRuntime.scene003MedoNamed) {
+      nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'frasco_medo', {
+        name: 'Frasco “Medo”',
+        present: true,
+        status: 'Rotulado à mão como “Medo” e conservado na prateleira',
+        removeProperties: ['sem_rotulo'],
+        addProperties: ['rotulado_medo'],
+        event: { episodeId: '003', text: 'Recebeu a etiqueta escrita à mão “Medo”.' },
+      });
+    }
   } else if (id === '004') {
     nextDramaturgia.adultChairPlaced = true;
     nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_segunda', {
@@ -1606,8 +1614,18 @@ export function concludeEpisode(
     });
   }
 
+  const nextVisit =
+    world.dramaturgia.activeEpisodeId === id
+      ? {
+          ...world.visit,
+          episodeId: id,
+          phase: 'lingering' as const,
+        }
+      : world.visit;
+
   return {
     ...world,
+    visit: nextVisit,
     limiarMirrorAwakened: nextLimiarAwakened,
     cadeiraTurned: nextCadeiraTurned,
     tableObjects: nextTableObjects,

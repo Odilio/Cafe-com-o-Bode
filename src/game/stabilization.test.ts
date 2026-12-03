@@ -214,7 +214,8 @@ test('Scene 014 (A Marca na Xícara) runs lived gestures, organic rotation sync,
   assert.equal(chosen.world.dramaturgia.sceneRuntime.episodeOutcomes['014'], 'realized');
   assert.equal(chosen.world.dramaturgia.sceneRuntime.scene014FacingChoice, 'intact_toward_self');
 
-  // Organic tabletop rotation after examining the mark also completes 014
+  // Organic tabletop rotation records finding the intact rim WITHOUT auto-concluding or consuming liquid
+  const fillBeforeRotate = examined.world.tableObjects.xicara.fill;
   const rotatedWorld = {
     ...examined.world,
     tableObjects: {
@@ -225,7 +226,9 @@ test('Scene 014 (A Marca na Xícara) runs lived gestures, organic rotation sync,
   const synced = syncScene014FromTable(rotatedWorld);
   assert.ok(synced);
   assert.equal(synced.applied, true);
-  assert.equal(synced.world.dramaturgia.completedEpisodes.includes('014'), true);
+  assert.equal(synced.world.encounter014.intactRimFound, true);
+  assert.equal(synced.world.dramaturgia.completedEpisodes.includes('014'), false);
+  assert.equal(synced.world.tableObjects.xicara.fill, fillBeforeRotate);
 
   // Contemplative path completes 014 as observed with facts preserved
   let cWorld = beginContemplativeScene(w014, '014').world;

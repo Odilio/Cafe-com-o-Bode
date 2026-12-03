@@ -6,6 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrivalView } from './components/ArrivalView';
 import { Encounter001View } from './components/Encounter001View';
+import { MorningEncounterView } from './components/encounter/MorningEncounterView';
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
 import { cafeAudio } from './game/audio';
@@ -35,6 +36,22 @@ import {
   touchCupInEncounter001,
 } from './game/encounter001';
 import { stepEncounterWorldTime } from './game/encounterEngine';
+import {
+  advanceEncounter002,
+  advanceEncounter003,
+  advanceEncounter014,
+  askEverydayTopicIn002,
+  askEverydayTopicIn003,
+  askEverydayTopicIn014,
+  openJarIn003,
+  refillCoffeeInActiveMorning,
+  rotateCupIn014,
+  rotateSpoonIn002,
+  setActiveMorningFraming,
+  sipCoffeeInActiveMorning,
+  toggleClothFilterIn002,
+  touchCrackIn003,
+} from './game/mornings';
 import { updateNarrativeObject } from './game/narrativeObjects';
 import {
   advanceCampaignToNextEpisode,
@@ -45,6 +62,7 @@ import {
   executeSceneAction,
   getContemplativeBeats,
   navigateToPerspective,
+  prepareMorningVisitState,
   syncScene002FromTable,
   syncScene014FromTable,
 } from './game/scenes';
@@ -201,14 +219,27 @@ export default function App() {
     });
   }, [world.muted, world.ambienceVolume, world.musicVolume, world.sfxVolume, screen]);
 
-  // Determine whether we are currently inside the seated eye-level Xícara 001 vertical slice
+  // Determine whether we are currently inside one of the four seated eye-level morning encounters (001, 002, 003, 014)
+  const activeMorningId = world.dramaturgia.activeEpisodeId;
+  const isSeatedMorningId =
+    activeMorningId === '001' ||
+    activeMorningId === '002' ||
+    activeMorningId === '003' ||
+    activeMorningId === '014';
   const isEncounter001Active =
-    world.dramaturgia.activeEpisodeId === '001' &&
+    activeMorningId === '001' &&
     world.perspective === 'sala' &&
     !freeCafeExplore &&
     !world.dramaturgia.sceneRuntime.contemplativeActive;
+  const isSharedMorningActive =
+    (activeMorningId === '002' || activeMorningId === '003' || activeMorningId === '014') &&
+    world.perspective === 'sala' &&
+    !freeCafeExplore &&
+    !world.dramaturgia.sceneRuntime.contemplativeActive;
+  const isAnySeatedEncounterActive = isEncounter001Active || isSharedMorningActive;
 
   // Centralized navigation used by TopNav, Views, Dialogue Effects, and keyboard shortcuts 1–4
+  // STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
   const handleSelectPerspective = useCallback(
     (perspective: PerspectiveId) => {
       cafeAudio.playMaterialTouch('copper');
@@ -273,7 +304,7 @@ export default function App() {
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         setWorld((prev) => ({ ...prev, muted: !prev.muted }));
-      } else if (!journalOpen && !portalMapOpen && !isEncounter001Active) {
+      } else if (!journalOpen && !portalMapOpen && !isAnySeatedEncounterActive) {
         if (e.key === '1') handleSelectPerspective('sala');
         if (e.key === '2') handleSelectPerspective('bancada');
         if (e.key === '3') handleSelectPerspective('mesa');
@@ -283,7 +314,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, journalOpen, portalMapOpen, isEncounter001Active, handleSelectPerspective]);
+  }, [screen, journalOpen, portalMapOpen, isAnySeatedEncounterActive, handleSelectPerspective]);
 
   const enterCafe = useCallback(
     (reset: boolean) => {
@@ -424,6 +455,100 @@ export default function App() {
     });
   }, []);
 
+  // Shared morning encounter handlers (002, 003, 014)
+  const handleMorningAdvance = useCallback((choiceId: string) => {
+    setWorld((prev) => {
+      const id = prev.dramaturgia.activeEpisodeId;
+      const res =
+        id === '002'
+          ? advanceEncounter002(prev, choiceId)
+          : id === '003'
+            ? advanceEncounter003(prev, choiceId)
+            : id === '014'
+              ? advanceEncounter014(prev, choiceId)
+              : { world: prev, audioCue: 'none' as const, changed: false };
+      if (res.changed && res.audioCue !== 'none') {
+        playEncounterAudioCue(res.audioCue);
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleMorningFraming = useCallback((framing: CameraFraming) => {
+    setWorld((prev) => setActiveMorningFraming(prev, framing).world);
+  }, []);
+
+  const handleMorningSip = useCallback(() => {
+    setWorld((prev) => {
+      const res = sipCoffeeInActiveMorning(prev);
+      if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMorningRefill = useCallback(() => {
+    setWorld((prev) => {
+      const res = refillCoffeeInActiveMorning(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleRotateSpoon002 = useCallback((delta = 32) => {
+    setWorld((prev) => {
+      const res = rotateSpoonIn002(prev, delta);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleToggleClothFilter002 = useCallback(() => {
+    setWorld((prev) => {
+      const res = toggleClothFilterIn002(prev, false);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleOpenJarInMorning003 = useCallback((jarId: JarId) => {
+    setWorld((prev) => {
+      const res = openJarIn003(prev, jarId);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleTouchCrackInMorning003 = useCallback(() => {
+    setWorld((prev) => {
+      const res = touchCrackIn003(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleRotateCup014 = useCallback((deltaDeg: number) => {
+    setWorld((prev) => {
+      const res = rotateCupIn014(prev, deltaDeg);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMorningEverydayTopic = useCallback((topicId: string) => {
+    setWorld((prev) => {
+      const id = prev.dramaturgia.activeEpisodeId;
+      const res =
+        id === '002'
+          ? askEverydayTopicIn002(prev, topicId)
+          : id === '003'
+            ? askEverydayTopicIn003(prev, topicId)
+            : id === '014'
+              ? askEverydayTopicIn014(prev, topicId)
+              : { world: prev, audioCue: 'none' as const, changed: false };
+      return res.world;
+    });
+  }, []);
+
   // Unified executable Scene Engine dispatcher (for episodes 002..036 & optional companion)
   const handleSceneAction = useCallback((episodeId: EpisodeId, actionId: string, payload?: unknown) => {
     setWorld((prev) => {
@@ -435,9 +560,10 @@ export default function App() {
     });
   }, []);
 
-  // Same-room organic campaign advancement (e.g., 004 -> 005 -> 006 -> 007)
+  // Explicit visit conclusion -> next morning transition (NEVER triggered by perspective switches!)
   const handleAdvanceCampaignEpisode = useCallback(() => {
-    cafeAudio.playMaterialTouch('paper');
+    cafeAudio.playThresholdEntry();
+    setFreeCafeExplore(false);
     setWorld((prev) => {
       const next = advanceCampaignToNextEpisode(prev);
       if (next !== prev) {
@@ -623,12 +749,13 @@ export default function App() {
   }, [world.limiarMirrorAwakened, world.limiarResonanceAngle]);
 
   // Organic completion check guarded strictly by active-scene entry baselines, using unified concludeEpisode
-  // For Xícara 001, the seated Encounter001 engine owns completion cleanly at the end of Movimento VIII
+  // For seated encounters 001, 002, 003, and 014, each morning's own dramatic closure owns conclusion —
+  // exploration, glare filtering, jar opening, or rotating the porcelain NEVER auto-concludes!
   useEffect(() => {
     if (screen !== 'playing') return;
     if (world.dramaturgia.sceneRuntime.contemplativeActive) return;
     const activeId = world.dramaturgia.activeEpisodeId;
-    if (activeId === '001') return;
+    if (activeId === '001' || activeId === '002' || activeId === '003' || activeId === '014') return;
     if (world.dramaturgia.completedEpisodes.includes(activeId)) return;
     const snap = evaluateTableSimulation(world.tableObjects, limiarResonance);
     if (isEpisodeSatisfiedByWorld(activeId, world, snap)) {
@@ -642,8 +769,6 @@ export default function App() {
   useEffect(() => {
     const isPausedOrOverlay = screen !== 'playing' || journalOpen || portalMapOpen;
     if (isPausedOrOverlay) return;
-    // MesaVivaView already steps simulation at higher cadence while active on 'mesa';
-    // when on 'sala', 'bancada', or 'limiar', advance shared world time every second so coffee temperature stays coherent!
     if (world.perspective === 'mesa') return;
     const handle = window.setInterval(() => {
       setWorld((prev) => stepEncounterWorldTime(prev, 1, limiarResonance));
@@ -655,9 +780,11 @@ export default function App() {
   const handleJumpToEpisodeSandbox = useCallback(
     (episodeId: EpisodeId) => {
       const ep = getEpisode(episodeId);
+      const isSeated =
+        episodeId === '001' || episodeId === '002' || episodeId === '003' || episodeId === '014';
       cafeAudio.playMaterialTouch('paper');
       setPortalMapOpen(false);
-      setFreeCafeExplore(episodeId !== '001');
+      setFreeCafeExplore(!isSeated);
       setWorld((prev) => {
         if (!sandboxCampaignBackup) {
           setSandboxCampaignBackup(cloneWorldState(prev));
@@ -667,6 +794,28 @@ export default function App() {
           sceneEntrySnapshotRef.current = cloneWorldState(fresh001);
           lastTrackedEpisodeRef.current = '001';
           return fresh001;
+        }
+        if (episodeId === '002' || episodeId === '003' || episodeId === '014') {
+          let freshMorning = prepareMorningVisitState(cloneWorldState(prev), episodeId);
+          freshMorning = {
+            ...freshMorning,
+            dramaturgia: {
+              ...freshMorning.dramaturgia,
+              completedEpisodes: freshMorning.dramaturgia.completedEpisodes.filter(
+                (id) => id !== episodeId
+              ),
+              sceneRuntime: {
+                ...freshMorning.dramaturgia.sceneRuntime,
+                scene014MarkExamined:
+                  episodeId === '014' ? false : freshMorning.dramaturgia.sceneRuntime.scene014MarkExamined,
+                scene014FacingChoice:
+                  episodeId === '014' ? 'none' : freshMorning.dramaturgia.sceneRuntime.scene014FacingChoice,
+              },
+            },
+          };
+          sceneEntrySnapshotRef.current = cloneWorldState(freshMorning);
+          lastTrackedEpisodeRef.current = episodeId;
+          return freshMorning;
         }
         let entered = enterEpisode(prev, episodeId);
         if (episodeId === 'ruptura_1') {
@@ -679,19 +828,6 @@ export default function App() {
               ),
               ruptura1Uncovered: false,
               ruptura1ChosenObject: null,
-            },
-          };
-        } else if (episodeId === '014') {
-          entered = {
-            ...entered,
-            dramaturgia: {
-              ...entered.dramaturgia,
-              completedEpisodes: entered.dramaturgia.completedEpisodes.filter((id) => id !== '014'),
-              sceneRuntime: {
-                ...entered.dramaturgia.sceneRuntime,
-                scene014MarkExamined: false,
-                scene014FacingChoice: 'none',
-              },
             },
           };
         }
@@ -976,8 +1112,8 @@ export default function App() {
         world.largeText ? 'text-scale-large' : ''
       } ${world.reducedMotion ? 'reduced-motion' : ''}`}
     >
-      {/* Hide permanent TopNavigation bar during the seated eye-level Xícara 001 encounter */}
-      {!isEncounter001Active && (
+      {/* Hide permanent TopNavigation bar during seated eye-level morning encounters (001, 002, 003, 014) */}
+      {!isAnySeatedEncounterActive && (
         <TopNavigation
           perspective={world.perspective}
           journalCount={world.journalEntries.length + world.dramaturgia.completedEpisodes.length}
@@ -996,14 +1132,18 @@ export default function App() {
         />
       )}
 
-      {/* Discreet return link when player inspects Mesa Viva from inside Xícara 001 */}
-      {world.dramaturgia.activeEpisodeId === '001' && !isEncounter001Active && (
+      {/* Discreet return link when player inspects Mesa Viva / Bancada from inside a seated morning */}
+      {isSeatedMorningId && !isAnySeatedEncounterActive && (
         <button
           type="button"
           data-testid="return-to-encounter-001"
           onClick={() => {
             setFreeCafeExplore(false);
-            handleEncounterFraming('plano_encontro');
+            if (activeMorningId === '001') {
+              handleEncounterFraming('plano_encontro');
+            } else {
+              handleMorningFraming('plano_encontro');
+            }
           }}
           className="fixed top-16 left-4 z-30 px-3.5 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/88 border border-[#B17D43]/40 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.8)] cursor-pointer"
         >
@@ -1079,7 +1219,43 @@ export default function App() {
             onExploreCafe={() => {
               cafeAudio.playMaterialTouch('copper');
               setFreeCafeExplore(true);
+              handleSelectPerspective('mesa');
             }}
+            onStartNextMorning={isSandbox ? undefined : handleAdvanceCampaignEpisode}
+          />
+        ) : isSharedMorningActive &&
+          (activeMorningId === '002' || activeMorningId === '003' || activeMorningId === '014') ? (
+          <MorningEncounterView
+            world={world}
+            episodeId={activeMorningId}
+            paused={anyOverlayPaused}
+            isSandbox={isSandbox}
+            onAdvance={handleMorningAdvance}
+            onEnterSilence={handleEncounterEnterSilence}
+            onExitSilence={handleEncounterExitSilence}
+            onCycleBodeIdle={handleEncounterCycleBodeIdle}
+            onChangeFraming={handleMorningFraming}
+            onSipCup={handleMorningSip}
+            onRefillCup={handleMorningRefill}
+            onRotateSpoon002={handleRotateSpoon002}
+            onToggleClothFilter002={handleToggleClothFilter002}
+            onOpenJar003={handleOpenJarInMorning003}
+            onTouchCrack003={handleTouchCrackInMorning003}
+            onRotateCup014={handleRotateCup014}
+            onAskEverydayTopic={handleMorningEverydayTopic}
+            onOpenCaderno={() => {
+              cafeAudio.playMaterialTouch('paper');
+              setPortalMapOpen(false);
+              setJournalOpen(true);
+            }}
+            onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
+            onOpenPause={() => setScreen('paused')}
+            onExploreCafe={() => {
+              cafeAudio.playMaterialTouch('copper');
+              setFreeCafeExplore(true);
+              handleSelectPerspective('mesa');
+            }}
+            onStartNextMorning={handleAdvanceCampaignEpisode}
           />
         ) : (
           <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>

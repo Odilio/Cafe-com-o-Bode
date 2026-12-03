@@ -1,4 +1,9 @@
 import { createInitialEncounter001State } from './encounter001';
+import {
+  createInitialEncounter002State,
+  createInitialEncounter003State,
+  createInitialEncounter014State,
+} from './mornings';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
 import { SceneRuntimeState, WorldState } from './types';
@@ -85,6 +90,18 @@ export function createInitialWorldState(): WorldState {
     largeText: false,
     reducedMotion: false,
     showCompanionAid: false,
+    visit: {
+      visitNumber: 1,
+      episodeId: '001',
+      phase: 'active',
+      lingeredAfterConclusion: false,
+    },
+    preferences: {
+      refusedFirstCoffeeInitially: false,
+      coffeeHabit: 'indefinido',
+      preferredFraming: 'plano_encontro',
+      freeCompositionCount: 0,
+    },
     portal1: {
       activeCupId: '001',
       completedCups: [],
@@ -133,6 +150,9 @@ export function createInitialWorldState(): WorldState {
       sceneRuntime: createInitialSceneRuntime(),
     },
     encounter001: createInitialEncounter001State(),
+    encounter002: createInitialEncounter002State(),
+    encounter003: createInitialEncounter003State(),
+    encounter014: createInitialEncounter014State(),
   };
 }
 
@@ -174,6 +194,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       case 'empurrar_xicara':
       case 'beber':
       case 'direcionar_porta':
+      case 'manipular_objeto':
         return pose;
       default:
         return 'repouso';
@@ -233,12 +254,24 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       parsed.dramaturgia?.completedEpisodes?.includes('ruptura_2')
   );
   const canonicalSmallChairOrientation = isRuptura2Enacted ? ('side' as const) : ('wall' as const);
+  const activeEpisodeId = parsed.dramaturgia?.activeEpisodeId ?? base.dramaturgia.activeEpisodeId;
+  const completedEpisodes = parsed.dramaturgia?.completedEpisodes ?? [];
 
   return {
     ...base,
     ...parsed,
     // Keep legacy cadeiraTurned strictly bound to Ruptura II so it can never conflict with canon
     cadeiraTurned: isRuptura2Enacted,
+    visit: {
+      ...base.visit,
+      episodeId: activeEpisodeId,
+      phase: completedEpisodes.includes(activeEpisodeId) ? 'lingering' : 'active',
+      ...(parsed.visit ?? {}),
+    },
+    preferences: {
+      ...base.preferences,
+      ...(parsed.preferences ?? {}),
+    },
     tableObjects: {
       ...base.tableObjects,
       ...(parsed.tableObjects ?? {}),
@@ -259,6 +292,18 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       sceneRuntime: mergedRuntime,
     },
     encounter001: migratedEncounter,
+    encounter002: {
+      ...base.encounter002,
+      ...(parsed.encounter002 ?? {}),
+    },
+    encounter003: {
+      ...base.encounter003,
+      ...(parsed.encounter003 ?? {}),
+    },
+    encounter014: {
+      ...base.encounter014,
+      ...(parsed.encounter014 ?? {}),
+    },
   };
 }
 

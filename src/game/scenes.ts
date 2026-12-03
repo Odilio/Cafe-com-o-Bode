@@ -4,8 +4,14 @@ import {
   getEpisode,
   getNextEpisodeId,
 } from './dramaturgia';
+import {
+  createInitialEncounter002State,
+  createInitialEncounter003State,
+  createInitialEncounter014State,
+  isIntactRimOriented,
+} from './mornings';
 import { updateNarrativeObject } from './narrativeObjects';
-import { createCoffeeDrink, evaluateTableSimulation } from './simulation';
+import { createCoffeeDrink, createInitialTableObjects, evaluateTableSimulation } from './simulation';
 import {
   ContemplativeBeat,
   EpisodeId,
@@ -1862,8 +1868,8 @@ export function canAccessLimiarPerspective(
 /**
  * Centralized navigation gateway used by TopNavigation, Sala/Limiar portals,
  * Dialogue effects, and keyboard shortcuts (1-4).
- * Enforces canonical Limiar/Ruptura I gating across ALL entry paths and handles
- * organic continuous progression across the campaign.
+ * Enforces canonical Limiar/Ruptura I gating across ALL entry paths.
+ * STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
  */
 export function navigateToPerspective(
   world: WorldState,
@@ -1878,53 +1884,105 @@ export function navigateToPerspective(
     };
   }
 
-  let next: WorldState = {
+  return {
     ...world,
     perspective: target,
   };
-
-  if (options?.isSandbox) {
-    return next;
-  }
-
-  const activeId = next.dramaturgia.activeEpisodeId;
-  const activeCompleted = next.dramaturgia.completedEpisodes.includes(activeId);
-  const nextEpId = getNextEpisodeId(activeId);
-
-  if (activeCompleted && nextEpId) {
-    const nextEp = getEpisode(nextEpId);
-    // Advance organically whenever entering the perspective where the next episode unfolds,
-    // without bypassing the Limiar gate.
-    if (nextEp.perspective === target) {
-      next = enterEpisode(next, nextEpId);
-      next = { ...next, perspective: target };
-    }
-  }
-
-  return next;
 }
 
 /**
- * Explicitly steps to the next episode in continuous campaign order (e.g., for same-room
- * transitions like 004 -> 005 -> 006 on Mesa Viva) and focuses its primary perspective.
+ * Prepares the start of a new morning visit (e.g., 001 -> 002 -> 003):
+ * - Resets momentary visit clutter (fresh warm coffee/kettle, morning light)
+ * - Strictly preserves personal preferences and lasting historical vestiges (door, stain, Medo label, notes)
  */
-export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
-  const activeId = world.dramaturgia.activeEpisodeId;
-  const nextEpId = getNextEpisodeId(activeId);
-  if (!nextEpId) return world;
-  const nextEp = getEpisode(nextEpId);
+export function prepareMorningVisitState(world: WorldState, nextEpId: EpisodeId): WorldState {
   const entered = enterEpisode(world, nextEpId);
-  const targetPerspective: PerspectiveId = nextEpId === '007' ? 'mesa' : nextEp.perspective;
+  const freshObjs = createInitialTableObjects();
+  const preservedRings = world.coffeeRings.slice(-2).map((r) => ({
+    ...r,
+    opacity: Number(Math.max(0.08, r.opacity * 0.65).toFixed(2)),
+  }));
+
+  let nextTable = {
+    ...entered.tableObjects,
+    bule: { ...freshObjs.bule, fill: 0.96, heat: 0.94, active: true },
+    xicara: {
+      ...freshObjs.xicara,
+      name:
+        nextEpId === '014'
+          ? 'Xícara Marcada'
+          : nextEpId === '003'
+            ? 'Xícara Rachada'
+            : 'Primeira Xícara',
+      subtitle:
+        nextEpId === '014'
+          ? 'Porcelana com lasca, mancha e fissura'
+          : nextEpId === '003'
+            ? 'Café escuro com fissura fina na borda'
+            : 'Café escuro servido nesta manhã',
+      fill: 0.86,
+      heat: 0.9,
+      active: true,
+      angle: nextEpId === '014' ? 12 : freshObjs.xicara.angle,
+    },
+    pano: {
+      ...freshObjs.pano,
+      active: false,
+    },
+    colher: {
+      ...freshObjs.colher,
+      angle: nextEpId === '002' ? 24 : freshObjs.colher.angle,
+    },
+  };
+
+  const isSeatedMorning = nextEpId === '001' || nextEpId === '002' || nextEpId === '003' || nextEpId === '014';
+  const nextEp = getEpisode(nextEpId);
+  const targetPerspective: PerspectiveId = isSeatedMorning
+    ? 'sala'
+    : nextEpId === '007'
+      ? 'mesa'
+      : nextEp.perspective;
+
   return {
     ...entered,
     perspective: targetPerspective,
+    nightStage: Math.max(world.nightStage, world.visit.visitNumber + 1),
+    coffeeRings: preservedRings,
+    tableObjects: nextTable,
+    visit: {
+      visitNumber: world.visit.visitNumber + 1,
+      episodeId: nextEpId,
+      phase: 'active',
+      lingeredAfterConclusion: false,
+    },
+    encounter002: nextEpId === '002' ? createInitialEncounter002State() : world.encounter002,
+    encounter003: nextEpId === '003' ? createInitialEncounter003State() : world.encounter003,
+    encounter014: nextEpId === '014' ? createInitialEncounter014State() : world.encounter014,
   };
+}
+
+/**
+ * Explicitly concludes the current visit and starts the next morning in continuous campaign order.
+ * STRICT AUTHORITY: Rejects silently (returns unchanged world) if the active episode has NOT yet concluded,
+ * or if the next episode is Ruptura I before it is canonically unlocked.
+ */
+export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
+  const activeId = world.dramaturgia.activeEpisodeId;
+  if (!world.dramaturgia.completedEpisodes.includes(activeId)) {
+    return world;
+  }
+  const nextEpId = getNextEpisodeId(activeId);
+  if (!nextEpId) return world;
+  if (nextEpId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
+    return world;
+  }
+  return prepareMorningVisitState(world, nextEpId);
 }
 
 /**
  * Organic Mesa Viva reactivity hook: evaluates table physics during 002
- * so dragging cloth onto candle or extinguishing flame naturally filters glare
- * through the exact same executable scene action.
+ * so dragging cloth to filter glare naturally synchronizes with encounter002
+ * WITHOUT auto-concluding Xícara 002!
  */
 export function syncScene002FromTable(world: WorldState): SceneActionResult | null {
   if (world.dramaturgia.activeEpisodeId !== '002') return null;
@@ -1932,47 +1990,78 @@ export function syncScene002FromTable(world: WorldState): SceneActionResult | nu
   if (rt.scene002GlareFiltered) return null;
 
   const snap = evaluateTableSimulation(world.tableObjects, world.limiarMirrorAwakened ? 0.55 : 0);
-  const candleOff = !world.tableObjects.vela.active;
   const clothFiltering =
     snap.blockedFromCandle.xicara ||
     snap.blockedFromCandle.colher ||
     (world.tableObjects.pano.active && !rt.enteredClothActive);
 
-  if (candleOff || clothFiltering) {
-    return executeSceneAction(world, '002', 'filter_glare_002');
+  if (clothFiltering) {
+    const res = executeSceneAction(world, '002', 'filter_glare_002');
+    return {
+      ...res,
+      world: {
+        ...res.world,
+        encounter002: {
+          ...res.world.encounter002,
+          clothOnLamp: true,
+          lampHarshness: 0.26,
+          stepId:
+            res.world.encounter002.stepId === 'm002_chegada' ||
+            res.world.encounter002.stepId === 'm002_luz_excessiva' ||
+            res.world.encounter002.stepId === 'm002_explorar_colher'
+              ? 'm002_filtrar_luz'
+              : res.world.encounter002.stepId,
+        },
+      },
+    };
   }
   return null;
 }
 
 /**
  * Organic Mesa Viva reactivity hook for Scene 014 (A Marca na Xícara):
- * rotating the marked ceramic cup on the table automatically examines the mark and,
- * once oriented toward the intact rim (60°..300°), routes through the exact same
- * shared executable scene action.
+ * STRICT MATERIAL RULE: Rotating the marked ceramic cup ONLY records exploration
+ * (examines the mark & updates orientation preview). It NEVER auto-concludes 014,
+ * NEVER counts as a final narrative decision, and NEVER consumes coffee!
  */
 export function syncScene014FromTable(world: WorldState): SceneActionResult | null {
   if (world.dramaturgia.activeEpisodeId !== '014') return null;
   const rt = world.dramaturgia.sceneRuntime;
-  if (rt.scene014FacingChoice !== 'none') return null;
-
   const angle = ((world.tableObjects.xicara.angle % 360) + 360) % 360;
   const diff = Math.abs(angle - ((rt.enteredCupAngle % 360) + 360) % 360);
   const delta = Math.min(diff, 360 - diff);
-  if (delta < 20) return null;
+  if (delta < 12 && rt.scene014MarkExamined) return null;
 
-  let working = world;
-  if (!rt.scene014MarkExamined) {
-    const examined = executeSceneAction(working, '014', 'examine_mark_014');
-    working = examined.world;
-    if (!(angle >= 60 && angle <= 300)) {
-      return examined;
-    }
-  }
+  const intactNow = isIntactRimOriented(angle);
+  const obs = intactNow
+    ? 'Você girou a xícara e encontrou o lado intacto da borda; a marca permanece do outro lado, aguardando sua decisão.'
+    : 'Ao girar a porcelana, você observa de perto a lasca, a mancha antiga e a rachadura fina.';
 
-  if (angle >= 60 && angle <= 300) {
-    return executeSceneAction(working, '014', 'choose_cup_facing_014', 'intact_toward_self');
-  }
-  return null;
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...rt,
+          scene014MarkExamined: true,
+        },
+      },
+      encounter014: {
+        ...world.encounter014,
+        cupAngle: angle,
+        markExamined: true,
+        intactRimFound: world.encounter014.intactRimFound || intactNow,
+        rotationCount: world.encounter014.rotationCount + 1,
+      },
+    },
+    applied: true,
+    sensory: {
+      audio: 'ceramic',
+      observation: obs,
+    },
+  };
 }
 
 /**

@@ -86,10 +86,57 @@ export function validateEncounterChoice<TStepId extends string>(
 }
 
 /**
- * Enters TRUE contemplative silence: hides/softens dialogue into peaceful café habitation.
+ * Enters TRUE contemplative silence across any active seated encounter (001, 002, 003, 014):
+ * hides/softens dialogue into peaceful café habitation.
  * NEVER advances the step, NEVER fabricates spoken lines, and NEVER scores/counts silence.
  */
 export function enterDwellingSilence(world: WorldState): EncounterTransitionResult {
+  const active = world.dramaturgia.activeEpisodeId;
+  if (active === '002') {
+    if (world.encounter002.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter002: {
+          ...world.encounter002,
+          isDwellingInSilence: true,
+          bodeIdleBehavior: 'repouso',
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+  if (active === '003') {
+    if (world.encounter003.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter003: {
+          ...world.encounter003,
+          isDwellingInSilence: true,
+          bodeIdleBehavior: 'repouso',
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+  if (active === '014') {
+    if (world.encounter014.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter014: {
+          ...world.encounter014,
+          isDwellingInSilence: true,
+          bodeIdleBehavior: 'repouso',
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
   if (world.encounter001.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
@@ -111,6 +158,52 @@ export function enterDwellingSilence(world: WorldState): EncounterTransitionResu
  * Leaves contemplative silence and resumes the exact same beat without skipping or mutating dialogue.
  */
 export function exitDwellingSilence(world: WorldState): EncounterTransitionResult {
+  const active = world.dramaturgia.activeEpisodeId;
+  if (active === '002') {
+    if (!world.encounter002.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter002: {
+          ...world.encounter002,
+          isDwellingInSilence: false,
+          bodeIdleBehavior: null,
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+  if (active === '003') {
+    if (!world.encounter003.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter003: {
+          ...world.encounter003,
+          isDwellingInSilence: false,
+          bodeIdleBehavior: null,
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+  if (active === '014') {
+    if (!world.encounter014.isDwellingInSilence) return { world, audioCue: 'none', changed: false };
+    return {
+      world: {
+        ...world,
+        encounter014: {
+          ...world.encounter014,
+          isDwellingInSilence: false,
+          bodeIdleBehavior: null,
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
   if (!world.encounter001.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
@@ -148,6 +241,34 @@ export function selectNextIdleBehavior(current: BodePose | null, basePose: BodeP
 }
 
 export function applyBodeIdleCycle(world: WorldState): EncounterTransitionResult {
+  const active = world.dramaturgia.activeEpisodeId;
+  if (active === '002') {
+    const enc = world.encounter002;
+    const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
+    return {
+      world: { ...world, encounter002: { ...enc, bodeIdleBehavior: nextPose } },
+      audioCue: nextPose === 'beber' ? 'ceramic' : 'none',
+      changed: nextPose !== enc.bodeIdleBehavior,
+    };
+  }
+  if (active === '003') {
+    const enc = world.encounter003;
+    const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
+    return {
+      world: { ...world, encounter003: { ...enc, bodeIdleBehavior: nextPose } },
+      audioCue: nextPose === 'beber' ? 'ceramic' : 'none',
+      changed: nextPose !== enc.bodeIdleBehavior,
+    };
+  }
+  if (active === '014') {
+    const enc = world.encounter014;
+    const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
+    return {
+      world: { ...world, encounter014: { ...enc, bodeIdleBehavior: nextPose } },
+      audioCue: nextPose === 'beber' ? 'ceramic' : 'none',
+      changed: nextPose !== enc.bodeIdleBehavior,
+    };
+  }
   const enc = world.encounter001;
   const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
   return {

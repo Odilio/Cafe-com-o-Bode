@@ -427,11 +427,30 @@ export type BodePose =
   | 'servir_cafe'
   | 'empurrar_xicara'
   | 'beber'
-  | 'direcionar_porta';
+  | 'direcionar_porta'
+  | 'manipular_objeto';
 
 export type AcousticEnvironment = 'street' | 'interior' | 'table' | 'cellar';
 
 export type CoffeeOfferStatus = 'unoffered' | 'offered' | 'asked_about' | 'waiting' | 'served';
+
+export type VisitPhase = 'active' | 'lingering' | 'departed';
+
+/** Personal preferences remembered across visits without confusing them with momentary states */
+export interface PlayerPreferencesState {
+  refusedFirstCoffeeInitially: boolean;
+  coffeeHabit: 'indefinido' | 'aceita_logo' | 'espera_antes';
+  preferredFraming: CameraFraming;
+  freeCompositionCount: number;
+}
+
+/** Visit-level lifecycle strictly separating narrative conclusion, lingering, leaving, and next morning */
+export interface VisitLifecycleState {
+  visitNumber: number;
+  episodeId: EpisodeId;
+  phase: VisitPhase;
+  lingeredAfterConclusion: boolean;
+}
 
 export type Encounter001StepId =
   | 'mov1_rua'
@@ -490,6 +509,100 @@ export interface Encounter001State {
   activeEverydayReply: string | null;
 }
 
+export type Encounter002StepId =
+  | 'm002_chegada'
+  | 'm002_luz_excessiva'
+  | 'm002_explorar_colher'
+  | 'm002_filtrar_luz'
+  | 'm002_comparacao'
+  | 'm002_silencio_livre';
+
+export interface Encounter002State {
+  stepId: Encounter002StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** 1.0 = excessive harsh white overhead lamp; 0.25 = filtered by burgundy cloth */
+  lampHarshness: number;
+  clothOnLamp: boolean;
+  clothReturnedToTable: boolean;
+  spoonObserved: boolean;
+  spoonRotationCount: number;
+  coffeeReflectionObserved: boolean;
+  bodeAdjustedCloth: boolean;
+  reflectionsCompared: boolean;
+  coffeeServed: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  pourEventCount: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter003StepId =
+  | 'm003_chegada'
+  | 'm003_quadro_palavras'
+  | 'm003_frascos_prateleira'
+  | 'm003_resistencia_xicara'
+  | 'm003_rotulo_medo'
+  | 'm003_silencio_livre';
+
+export interface Encounter003State {
+  stepId: Encounter003StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  chalkWord: string;
+  chalkErasedWords: string[];
+  medoReappeared: boolean;
+  openedJars: JarId[];
+  crackTouched: boolean;
+  /** Visual leak triggered strictly during protagonist's authorial resistance (never a player detector) */
+  cupLeaking: boolean;
+  labelWrittenByBode: boolean;
+  playerParticipatedLabel: boolean;
+  jarPlacedOnShelf: boolean;
+  coffeeServed: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  pourEventCount: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter014StepId =
+  | 'm014_chegada'
+  | 'm014_examinar_porcelana'
+  | 'm014_decisao_uso'
+  | 'm014_gesto_beber'
+  | 'm014_fechamento';
+
+export type Encounter014Decision = 'none' | 'intact_rim' | 'mark_visible' | 'other_cup';
+
+export interface Encounter014State {
+  stepId: Encounter014StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** 0..359 deg — 0 = chip/stain facing front-right; 130..250 = smooth intact rim oriented toward player */
+  cupAngle: number;
+  markExamined: boolean;
+  intactRimFound: boolean;
+  rotationCount: number;
+  orientationDecision: Encounter014Decision;
+  sipTakenIn014: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
 export interface WorldState {
   perspective: PerspectiveId;
   nightStage: number;
@@ -516,7 +629,12 @@ export interface WorldState {
   largeText: boolean;
   reducedMotion: boolean;
   showCompanionAid: boolean;
+  visit: VisitLifecycleState;
+  preferences: PlayerPreferencesState;
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
   encounter001: Encounter001State;
+  encounter002: Encounter002State;
+  encounter003: Encounter003State;
+  encounter014: Encounter014State;
 }

@@ -78,6 +78,64 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const announcedRef = useRef<Set<ManifestationId>>(new Set(['segunda_sombra']));
 
+  // Voluntary Free Composition (Sec. 8): records arrival layout so player may freely rearrange
+  // light, mirror, cloth, kettle, and cup — and undo or leave as is without any goal or reward.
+  const [baselineLayout, setBaselineLayout] = useState<
+    Record<TableObjectId, { x: number; y: number; angle: number; active: boolean }>
+  >(() =>
+    TABLE_OBJECT_IDS.reduce(
+      (acc, id) => {
+        acc[id] = {
+          x: objects[id].x,
+          y: objects[id].y,
+          angle: objects[id].angle,
+          active: objects[id].active,
+        };
+        return acc;
+      },
+      {} as Record<TableObjectId, { x: number; y: number; angle: number; active: boolean }>
+    )
+  );
+  const [freeArrangementDirty, setFreeArrangementDirty] = useState(false);
+
+  const handleUndoFreeArrangement = () => {
+    for (const id of TABLE_OBJECT_IDS) {
+      const saved = baselineLayout[id];
+      const cur = objects[id];
+      if (!saved || !cur) continue;
+      if (Math.hypot(cur.x - saved.x, cur.y - saved.y) > 1) {
+        onMoveObject(id, saved.x, saved.y);
+      }
+      const deltaAngle = saved.angle - cur.angle;
+      if (Math.abs(deltaAngle) > 0.5) {
+        onRotateObject(id, deltaAngle);
+      }
+      if (cur.active !== saved.active && (id === 'vela' || id === 'pano')) {
+        onToggleActive(id);
+      }
+    }
+    cafeAudio.playMaterialTouch('ceramic');
+    setFreeArrangementDirty(false);
+  };
+
+  const handleKeepFreeArrangement = () => {
+    setBaselineLayout(
+      TABLE_OBJECT_IDS.reduce(
+        (acc, id) => {
+          acc[id] = {
+            x: objects[id].x,
+            y: objects[id].y,
+            angle: objects[id].angle,
+            active: objects[id].active,
+          };
+          return acc;
+        },
+        {} as Record<TableObjectId, { x: number; y: number; angle: number; active: boolean }>
+      )
+    );
+    setFreeArrangementDirty(false);
+  };
+
   useEffect(() => {
     const ep = dramaturgia.activeEpisodeId;
     if (ep === '002') {
@@ -755,6 +813,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     const pt = screenToTable(e.clientX, e.clientY);
     const clamped = clampToTable(pt.x + dragOffsetRef.current.dx, pt.y + dragOffsetRef.current.dy);
     onMoveObject(draggingId, clamped.x, clamped.y);
+    if (!freeArrangementDirty) setFreeArrangementDirty(true);
   };
 
   const handlePointerUp = () => {
@@ -854,7 +913,26 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   const show014MarkPanel = activeEp === '014' && !activeEpCompleted;
 
   const showSameRoomNextPrompt =
-    !isSandbox && activeEpCompleted && Boolean(nextEp) && activeEp !== '001';
+    !isSandbox &&
+    activeEpCompleted &&
+    Boolean(nextEp) &&
+    activeEp !== '001' &&
+    activeEp !== '002' &&
+    activeEp !== '003' &&
+    activeEp !== '014';
+
+  const freeCompositionObservation = useMemo(() => {
+    if (snapshot.mirrorLit && snapshot.totalLight.xicara > 0.35) {
+      return 'O feixe do espelho atravessa a mesa e encontra a borda da xícara.';
+    }
+    if (!objects.vela.active) {
+      return 'Sem a chama da vela, a segunda sombra da colher aparece mais nítida na madeira.';
+    }
+    if (objects.pano.active) {
+      return 'O pano estendido amortece a luz sobre a mesa e cria uma zona de sombra calma.';
+    }
+    return 'Os objetos repousam onde você os deixou. Nada aqui exige conclusão.';
+  }, [snapshot.mirrorLit, snapshot.totalLight.xicara, objects.vela.active, objects.pano.active]);
 
   const visibleTableIds = TABLE_OBJECT_IDS.filter((id) => id !== 'planta' || jardineiraArrived);
 
@@ -1464,6 +1542,39 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </div>
         </div>
 
+        {/* Voluntary Free Composition bar (Sec. 8 — non-goal tabletop experimentation with undo / leave-as-is) */}
+        {freeArrangementDirty && (
+          <div
+            data-testid="mesa-free-composition-bar"
+            className="absolute bottom-[92px] left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[94%] flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 bg-[#140c08]/90 border border-[#c8964e]/30 rounded-sm shadow-[0_8px_22px_rgba(0,0,0,0.68)]"
+          >
+            <p className="text-[11px] italic text-[#d8c7a8] leading-snug">
+              <span className="not-italic uppercase tracking-widest text-[10px] text-[#c79a58] mr-2">
+                Composição livre
+              </span>
+              {freeCompositionObservation}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="mesa-undo-composition-btn"
+                onClick={handleUndoFreeArrangement}
+                className="px-2.5 py-1 text-[11px] text-[#e7d8bc] bg-[#24170f] hover:bg-[#332116] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Desfazer arranjo
+              </button>
+              <button
+                type="button"
+                data-testid="mesa-keep-composition-btn"
+                onClick={handleKeepFreeArrangement}
+                className="px-2.5 py-1 text-[11px] text-[#d5c3a3] bg-transparent hover:bg-[#24170f] border border-[#c8964e]/25 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Deixar como está
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Contextual Diegetic Verb Dock at bottom edge */}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-3xl w-[95%] pointer-events-auto">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#150d08]/94 border border-[#c8964e]/35 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
@@ -1573,6 +1684,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                       } else {
                         onToggleActive('vela');
                       }
+                      setFreeArrangementDirty(true);
                     }}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
                   >

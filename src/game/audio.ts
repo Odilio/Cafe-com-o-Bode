@@ -6,6 +6,8 @@ export interface AudioVolumes {
   sfx: number;
 }
 
+export type MorningAudioVariation = '001' | '002' | '003' | '014';
+
 class CafeAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -26,6 +28,7 @@ class CafeAudioEngine {
   private isMuted = false;
   private isStarted = false;
   private currentEnv: AcousticEnvironment = 'street';
+  private morningVariation: MorningAudioVariation = '001';
   private volumes: AudioVolumes = {
     ambience: 0.75,
     music: 0.42,
@@ -87,25 +90,69 @@ class CafeAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime + 0.05;
 
-    // Three contemplative sparse phrases (D minor / Dorian)
-    const phrases: Array<Array<{ freq: number; offset: number; dur: number; amp: number }>> = [
-      [
-        { freq: 293.66, offset: 0.0, dur: 2.8, amp: 0.042 }, // D4
-        { freq: 349.23, offset: 1.35, dur: 2.4, amp: 0.032 }, // F4
-        { freq: 329.63, offset: 2.75, dur: 3.6, amp: 0.036 }, // E4
+    // Shared café D-minor / Dorian identity with subtle harmonic variations per morning
+    const phraseBanks: Record<
+      MorningAudioVariation,
+      Array<Array<{ freq: number; offset: number; dur: number; amp: number }>>
+    > = {
+      '001': [
+        [
+          { freq: 293.66, offset: 0.0, dur: 2.8, amp: 0.042 }, // D4
+          { freq: 349.23, offset: 1.35, dur: 2.4, amp: 0.032 }, // F4
+          { freq: 329.63, offset: 2.75, dur: 3.6, amp: 0.036 }, // E4
+        ],
+        [
+          { freq: 220.0, offset: 0.0, dur: 3.1, amp: 0.038 }, // A3
+          { freq: 261.63, offset: 1.5, dur: 2.6, amp: 0.03 }, // C4
+          { freq: 293.66, offset: 3.05, dur: 4.0, amp: 0.036 }, // D4
+        ],
+        [
+          { freq: 329.63, offset: 0.0, dur: 2.5, amp: 0.032 }, // E4
+          { freq: 293.66, offset: 1.4, dur: 2.9, amp: 0.036 }, // D4
+          { freq: 220.0, offset: 3.0, dur: 4.4, amp: 0.034 }, // A3
+        ],
       ],
-      [
-        { freq: 220.0, offset: 0.0, dur: 3.1, amp: 0.038 }, // A3
-        { freq: 261.63, offset: 1.5, dur: 2.6, amp: 0.03 }, // C4
-        { freq: 293.66, offset: 3.05, dur: 4.0, amp: 0.036 }, // D4
+      '002': [
+        // Second morning: clearer silver upper register echoing the white lamp & reflections
+        [
+          { freq: 293.66, offset: 0.0, dur: 2.6, amp: 0.036 }, // D4
+          { freq: 440.0, offset: 1.4, dur: 2.3, amp: 0.026 }, // A4
+          { freq: 392.0, offset: 2.9, dur: 3.8, amp: 0.03 }, // G4
+        ],
+        [
+          { freq: 329.63, offset: 0.0, dur: 2.7, amp: 0.032 }, // E4
+          { freq: 392.0, offset: 1.55, dur: 2.5, amp: 0.028 }, // G4
+          { freq: 349.23, offset: 3.1, dur: 3.9, amp: 0.032 }, // F4
+        ],
       ],
-      [
-        { freq: 329.63, offset: 0.0, dur: 2.5, amp: 0.032 }, // E4
-        { freq: 293.66, offset: 1.4, dur: 2.9, amp: 0.036 }, // D4
-        { freq: 220.0, offset: 3.0, dur: 4.4, amp: 0.034 }, // A3
+      '003': [
+        // Third morning: closer, lower register for shelves, slate and naming
+        [
+          { freq: 220.0, offset: 0.0, dur: 3.2, amp: 0.038 }, // A3
+          { freq: 233.08, offset: 1.55, dur: 2.7, amp: 0.032 }, // Bb3
+          { freq: 220.0, offset: 3.15, dur: 4.2, amp: 0.034 }, // A3
+        ],
+        [
+          { freq: 196.0, offset: 0.0, dur: 3.0, amp: 0.034 }, // G3
+          { freq: 220.0, offset: 1.5, dur: 2.8, amp: 0.034 }, // A3
+          { freq: 293.66, offset: 3.1, dur: 4.3, amp: 0.032 }, // D4
+        ],
       ],
-    ];
+      '014': [
+        // Cup 014: grounded, warm, unhurried cadence around the ceramic mark
+        [
+          { freq: 293.66, offset: 0.0, dur: 3.0, amp: 0.038 }, // D4
+          { freq: 329.63, offset: 1.45, dur: 2.7, amp: 0.032 }, // E4
+          { freq: 293.66, offset: 3.0, dur: 4.4, amp: 0.036 }, // D4
+        ],
+        [
+          { freq: 261.63, offset: 0.0, dur: 2.9, amp: 0.032 }, // C4
+          { freq: 220.0, offset: 1.55, dur: 3.6, amp: 0.036 }, // A3
+        ],
+      ],
+    };
 
+    const phrases = phraseBanks[this.morningVariation] ?? phraseBanks['001'];
     const phrase = phrases[this.motifPhraseIndex % phrases.length];
     this.motifPhraseIndex += 1;
 
@@ -114,17 +161,25 @@ class CafeAudioEngine {
     const celloFilter = ctx.createBiquadFilter();
     const celloGain = ctx.createGain();
     celloOsc.type = 'sawtooth';
-    celloOsc.frequency.value = this.currentEnv === 'cellar' ? 73.42 : 146.83; // D2 cellar / D3 table
+    celloOsc.frequency.value =
+      this.currentEnv === 'cellar'
+        ? 73.42
+        : this.morningVariation === '003'
+          ? 110.0 // A2 — slightly deeper timber on the third morning
+          : 146.83; // D3 table
     celloFilter.type = 'lowpass';
-    celloFilter.frequency.value = 210;
+    celloFilter.frequency.value = this.morningVariation === '002' ? 245 : 200;
     celloGain.gain.setValueAtTime(0.0005, now);
-    celloGain.gain.exponentialRampToValueAtTime(0.024, now + 1.4);
+    celloGain.gain.exponentialRampToValueAtTime(0.023, now + 1.4);
     celloGain.gain.exponentialRampToValueAtTime(0.0005, now + 6.4);
     celloOsc.connect(celloFilter);
     celloFilter.connect(celloGain);
     celloGain.connect(this.musicGain);
     celloOsc.start(now);
     celloOsc.stop(now + 6.6);
+
+    const startCutoff =
+      this.morningVariation === '002' ? 1120 : this.morningVariation === '003' ? 760 : 920;
 
     // Muted felt-piano notes (warm triangle + sine fundamental through gentle lowpass)
     for (const note of phrase) {
@@ -140,11 +195,11 @@ class CafeAudioEngine {
       harmonic.frequency.value = note.freq * 2;
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(920, start);
-      filter.frequency.exponentialRampToValueAtTime(340, start + note.dur);
+      filter.frequency.setValueAtTime(startCutoff, start);
+      filter.frequency.exponentialRampToValueAtTime(320, start + note.dur);
 
       const harmGain = ctx.createGain();
-      harmGain.gain.value = 0.16;
+      harmGain.gain.value = this.morningVariation === '002' ? 0.2 : 0.15;
 
       gain.gain.setValueAtTime(0.0004, start);
       gain.gain.exponentialRampToValueAtTime(note.amp, start + 0.045);
@@ -322,6 +377,14 @@ class CafeAudioEngine {
 
   public getAcousticEnvironment(): AcousticEnvironment {
     return this.currentEnv;
+  }
+
+  public setMorningVariation(variation: MorningAudioVariation): void {
+    this.morningVariation = variation;
+  }
+
+  public getMorningVariation(): MorningAudioVariation {
+    return this.morningVariation;
   }
 
   public setVolumes(next: Partial<AudioVolumes>): void {
@@ -599,6 +662,41 @@ class CafeAudioEngine {
     gain.connect(target);
     osc.start(now);
     osc.stop(now + 0.2);
+
+    // Subtle overtone shimmer for silver or apothecary glass
+    if (material === 'silver' || material === 'brass_glass') {
+      const over = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      over.type = 'sine';
+      over.frequency.setValueAtTime(baseFreqs[material] * 2.12 * pitchJitter, now);
+      og.gain.setValueAtTime(0.0006, now);
+      og.gain.exponentialRampToValueAtTime(0.022, now + 0.008);
+      og.gain.exponentialRampToValueAtTime(0.0004, now + 0.28);
+      over.connect(og);
+      og.connect(target);
+      over.start(now);
+      over.stop(now + 0.3);
+    }
+  }
+
+  /** Soft vintage lamp switch / soft cloth filter settle cue */
+  public playLampSwitch(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.032);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.045);
+    osc.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.05);
   }
 
   public playPour(): void {

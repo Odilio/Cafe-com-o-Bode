@@ -91,11 +91,24 @@ export function askEverydayTopicInEncounter001(
   world: WorldState,
   topicId: string
 ): EncounterTransitionResult {
+  const enc = world.encounter001;
+  if (
+    world.dramaturgia.activeEpisodeId !== '001' ||
+    enc.stepId === 'mov1_rua' ||
+    enc.isDwellingInSilence
+  ) {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'Conversa cotidiana disponível apenas dentro da primeira manhã fora do modo silêncio.',
+    };
+  }
   const topic = EVERYDAY_TOPICS_001.find((t) => t.id === topicId);
   if (!topic) {
-    return { world, audioCue: 'none', changed: false };
+    return { world, audioCue: 'none', changed: false, rejected: true };
   }
-  const enc = world.encounter001;
   const nextExplored = enc.exploredEverydayTopics.includes(topic.id)
     ? enc.exploredEverydayTopics
     : [...enc.exploredEverydayTopics, topic.id];
@@ -106,7 +119,6 @@ export function askEverydayTopicInEncounter001(
       lastObservation: topic.reply,
       encounter001: {
         ...enc,
-        isDwellingInSilence: false,
         bodeIdleBehavior: topic.pose,
         exploredEverydayTopics: nextExplored,
         activeEverydayReply: topic.reply,
@@ -440,7 +452,22 @@ export function moveCupInEncounter001(
  * Strictly conserves liquid from bule -> xicara, brewing fresh coffee only when bule is empty.
  */
 export function requestOrRefillCoffeeInEncounter001(world: WorldState): EncounterTransitionResult {
-  const isRefill = world.encounter001.coffeeServedInEncounter;
+  const enc = world.encounter001;
+  if (
+    world.dramaturgia.activeEpisodeId !== '001' ||
+    enc.stepId === 'mov1_rua' ||
+    enc.stepId === 'mov2_limiar' ||
+    enc.isDwellingInSilence
+  ) {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'O café só pode ser pedido ou renovado à mesa diante do Bode fora do silêncio.',
+    };
+  }
+  const isRefill = enc.coffeeServedInEncounter;
   const res = pourEncounterCoffeeConserved(world, isRefill);
   if (!res.poured) {
     return { world: res.world, audioCue: res.audioCue, changed: false };
@@ -551,6 +578,25 @@ export function advanceEncounter001(
   world: WorldState,
   choiceId: string
 ): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '001') {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'A Xícara 001 não é o episódio ativo.',
+    };
+  }
+  const enc = world.encounter001;
+  if (enc.isDwellingInSilence && enc.stepId !== 'mov1_rua') {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'Retome a conversa antes de escolher uma fala no silêncio.',
+    };
+  }
   const beat = getEncounter001Step(world);
   const validation = validateEncounterChoice(beat, choiceId);
   if (!validation.valid) {
@@ -563,7 +609,6 @@ export function advanceEncounter001(
     };
   }
 
-  const enc = world.encounter001;
   const baseEnc: Encounter001State = {
     ...enc,
     isDwellingInSilence: false,
@@ -695,6 +740,10 @@ export function advanceEncounter001(
         return {
           world: {
             ...served.world,
+            preferences: {
+              ...served.world.preferences,
+              coffeeHabit: 'aceita_logo',
+            },
             lastObservation:
               'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou deslizar o pires sobre o carvalho.',
             encounter001: {
@@ -729,10 +778,15 @@ export function advanceEncounter001(
         };
       }
 
-      // choiceId === 'esperar_cafe' — Bode respects waiting; cup remains EMPTY
+      // choiceId === 'esperar_cafe' — Bode respects waiting; cup remains EMPTY and personal preference is remembered
       return {
         world: {
           ...world,
+          preferences: {
+            ...world.preferences,
+            refusedFirstCoffeeInitially: true,
+            coffeeHabit: 'espera_antes',
+          },
           lastObservation:
             'A xícara permanece vazia sobre a madeira. O bule de cobre segue quente ao alcance.',
           encounter001: {
@@ -754,6 +808,10 @@ export function advanceEncounter001(
         return {
           world: {
             ...served.world,
+            preferences: {
+              ...served.world.preferences,
+              coffeeHabit: 'aceita_logo',
+            },
             lastObservation:
               'O café escuro preenche a cerâmica quente. Você pode tocá-la, beber um gole ou deslizar o pires sobre o carvalho.',
             encounter001: {
@@ -773,6 +831,11 @@ export function advanceEncounter001(
       return {
         world: {
           ...world,
+          preferences: {
+            ...world.preferences,
+            refusedFirstCoffeeInitially: true,
+            coffeeHabit: 'espera_antes',
+          },
           lastObservation:
             'A xícara permanece vazia sobre a madeira. Você pode pedir café ao Bode quando quiser.',
           encounter001: {
@@ -1140,6 +1203,12 @@ export function advanceEncounter001(
       // - NEVER auto-advances to Xícara 002.
       const preConclude: WorldState = {
         ...world,
+        visit: {
+          ...world.visit,
+          episodeId: '001',
+          phase: 'lingering',
+          lingeredAfterConclusion: true,
+        },
         dramaturgia: {
           ...world.dramaturgia,
           sceneRuntime: {

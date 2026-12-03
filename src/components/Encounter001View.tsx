@@ -4,6 +4,13 @@ import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
+import {
+  BODE_CUP_STAGE_POS,
+  DOOR_STAGE_RECT,
+  SHARED_BODE_POSE_MAP as POSE_ASSET_MAP,
+  STAGE_H,
+  STAGE_W,
+} from './encounter/encounterStageAssets';
 
 interface Encounter001ViewProps {
   world: WorldState;
@@ -23,71 +30,8 @@ interface Encounter001ViewProps {
   onToggleMute: () => void;
   onOpenPause: () => void;
   onExploreCafe?: () => void;
+  onStartNextMorning?: () => void;
 }
-
-/** Shared virtual world-space stage dimensions — every architectural & tabletop element lives here */
-const STAGE_W = 1600;
-const STAGE_H = 900;
-
-/** Exact coordinates inside the 1600x900 shared world-space stage */
-const DOOR_STAGE_RECT = { left: 1195, top: 240, width: 245, height: 510 };
-const BODE_CUP_STAGE_POS = { x: 615, y: 552 };
-
-const POSE_ASSET_MAP: Record<
-  BodePose,
-  { src: string; transformStyle: string; altPose: string }
-> = {
-  repouso: {
-    src: ASSETS.bodeRepouso,
-    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
-    altPose: 'sentado em repouso calmo diante da mesa',
-  },
-  escuta: {
-    src: ASSETS.bodeRepouso,
-    transformStyle: 'translate3d(0px, 3px, 0) scale(1.016)',
-    altPose: 'escutando com atenção serena do outro lado da mesa',
-  },
-  olhar_xicara: {
-    src: ASSETS.bodeRepouso,
-    transformStyle: 'translate3d(4px, 7px, 0) scale(1.02) rotate(0.7deg)',
-    altPose: 'baixando brevemente o olhar para a xícara sobre a madeira',
-  },
-  olhar_janela: {
-    src: ASSETS.bodeJanela,
-    transformStyle: 'translate3d(-12px, 2px, 0) scale(1.006) rotate(-1.6deg)',
-    altPose: 'olhando calmamente pela janela alta sob a chuva da manhã',
-  },
-  sorriso_discreto: {
-    src: ASSETS.bodeSorriso,
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1.012)',
-    altPose: 'com um sorriso discreto e sem pressa',
-  },
-  inclinacao_cabeca: {
-    src: ASSETS.bodeSorriso,
-    transformStyle: 'translate3d(0px, 6px, 0) scale(1.032) rotate(-1.1deg)',
-    altPose: 'inclinando levemente a cabeça sobre a mesa',
-  },
-  servir_cafe: {
-    src: ASSETS.bodeRepouso,
-    transformStyle: 'translate3d(0px, 3px, 0) scale(1.014)',
-    altPose: 'servindo café escuro com o bule de cobre martelado',
-  },
-  empurrar_xicara: {
-    src: ASSETS.bodeRepouso,
-    transformStyle: 'translate3d(6px, 10px, 0) scale(1.038)',
-    altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
-  },
-  beber: {
-    src: ASSETS.bodeBebendo,
-    transformStyle: 'translate3d(-4px, 5px, 0) scale(1.018) rotate(0.8deg)',
-    altPose: 'segurando a própria xícara de café com calma',
-  },
-  direcionar_porta: {
-    src: ASSETS.bodePorta,
-    transformStyle: 'translate3d(5px, 2px, 0) scale(1.01)',
-    altPose: 'voltando o olhar e a mão aberta em direção à porta entreaberta ao fundo',
-  },
-};
 
 function getCameraOffsetTransform(framing: CameraFraming): string {
   switch (framing) {
@@ -133,6 +77,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onToggleMute,
   onOpenPause,
   onExploreCafe,
+  onStartNextMorning,
 }) => {
   const enc = world.encounter001;
   const step = useMemo(() => getEncounter001Step(world), [world]);
@@ -190,6 +135,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
   // Acoustic zone adapts naturally to threshold -> table -> cellar proximity
   useEffect(() => {
+    cafeAudio.setMorningVariation('001');
     if (enc.stepId === 'mov2_limiar') {
       cafeAudio.setAcousticEnvironment('interior');
     } else if (enc.stepId === 'mov7_olhar_porta' && enc.doorDiscovered) {
@@ -767,22 +713,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           />
         </div>
 
-        {/* Coordinated Hammered Copper Kettle + Pour Stream during servir_cafe / pour */}
-        {(isPouringAnim || effectiveBodePose === 'servir_cafe') && (
-          <img
-            src={ASSETS.buleSprite}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="pointer-events-none absolute z-[23] w-[142px] h-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.82)] transition-all duration-700"
-            style={{
-              left: isPouringAnim ? `${cupStagePos.x - 110}px` : '895px',
-              top: isPouringAnim ? `${cupStagePos.y - 265}px` : '446px',
-              transform: isPouringAnim ? 'rotate(26deg) scale(1.04)' : 'rotate(-4deg) scale(0.92)',
-              opacity: isPouringAnim ? 0.96 : 0.86,
-            }}
-          />
-        )}
+        {/* Real dedicated bode_servindo.webp now carries the copper kettle; only animate pour stream on pour! */}
 
         {isPouringAnim && showPlayerCup && (
           <div
@@ -879,7 +810,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             {/* Inner lifting/tilting drinking wrapper */}
             <div className={`relative w-full ${isSippingAnim ? 'animate-cup-sip' : ''}`}>
               <img
-                src={ASSETS.xicara}
+                src={cupLiquidVisualState === 'empty' ? ASSETS.xicaraVazia : ASSETS.xicara}
                 alt="Xícara de cerâmica sobre pires de barro escuro"
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1386,6 +1317,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     className="px-3 py-1.5 text-xs text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
                   >
                     Explorar a cafeteria
+                  </button>
+                )}
+
+                {onStartNextMorning && world.dramaturgia.completedEpisodes.includes('001') && (
+                  <button
+                    type="button"
+                    data-testid="start-next-morning-btn"
+                    onClick={onStartNextMorning}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer"
+                  >
+                    Sair e voltar na Segunda Manhã (002)
                   </button>
                 )}
               </div>

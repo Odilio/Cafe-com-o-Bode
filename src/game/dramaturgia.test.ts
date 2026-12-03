@@ -147,8 +147,10 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'realized');
   assert.equal(w.narrativeObjects.porta_porao.present, true);
 
-  // Centralized navigation seamlessly enters 002 on Mesa Viva
+  // Changing perspective after concluding 001 MUST NOT auto-advance; explicit departure enters 002
   w = navigateToPerspective(w, 'mesa');
+  assert.equal(w.dramaturgia.activeEpisodeId, '001');
+  w = advanceCampaignToNextEpisode(w);
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
   assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
   w = executeSceneAction(w, '002', 'inspect_spoon_002').world;
@@ -157,8 +159,10 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   w = executeSceneAction(w, '002', 'compare_reflections_002').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
 
-  // Centralized navigation seamlessly enters 003 on Bancada
+  // Explicit departure enters 003 (perspective switch stays in 002 lingering)
   w = navigateToPerspective(w, 'bancada');
+  assert.equal(w.dramaturgia.activeEpisodeId, '002');
+  w = advanceCampaignToNextEpisode(w);
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   assert.equal(w.narrativeObjects.frasco_medo.present, true);
   w = executeSceneAction(w, '003', 'open_jar_003', 'medo_escuro').world;
@@ -168,8 +172,8 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
 
-  // Campaign continues organically AFTER 003 via navigateToPerspective('mesa') -> 004!
-  w = navigateToPerspective(w, 'mesa');
+  // Explicit advancement continues campaign past 003 into 004
+  w = advanceCampaignToNextEpisode(w);
   assert.equal(w.dramaturgia.activeEpisodeId, '004');
   assert.equal(w.narrativeObjects.xicara_segunda.present, true);
   w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
