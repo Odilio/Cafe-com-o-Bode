@@ -3,14 +3,18 @@ import { ASSETS } from '../game/assets';
 
 interface TitleScreenProps {
   hasSavedSession: boolean;
+  isDepartedWaitingReturn?: boolean;
   onStartNew: () => void;
   onContinue: () => void;
+  onReplayPrologue?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSavedSession,
+  isDepartedWaitingReturn = false,
   onStartNew,
   onContinue,
+  onReplayPrologue,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -113,6 +117,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasSavedSession, onContinue, onStartNew]);
+
+  const primaryLabel = hasSavedSession
+    ? isDepartedWaitingReturn
+      ? 'Retornar à Cafeteria'
+      : 'Continuar Noite'
+    : 'Entrar na Cafeteria';
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#0c0907] select-none">
@@ -221,20 +231,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             O café é a hospitalidade. A mesa é o instrumento. A magia é a relação.
           </p>
 
-          {/* Primary Actions (<= 2 actions) */}
+          {/* Primary Actions */}
           <div className="mt-9 flex flex-wrap items-center gap-4">
             <button
               type="button"
               data-start="true"
+              data-testid="title-primary-btn"
               onClick={hasSavedSession ? onContinue : onStartNew}
               className="px-7 py-3.5 text-base font-medium tracking-wide text-[#120b07] bg-[#d49b4b] hover:bg-[#e3ae60] active:bg-[#c0883c] border border-[#f2ca87]/60 rounded-sm shadow-[0_10px_30px_rgba(0,0,0,0.65)] transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
             >
-              {hasSavedSession ? 'Continuar Noite' : 'Entrar na Cafeteria'}
+              {primaryLabel}
             </button>
 
             {hasSavedSession && (
               <button
                 type="button"
+                data-testid="title-new-night-btn"
                 onClick={onStartNew}
                 className="px-5 py-3.5 text-sm font-medium tracking-wide text-[#e5d8c0] bg-[#1b120c]/85 hover:bg-[#291b12] border border-[#c9974f]/35 rounded-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
@@ -242,6 +254,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </button>
             )}
           </div>
+
+          {hasSavedSession && onReplayPrologue && (
+            <button
+              type="button"
+              data-testid="title-replay-prologue-btn"
+              onClick={onReplayPrologue}
+              className="mt-4 text-xs tracking-[0.14em] uppercase text-[#c7b18f]/80 hover:text-[#f0d8a8] underline-offset-4 hover:underline transition-colors cursor-pointer"
+            >
+              Rever o Prólogo
+            </button>
+          )}
         </div>
 
         {/* Clean single flat borderless control hint */}

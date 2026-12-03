@@ -17,8 +17,9 @@ export const ASSETS = {
   bodeServindo: '/assets/runtime/bode/bode_servindo.webp',
   bodeManipulando: '/assets/runtime/bode/bode_manipulando.webp',
 
-  // Supporting characters
+  // Supporting characters & Prologue approved reference artwork
   protagonista: '/assets/runtime/personagens/protagonista.webp',
+  prologoDeserto: '/assets/aistudio/Captura_de_tela_2026-12-03_162747_290d80ec.png',
 
   // Architectural & atmospheric backdrops
   ruaChuvosa: '/assets/runtime/cenarios/rua_chuvosa.webp',

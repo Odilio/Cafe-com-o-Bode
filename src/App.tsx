@@ -8,8 +8,10 @@ import { ArrowLeft, BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ArrivalView } from './components/ArrivalView';
 import { Encounter001View } from './components/Encounter001View';
 import { MorningEncounterView } from './components/encounter/MorningEncounterView';
+import { PrologueView } from './components/PrologueView';
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
+import { VisitIntervalView } from './components/VisitIntervalView';
 import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
@@ -109,6 +111,12 @@ import {
   saveWorldState,
 } from './game/storage';
 import {
+  beginNextVisitFromInterval,
+  completeFarewellToInterval,
+  departCurrentVisit,
+  returnToSameVisitFromFarewell,
+} from './game/visitLifecycle';
+import {
   CameraFraming,
   CoffeeDrink,
   DialogueChoice,
@@ -186,8 +194,9 @@ export default function App() {
   const [world, setWorld] = useState<WorldState>(() => initialLoad.state);
   const [screen, setScreen] = useState<GameScreenState>(() => {
     if (!shouldAutostart()) return 'title';
-    // Fresh campaign with ?autostart=1 enters directly into Movimento I (Arrival in the rain);
-    // Saved session that already entered the café resumes right at the saved encounter beat!
+    if (initialLoad.hasSavedSession && initialLoad.state.visit.phase === 'departed') {
+      return 'interval';
+    }
     if (
       initialLoad.hasSavedSession &&
       initialLoad.state.dramaturgia.sceneRuntime.arrivedFromRain
@@ -196,6 +205,8 @@ export default function App() {
     }
     return 'arrival';
   });
+  // Tracks where a manual "Rever o Prólogo" replay should return without disturbing saved state
+  const [prologueReturnScreen, setPrologueReturnScreen] = useState<GameScreenState | null>(null);
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
   const [portalMapOpen, setPortalMapOpen] = useState<boolean>(false);
   const [freeCafeExplore, setFreeCafeExplore] = useState<boolean>(false);
@@ -221,9 +232,17 @@ export default function App() {
     document.body.dataset.state = screen;
   }, [screen]);
 
-  // Persist world state automatically (debounced) — NEVER overwrite saved campaign during Revisit Sandbox
+  // Persist world state automatically (debounced) — includes 'interval' so departed state survives reload;
+  // NEVER overwrites saved campaign during Revisit Sandbox, Title, Prologue, or initial Arrival.
   useEffect(() => {
-    if (screen === 'title' || screen === 'arrival' || isSandbox) return;
+    if (
+      screen === 'title' ||
+      screen === 'prologue' ||
+      screen === 'arrival' ||
+      isSandbox
+    ) {
+      return;
+    }
     const handle = window.setTimeout(() => {
       saveWorldState(world);
       setHasSavedSession(true);
@@ -296,7 +315,14 @@ export default function App() {
   // Global keyboard shortcuts during play
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (screen === 'title' || screen === 'arrival') return;
+      if (
+        screen === 'title' ||
+        screen === 'prologue' ||
+        screen === 'arrival' ||
+        screen === 'interval'
+      ) {
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Escape' && journalOpen) {
           setJournalOpen(false);
@@ -365,6 +391,7 @@ export default function App() {
       setPortalMapOpen(false);
       setSandboxCampaignBackup(null);
       setFreeCafeExplore(false);
+      setPrologueReturnScreen(null);
 
       if (reset) {
         clearWorldState();
@@ -373,13 +400,22 @@ export default function App() {
         sceneEntrySnapshotRef.current = cloneWorldState(fresh);
         lastTrackedEpisodeRef.current = fresh.dramaturgia.activeEpisodeId;
         setHasSavedSession(false);
-        cafeAudio.startAmbience('street');
-        document.body.dataset.state = 'arrival';
-        setScreen('arrival');
+        cafeAudio.startAmbience('desert');
+        document.body.dataset.state = 'prologue';
+        setScreen('prologue');
         return;
       }
 
-      // Resuming a saved night: if player hadn't crossed the rainy door yet, resume at arrival
+      // Resuming a saved night NEVER forces the prologue again!
+      // If the player saved after departing a visit, return cleanly to the temporal interval without auto-starting the next morning.
+      if (world.visit.phase === 'departed') {
+        cafeAudio.startAmbience(world.visit.farewellCompleted ? 'street' : 'interior');
+        document.body.dataset.state = 'interval';
+        setScreen('interval');
+        return;
+      }
+
+      // If player hadn't crossed the rainy door yet, resume at arrival
       if (!world.dramaturgia.sceneRuntime.arrivedFromRain) {
         cafeAudio.startAmbience('street');
         document.body.dataset.state = 'arrival';
@@ -391,8 +427,67 @@ export default function App() {
       document.body.dataset.state = 'playing';
       setScreen('playing');
     },
-    [world.dramaturgia.sceneRuntime.arrivedFromRain]
+    [
+      world.visit.phase,
+      world.visit.farewellCompleted,
+      world.dramaturgia.sceneRuntime.arrivedFromRain,
+    ]
   );
+
+  const handleCompletePrologue = useCallback(() => {
+    if (prologueReturnScreen) {
+      const target = prologueReturnScreen;
+      setPrologueReturnScreen(null);
+      if (target === 'playing') {
+        cafeAudio.setAcousticEnvironment('table');
+      } else if (target === 'interval') {
+        cafeAudio.setAcousticEnvironment('street');
+      }
+      document.body.dataset.state = target;
+      setScreen(target);
+      return;
+    }
+    setWorld((prev) => ({
+      ...prev,
+      prologueSeen: true,
+      prologueSkipped: false,
+    }));
+    cafeAudio.setAcousticEnvironment('street');
+    document.body.dataset.state = 'arrival';
+    setScreen('arrival');
+  }, [prologueReturnScreen]);
+
+  const handleSkipPrologue = useCallback(() => {
+    if (prologueReturnScreen) {
+      const target = prologueReturnScreen;
+      setPrologueReturnScreen(null);
+      if (target === 'playing') {
+        cafeAudio.setAcousticEnvironment('table');
+      } else if (target === 'interval') {
+        cafeAudio.setAcousticEnvironment('street');
+      }
+      document.body.dataset.state = target;
+      setScreen(target);
+      return;
+    }
+    setWorld((prev) => ({
+      ...prev,
+      prologueSeen: true,
+      prologueSkipped: true,
+    }));
+    cafeAudio.setAcousticEnvironment('street');
+    document.body.dataset.state = 'arrival';
+    setScreen('arrival');
+  }, [prologueReturnScreen]);
+
+  const handleReplayPrologue = useCallback((returnTo: GameScreenState) => {
+    setJournalOpen(false);
+    setPortalMapOpen(false);
+    setPrologueReturnScreen(returnTo);
+    cafeAudio.startAmbience('desert');
+    document.body.dataset.state = 'prologue';
+    setScreen('prologue');
+  }, []);
 
   const handleEnterFromRain = useCallback(() => {
     setWorld((prev) => {
@@ -406,6 +501,84 @@ export default function App() {
     document.body.dataset.state = 'playing';
     setScreen('playing');
   }, []);
+
+  // Voluntary departure from the café after a completed morning (enters Farewell -> Temporal Interval)
+  const handleDepartVisit = useCallback(() => {
+    if (isSandbox) return;
+    setJournalOpen(false);
+    setPortalMapOpen(false);
+    setFreeCafeExplore(false);
+    setWorld((prev) => {
+      const departed = departCurrentVisit(prev);
+      saveWorldState(departed);
+      return departed;
+    });
+    setHasSavedSession(true);
+    cafeAudio.playWoodCreak();
+    cafeAudio.setAcousticEnvironment('interior');
+    document.body.dataset.state = 'interval';
+    setScreen('interval');
+  }, [isSandbox]);
+
+  const handleCompleteFarewell = useCallback(() => {
+    cafeAudio.playDepartureSequence();
+    setWorld((prev) => {
+      const next = completeFarewellToInterval(prev);
+      if (!isSandbox) {
+        saveWorldState(next);
+      }
+      return next;
+    });
+    if (!isSandbox) setHasSavedSession(true);
+  }, [isSandbox]);
+
+  const handleStayFromInterval = useCallback(() => {
+    cafeAudio.playMaterialTouch('ceramic');
+    setWorld((prev) => {
+      const stayed = returnToSameVisitFromFarewell(prev);
+      if (!isSandbox) {
+        saveWorldState(stayed);
+      }
+      return stayed;
+    });
+    cafeAudio.setAcousticEnvironment('table');
+    document.body.dataset.state = 'playing';
+    setScreen('playing');
+  }, [isSandbox]);
+
+  const handleReturnNextMorningFromInterval = useCallback(() => {
+    cafeAudio.playThresholdEntry();
+    setFreeCafeExplore(false);
+    setWorld((prev) => {
+      const next = beginNextVisitFromInterval(prev);
+      if (next !== prev) {
+        sceneEntrySnapshotRef.current = cloneWorldState(next);
+        lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
+        if (!isSandbox) {
+          saveWorldState(next);
+        }
+      }
+      return next;
+    });
+    if (!isSandbox) setHasSavedSession(true);
+    document.body.dataset.state = 'playing';
+    setScreen('playing');
+  }, [isSandbox]);
+
+  const handleSaveAndExitFromInterval = useCallback(() => {
+    setWorld((prev) => {
+      const finalized = prev.visit.farewellCompleted ? prev : completeFarewellToInterval(prev);
+      if (!isSandbox) {
+        saveWorldState(finalized);
+      }
+      return finalized;
+    });
+    if (!isSandbox) setHasSavedSession(true);
+    setJournalOpen(false);
+    setPortalMapOpen(false);
+    document.body.dataset.state = 'title';
+    setScreen('title');
+  }, [isSandbox]);
 
   // Encounter 001 handlers (seated eye-level vertical slice)
   const handleEncounterAdvance = useCallback((choiceId: string) => {
@@ -1118,8 +1291,23 @@ export default function App() {
     return (
       <TitleScreen
         hasSavedSession={hasSavedSession}
+        isDepartedWaitingReturn={world.visit.phase === 'departed'}
         onStartNew={() => enterCafe(true)}
         onContinue={() => enterCafe(false)}
+        onReplayPrologue={() => handleReplayPrologue('title')}
+      />
+    );
+  }
+
+  if (screen === 'prologue') {
+    return (
+      <PrologueView
+        reducedMotion={world.reducedMotion}
+        muted={world.muted}
+        isReplay={prologueReturnScreen !== null}
+        onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
+        onComplete={handleCompletePrologue}
+        onSkip={handleSkipPrologue}
       />
     );
   }
@@ -1129,6 +1317,18 @@ export default function App() {
       <ArrivalView
         reducedMotion={world.reducedMotion}
         onEnterDoor={handleEnterFromRain}
+      />
+    );
+  }
+
+  if (screen === 'interval') {
+    return (
+      <VisitIntervalView
+        world={world}
+        onCompleteFarewell={handleCompleteFarewell}
+        onStayAtCafe={handleStayFromInterval}
+        onReturnNextMorning={handleReturnNextMorningFromInterval}
+        onSaveAndExitToTitle={handleSaveAndExitFromInterval}
       />
     );
   }
@@ -1322,6 +1522,7 @@ export default function App() {
               setFreeCafeExplore(true);
               handleSelectPerspective('mesa');
             }}
+            onDepartVisit={isSandbox ? undefined : handleDepartVisit}
             onStartNextMorning={isSandbox ? undefined : handleAdvanceCampaignEpisode}
           />
         ) : isSharedMorningActive &&
@@ -1357,6 +1558,7 @@ export default function App() {
               setFreeCafeExplore(false);
               handleMorningFraming('vista_superior');
             }}
+            onDepartVisit={isSandbox ? undefined : handleDepartVisit}
             onStartNextMorning={handleAdvanceCampaignEpisode}
           />
         ) : (
@@ -1556,6 +1758,7 @@ export default function App() {
               setJournalOpen(false);
               setPortalMapOpen(true);
             }}
+            onReplayPrologue={() => handleReplayPrologue('playing')}
             onRestartCurrentScene={handleRestartCurrentScene}
             onEndNight={handleEndNight}
             onStartNewGame={() => enterCafe(true)}

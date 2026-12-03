@@ -90,11 +90,15 @@ export function createInitialWorldState(): WorldState {
     largeText: false,
     reducedMotion: false,
     showCompanionAid: false,
+    prologueSeen: false,
+    prologueSkipped: false,
     visit: {
       visitNumber: 1,
       episodeId: '001',
       phase: 'active',
       lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
     },
     preferences: {
       refusedFirstCoffeeInitially: false,
@@ -262,10 +266,15 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     ...parsed,
     // Keep legacy cadeiraTurned strictly bound to Ruptura II so it can never conflict with canon
     cadeiraTurned: isRuptura2Enacted,
+    prologueSeen:
+      parsed.prologueSeen ?? Boolean(mergedRuntime.arrivedFromRain || completedEpisodes.length > 0),
+    prologueSkipped: parsed.prologueSkipped ?? false,
     visit: {
       ...base.visit,
       episodeId: activeEpisodeId,
       phase: completedEpisodes.includes(activeEpisodeId) ? 'lingering' : 'active',
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
       ...(parsed.visit ?? {}),
     },
     preferences: {

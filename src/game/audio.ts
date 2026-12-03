@@ -85,7 +85,7 @@ class CafeAudioEngine {
 
   private playNigredoMotifPhrase(): void {
     if (this.isMuted || !this.ctx || !this.musicGain || this.volumes.music <= 0.01) return;
-    if (this.currentEnv === 'street') return; // Outdoors in the rain: only rain & wind, no indoor music
+    if (this.currentEnv === 'street' || this.currentEnv === 'desert') return; // Outdoors in desert/rain: ambient wind/rain only, no indoor music
 
     const ctx = this.ctx;
     const now = ctx.currentTime + 0.05;
@@ -273,13 +273,29 @@ class CafeAudioEngine {
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'lowpass';
     rainFilter.frequency.value =
-      initialEnv === 'street' ? 1450 : initialEnv === 'interior' ? 420 : initialEnv === 'cellar' ? 180 : 290;
+      initialEnv === 'desert'
+        ? 160
+        : initialEnv === 'street'
+          ? 1450
+          : initialEnv === 'interior'
+            ? 420
+            : initialEnv === 'cellar'
+              ? 180
+              : 290;
     rainFilter.Q.value = 0.7;
     this.rainFilter = rainFilter;
 
     const rainLevel = ctx.createGain();
     rainLevel.gain.value =
-      initialEnv === 'street' ? 0.145 : initialEnv === 'interior' ? 0.068 : initialEnv === 'cellar' ? 0.018 : 0.048;
+      initialEnv === 'desert'
+        ? 0.002
+        : initialEnv === 'street'
+          ? 0.145
+          : initialEnv === 'interior'
+            ? 0.068
+            : initialEnv === 'cellar'
+              ? 0.018
+              : 0.048;
     this.rainLevelGain = rainLevel;
 
     rainSource.connect(rainFilter);
@@ -304,7 +320,8 @@ class CafeAudioEngine {
     windFilter.Q.value = 2.1;
 
     const windLevel = ctx.createGain();
-    windLevel.gain.value = initialEnv === 'street' ? 0.05 : 0.004;
+    windLevel.gain.value =
+      initialEnv === 'desert' ? 0.125 : initialEnv === 'street' ? 0.05 : 0.004;
     this.windLevelGain = windLevel;
 
     windSource.connect(windFilter);
@@ -346,7 +363,12 @@ class CafeAudioEngine {
     const tau = 0.65;
 
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
-      if (env === 'street') {
+      if (env === 'desert') {
+        this.rainFilter.frequency.setTargetAtTime(160, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(0.002, now, tau);
+        this.windLevelGain.gain.setTargetAtTime(0.125, now, tau);
+        this.roomToneGain.gain.setTargetAtTime(0.004, now, tau);
+      } else if (env === 'street') {
         this.rainFilter.frequency.setTargetAtTime(1450, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(0.145, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.052, now, tau);
@@ -373,6 +395,28 @@ class CafeAudioEngine {
     if (this.cellarEchoGain) {
       this.cellarEchoGain.gain.setTargetAtTime(env === 'cellar' ? 0.85 : 0.0, now, tau);
     }
+  }
+
+  /** Smoothly crossfades dry desert wind (0) into morning street rain (1) across the Prologue */
+  public setPrologueRainBlend(blend: number): void {
+    const t = Math.max(0, Math.min(1, blend));
+    this.currentEnv = t >= 0.75 ? 'street' : 'desert';
+    if (!this.ctx || !this.isStarted) return;
+    const now = this.ctx.currentTime;
+    const tau = 0.85;
+    if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
+      this.rainFilter.frequency.setTargetAtTime(160 + t * 1290, now, tau);
+      this.rainLevelGain.gain.setTargetAtTime(0.002 + t * 0.143, now, tau);
+      this.windLevelGain.gain.setTargetAtTime(0.125 - t * 0.073, now, tau);
+      this.roomToneGain.gain.setTargetAtTime(0.004 - t * 0.003, now, tau);
+    }
+  }
+
+  /** Voluntary departure cue: soft wooden latch + transition from warm café acoustics back out into street rain */
+  public playDepartureSequence(): void {
+    this.setAcousticEnvironment('street');
+    if (this.isMuted) return;
+    this.playWoodCreak();
   }
 
   public getAcousticEnvironment(): AcousticEnvironment {

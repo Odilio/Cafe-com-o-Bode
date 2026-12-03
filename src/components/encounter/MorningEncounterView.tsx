@@ -59,6 +59,7 @@ interface MorningEncounterViewProps {
   onToggleMute: () => void;
   onOpenPause: () => void;
   onExploreCafe: () => void;
+  onDepartVisit?: () => void;
   onStartNextMorning: () => void;
 }
 
@@ -85,6 +86,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onToggleMute,
   onOpenPause,
   onExploreCafe,
+  onDepartVisit,
   onStartNextMorning,
 }) => {
   const step = useMemo(() => {
@@ -121,6 +123,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [revealedChars, setRevealedChars] = useState(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState(false);
   const [showOpticalAid002, setShowOpticalAid002] = useState(false);
+  const [coffeeRippleNonce, setCoffeeRippleNonce] = useState(0);
+  const [isCoffeeRippling, setIsCoffeeRippling] = useState(false);
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
@@ -128,6 +132,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const steamCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hasAutoOpenedReflection002Ref = useRef<boolean>(false);
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
@@ -213,6 +218,34 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       prevLampFlickeredRef.current = false;
     }
   }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
+
+  // Auto-open the protagonist's interactive reflection study once when the narrative brings up the reflection in 002
+  useEffect(() => {
+    if (episodeId !== '002') {
+      hasAutoOpenedReflection002Ref.current = false;
+      return;
+    }
+    const stepId002 = world.encounter002.stepId;
+    if (
+      !hasAutoOpenedReflection002Ref.current &&
+      (stepId002 === 'm002_luz_excessiva' || stepId002 === 'm002_explorar_colher')
+    ) {
+      hasAutoOpenedReflection002Ref.current = true;
+      setShowOpticalAid002(true);
+    }
+  }, [episodeId, world.encounter002.stepId]);
+
+  useEffect(() => {
+    if (coffeeRippleNonce === 0) return;
+    setIsCoffeeRippling(true);
+    const t = window.setTimeout(() => setIsCoffeeRippling(false), 950);
+    return () => window.clearTimeout(t);
+  }, [coffeeRippleNonce]);
+
+  const triggerCoffeeRipple = () => {
+    cafeAudio.playMaterialTouch('ceramic');
+    setCoffeeRippleNonce((n) => n + 1);
+  };
 
   useEffect(() => {
     if (paused) return;
@@ -354,13 +387,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         ? 'Xícara 003 · Terceira Manhã'
         : 'Xícara 014 · A Marca na Xícara';
 
-  const nextMorningLabel =
-    episodeId === '002'
-      ? 'Sair e voltar na Terceira Manhã (003)'
-      : episodeId === '003'
-        ? 'Encerrar a terceira manhã · Seguir no Portal I'
-        : null;
-
   const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
   const showContextualFramingReturn =
     !encState.isDwellingInSilence &&
@@ -372,6 +398,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       enc002.spoonObserved ||
       enc002.clothOnLamp ||
       enc002.reflectionsCompared);
+  const spoonSkewDeg002 = (((world.tableObjects.colher.angle % 360) + 360) % 360) - 180;
+  const spoonReflectShiftX = Math.max(-14, Math.min(14, Math.sin((spoonSkewDeg002 * Math.PI) / 180) * 12));
+  const spoonReflectSkew = Math.max(-9, Math.min(9, Math.cos((spoonSkewDeg002 * Math.PI) / 180) * 6));
+  const reflectionPortraitFilter002 = enc002.clothOnLamp
+    ? 'sepia(0.32) brightness(0.86) contrast(1.08) saturate(0.84)'
+    : enc002.reflectionSmileState === 'settled_true'
+      ? 'sepia(0.24) brightness(0.82) contrast(1.04) saturate(0.76)'
+      : 'brightness(1.36) contrast(1.34) saturate(0.46)';
+  const reflectionStateSummary002 = enc002.clothOnLamp
+    ? 'Luz filtrada · contornos reais'
+    : enc002.reflectionSmileState === 'settled_true'
+      ? 'Após oscilação · rosto quieto'
+      : 'Clarão branco · sorriso tenso';
   const doorSharpened003 =
     episodeId === '003' &&
     (enc003.cafeBreathed ||
@@ -798,7 +837,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           : 'brightness(1.28) contrast(1.22)',
                     }}
                   />
-                  {/* Direct specular reflection painted directly onto the silver spoon bowl */}
+                  {/* Direct protagonist face + specular reflection painted directly onto the silver spoon bowl */}
                   <svg
                     data-testid="spoon-surface-reflection-002"
                     data-smile-state={enc002.reflectionSmileState}
@@ -807,28 +846,39 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     className="pointer-events-none absolute inset-0 w-full h-full"
                   >
                     <defs>
+                      <clipPath id="spoonBowlClip002">
+                        <ellipse cx="44" cy="41" rx="22" ry="12" />
+                      </clipPath>
                       <radialGradient id="spoonGlare002" cx="46%" cy="42%" r="54%">
-                        <stop offset="0%" stopColor="rgba(255,255,255,0.62)" />
-                        <stop offset="55%" stopColor="rgba(226,238,252,0.22)" />
+                        <stop offset="0%" stopColor="rgba(255,255,255,0.52)" />
+                        <stop offset="55%" stopColor="rgba(226,238,252,0.18)" />
                         <stop offset="100%" stopColor="rgba(226,238,252,0)" />
                       </radialGradient>
                     </defs>
+                    <g clipPath="url(#spoonBowlClip002)" opacity={enc002.clothOnLamp ? 0.56 : 0.64}>
+                      <image
+                        href={ASSETS.protagonista}
+                        x={20 + spoonReflectShiftX * 0.35}
+                        y="23"
+                        width="48"
+                        height="48"
+                        preserveAspectRatio="xMidYMin slice"
+                        style={{
+                          filter: reflectionPortraitFilter002,
+                          transformOrigin: '44px 41px',
+                          transform: `scaleX(-1) skewX(${spoonReflectSkew * 0.6}deg)`,
+                        }}
+                      />
+                    </g>
                     {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
                       <>
                         <ellipse cx="44" cy="41" rx="22" ry="12" fill="url(#spoonGlare002)" />
                         <path
                           d="M32 38 L54 45"
                           stroke="#FFFFFF"
-                          strokeWidth="1.6"
+                          strokeWidth="1.5"
                           strokeLinecap="round"
                           opacity="0.72"
-                        />
-                        <path
-                          d="M34 46 C40 51, 50 51, 55 45"
-                          stroke="#1B222C"
-                          strokeWidth="1.2"
-                          fill="none"
-                          opacity="0.62"
                         />
                       </>
                     ) : enc002.clothOnLamp ? (
@@ -844,7 +894,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       </>
                     ) : (
                       <>
-                        <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.14)" />
+                        <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.12)" />
                         <path
                           d="M35 43 C41 44, 49 44, 54 43"
                           stroke="#9E8C72"
@@ -861,68 +911,177 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 </span>
               </button>
 
-              {/* Optional Quiet Accessibility Optical Aid (hidden by default; tabletop objects are primary) */}
+              {/* Interactive Protagonist Reflection Close-Up (coffee meniscus + curved silver spoon) */}
               {canToggleOpticalAid002 && showOpticalAid002 && (
                 <div
                   data-testid="optical-reflection-study-002"
                   data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
                   data-smile-state={enc002.reflectionSmileState}
-                  className="absolute right-[78px] top-[342px] w-[264px] p-3.5 bg-[#15171D]/90 border border-[#B17D43]/30 rounded-sm shadow-[0_18px_40px_rgba(0,0,0,0.85)] z-[22]"
+                  data-ripple-nonce={coffeeRippleNonce}
+                  className="absolute right-[52px] top-[236px] w-[312px] p-4 bg-[#14161C]/92 border border-[#B17D43]/38 rounded-sm shadow-[0_22px_48px_rgba(0,0,0,0.88)] z-[26]"
                 >
-                  <div className="text-[10px] uppercase tracking-[0.22em] text-[#B8A58B] mb-2.5">
-                    Detalhe dos reflexos · {enc002.clothOnLamp ? 'Luz filtrada' : enc002.lampFlickered ? 'Após oscilação' : 'Clarão branco'}
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
+                      Seu reflexo · {reflectionStateSummary002}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="close-reflection-study-002"
+                      onClick={() => setShowOpticalAid002(false)}
+                      aria-label="Ocultar reflexo de perto"
+                      className="text-[11px] text-[#A99B88] hover:text-[#F0E2C8] px-1.5 py-0.5 cursor-pointer"
+                    >
+                      ×
+                    </button>
                   </div>
+
                   <div className="grid grid-cols-2 gap-3">
+                    {/* Dark Coffee Surface Mirror with actual protagonist reflected portrait */}
                     <div className="flex flex-col items-center gap-1.5">
-                      <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#0D0A09] border border-[#6E563B]/35">
-                        <defs>
-                          <radialGradient id="coffeeSurf002" cx="46%" cy="42%" r="56%">
-                            <stop offset="0%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#3B2517' : '#5E5348'} />
-                            <stop offset="65%" stopColor="#18100A" />
-                            <stop offset="100%" stopColor="#0A0705" />
-                          </radialGradient>
-                        </defs>
-                        <ellipse cx="48" cy="38" rx="40" ry="27" fill="url(#coffeeSurf002)" stroke="#7F6344" strokeWidth="1.2" />
-                        {enc002.clothOnLamp || enc002.lampFlickered ? (
-                          <>
-                            <path d="M22 30 A30 20 0 0 1 64 20" stroke="#D8B579" strokeWidth="1.2" fill="none" opacity="0.62" strokeLinecap="round" />
-                            <path d="M32 47 C40 46, 56 46, 64 47" stroke="#9B8263" strokeWidth="0.9" fill="none" opacity="0.48" />
-                          </>
-                        ) : (
-                          <>
-                            <ellipse cx="44" cy="28" rx="23" ry="9" fill="rgba(246,250,255,0.44)" />
-                            <path d="M26 42 C38 39, 58 39, 70 42" stroke="#DCE5F2" strokeWidth="0.9" fill="none" opacity="0.35" />
-                          </>
-                        )}
-                      </svg>
+                      <button
+                        type="button"
+                        data-testid="reflection-portrait-coffee-002"
+                        onClick={triggerCoffeeRipple}
+                        title="Tocar a borda para agitar o reflexo no café"
+                        className="relative w-[124px] h-[94px] rounded-sm bg-[#0C0907] border border-[#7F6344]/45 overflow-hidden flex items-center justify-center cursor-pointer group"
+                      >
+                        <div className="relative w-[104px] h-[72px] rounded-full overflow-hidden border border-[#8E6F49]/55 shadow-[inset_0_0_20px_rgba(0,0,0,0.92)]">
+                          <img
+                            src={ASSETS.protagonista}
+                            alt="Seu rosto refletido na superfície escura do café"
+                            className={`w-full h-full object-cover object-top transition-all duration-500 ${
+                              isCoffeeRippling && !world.reducedMotion ? 'scale-[1.12] blur-[1.2px]' : 'scale-105'
+                            }`}
+                            style={{
+                              transform: `scaleY(-1) scaleX(-1) ${isCoffeeRippling && !world.reducedMotion ? 'scale(1.08)' : ''}`,
+                              opacity: enc002.clothOnLamp ? 0.68 : enc002.reflectionSmileState === 'settled_true' ? 0.64 : 0.72,
+                              filter: reflectionPortraitFilter002,
+                            }}
+                          />
+                          {/* Dark roast liquid glaze */}
+                          <div
+                            className="pointer-events-none absolute inset-0 transition-colors duration-500"
+                            style={{
+                              background: enc002.clothOnLamp
+                                ? 'radial-gradient(ellipse at 48% 42%, rgba(92,58,31,0.18) 0%, rgba(18,11,7,0.72) 78%, rgba(8,5,3,0.92) 100%)'
+                                : enc002.reflectionSmileState === 'settled_true'
+                                  ? 'radial-gradient(ellipse at 48% 42%, rgba(44,30,20,0.22) 0%, rgba(16,11,7,0.72) 78%, rgba(8,5,3,0.9) 100%)'
+                                  : 'radial-gradient(ellipse at 44% 30%, rgba(246,250,255,0.44) 0%, rgba(36,28,22,0.52) 60%, rgba(10,8,7,0.88) 100%)',
+                            }}
+                          />
+                          {/* Meniscus ripple ring when agitated */}
+                          {isCoffeeRippling && (
+                            <span
+                              data-testid="coffee-ripple-ring-002"
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-2 rounded-full border border-[#E5C996]/65 animate-ping"
+                            />
+                          )}
+                        </div>
+                      </button>
                       <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                        {enc002.clothOnLamp ? 'Café: contornos legíveis' : enc002.lampFlickered ? 'Café: rosto quieto' : 'Café: clarão opaco'}
+                        {enc002.clothOnLamp
+                          ? 'Café: contornos quentes'
+                          : enc002.reflectionSmileState === 'settled_true'
+                            ? 'Café: rosto quieto'
+                            : 'Café: clarão lavado'}
                       </span>
                     </div>
 
+                    {/* Curved Silver Spoon Mirror with actual protagonist reflected portrait */}
                     <div className="flex flex-col items-center gap-1.5">
-                      <svg viewBox="0 0 96 76" className="w-[96px] h-[76px] rounded-sm bg-[#121418] border border-[#8E96A4]/35">
-                        <defs>
-                          <linearGradient id="silverBowl002" x1="12%" y1="10%" x2="88%" y2="90%">
-                            <stop offset="0%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#696259' : '#F4F8FF'} />
-                            <stop offset="50%" stopColor={enc002.clothOnLamp || enc002.lampFlickered ? '#3D3832' : '#A6B4C4'} />
-                            <stop offset="100%" stopColor="#1D2026" />
-                          </linearGradient>
-                        </defs>
-                        <ellipse cx="48" cy="38" rx="34" ry="22" fill="url(#silverBowl002)" stroke={enc002.clothOnLamp || enc002.lampFlickered ? '#8B7A63' : '#C8D6E6'} strokeWidth="1.2" />
-                        {enc002.clothOnLamp || enc002.lampFlickered ? (
-                          <path d="M28 30 A24 14 0 0 1 66 28" stroke="#D8BE92" strokeWidth="1.0" fill="none" opacity="0.52" strokeLinecap="round" />
-                        ) : (
-                          <>
-                            <path d="M24 26 L68 48" stroke="#FFFFFF" strokeWidth="2.8" fill="none" opacity="0.86" strokeLinecap="round" />
-                            <path d="M26 44 C36 53, 60 53, 70 44" stroke="#1E242E" strokeWidth="1.4" fill="none" opacity="0.65" />
-                          </>
-                        )}
-                      </svg>
+                      <button
+                        type="button"
+                        data-testid="reflection-portrait-spoon-002"
+                        onClick={() => onRotateSpoon002(24)}
+                        title="Inclinar a colher para mover o reflexo"
+                        className="relative w-[124px] h-[94px] rounded-sm bg-[#111318] border border-[#8E96A4]/40 overflow-hidden flex items-center justify-center cursor-pointer"
+                      >
+                        <div className="relative w-[100px] h-[64px] rounded-full overflow-hidden border border-[#B2B9C5]/55 shadow-[inset_0_0_18px_rgba(0,0,0,0.88)]">
+                          <img
+                            src={ASSETS.protagonista}
+                            alt="Seu rosto refletido na concha curva da colher de prata"
+                            className="w-full h-full object-cover object-top transition-transform duration-500"
+                            style={{
+                              transform: `scaleX(-1.14) scaleY(1.06) translateX(${spoonReflectShiftX}px) skewX(${spoonReflectSkew}deg)`,
+                              opacity: enc002.clothOnLamp ? 0.62 : 0.72,
+                              filter: enc002.clothOnLamp
+                                ? 'sepia(0.28) brightness(0.84) contrast(1.06) saturate(0.65)'
+                                : enc002.reflectionSmileState === 'settled_true'
+                                  ? 'grayscale(0.45) brightness(0.84) contrast(1.05)'
+                                  : 'grayscale(0.32) brightness(1.42) contrast(1.38)',
+                            }}
+                          />
+                          {/* Curved silver metallic sheen */}
+                          <div
+                            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+                            style={{
+                              background: enc002.clothOnLamp
+                                ? 'linear-gradient(125deg, rgba(226,194,142,0.22) 0%, rgba(40,36,31,0.34) 55%, rgba(16,14,12,0.72) 100%)'
+                                : enc002.reflectionSmileState === 'settled_true'
+                                  ? 'linear-gradient(125deg, rgba(212,208,198,0.18) 0%, rgba(36,38,44,0.36) 55%, rgba(14,16,20,0.72) 100%)'
+                                  : 'linear-gradient(125deg, rgba(255,255,255,0.52) 0%, rgba(188,204,224,0.22) 48%, rgba(20,24,30,0.68) 100%)',
+                            }}
+                          />
+                        </div>
+                      </button>
                       <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                        {enc002.clothOnLamp ? 'Prata: metal calmo' : enc002.lampFlickered ? 'Prata: sem pose' : 'Prata: sorriso tenso'}
+                        {enc002.clothOnLamp
+                          ? 'Prata: metal calmo'
+                          : enc002.reflectionSmileState === 'settled_true'
+                            ? 'Prata: sem pose'
+                            : 'Prata: sorriso rígido'}
                       </span>
                     </div>
+                  </div>
+
+                  {/* Interactive Tactile Controls for the Reflection */}
+                  <div className="mt-3 pt-2.5 border-t border-[#B17D43]/22 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid="reflection-tilt-left-002"
+                        onClick={() => onRotateSpoon002(-24)}
+                        aria-label="Inclinar colher para a esquerda"
+                        title="Inclinar colher"
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Colher
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="reflection-tilt-right-002"
+                        onClick={() => onRotateSpoon002(24)}
+                        aria-label="Inclinar colher para a direita"
+                        title="Inclinar colher"
+                        className="inline-flex items-center px-1.5 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+                      >
+                        <RotateCw className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="reflection-ripple-coffee-002"
+                      onClick={triggerCoffeeRipple}
+                      className="px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+                    >
+                      Agitar café
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="reflection-toggle-cloth-002"
+                      onClick={onToggleClothFilter002}
+                      className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer transition-colors ${
+                        enc002.clothOnLamp
+                          ? 'text-[#15171C] bg-[#D8B579] border-[#E7C992] font-medium'
+                          : 'text-[#D8B579] bg-[#1D2028] hover:bg-[#272B35] border-[#B17D43]/40'
+                      }`}
+                    >
+                      {enc002.clothOnLamp ? 'Recolher pano' : 'Filtrar luz'}
+                    </button>
                   </div>
                 </div>
               )}
@@ -1200,7 +1359,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   alt="Sua xícara de café sobre a madeira"
                   className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
                 />
-                {/* 002 Direct Coffee Meniscus Reflection rendered directly ON the cup surface */}
+                {/* 002 Direct Protagonist Face Reflection rendered directly ON the dark coffee meniscus */}
                 {episodeId === '002' && cup.fill > 0.08 && (
                   <svg
                     data-testid="coffee-surface-reflection-002"
@@ -1209,39 +1368,71 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 w-full h-full"
                   >
+                    <defs>
+                      <clipPath id="coffeeMeniscusClip002">
+                        <ellipse cx="80" cy="40" rx="28" ry="9.5" />
+                      </clipPath>
+                    </defs>
+                    <g clipPath="url(#coffeeMeniscusClip002)" opacity={enc002.clothOnLamp ? 0.54 : 0.62}>
+                      <image
+                        href={ASSETS.protagonista}
+                        x="50"
+                        y="18"
+                        width="60"
+                        height="54"
+                        preserveAspectRatio="xMidYMin slice"
+                        style={{
+                          filter: reflectionPortraitFilter002,
+                          transformOrigin: '80px 40px',
+                          transform: 'scaleY(-1) scaleX(-1)',
+                        }}
+                      />
+                    </g>
                     {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
                       <>
-                        <ellipse cx="80" cy="40" rx="28" ry="9" fill="rgba(244,249,255,0.34)" />
+                        <ellipse cx="80" cy="40" rx="28" ry="9" fill="rgba(244,249,255,0.28)" />
                         <path
                           d="M64 42 C72 46, 88 46, 96 42"
                           stroke="#E5EEFA"
-                          strokeWidth="1.2"
+                          strokeWidth="1.1"
                           fill="none"
-                          opacity="0.58"
+                          opacity="0.52"
                         />
                       </>
                     ) : enc002.clothOnLamp ? (
                       <>
-                        <ellipse cx="80" cy="40" rx="26" ry="8" fill="rgba(216,181,121,0.16)" />
+                        <ellipse cx="80" cy="40" rx="26" ry="8" fill="rgba(216,181,121,0.14)" />
                         <path
                           d="M62 37 A24 8 0 0 1 94 36"
                           stroke="#D8B579"
                           strokeWidth="1.2"
                           fill="none"
-                          opacity="0.62"
+                          opacity="0.58"
                         />
                       </>
                     ) : (
                       <>
-                        <ellipse cx="80" cy="40" rx="25" ry="7.5" fill="rgba(220,206,184,0.14)" />
+                        <ellipse cx="80" cy="40" rx="25" ry="7.5" fill="rgba(220,206,184,0.12)" />
                         <path
                           d="M68 41 C75 42, 85 42, 92 41"
                           stroke="#B8A386"
                           strokeWidth="1"
                           fill="none"
-                          opacity="0.5"
+                          opacity="0.46"
                         />
                       </>
+                    )}
+                    {isCoffeeRippling && (
+                      <ellipse
+                        cx="80"
+                        cy="40"
+                        rx="22"
+                        ry="6.5"
+                        fill="none"
+                        stroke="#E8CFA0"
+                        strokeWidth="1"
+                        opacity="0.65"
+                      />
                     )}
                   </svg>
                 )}
@@ -1502,7 +1693,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Post-Conclusion Visit Lingering Bar: Free stay, free Mesa Viva, OR explicit Next Morning */}
+          {/* Post-Conclusion Visit Lingering Bar: Free stay, free tabletop look, OR voluntary departure */}
           {step.isFreeLingering && (
             <div className="mt-3.5 pt-3 border-t border-[#B17D43]/25 flex flex-wrap items-center justify-between gap-2.5">
               <span className="text-[12px] font-serif-editorial italic text-[#BFA98B]">
@@ -1521,14 +1712,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     Olhar a mesa de cima
                   </button>
                 )}
-                {!isSandbox && isCompleted && nextMorningLabel && (
+                {!isSandbox && isCompleted && (
                   <button
                     type="button"
-                    data-testid="start-next-morning-btn"
-                    onClick={onStartNextMorning}
+                    data-testid="depart-cafe-btn"
+                    onClick={onDepartVisit ?? onStartNextMorning}
                     className="px-4 py-1.5 text-[12px] font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
                   >
-                    {nextMorningLabel}
+                    Partir da cafeteria
                   </button>
                 )}
               </div>

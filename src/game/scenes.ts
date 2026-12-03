@@ -1965,6 +1965,8 @@ export function prepareMorningVisitState(world: WorldState, nextEpId: EpisodeId)
       episodeId: nextEpId,
       phase: 'active',
       lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
     },
     encounter002: nextEpId === '002' ? createInitialEncounter002State() : world.encounter002,
     encounter003: nextEpId === '003' ? createInitialEncounter003State() : world.encounter003,

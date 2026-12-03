@@ -36,6 +36,7 @@ interface Encounter001ViewProps {
   onToggleMute: () => void;
   onOpenPause: () => void;
   onExploreCafe?: () => void;
+  onDepartVisit?: () => void;
   onStartNextMorning?: () => void;
 }
 
@@ -58,6 +59,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onToggleMute,
   onOpenPause,
   onExploreCafe,
+  onDepartVisit,
   onStartNextMorning,
 }) => {
   const enc = world.encounter001;
@@ -1392,16 +1394,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   </button>
                 )}
 
-                {onStartNextMorning && world.dramaturgia.completedEpisodes.includes('001') && (
-                  <button
-                    type="button"
-                    data-testid="start-next-morning-btn"
-                    onClick={onStartNextMorning}
-                    className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer"
-                  >
-                    Sair e voltar na Segunda Manhã (002)
-                  </button>
-                )}
+                {(onDepartVisit || onStartNextMorning) &&
+                  world.dramaturgia.completedEpisodes.includes('001') && (
+                    <button
+                      type="button"
+                      data-testid="depart-cafe-btn"
+                      onClick={onDepartVisit ?? onStartNextMorning}
+                      className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer"
+                    >
+                      Partir da cafeteria
+                    </button>
+                  )}
               </div>
             </div>
           </div>

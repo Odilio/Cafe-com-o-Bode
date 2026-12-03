@@ -17,6 +17,7 @@ interface PauseModalProps {
   onToggleReducedMotion: () => void;
   onToggleCompanionAid: () => void;
   onOpenPortalMap: () => void;
+  onReplayPrologue?: () => void;
   onRestartCurrentScene: () => void;
   onEndNight: () => void;
   onStartNewGame: () => void;
@@ -40,6 +41,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onToggleReducedMotion,
   onToggleCompanionAid,
   onOpenPortalMap,
+  onReplayPrologue,
   onRestartCurrentScene,
   onEndNight,
   onStartNewGame,
@@ -176,6 +178,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <span>Revisitar Xícara / Mapa de Testes</span>
             <span className="text-[#D8B579]">Abrir Sandbox</span>
           </button>
+          {onReplayPrologue && (
+            <button
+              type="button"
+              data-testid="pause-replay-prologue-btn"
+              onClick={onReplayPrologue}
+              className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#202228] hover:bg-[#282b33] border border-[#B17D43]/20 rounded-sm cursor-pointer"
+            >
+              <span>Prólogo da Nigredo (O Bode no Deserto)</span>
+              <span className="text-[#D8B579]">Rever</span>
+            </button>
+          )}
           {isSandbox && onExitSandbox && (
             <button
               type="button"

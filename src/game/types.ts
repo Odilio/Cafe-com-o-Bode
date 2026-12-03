@@ -1,4 +1,4 @@
-export type GameScreenState = 'title' | 'arrival' | 'playing' | 'paused';
+export type GameScreenState = 'title' | 'prologue' | 'arrival' | 'playing' | 'interval' | 'paused';
 
 export type PerspectiveId = 'sala' | 'bancada' | 'mesa' | 'limiar';
 
@@ -430,7 +430,7 @@ export type BodePose =
   | 'direcionar_porta'
   | 'manipular_objeto';
 
-export type AcousticEnvironment = 'street' | 'interior' | 'table' | 'cellar';
+export type AcousticEnvironment = 'desert' | 'street' | 'interior' | 'table' | 'cellar';
 
 export type CoffeeOfferStatus = 'unoffered' | 'offered' | 'asked_about' | 'waiting' | 'served';
 
@@ -450,6 +450,10 @@ export interface VisitLifecycleState {
   episodeId: EpisodeId;
   phase: VisitPhase;
   lingeredAfterConclusion: boolean;
+  /** Available next episode after a voluntary departure — NEVER auto-started until player chooses to return */
+  pendingNextEpisodeId: EpisodeId | null;
+  /** Whether the brief farewell beat inside the café has been played before stepping out to the interval */
+  farewellCompleted: boolean;
 }
 
 export type Encounter001StepId =
@@ -658,6 +662,8 @@ export interface WorldState {
   largeText: boolean;
   reducedMotion: boolean;
   showCompanionAid: boolean;
+  prologueSeen: boolean;
+  prologueSkipped: boolean;
   visit: VisitLifecycleState;
   preferences: PlayerPreferencesState;
   portal1: Portal1State;
