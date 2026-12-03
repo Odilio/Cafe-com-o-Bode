@@ -356,3 +356,33 @@ test('16. Catálogo completo das 36 xícaras + 2 Rupturas e salto sandbox para o
   assert.equal(sandbox.dramaturgia.activeEpisodeId, '018');
   assert.equal(campaign.dramaturgia.activeEpisodeId, '001');
 });
+
+test('17. Estabelecimento espacial em plano amplo na chegada e transição fluida para a mesa (plano_encontro)', () => {
+  const initial = createInitialWorldState();
+  const entered = enterCafeIntoEncounter001(initial).world;
+  assert.equal(entered.encounter001.stepId, 'mov2_limiar');
+  assert.equal(entered.encounter001.framing, 'plano_amplo');
+
+  const firstChoice = getEncounter001Step(entered).choices[0].id;
+  const seated = advanceEncounter001(entered, firstChoice).world;
+  assert.equal(seated.encounter001.framing, 'plano_encontro');
+});
+
+test('18. Atuação do Bode: ciclo de repouso não interrompe poses dramáticas durante a conversa ativa', () => {
+  let w = enterCafeIntoEncounter001(createInitialWorldState()).world;
+  assert.equal(w.encounter001.bodePose, 'servir_cafe');
+  assert.equal(w.encounter001.isDwellingInSilence, false);
+  assert.equal(w.encounter001.conversationFinished, false);
+
+  // During active dialogue beat, idle cycle MUST NOT override active pose
+  const duringActive = applyBodeIdleCycle(w);
+  assert.equal(duringActive.changed, false);
+  assert.equal(duringActive.world.encounter001.bodeIdleBehavior, null);
+
+  // In true silence, calm idle cycle is allowed
+  const silent = enterDwellingSilence(w).world;
+  const duringSilence = applyBodeIdleCycle(silent);
+  assert.equal(duringSilence.changed, true);
+  assert.ok(duringSilence.world.encounter001.bodeIdleBehavior !== null);
+});
+

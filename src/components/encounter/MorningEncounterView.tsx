@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Coffee,
   Eye,
@@ -21,11 +22,15 @@ import {
   isIntactRimOriented,
 } from '../../game/mornings';
 import { APOTHECARY_JARS_003 } from '../../game/scenes';
+import { evaluateTableSimulation } from '../../game/simulation';
 import { CameraFraming, JarId, WorldState } from '../../game/types';
 import {
   BODE_CUP_STAGE_POS,
+  CANDLE_STAGE_POS,
   DOOR_STAGE_RECT,
   getSharedCameraTransform,
+  mapCupToStageCoords,
+  NarrativeFocusTarget,
   SHARED_BODE_POSE_MAP,
   STAGE_H,
   STAGE_W,
@@ -43,6 +48,7 @@ interface MorningEncounterViewProps {
   onChangeFraming: (framing: CameraFraming) => void;
   onSipCup: () => void;
   onRefillCup: () => void;
+  onToggleCandle?: () => void;
   onRotateSpoon002: (delta?: number) => void;
   onToggleClothFilter002: () => void;
   onOpenJar003: (jarId: JarId) => void;
@@ -68,6 +74,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onChangeFraming,
   onSipCup,
   onRefillCup,
+  onToggleCandle,
   onRotateSpoon002,
   onToggleClothFilter002,
   onOpenJar003,
@@ -101,6 +108,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         : EVERYDAY_TOPICS_014;
 
   const cup = world.tableObjects.xicara;
+  const candle = world.tableObjects.vela;
+  const tableSim = useMemo(
+    () => evaluateTableSimulation(world.tableObjects, 0),
+    [world.tableObjects]
+  );
+
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -108,11 +121,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [revealedChars, setRevealedChars] = useState(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
+  const [isPouringAnim, setIsPouringAnim] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const steamCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
+  const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
+  const prevPourCountRef = useRef<number>(currentPourCount);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -169,6 +185,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       }
     }
   }, [encState.sipAnimationNonce, world.reducedMotion]);
+
+  useEffect(() => {
+    if (currentPourCount > prevPourCountRef.current) {
+      prevPourCountRef.current = currentPourCount;
+      if (!world.reducedMotion) {
+        setIsPouringAnim(true);
+        const t = window.setTimeout(() => setIsPouringAnim(false), 980);
+        return () => window.clearTimeout(t);
+      }
+    }
+  }, [currentPourCount, world.reducedMotion]);
 
   useEffect(() => {
     if (paused) return;
@@ -272,34 +299,40 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [paused, world.reducedMotion, cup.fill, cup.heat, episodeId]);
 
-  const activePose =
-    encState.isDwellingInSilence || step.isFreeLingering
+  const activePose = isPouringAnim
+    ? 'servir_cafe'
+    : encState.isDwellingInSilence || step.isFreeLingering
       ? encState.bodeIdleBehavior ?? step.bodePose
       : encState.bodePose ?? step.bodePose;
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
-
-  const backdropSrc =
-    episodeId === '003' ? ASSETS.cenarioManha003 : ASSETS.cafeteriaHabitada;
-  // Morning 003 feels subtly closer/more intimate while keeping exact architecture
-  const intimateOffset = episodeId === '003' ? 0.045 : 0;
-  const cameraTransform = getSharedCameraTransform(encState.framing, intimateOffset);
-
-  const visibleText = fullText.slice(0, revealedChars);
-  const visibleParagraphs = visibleText.split('\n').filter((p) => p.length > 0);
-  const showChoices =
-    !encState.isDwellingInSilence && textFullyRevealed && step.choices.length > 0;
 
   const enc002 = world.encounter002;
   const enc003 = world.encounter003;
   const enc014 = world.encounter014;
   const intact014 = isIntactRimOriented(enc014.cupAngle);
 
+  const backdropSrc =
+    episodeId === '003' ? ASSETS.cenarioManha003 : ASSETS.cafeteriaHabitada;
+  // Morning 003 feels subtly closer/more intimate while keeping exact architecture
+  const intimateOffset = episodeId === '003' ? 0.045 : 0;
+  const focusTarget: NarrativeFocusTarget =
+    episodeId === '003' &&
+    (enc003.stepId === 'm003_frascos_prateleira' || enc003.stepId === 'm003_rotulo_medo')
+      ? 'shelf'
+      : 'default';
+  const cameraTransform = getSharedCameraTransform(encState.framing, intimateOffset, focusTarget);
+
+  const visibleText = fullText.slice(0, revealedChars);
+  const visibleParagraphs = visibleText.split('\n').filter((p) => p.length > 0);
+  const showChoices =
+    !encState.isDwellingInSilence && textFullyRevealed && step.choices.length > 0;
+
   const episodeHeaderLabel =
     episodeId === '002'
-      ? 'Xícara 002 — A Máscara da Luz'
+      ? 'Xícara 002 · Segunda Manhã'
       : episodeId === '003'
-        ? 'Xícara 003 — O Nome no Escuro'
-        : 'Xícara 014 — A Marca na Xícara';
+        ? 'Xícara 003 · Terceira Manhã'
+        : 'Xícara 014 · A Marca na Xícara';
 
   const nextMorningLabel =
     episodeId === '002'
@@ -309,6 +342,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         : null;
 
   const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
+  const showContextualFramingReturn =
+    !encState.isDwellingInSilence &&
+    episodeId !== '014' &&
+    (encState.framing === 'plano_detalhe' || encState.framing === 'plano_aproximado');
+  const showReflectionStudy002 =
+    episodeId === '002' &&
+    (enc002.stepId !== 'm002_chegada' ||
+      enc002.spoonObserved ||
+      enc002.clothOnLamp ||
+      enc002.reflectionsCompared);
 
   // Subtle horizontal drag to rotate porcelain in 014
   const drag014Ref = useRef<{ lastX: number } | null>(null);
@@ -318,6 +361,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       ref={rootRef}
       aria-label={episodeHeaderLabel}
       data-testid={`morning-encounter-${episodeId}`}
+      data-framing={encState.framing}
+      data-bode-pose={activePose}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
     >
       {/* Unified 1600x900 World-Space Stage */}
@@ -330,8 +375,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       >
         <div
-          className="relative h-full w-full transition-transform duration-[1100ms] ease-out"
-          style={{ transform: cameraTransform }}
+          className="relative h-full w-full"
+          style={{
+            transform: cameraTransform,
+            transition: world.reducedMotion
+              ? 'none'
+              : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
         >
           {/* Architectural Café Backdrop */}
           <img
@@ -353,30 +403,30 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     'radial-gradient(ellipse 46% 58% at 52% 16%, rgba(242,248,255,0.48) 0%, rgba(226,238,252,0.22) 38%, rgba(210,224,242,0.04) 68%, transparent 100%)',
                 }}
               />
-              {/* Crisp overhead lamp bulb glow */}
+              {/* Crisp overhead lamp bulb glow positioned at the ceiling pendant above Bode */}
               <div
-                className="absolute left-[778px] top-[210px] w-[58px] h-[58px] rounded-full transition-all duration-700"
+                className="absolute left-[786px] top-[52px] w-[54px] h-[54px] rounded-full transition-all duration-700"
                 style={{
                   background: enc002.clothOnLamp
-                    ? 'radial-gradient(circle, rgba(228,196,142,0.75) 0%, rgba(177,125,67,0.18) 65%, transparent 100%)'
-                    : 'radial-gradient(circle, rgba(255,255,255,0.98) 0%, rgba(225,240,255,0.58) 55%, transparent 100%)',
+                    ? 'radial-gradient(circle, rgba(228,196,142,0.72) 0%, rgba(177,125,67,0.18) 65%, transparent 100%)'
+                    : 'radial-gradient(circle, rgba(255,255,255,0.96) 0%, rgba(225,240,255,0.54) 55%, transparent 100%)',
                   boxShadow: enc002.clothOnLamp
                     ? '0 0 36px rgba(177,125,67,0.45)'
-                    : '0 0 72px rgba(240,248,255,0.88)',
+                    : '0 0 76px rgba(240,248,255,0.88)',
                 }}
               />
-              {/* Burgundy cloth draped cleanly as a soft shade near the lamp when filtering */}
+              {/* Burgundy cloth draped cleanly over the ceiling lamp shade well above Bode's horns */}
               {enc002.clothOnLamp && (
                 <div
                   data-testid="cloth-lamp-filter-002"
-                  className="absolute left-[720px] top-[198px] w-[176px] h-[94px] rounded-b-[40px] border border-[#6E2D32]/60 shadow-[0_14px_26px_rgba(0,0,0,0.65)]"
+                  className="absolute left-[744px] top-[32px] w-[138px] h-[64px] rounded-b-[34px] border border-[#6E2D32]/60 shadow-[0_14px_26px_rgba(0,0,0,0.65)]"
                   style={{
                     background:
                       'linear-gradient(180deg, rgba(110,36,42,0.92) 0%, rgba(74,23,28,0.88) 72%, rgba(56,18,22,0.65) 100%)',
                   }}
                 >
                   <div
-                    className="absolute left-1/2 top-5 -translate-x-1/2 w-12 h-7 rounded-full opacity-45"
+                    className="absolute left-1/2 top-4 -translate-x-1/2 w-10 h-6 rounded-full opacity-45"
                     style={{
                       background:
                         'radial-gradient(circle, rgba(26,12,10,0.9) 0%, transparent 72%)',
@@ -506,14 +556,92 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 bottom-0 h-[440px] pointer-events-none z-[16]"
+            className="absolute inset-x-0 bottom-0 h-[440px] pointer-events-none z-[16] transition-opacity duration-700"
             style={{
               background:
                 episodeId === '002' && !enc002.clothOnLamp
                   ? 'radial-gradient(ellipse at 54% 28%, rgba(235, 243, 255, 0.16) 0%, rgba(180, 194, 212, 0.05) 45%, rgba(18, 20, 26, 0.56) 100%)'
-                  : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
+                  : candle.active
+                    ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.18) 0%, rgba(216, 181, 121, 0.1) 38%, rgba(23, 25, 30, 0.54) 100%)'
+                    : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
             }}
           />
+
+          {/* Persistent Coffee Ring Marks carried across mornings on the shared oak tabletop */}
+          {world.coffeeRings.map((ring, idx) => {
+            const rPos = mapCupToStageCoords(ring.x, ring.y);
+            return (
+              <div
+                key={`morning-ring-${idx}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute z-[17] rounded-full border border-[#321f14]"
+                style={{
+                  left: `${rPos.x}px`,
+                  top: `${rPos.y + 18}px`,
+                  width: '92px',
+                  height: '32px',
+                  transform: 'translate(-50%, -50%)',
+                  opacity: ring.opacity * 1.35,
+                }}
+              />
+            );
+          })}
+
+          {/* Shared Mesa Viva Brass Candle directly on the oak tabletop in 002/003 (live simulation sync) */}
+          {episodeId !== '014' && onToggleCandle && (
+            <button
+              type="button"
+              data-testid={`table-candle-${episodeId}`}
+              data-lit={candle.active ? 'true' : 'false'}
+              data-sim-light={tableSim.totalLight.xicara.toFixed(2)}
+              onClick={onToggleCandle}
+              aria-label={candle.active ? 'Apagar a vela baixa sobre a mesa' : 'Acender a vela baixa sobre a mesa'}
+              title={candle.active ? 'Apagar a vela baixa' : 'Acender a vela baixa'}
+              className="group absolute z-[19] w-[70px] h-[108px] cursor-pointer focus-visible:outline-2 rounded-sm"
+              style={{
+                left: `${CANDLE_STAGE_POS.x}px`,
+                top: `${CANDLE_STAGE_POS.y}px`,
+                transform: 'translate(-50%, -50%)',
+              }}
+            >
+              {candle.active && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-[6px] -translate-x-1/2 w-[54px] h-[54px] rounded-full"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(255,222,150,0.66) 0%, rgba(216,148,68,0.22) 48%, transparent 76%)',
+                    }}
+                  />
+                  <svg
+                    viewBox="0 0 24 32"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-[11px] -translate-x-1/2 w-[15px] h-[21px] z-[2]"
+                  >
+                    <path
+                      d="M12 2 C16 10, 18 16, 12 26 C6 16, 8 10, 12 2 Z"
+                      fill="#F3B85B"
+                      opacity="0.92"
+                    />
+                    <path
+                      d="M12 8 C14.5 13, 15 17, 12 23 C9 17, 9.5 13, 12 8 Z"
+                      fill="#FFF4D1"
+                      opacity="0.95"
+                    />
+                  </svg>
+                </>
+              )}
+              <img
+                src={ASSETS.velaSprite}
+                alt={candle.active ? 'Vela baixa acesa sobre a mesa' : 'Vela baixa apagada sobre a mesa'}
+                draggable={false}
+                className={`relative w-full h-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.84)] transition-transform duration-300 group-hover:scale-105 ${
+                  candle.active ? 'brightness-110' : 'brightness-90'
+                }`}
+              />
+            </button>
+          )}
 
           {/* Bode's own cup on the left side of the oak table */}
           {episodeId !== '014' && (
@@ -535,7 +663,38 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Pictorial Reflection Study */}
+          {/* Pour stream when Bode refills coffee in 002/003 */}
+          {isPouringAnim && episodeId !== '014' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[24] animate-pour-stream"
+              style={{
+                left: '1058px',
+                top: '418px',
+                width: '20px',
+                height: '180px',
+              }}
+            >
+              <svg viewBox="0 0 24 190" className="w-full h-full" fill="none">
+                <path
+                  d="M 4 0 Q 11 90 12 185"
+                  stroke="#3d2112"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  opacity="0.92"
+                />
+                <path
+                  d="M 5 0 Q 12 90 12.5 185"
+                  stroke="#b87f47"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  opacity="0.72"
+                />
+              </svg>
+            </div>
+          )}
+
+          {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Contextual Reflection Study */}
           {episodeId === '002' && (
             <>
               {/* Burgundy Cloth on open right-center oak tabletop (clear of bottom-left dialogue) */}
@@ -543,7 +702,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 type="button"
                 data-testid="filter-cloth-002"
                 onClick={onToggleClothFilter002}
-                className="group absolute left-[765px] top-[562px] w-[154px] h-[94px] cursor-pointer focus:outline-none z-[22]"
+                className="group absolute left-[765px] top-[562px] w-[154px] h-[94px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
                 title={
                   enc002.clothOnLamp
                     ? 'Devolver o pano bordô manchado à mesa'
@@ -563,7 +722,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-6 rounded-full bg-[#1C120D]/72 blur-[2px] pointer-events-none"
                   />
                 )}
-                <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 border border-[#B17D43]/45 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm">
+                <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                   {enc002.clothOnLamp ? 'Recolher pano da luz' : 'Filtrar luz com o pano'}
                 </span>
               </button>
@@ -573,13 +732,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 type="button"
                 data-testid="rotate-spoon-002"
                 onClick={() => onRotateSpoon002(32)}
-                className="group absolute left-[1185px] top-[590px] w-[142px] h-[88px] cursor-pointer focus:outline-none z-[22]"
+                className="group absolute left-[1185px] top-[590px] w-[142px] h-[88px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
                 title="Girar a colher de prata polida sob a luz"
               >
                 <img
                   src={ASSETS.colherSprite}
                   alt="Colher de prata polida"
-                  className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)] transition-transform duration-500"
+                  className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover:scale-105"
                   style={{
                     transform: `rotate(${world.tableObjects.colher.angle}deg)`,
                     filter: enc002.clothOnLamp
@@ -587,17 +746,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       : 'brightness(1.28) contrast(1.22)',
                   }}
                 />
-                <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 border border-[#B17D43]/45 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm">
+                <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                   Girar colher ({Math.round(world.tableObjects.colher.angle)}°)
                 </span>
               </button>
 
-              {/* Pictorial Optical Reflection Study (ZERO cartoon or schematic faces — pure chiaroscuro meniscus vs silver glare) */}
-              <div
-                data-testid="optical-reflection-study-002"
-                data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
-                className="absolute right-[78px] top-[342px] w-[264px] p-3.5 bg-[#15171D]/90 border border-[#B17D43]/35 rounded-sm shadow-[0_18px_40px_rgba(0,0,0,0.85)] z-[22]"
-              >
+              {/* Pictorial Optical Reflection Study — revealed contextually once player observes/filters light */}
+              {showReflectionStudy002 && (
+                <div
+                  data-testid="optical-reflection-study-002"
+                  data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
+                  className="absolute right-[78px] top-[342px] w-[264px] p-3.5 bg-[#15171D]/90 border border-[#B17D43]/30 rounded-sm shadow-[0_18px_40px_rgba(0,0,0,0.85)] z-[22]"
+                >
                 <div className="text-[10px] uppercase tracking-[0.22em] text-[#B8A58B] mb-2.5">
                   Reflexos na mesa · {enc002.clothOnLamp ? 'Luz filtrada' : 'Clarão branco direto'}
                 </div>
@@ -661,6 +821,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   </div>
                 </div>
               </div>
+              )}
             </>
           )}
 
@@ -802,12 +963,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   </svg>
                 )}
               </button>
-              <div className="mt-1 flex items-center justify-center gap-1.5">
+              <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                 <button
                   type="button"
                   data-testid={`sip-btn-${episodeId}`}
                   onClick={onSipCup}
-                  className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] border border-[#B17D43]/40 text-[#E5D5BA] rounded-sm cursor-pointer"
+                  className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#E5D5BA] rounded-sm cursor-pointer"
                 >
                   Gole
                 </button>
@@ -815,7 +976,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   <button
                     type="button"
                     onClick={onRefillCup}
-                    className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] border border-[#B17D43]/40 text-[#D8B579] rounded-sm cursor-pointer"
+                    className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D8B579] rounded-sm cursor-pointer"
                   >
                     Mais café
                   </button>
@@ -838,74 +999,50 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       />
 
-      {/* Minimal Top-Left Episode Whisper & Framing Switcher */}
-      <div className="fixed top-4 left-4 z-30 flex items-center gap-2">
-        <div className="px-3 py-1.5 bg-[#14161B]/82 border border-[#B17D43]/30 rounded-sm">
-          <span className="font-serif-editorial text-xs tracking-[0.06em] text-[#E6D6BC]">
-            {episodeHeaderLabel}
-          </span>
-          <span className="mx-2 text-[#B17D43]/45">·</span>
-          <span className="text-[11px] text-[#B8A890]">{step.movementTitle}</span>
-        </div>
-        {!encState.isDwellingInSilence && (
-          <div className="hidden md:flex items-center gap-1 px-1.5 py-1 bg-[#14161B]/80 border border-[#B17D43]/25 rounded-sm">
-            {(
-              [
-                ['plano_amplo', 'Sala'],
-                ['plano_encontro', 'Encontro'],
-                ['plano_detalhe', 'Mesa'],
-              ] as Array<[CameraFraming, string]>
-            ).map(([fr, lbl]) => (
-              <button
-                key={fr}
-                type="button"
-                onClick={() => onChangeFraming(fr)}
-                className={`px-2 py-0.5 text-[11px] rounded-sm cursor-pointer transition-colors ${
-                  encState.framing === fr
-                    ? 'bg-[#B17D43]/28 text-[#F2E3C9]'
-                    : 'text-[#A89A84] hover:text-[#E6D6BC]'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus Return ONLY when zoomed */}
+      <div className="fixed top-4 left-5 z-30 flex flex-col items-start gap-2 pointer-events-none">
+        <p className="font-serif-editorial text-xs tracking-[0.08em] text-[#E6D6BC]/70 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+          {episodeHeaderLabel}
+        </p>
+        {showContextualFramingReturn && (
+          <button
+            type="button"
+            data-testid="return-framing-btn"
+            onClick={() => onChangeFraming('plano_encontro')}
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Voltar ao olhar da mesa
+          </button>
         )}
       </div>
 
-      {/* Compact Top-Right Utility Controls */}
-      <div className="fixed top-4 right-4 z-30 flex items-center gap-1.5">
-        {!isSandbox && (
-          <button
-            type="button"
-            data-testid="explore-mesa-from-morning"
-            onClick={onExploreCafe}
-            className="px-2.5 py-1.5 text-[11px] text-[#E0CCAC] hover:text-[#F5E7CE] bg-[#14161B]/85 border border-[#B17D43]/35 rounded-sm cursor-pointer"
-          >
-            Mesa Viva
-          </button>
-        )}
+      {/* Minimal Essential Top-Right Controls — Zero permanent Mesa Viva or region switcher */}
+      <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
         <button
           type="button"
           onClick={onOpenCaderno}
-          aria-label="Abrir Caderno do Porão"
-          className="p-2 text-[#D8C9B2] hover:text-[#F2E3C9] bg-[#14161B]/85 border border-[#B17D43]/30 rounded-sm cursor-pointer"
+          aria-label="Abrir Caderno do Porão (J)"
+          title="Caderno (J)"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
         >
           <BookOpen className="w-4 h-4" />
         </button>
         <button
           type="button"
           onClick={onToggleMute}
-          aria-label={world.muted ? 'Ativar som' : 'Silenciar som'}
-          className="p-2 text-[#D8C9B2] hover:text-[#F2E3C9] bg-[#14161B]/85 border border-[#B17D43]/30 rounded-sm cursor-pointer"
+          aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
+          title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
         >
           {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
         <button
           type="button"
           onClick={onOpenPause}
-          aria-label="Pausar"
-          className="p-2 text-[#D8C9B2] hover:text-[#F2E3C9] bg-[#14161B]/85 border border-[#B17D43]/30 rounded-sm cursor-pointer"
+          aria-label="Pausa e configurações (Esc)"
+          title="Pausa (Esc)"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
         >
           <Pause className="w-4 h-4" />
         </button>
@@ -1056,10 +1193,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 {!isSandbox && (
                   <button
                     type="button"
+                    data-testid="lingering-mesa-btn"
                     onClick={onExploreCafe}
                     className="px-3 py-1.5 text-[12px] text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
                   >
-                    Explorar Mesa Viva
+                    Olhar a mesa de cima
                   </button>
                 )}
                 {!isSandbox && isCompleted && nextMorningLabel && (

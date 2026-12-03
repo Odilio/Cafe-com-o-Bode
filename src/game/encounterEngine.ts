@@ -229,9 +229,26 @@ const LIVING_IDLE_CYCLE: readonly BodePose[] = [
   'repouso',
 ];
 
+const PROTECTED_DRAMATIC_POSES: readonly BodePose[] = [
+  'servir_cafe',
+  'manipular_objeto',
+  'direcionar_porta',
+  'empurrar_xicara',
+];
+
+function canRunIdleCycleForEncounter(enc: {
+  isDwellingInSilence: boolean;
+  conversationFinished: boolean;
+  bodePose: BodePose;
+}): boolean {
+  if (enc.isDwellingInSilence) return true;
+  if (!enc.conversationFinished) return false;
+  return !PROTECTED_DRAMATIC_POSES.includes(enc.bodePose);
+}
+
 /**
  * Advances O Bode's calm living-café idle posture while inhabiting silence or lingering.
- * Never advances dialogue, never adds urgency or timers.
+ * Never advances dialogue, never adds urgency or timers, and NEVER overrides active dramatic poses.
  */
 export function selectNextIdleBehavior(current: BodePose | null, basePose: BodePose): BodePose {
   const active = current ?? basePose;
@@ -244,6 +261,9 @@ export function applyBodeIdleCycle(world: WorldState): EncounterTransitionResult
   const active = world.dramaturgia.activeEpisodeId;
   if (active === '002') {
     const enc = world.encounter002;
+    if (!canRunIdleCycleForEncounter(enc)) {
+      return { world, audioCue: 'none', changed: false };
+    }
     const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
     return {
       world: { ...world, encounter002: { ...enc, bodeIdleBehavior: nextPose } },
@@ -253,6 +273,9 @@ export function applyBodeIdleCycle(world: WorldState): EncounterTransitionResult
   }
   if (active === '003') {
     const enc = world.encounter003;
+    if (!canRunIdleCycleForEncounter(enc)) {
+      return { world, audioCue: 'none', changed: false };
+    }
     const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
     return {
       world: { ...world, encounter003: { ...enc, bodeIdleBehavior: nextPose } },
@@ -262,6 +285,9 @@ export function applyBodeIdleCycle(world: WorldState): EncounterTransitionResult
   }
   if (active === '014') {
     const enc = world.encounter014;
+    if (!canRunIdleCycleForEncounter(enc)) {
+      return { world, audioCue: 'none', changed: false };
+    }
     const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
     return {
       world: { ...world, encounter014: { ...enc, bodeIdleBehavior: nextPose } },
@@ -270,6 +296,9 @@ export function applyBodeIdleCycle(world: WorldState): EncounterTransitionResult
     };
   }
   const enc = world.encounter001;
+  if (!canRunIdleCycleForEncounter(enc)) {
+    return { world, audioCue: 'none', changed: false };
+  }
   const nextPose = selectNextIdleBehavior(enc.bodeIdleBehavior, enc.bodePose);
   return {
     world: {

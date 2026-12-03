@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
+import { evaluateTableSimulation } from '../game/simulation';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
 import {
   BODE_CUP_STAGE_POS,
+  CANDLE_STAGE_POS,
   DOOR_STAGE_RECT,
+  getSharedCameraTransform,
+  mapCupToStageCoords,
+  NarrativeFocusTarget,
   SHARED_BODE_POSE_MAP as POSE_ASSET_MAP,
   STAGE_H,
   STAGE_W,
@@ -24,6 +29,7 @@ interface Encounter001ViewProps {
   onSipCup: () => void;
   onMoveCup: (logicalX: number, logicalY: number) => void;
   onRefillCup: () => void;
+  onToggleCandle?: () => void;
   onInspectDoor: () => void;
   onAskEverydayTopic?: (topicId: string) => void;
   onOpenCaderno: () => void;
@@ -31,32 +37,6 @@ interface Encounter001ViewProps {
   onOpenPause: () => void;
   onExploreCafe?: () => void;
   onStartNextMorning?: () => void;
-}
-
-function getCameraOffsetTransform(framing: CameraFraming): string {
-  switch (framing) {
-    case 'plano_amplo':
-      return 'scale(1) translate3d(0px, 0px, 0)';
-    case 'plano_encontro':
-      return 'scale(1.04) translate3d(0px, 8px, 0)';
-    case 'plano_aproximado':
-      return 'scale(1.16) translate3d(0px, 38px, 0)';
-    case 'plano_detalhe':
-      return 'scale(1.25) translate3d(-115px, -86px, 0)';
-    case 'vista_superior':
-    default:
-      return 'scale(1.04) translate3d(0px, 8px, 0)';
-  }
-}
-
-/** Maps shared logical tableObjects.xicara (1000x750) into exact 1600x900 oak tabletop coordinates */
-function mapCupToStageCoords(logicalX: number, logicalY: number): { x: number; y: number } {
-  const normX = Math.max(0.18, Math.min(0.84, logicalX / 1000));
-  const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
-  return {
-    x: Math.round(860 + (normX - 0.18) * 520), // Default x=415 -> ~1045px (clear right-of-center warm oak pool)
-    y: Math.round(575 + (normY - 0.24) * 195), // Default y=455 -> ~647px (solidly grounded on oak tabletop)
-  };
 }
 
 export const Encounter001View: React.FC<Encounter001ViewProps> = ({
@@ -71,6 +51,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onSipCup,
   onMoveCup,
   onRefillCup,
+  onToggleCandle,
   onInspectDoor,
   onAskEverydayTopic,
   onOpenCaderno,
@@ -82,6 +63,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const enc = world.encounter001;
   const step = useMemo(() => getEncounter001Step(world), [world]);
   const cup = world.tableObjects.xicara;
+  const candle = world.tableObjects.vela;
+  const tableSim = useMemo(
+    () => evaluateTableSimulation(world.tableObjects, 0),
+    [world.tableObjects]
+  );
 
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -528,6 +514,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const canClickDoor =
     step.canInspectDoor || enc.doorAttentionDirected || enc.doorDiscovered;
   const cupNeedsRefill = enc.coffeeServedInEncounter && (cup.fill <= 0.16 || cup.heat <= 0.3);
+  const isEstablishingArrival = enc.stepId === 'mov2_limiar';
+  const focusTarget: NarrativeFocusTarget =
+    enc.stepId === 'mov7_olhar_porta' && (enc.doorAttentionDirected || enc.doorDiscovered)
+      ? 'door'
+      : 'default';
+  const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
+  const showContextualFramingReturn =
+    !enc.isDwellingInSilence &&
+    !isEstablishingArrival &&
+    (enc.framing === 'plano_detalhe' || enc.framing === 'plano_aproximado');
 
   return (
     <section
@@ -555,8 +551,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           width: `${STAGE_W}px`,
           height: `${STAGE_H}px`,
           transformOrigin: 'center center',
-          transform: `translate(-50%, -50%) scale(${stageScale}) ${getCameraOffsetTransform(enc.framing)}`,
-          transition: world.reducedMotion ? 'none' : 'transform 950ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transform: `translate(-50%, -50%) scale(${stageScale}) ${cameraTransform}`,
+          transition: world.reducedMotion ? 'none' : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         {/* LAYER 0: Lived-In Rainy Early Morning Café Architectural Backdrop */}
@@ -621,14 +617,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           <span className="sr-only">Porta estreita entreaberta ao fundo</span>
         </button>
 
-        {/* LAYER 2: O Bode — Master-Cloak Transparent RGBA Sprite (quiet stillness, zero constant bobbing) */}
+        {/* LAYER 2: O Bode — Seated or slightly deeper inside the establishing café space on mov2_limiar */}
         <div
           className="absolute pointer-events-none z-[10] flex items-end justify-center"
           style={{
             left: '515px',
-            bottom: '220px',
+            bottom: isEstablishingArrival ? '248px' : '220px',
             width: '570px',
             height: '585px',
+            transform: isEstablishingArrival ? 'scale(0.92)' : 'scale(1)',
+            transition: world.reducedMotion
+              ? 'none'
+              : 'bottom 950ms cubic-bezier(0.22, 1, 0.36, 1), transform 950ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           <img
@@ -663,15 +663,75 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
         />
 
-        {/* Warm brass-lamp pool resting gently across the oak grain */}
+        {/* Warm brass-lamp & live Mesa Viva candle warmth pool across the oak grain */}
         <div
-          className="absolute inset-x-0 bottom-0 pointer-events-none z-[16]"
+          className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
           style={{
             height: '440px',
-            background:
-              'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
+            background: candle.active
+              ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.2) 0%, rgba(216, 181, 121, 0.11) 38%, rgba(23, 25, 30, 0.54) 100%)'
+              : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
           }}
         />
+
+        {/* Shared Mesa Viva Brass Candle directly on the left edge of the oak tabletop (live simulation sync) */}
+        {!isEstablishingArrival && onToggleCandle && (
+          <button
+            type="button"
+            data-testid="table-candle-001"
+            data-lit={candle.active ? 'true' : 'false'}
+            data-sim-light={tableSim.totalLight.xicara.toFixed(2)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleCandle();
+            }}
+            aria-label={candle.active ? 'Apagar a vela baixa sobre a mesa' : 'Acender a vela baixa sobre a mesa'}
+            title={candle.active ? 'Apagar a vela baixa' : 'Acender a vela baixa'}
+            className="group absolute z-[19] w-[72px] h-[112px] cursor-pointer focus-visible:outline-2 rounded-sm"
+            style={{
+              left: `${CANDLE_STAGE_POS.x}px`,
+              top: `${CANDLE_STAGE_POS.y}px`,
+              transform: 'translate(-50%, -50%)',
+            }}
+          >
+            {candle.active && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-[6px] -translate-x-1/2 w-[56px] h-[56px] rounded-full"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(255,222,150,0.68) 0%, rgba(216,148,68,0.24) 48%, transparent 76%)',
+                  }}
+                />
+                <svg
+                  viewBox="0 0 24 32"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-[11px] -translate-x-1/2 w-[16px] h-[22px] z-[2]"
+                >
+                  <path
+                    d="M12 2 C16 10, 18 16, 12 26 C6 16, 8 10, 12 2 Z"
+                    fill="#F3B85B"
+                    opacity="0.92"
+                  />
+                  <path
+                    d="M12 8 C14.5 13, 15 17, 12 23 C9 17, 9.5 13, 12 8 Z"
+                    fill="#FFF4D1"
+                    opacity="0.95"
+                  />
+                </svg>
+              </>
+            )}
+            <img
+              src={ASSETS.velaSprite}
+              alt={candle.active ? 'Vela baixa acesa sobre a madeira' : 'Vela baixa apagada sobre a madeira'}
+              draggable={false}
+              className={`relative w-full h-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.84)] transition-transform duration-300 group-hover:scale-105 ${
+                candle.active ? 'brightness-110' : 'brightness-90'
+              }`}
+            />
+          </button>
+        )}
 
         {/* Shared Coffee Ring Marks from world.coffeeRings */}
         {world.coffeeRings.map((ring, idx) => {
@@ -953,55 +1013,46 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         />
       </div>
 
-      {/* DISCREET CORNER CONTROLS — Zero permanent top nav bar, responsive & never clipping */}
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1 sm:gap-1.5 max-w-[calc(100vw-1.5rem)]">
-        <div
-          role="group"
-          aria-label="Enquadramento"
-          className="hidden sm:flex items-center bg-[#17191E]/65 backdrop-blur-xs rounded-sm px-1.5 py-1 mr-1 shrink-0"
-        >
-          {(
-            [
-              { id: 'plano_amplo', label: 'Amplo' },
-              { id: 'plano_encontro', label: 'Encontro' },
-              { id: 'plano_detalhe', label: 'Xícara' },
-            ] as const
-          ).map((f) => {
-            const active = enc.framing === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                data-testid={`framing-${f.id}`}
-                onClick={() => onChangeFraming(f.id)}
-                className={`px-2 py-0.5 text-[11px] tracking-wide transition-colors cursor-pointer ${
-                  active ? 'text-[#D8B579]' : 'text-[#a99b88]/80 hover:text-[#E0CCAC]'
-                }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
-          {showPlayerCup && (
-            <button
-              type="button"
-              data-testid="framing-vista_superior"
-              onClick={() => onChangeFraming('vista_superior')}
-              className="px-2 py-0.5 text-[11px] tracking-wide text-[#a99b88]/80 hover:text-[#E0CCAC] transition-colors cursor-pointer border-l border-[#E0CCAC]/15 ml-1 pl-2"
-              title="Olhar a mesa de cima (Mesa Viva)"
-            >
-              Mesa
-            </button>
-          )}
-        </div>
+      {/* CONTEXTUAL TOP-LEFT STACK — Focus return (only when zoomed) + quiet sensory whisper (zero overlap) */}
+      <div className="fixed top-3 left-3 sm:top-4 sm:left-5 z-30 flex flex-col items-start gap-2 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none">
+        {showContextualFramingReturn && (
+          <button
+            type="button"
+            data-testid="return-framing-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChangeFraming('plano_encontro');
+            }}
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Voltar ao olhar da mesa
+          </button>
+        )}
 
+        {world.lastObservation &&
+          (step.isFreeLingering ||
+            enc.cupTouched ||
+            enc.isDwellingInSilence ||
+            doorWhisperNonce > 0 ||
+            Boolean(enc.activeEverydayReply)) && (
+            <div data-testid="encounter-sensory-note">
+              <p className="text-xs italic text-[#E0CCAC]/84 bg-[#17191E]/76 px-3 py-1.5 rounded-sm border-l border-[#B17D43]/40">
+                {world.lastObservation}
+              </p>
+            </div>
+          )}
+      </div>
+
+      {/* MINIMAL ESSENTIAL CORNER CONTROLS — Zero permanent camera/region switcher */}
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1.5">
         <button
           type="button"
           data-testid="encounter-caderno-btn"
           onClick={onOpenCaderno}
           aria-label="Abrir Caderno do Porão (J)"
           title="Caderno (J)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           <BookOpen className="w-4 h-4" />
         </button>
@@ -1012,7 +1063,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={onToggleMute}
           aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
           title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -1023,28 +1074,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           onClick={onOpenPause}
           aria-label="Pausa e configurações (Esc)"
           title="Pausa (Esc)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#17191E]/68 hover:bg-[#17191E]/90 rounded-sm transition-colors cursor-pointer shrink-0"
+          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
         >
           <Pause className="w-4 h-4" />
         </button>
       </div>
-
-      {/* Subtle sensory whisper when player manipulates cup, clicks early door, asks everyday topic, or lingers */}
-      {world.lastObservation &&
-        (step.isFreeLingering ||
-          enc.cupTouched ||
-          enc.isDwellingInSilence ||
-          doorWhisperNonce > 0 ||
-          Boolean(enc.activeEverydayReply)) && (
-          <div
-            data-testid="encounter-sensory-note"
-            className="fixed top-3 left-3 sm:top-4 sm:left-6 z-30 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none"
-          >
-            <p className="text-xs italic text-[#E0CCAC]/82 bg-[#17191E]/72 backdrop-blur-xs px-3 py-1.5 rounded-sm border-l border-[#B17D43]/40">
-              {world.lastObservation}
-            </p>
-          </div>
-        )}
 
       {/* DIMENSION 1: HABITAÇÃO — True Contemplative Silence (does NOT advance dialogue or invent lines) */}
       {!step.isFreeLingering && enc.isDwellingInSilence && (

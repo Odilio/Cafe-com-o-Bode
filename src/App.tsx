@@ -4,6 +4,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ArrivalView } from './components/ArrivalView';
 import { Encounter001View } from './components/Encounter001View';
 import { MorningEncounterView } from './components/encounter/MorningEncounterView';
@@ -237,6 +238,12 @@ export default function App() {
     !freeCafeExplore &&
     !world.dramaturgia.sceneRuntime.contemplativeActive;
   const isAnySeatedEncounterActive = isEncounter001Active || isSharedMorningActive;
+  const isContextualTabletopLook =
+    isSeatedMorningId &&
+    !isAnySeatedEncounterActive &&
+    world.perspective === 'mesa' &&
+    !freeCafeExplore &&
+    !world.dramaturgia.sceneRuntime.contemplativeActive;
 
   // Centralized navigation used by TopNav, Views, Dialogue Effects, and keyboard shortcuts 1–4
   // STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
@@ -1112,8 +1119,8 @@ export default function App() {
         world.largeText ? 'text-scale-large' : ''
       } ${world.reducedMotion ? 'reduced-motion' : ''}`}
     >
-      {/* Hide permanent TopNavigation bar during seated eye-level morning encounters (001, 002, 003, 014) */}
-      {!isAnySeatedEncounterActive && (
+      {/* Hide permanent 4-region TopNavigation during seated morning encounters AND contextual top-down table looks */}
+      {!isAnySeatedEncounterActive && !isContextualTabletopLook && (
         <TopNavigation
           perspective={world.perspective}
           journalCount={world.journalEntries.length + world.dramaturgia.completedEpisodes.length}
@@ -1132,8 +1139,67 @@ export default function App() {
         />
       )}
 
-      {/* Discreet return link when player inspects Mesa Viva / Bancada from inside a seated morning */}
-      {isSeatedMorningId && !isAnySeatedEncounterActive && (
+      {/* Contextual continuity header when leaning over the tabletop during an active morning (keeps conversation & presence alive) */}
+      {isContextualTabletopLook && (
+        <div
+          data-testid="contextual-tabletop-header"
+          className="fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 px-5 py-3 bg-gradient-to-b from-[#121318]/92 via-[#121318]/68 to-transparent pointer-events-none"
+        >
+          <button
+            type="button"
+            data-testid="return-to-encounter-001"
+            onClick={() => {
+              setFreeCafeExplore(false);
+              if (activeMorningId === '001') {
+                handleEncounterFraming('plano_encontro');
+              } else {
+                handleMorningFraming('plano_encontro');
+              }
+            }}
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E6D6BC] hover:text-[#D8B579] bg-[#15171D]/86 rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Erguer o olhar diante do Bode
+          </button>
+
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                cafeAudio.playMaterialTouch('paper');
+                setPortalMapOpen(false);
+                setJournalOpen(true);
+              }}
+              aria-label="Abrir Caderno do Porão (J)"
+              title="Caderno (J)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/82 hover:bg-[#15171D] rounded-sm transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
+              aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
+              title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/82 hover:bg-[#15171D] rounded-sm transition-colors cursor-pointer"
+            >
+              {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('paused')}
+              aria-label="Pausa e configurações (Esc)"
+              title="Pausa (Esc)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/82 hover:bg-[#15171D] rounded-sm transition-colors cursor-pointer"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Discreet return link when exploring other café rooms freely after a seated morning */}
+      {isSeatedMorningId && !isAnySeatedEncounterActive && !isContextualTabletopLook && (
         <button
           type="button"
           data-testid="return-to-encounter-001"
@@ -1145,9 +1211,10 @@ export default function App() {
               handleMorningFraming('plano_encontro');
             }
           }}
-          className="fixed top-16 left-4 z-30 px-3.5 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/88 border border-[#B17D43]/40 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.8)] cursor-pointer"
+          className="fixed top-16 left-4 z-30 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/88 border border-[#B17D43]/40 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.8)] cursor-pointer"
         >
-          ← Voltar à mesa diante do Bode
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Voltar à mesa diante do Bode
         </button>
       )}
 
@@ -1207,6 +1274,7 @@ export default function App() {
             onSipCup={handleEncounterSipCup}
             onMoveCup={handleEncounterMoveCup}
             onRefillCup={handleEncounterRefillCup}
+            onToggleCandle={() => handleToggleActive('vela')}
             onInspectDoor={handleEncounterInspectDoor}
             onAskEverydayTopic={handleEncounterAskEverydayTopic}
             onOpenCaderno={() => {
@@ -1237,6 +1305,7 @@ export default function App() {
             onChangeFraming={handleMorningFraming}
             onSipCup={handleMorningSip}
             onRefillCup={handleMorningRefill}
+            onToggleCandle={() => handleToggleActive('vela')}
             onRotateSpoon002={handleRotateSpoon002}
             onToggleClothFilter002={handleToggleClothFilter002}
             onOpenJar003={handleOpenJarInMorning003}
@@ -1252,8 +1321,8 @@ export default function App() {
             onOpenPause={() => setScreen('paused')}
             onExploreCafe={() => {
               cafeAudio.playMaterialTouch('copper');
-              setFreeCafeExplore(true);
-              handleSelectPerspective('mesa');
+              setFreeCafeExplore(false);
+              handleMorningFraming('vista_superior');
             }}
             onStartNextMorning={handleAdvanceCampaignEpisode}
           />

@@ -7,6 +7,9 @@ export const STAGE_H = 900;
 
 export const DOOR_STAGE_RECT = { left: 1195, top: 240, width: 245, height: 510 };
 export const BODE_CUP_STAGE_POS = { x: 615, y: 552 };
+export const CANDLE_STAGE_POS = { x: 1380, y: 602 };
+
+export type NarrativeFocusTarget = 'default' | 'cup' | 'door' | 'shelf';
 
 /**
  * Unified everyday dark-apron Bode pose library shared across 001, 002, 003, and 014.
@@ -73,20 +76,40 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
 };
 
+/**
+ * Narrative camera direction transform:
+ * - plano_amplo: wide architectural establishing view (full room, rain window, lamp, door, Bode in space)
+ * - plano_encontro: predominant seated oak table framing (Bode + table balanced, zero horn clipping)
+ * - plano_aproximado: subtle intimate lean for conversation or manifestations
+ * - plano_detalhe: motivated close-up on tabletop props, shelf, or cellar door
+ */
 export function getSharedCameraTransform(
   framing: CameraFraming,
-  intimateZoomOffset = 0
+  intimateZoomOffset = 0,
+  focusTarget: NarrativeFocusTarget = 'default'
 ): string {
   const z = intimateZoomOffset;
   switch (framing) {
     case 'plano_amplo':
-      return `scale(${(1 + z).toFixed(3)}) translate3d(0px, 0px, 0)`;
+      return `scale(${(1 + z * 0.45).toFixed(3)}) translate3d(0px, 0px, 0)`;
     case 'plano_encontro':
       return `scale(${(1.04 + z).toFixed(3)}) translate3d(0px, 8px, 0)`;
     case 'plano_aproximado':
-      return `scale(${(1.15 + z).toFixed(3)}) translate3d(0px, 34px, 0)`;
+      if (focusTarget === 'door') {
+        return `scale(${(1.13 + z).toFixed(3)}) translate3d(-64px, 12px, 0)`;
+      }
+      if (focusTarget === 'shelf') {
+        return `scale(${(1.12 + z).toFixed(3)}) translate3d(-18px, 26px, 0)`;
+      }
+      return `scale(${(1.13 + z).toFixed(3)}) translate3d(0px, 26px, 0)`;
     case 'plano_detalhe':
-      return `scale(${(1.22 + z).toFixed(3)}) translate3d(-85px, -74px, 0)`;
+      if (focusTarget === 'door') {
+        return `scale(${(1.18 + z).toFixed(3)}) translate3d(-108px, 8px, 0)`;
+      }
+      if (focusTarget === 'shelf') {
+        return `scale(${(1.18 + z).toFixed(3)}) translate3d(-34px, 38px, 0)`;
+      }
+      return `scale(${(1.2 + z).toFixed(3)}) translate3d(-84px, -68px, 0)`;
     case 'vista_superior':
     default:
       return `scale(${(1.04 + z).toFixed(3)}) translate3d(0px, 8px, 0)`;

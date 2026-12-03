@@ -263,3 +263,23 @@ test('Hydration preserves morning state and repeated actions produce ZERO duplic
   assert.equal(hydrated.encounter002.spoonRotationCount, 2);
   assert.equal(hydrated.dramaturgia.sceneRuntime.clothStained, true);
 });
+
+test('Continuidade conversacional: manipular objetos na mesa (002/003) integra-se organicamente à conversa sem trocar de modo', () => {
+  let w002 = advanceCampaignToNextEpisode(completeMorning001());
+  assert.equal(w002.dramaturgia.activeEpisodeId, '002');
+  assert.equal(w002.perspective, 'sala');
+
+  // Rotating silver spoon directly on the shared oak table integrates into conversation organically without mode switch
+  w002 = rotateSpoonIn002(w002, 32).world;
+  assert.equal(w002.perspective, 'sala');
+  assert.equal(w002.encounter002.stepId, 'm002_explorar_colher');
+  assert.equal(w002.encounter002.spoonObserved, true);
+  assert.ok(getEncounter002Step(w002).lines.length > 0);
+
+  w002 = toggleClothFilterIn002(w002, false).world;
+  assert.equal(w002.perspective, 'sala');
+  assert.equal(w002.encounter002.clothOnLamp, true);
+  assert.equal(w002.encounter002.conversationFinished, false);
+  assert.ok(getEncounter002Step(w002).lines.length > 0);
+});
+
