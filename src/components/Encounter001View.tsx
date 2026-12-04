@@ -1053,9 +1053,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         />
       </div>
 
-      {/* CONTEXTUAL TOP-LEFT STACK — Focus return (only when zoomed) + quiet sensory whisper (zero overlap) */}
+      {/* CONTEXTUAL TOP-LEFT STACK — Focus / Wide-Hall Return + quiet sensory whisper (zero overlap) */}
       <div className="fixed top-3 left-3 sm:top-4 sm:left-5 z-30 flex flex-col items-start gap-2 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none">
-        {showContextualFramingReturn && (
+        {(showContextualFramingReturn ||
+          (enc.framing === 'plano_amplo' && enc.stepId !== 'mov2_limiar')) && (
           <button
             type="button"
             data-testid="return-framing-btn"
@@ -1066,7 +1067,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Voltar ao olhar da mesa
+            Voltar à mesa
           </button>
         )}
 
@@ -1170,6 +1171,33 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               >
                 <Coffee className="w-3.5 h-3.5" />
                 {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café'}
+              </button>
+            )}
+            {enc.framing !== 'plano_amplo' ? (
+              <button
+                type="button"
+                data-testid="contemplate-hall-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChangeFraming('plano_amplo');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#E0CCAC]/88 hover:text-[#D8B579] bg-[#17191E]/72 transition-colors cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Contemplar o salão
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="return-framing-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChangeFraming('plano_encontro');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/72 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar à mesa
               </button>
             )}
           </div>
@@ -1383,16 +1411,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   Caderno
                 </button>
 
-                {onExploreCafe && (
-                  <button
-                    type="button"
-                    data-testid="lingering-explore-btn"
-                    onClick={onExploreCafe}
-                    className="px-3 py-1.5 text-xs text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
-                  >
-                    Explorar a cafeteria
-                  </button>
-                )}
+                <button
+                  type="button"
+                  data-testid="contemplate-hall-btn"
+                  onClick={() =>
+                    onChangeFraming(enc.framing === 'plano_amplo' ? 'plano_encontro' : 'plano_amplo')
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  {enc.framing === 'plano_amplo' ? 'Voltar à mesa' : 'Contemplar o salão'}
+                </button>
 
                 {(onDepartVisit || onStartNextMorning) &&
                   world.dramaturgia.completedEpisodes.includes('001') && (

@@ -302,13 +302,15 @@ test('Morning 003 (O Nome no Escuro): 6 canonical words (zero Calma/Ordem), dry 
   assert.equal(w.encounter003.stepId, 'm003_frascos_prateleira');
   assert.equal(w.encounter003.jarOfferedOnTable, true);
 
-  // Step 4 -> Step 5: Uncorking dark jar on table plays cork pop & makes "Medo" reappear alone
+  // Step 4 -> Step 5: Direct tabletop uncork opens dark jar & reveals "Medo" without fabricating dialogue jump; observing advances cleanly
   const uncorked = openJarIn003(w, 'medo_escuro');
   assert.equal(uncorked.audioCue, 'cork');
   w = uncorked.world;
-  assert.equal(w.encounter003.stepId, 'm003_medo_reaparece');
+  assert.equal(w.encounter003.stepId, 'm003_frascos_prateleira');
   assert.equal(w.encounter003.chalkWord, 'Medo');
   assert.equal(w.encounter003.medoReappeared, true);
+  w = advanceEncounter003(w, 'observar_medo_quadro_003').world;
+  assert.equal(w.encounter003.stepId, 'm003_medo_reaparece');
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
 
   // Step 5 -> Step 6: Protagonist calls it "cansaço" -> extraordinary leak with REAL fill loss & coffeeRings vestige!

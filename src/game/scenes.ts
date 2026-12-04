@@ -13,6 +13,7 @@ import {
 import { updateNarrativeObject } from './narrativeObjects';
 import { createCoffeeDrink, createInitialTableObjects, evaluateTableSimulation } from './simulation';
 import {
+  CameraFraming,
   ContemplativeBeat,
   EpisodeId,
   JarId,
@@ -267,6 +268,13 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
           if (inActiveSeatedEncounterBeforeDoor) {
             return fail('A conversa à mesa ainda está em andamento; siga o olhar do Bode quando o vapor se erguer.');
           }
+          if (
+            !enc.conversationFinished &&
+            !world.dramaturgia.sceneRuntime.scene001FirstCoffeeServed &&
+            !world.hasMetBode
+          ) {
+            return fail('Sente-se diante do Bode antes de procurar a porta nos fundos.');
+          }
           return ok();
         },
         execute: (world) => {
@@ -469,6 +477,15 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
           }
           if (!rt.scene002GlareFiltered) {
             return fail('O brilho ainda ofusca a mesa. Filtre a luz com o Pano Bordô ou apague a chama primeiro.');
+          }
+          const enc002 = world.encounter002;
+          if (
+            enc002.stepId !== 'm002_chegada' &&
+            enc002.stepId !== 'm002_silencio_livre' &&
+            !enc002.conversationFinished &&
+            !enc002.hadFilteredLamp
+          ) {
+            return fail('A conversa da segunda manhã ainda está em andamento à mesa.');
           }
           return ok();
         },
@@ -689,6 +706,15 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
           }
           if (!rt.scene003ChalkMedoVisible) {
             return fail('A palavra ainda não apareceu no quadro negro da bancada.');
+          }
+          const enc003 = world.encounter003;
+          if (
+            enc003.stepId !== 'm003_chegada' &&
+            enc003.stepId !== 'm003_silencio_livre' &&
+            !enc003.medoSpokenByProtagonist &&
+            !enc003.conversationFinished
+          ) {
+            return fail('Nomeie o medo à mesa antes de fechar o frasco na prateleira.');
           }
           return ok();
         },
@@ -1906,7 +1932,11 @@ export function navigateToPerspective(
  * - Resets momentary visit clutter (fresh warm coffee/kettle, morning light)
  * - Strictly preserves personal preferences and lasting historical vestiges (door, stain, Medo label, notes)
  */
-export function prepareMorningVisitState(world: WorldState, nextEpId: EpisodeId): WorldState {
+export function prepareMorningVisitState(
+  world: WorldState,
+  nextEpId: EpisodeId,
+  openingFraming?: CameraFraming
+): WorldState {
   const entered = enterEpisode(world, nextEpId);
   const freshObjs = createInitialTableObjects();
   const preservedRings = world.coffeeRings.slice(-2).map((r) => ({
@@ -1953,6 +1983,21 @@ export function prepareMorningVisitState(world: WorldState, nextEpId: EpisodeId)
     : nextEpId === '007'
       ? 'mesa'
       : nextEp.perspective;
+  const resolvedFraming: CameraFraming =
+    openingFraming ?? (nextEpId === '001' ? 'plano_amplo' : 'plano_encontro');
+
+  const nextEnc002 =
+    nextEpId === '002'
+      ? { ...createInitialEncounter002State(), framing: resolvedFraming }
+      : world.encounter002;
+  const nextEnc003 =
+    nextEpId === '003'
+      ? { ...createInitialEncounter003State(), framing: resolvedFraming }
+      : world.encounter003;
+  const nextEnc014 =
+    nextEpId === '014'
+      ? { ...createInitialEncounter014State(), framing: resolvedFraming }
+      : world.encounter014;
 
   return {
     ...entered,
@@ -1968,9 +2013,9 @@ export function prepareMorningVisitState(world: WorldState, nextEpId: EpisodeId)
       pendingNextEpisodeId: null,
       farewellCompleted: false,
     },
-    encounter002: nextEpId === '002' ? createInitialEncounter002State() : world.encounter002,
-    encounter003: nextEpId === '003' ? createInitialEncounter003State() : world.encounter003,
-    encounter014: nextEpId === '014' ? createInitialEncounter014State() : world.encounter014,
+    encounter002: nextEnc002,
+    encounter003: nextEnc003,
+    encounter014: nextEnc014,
   };
 }
 

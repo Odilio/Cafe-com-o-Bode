@@ -62,25 +62,52 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
 
 /**
  * True ONLY after the active morning's legitimate narrative closure has occurred.
- * Changing perspective or lingering NEVER bypasses this check.
+ * Changing perspective, lingering, or raw completedEpisodes flags without lived events NEVER bypass this check.
  */
 export function canDepartCurrentVisit(world: WorldState): boolean {
   const activeId = world.dramaturgia.activeEpisodeId;
-  return world.dramaturgia.completedEpisodes.includes(activeId);
+  if (!world.dramaturgia.completedEpisodes.includes(activeId)) {
+    return false;
+  }
+  const rt = world.dramaturgia.sceneRuntime;
+  const outcome = rt.episodeOutcomes[activeId];
+  if (outcome === 'observed') {
+    return true;
+  }
+  if (activeId === '001') {
+    return (
+      (world.encounter001.conversationFinished && rt.cellarDoorDiscovered) ||
+      (rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered)
+    );
+  }
+  if (activeId === '002') {
+    return (
+      (world.encounter002.conversationFinished &&
+        rt.scene002GlareFiltered &&
+        rt.scene002ReflectionsCompared) ||
+      (rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared)
+    );
+  }
+  if (activeId === '003') {
+    return (
+      (world.encounter003.conversationFinished && world.encounter003.medoSpokenByProtagonist) ||
+      (rt.scene003OpenedJars.includes('medo_escuro') &&
+        rt.scene003ChalkMedoVisible &&
+        rt.scene003MedoNamed &&
+        world.dramaturgia.medoLabeled)
+    );
+  }
+  return true;
 }
 
 /**
- * Resolves the next available visit in this consolidation sequence without expanding
- * beyond 003 prematurely unless the player is already further along in the campaign.
+ * Resolves the next available morning/episode in continuous campaign order without artificially stopping after 003.
  */
 export function resolveNextAvailableMorning(world: WorldState): EpisodeId | null {
   const activeId = world.dramaturgia.activeEpisodeId;
-  if (!world.dramaturgia.completedEpisodes.includes(activeId)) {
+  if (!canDepartCurrentVisit(world)) {
     return null;
   }
-  if (activeId === '001') return '002';
-  if (activeId === '002') return '003';
-  if (activeId === '003') return null; // Consolidation vertical slice rests after Third Morning; 004+ remain preserved in Sandbox/Portal Map
   const nextEp = getNextEpisodeId(activeId);
   if (!nextEp) return null;
   if (nextEp === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
@@ -150,15 +177,16 @@ export function returnToSameVisitFromFarewell(world: WorldState): WorldState {
 
 /**
  * Starts the next morning visit ONCE and ONLY ONCE from the departed temporal interval,
- * strictly after the previous episode's legitimate completion.
+ * strictly after the previous episode's legitimate completion AND after the farewell beat (`farewellCompleted === true`).
+ * Applies `getAuthoredReturnOpening(nextEpId)` as the single source of truth for initial camera framing.
  */
 export function beginNextVisitFromInterval(world: WorldState): WorldState {
-  const activeId = world.dramaturgia.activeEpisodeId;
   const nextEpId = world.visit.pendingNextEpisodeId;
   if (
     world.visit.phase !== 'departed' ||
+    !world.visit.farewellCompleted ||
     !nextEpId ||
-    !world.dramaturgia.completedEpisodes.includes(activeId)
+    !canDepartCurrentVisit(world)
   ) {
     return world;
   }
@@ -166,7 +194,8 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
     return world;
   }
 
-  const prepared = prepareMorningVisitState(world, nextEpId);
+  const authoredOpening = getAuthoredReturnOpening(nextEpId);
+  const prepared = prepareMorningVisitState(world, nextEpId, authoredOpening.initialFraming);
   return {
     ...prepared,
     visit: {
@@ -181,29 +210,15 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
 }
 
 /**
- * Builds authored, literary departure & temporal interval copy grounded strictly in lived world traces.
- * Zero scores, zero mission-complete summaries, zero artificial real-time waiting.
+ * Builds understated, everyday farewell cues and a brief purely sensory street interval.
+ * Zero philosophical farewell speeches, zero spoilers anticipating the next xícara,
+ * zero summary lists of traces (traces are perceived directly inside the café upon returning).
  */
 export function getVisitDepartureScript(world: WorldState): VisitDepartureScript {
   const activeId = world.dramaturgia.activeEpisodeId;
   const nextEpisodeId = world.visit.pendingNextEpisodeId;
-  const rt = world.dramaturgia.sceneRuntime;
 
-  const traces: string[] = [];
-  if (rt.cellarDoorDiscovered) {
-    traces.push('A porta estreita do porão permanece entreaberta no fundo do salão.');
-  }
-  if (world.preferences.refusedFirstCoffeeInitially && !world.encounter001.coffeeServedInEncounter) {
-    traces.push('O Bode guarda na memória que você preferiu atravessar a primeira manhã sem café.');
-  } else if (rt.scene001FirstCoffeeServed) {
-    traces.push('O calor discreto da primeira xícara ficou assentado na madeira escura.');
-  }
-  if (rt.clothStained) {
-    traces.push('O pano bordô conserva a mancha escura deixada sob a luminária branca.');
-  }
-  if (world.dramaturgia.medoLabeled || rt.scene003MedoNamed) {
-    traces.push('O frasco escuro repousa na prateleira com o rótulo “Medo” escrito à mão.');
-  }
+  const returnLabel = nextEpisodeId ? 'Voltar à cafeteria' : null;
 
   if (activeId === '001') {
     const refusedCoffee =
@@ -211,25 +226,17 @@ export function getVisitDepartureScript(world: WorldState): VisitDepartureScript
     return {
       completedEpisodeId: '001',
       nextEpisodeId,
-      farewellHeading: 'Despedida da Primeira Manhã',
-      bodeFarewellObservation:
-        'O Bode acompanha seu levantar com um gesto lento de cabeça. Ao fundo, a porta estreita continua exatamente onde você a viu.',
-      bodeFarewellLines: refusedCoffee
-        ? [
-            '— Vá sem pressa. A mesa não fecha atrás de quem sai.',
-            '— Quando quiser voltar, talvez o café já faça mais sentido.',
-          ]
-        : [
-            '— A porta lá atrás não vai desaparecer enquanto você estiver na rua.',
-            '— Volte quando a manhã pedir outro gole.',
-          ],
-      intervalHeading: 'Entre a Primeira e a Segunda Manhã',
+      farewellHeading: 'Saída da cafeteria',
+      bodeFarewellObservation: refusedCoffee
+        ? 'O Bode recolhe o pires ainda seco e apenas acena devagar enquanto você se levanta.'
+        : 'O Bode recolhe a xícara devagar e apenas acena com a cabeça enquanto você se levanta.',
+      bodeFarewellLines: refusedCoffee ? ['— Vá com cuidado.'] : ['— Até outra manhã.'],
+      intervalHeading: 'Lá fora, na chuva',
       intervalProse: [
-        'A madeira antiga fecha-se atrás de você e devolve o rumor frio da chuva nas calçadas.',
-        'Os dias seguem seu curso fora dali, mas a lembrança da escada no vapor e da fresta ao fundo não se apaga. Na manhã seguinte, quando seus passos o trazem de volta à esquina sem placa, uma claridade excessivamente branca atravessa o vidro da cafeteria.',
+        'A porta de madeira fecha-se devagar. Lá fora, a chuva segue mansa sobre a calçada enquanto a luz da rua muda aos poucos.',
       ],
-      continuityTraces: traces,
-      returnButtonLabel: nextEpisodeId ? 'Retornar na Segunda Manhã (Xícara 002)' : null,
+      continuityTraces: [],
+      returnButtonLabel: returnLabel,
     };
   }
 
@@ -237,60 +244,49 @@ export function getVisitDepartureScript(world: WorldState): VisitDepartureScript
     return {
       completedEpisodeId: '002',
       nextEpisodeId,
-      farewellHeading: 'Despedida da Segunda Manhã',
+      farewellHeading: 'Saída da cafeteria',
       bodeFarewellObservation:
-        'Sobre o carvalho, o pano bordô manchado permanece dobrado ao lado da colher de prata, agora sem exagero no brilho.',
-      bodeFarewellLines: [
-        '— Deixe o pano aí mesmo. Mancha honesta serve melhor do que linho intocado.',
-        '— Até a próxima manhã. A casa continua quieta por aqui.',
-      ],
-      intervalHeading: 'Entre a Segunda e a Terceira Manhã',
+        'O Bode dobra o pano junto ao pires e guarda a colher de prata em silêncio.',
+      bodeFarewellLines: ['— Até logo.'],
+      intervalHeading: 'Lá fora, na chuva',
       intervalProse: [
-        'Você sai outra vez para o ar úmido da rua, levando nos olhos a diferença entre o brilho que esconde e a luz que revela.',
-        'Quando retorna na terceira manhã, a cafeteria parece discretamente menor — mais próxima da mesa, como se as paredes tivessem escutado em silêncio. Atrás do balcão, um quadro negro fosco e frascos escuros sem rótulo aguardam em fileira.',
+        'A porta bate baixo atrás de você. A garoa limpa o vidro da esquina e o ar frio da rua toma conta da manhã.',
       ],
-      continuityTraces: traces,
-      returnButtonLabel: nextEpisodeId ? 'Retornar na Terceira Manhã (Xícara 003)' : null,
+      continuityTraces: [],
+      returnButtonLabel: returnLabel,
     };
   }
 
   if (activeId === '003') {
     return {
       completedEpisodeId: '003',
-      nextEpisodeId: null,
-      farewellHeading: 'Despedida da Terceira Manhã',
+      nextEpisodeId,
+      farewellHeading: 'Saída da cafeteria',
       bodeFarewellObservation:
-        'Na prateleira atrás do Bode, o frasco escuro com o rótulo “Medo” ocupa apenas o tamanho real do vidro. A porta ao fundo desenha-se com nitidez.',
-      bodeFarewellLines: [
-        '— Agora o que estava no escuro tem nome e lugar. Não precisa ir embora com você na mão.',
-        '— A cafeteria continua aberta quando quiser voltar a sentar.',
-      ],
-      intervalHeading: 'Repouso após as Três Primeiras Manhãs',
+        'O Bode ajusta a rolha do frasco, coloca-o na prateleira e inclina a cabeça em silêncio.',
+      bodeFarewellLines: ['— A porta continua aqui.'],
+      intervalHeading: 'Lá fora, na chuva',
       intervalProse: [
-        'A chuva continua mansa na esquina sem placa. As três primeiras manhãs da Nigredo foram vividas e conservam seus vestígios intactos dentro da casa.',
-        'Você pode encerrar a sessão por hoje ou voltar à cafeteria quando desejar permanecer à mesa.',
+        'Você sai outra vez para a calçada úmida. A chuva cai sem pressa diante da porta fechada.',
       ],
-      continuityTraces: traces,
-      returnButtonLabel: null,
+      continuityTraces: [],
+      returnButtonLabel: returnLabel,
     };
   }
 
   const ep = getEpisode(activeId);
-  const nextEp = nextEpisodeId ? getEpisode(nextEpisodeId) : null;
   return {
     completedEpisodeId: activeId,
     nextEpisodeId,
-    farewellHeading: `Despedida — ${ep.codeLabel}`,
-    bodeFarewellObservation: 'O Bode inclina levemente a cabeça enquanto a porta de madeira se entreabre para a rua.',
-    bodeFarewellLines: [
-      '— A cafeteria não fecha enquanto houver o que escutar.',
-      '— Volte no seu ritmo.',
-    ],
-    intervalHeading: 'Intervalo na Nigredo',
+    farewellHeading: `Saída — ${ep.codeLabel}`,
+    bodeFarewellObservation:
+      'O Bode recolhe o bule e acompanha sua saída com um aceno breve.',
+    bodeFarewellLines: ['— Até a próxima.'],
+    intervalHeading: 'Lá fora, na chuva',
     intervalProse: [
-      'A chuva lava a calçada diante da porta sem placa enquanto o tempo passa entre uma visita e outra.',
+      'A porta fecha-se com calma atrás de você. A chuva segue pela rua vazia diante da esquina sem placa.',
     ],
-    continuityTraces: traces,
-    returnButtonLabel: nextEp ? `Retornar para ${nextEp.codeLabel} — ${nextEp.title}` : null,
+    continuityTraces: [],
+    returnButtonLabel: returnLabel,
   };
 }

@@ -1508,26 +1508,49 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </aside>
         )}
 
-        {/* Calm Same-Room Continuation Prompt after completing a Mesa Viva episode */}
+        {/* Calm Continuation Prompt after completing a Mesa Viva episode */}
         {showSameRoomNextPrompt && nextEp && (
           <div
             data-testid="mesa-continue-night-cue"
             className="absolute top-16 right-4 z-25 max-w-xs px-4 py-3 bg-[#140d09]/94 border border-[#d49b4b]/50 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.85)]"
           >
-            <p className="text-[11px] uppercase tracking-wider text-[#c99b56]">
-              A noite prossegue na mesa
-            </p>
-            <p className="mt-1 text-xs text-[#efe2c8] leading-relaxed">
-              Próxima xícara: {nextEp.codeLabel} — {nextEp.title}
-            </p>
-            <button
-              type="button"
-              data-testid="mesa-advance-campaign-btn"
-              onClick={onAdvanceCampaignEpisode}
-              className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-            >
-              Seguir para {nextEp.codeLabel}
-            </button>
+            {dramaturgia.activeEpisodeId === '001' ||
+            dramaturgia.activeEpisodeId === '002' ||
+            dramaturgia.activeEpisodeId === '003' ? (
+              <>
+                <p className="text-[11px] uppercase tracking-wider text-[#c99b56]">
+                  Visita concluída
+                </p>
+                <p className="mt-1 text-xs text-[#efe2c8] leading-relaxed">
+                  Você pode permanecer à mesa ou partir da cafeteria quando desejar.
+                </p>
+                <button
+                  type="button"
+                  data-testid="mesa-advance-campaign-btn"
+                  onClick={onAdvanceCampaignEpisode}
+                  className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  Partir da cafeteria
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] uppercase tracking-wider text-[#c99b56]">
+                  A noite prossegue na mesa
+                </p>
+                <p className="mt-1 text-xs text-[#efe2c8] leading-relaxed">
+                  Próxima xícara: {nextEp.codeLabel} — {nextEp.title}
+                </p>
+                <button
+                  type="button"
+                  data-testid="mesa-advance-campaign-btn"
+                  onClick={onAdvanceCampaignEpisode}
+                  className="mt-2.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  Seguir para {nextEp.codeLabel}
+                </button>
+              </>
+            )}
           </div>
         )}
 

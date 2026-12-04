@@ -1478,13 +1478,27 @@ export function concludeEpisode(
     const rt = world.dramaturgia.sceneRuntime;
     const hasLivedEvents =
       id === '001'
-        ? rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered
+        ? rt.scene001SteamStairsObserved &&
+          rt.cellarDoorDiscovered &&
+          (world.encounter001.stepId === 'mov1_rua' ||
+            world.encounter001.stepId === 'mov2_limiar' ||
+            world.encounter001.conversationFinished ||
+            world.encounter001.stepId === 'mov8_empurra_xicara' ||
+            world.encounter001.stepId === 'mov8_silencio_livre')
         : id === '002'
-          ? rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared
+          ? rt.scene002SpoonInspected &&
+            rt.scene002GlareFiltered &&
+            rt.scene002ReflectionsCompared &&
+            (world.encounter002.stepId === 'm002_chegada' ||
+              world.encounter002.conversationFinished ||
+              (world.encounter002.hadFilteredLamp && world.encounter002.reflectionsCompared))
           : rt.scene003OpenedJars.includes('medo_escuro') &&
             rt.scene003ChalkMedoVisible &&
             rt.scene003MedoNamed &&
-            world.dramaturgia.medoLabeled;
+            world.dramaturgia.medoLabeled &&
+            (world.encounter003.stepId === 'm003_chegada' ||
+              world.encounter003.conversationFinished ||
+              world.encounter003.medoSpokenByProtagonist);
     if (!hasLivedEvents) {
       return world;
     }

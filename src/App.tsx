@@ -112,6 +112,7 @@ import {
 } from './game/storage';
 import {
   beginNextVisitFromInterval,
+  canDepartCurrentVisit,
   completeFarewellToInterval,
   departCurrentVisit,
   returnToSameVisitFromFarewell,
@@ -505,10 +506,12 @@ export default function App() {
   // Voluntary departure from the café after a completed morning (enters Farewell -> Temporal Interval)
   const handleDepartVisit = useCallback(() => {
     if (isSandbox) return;
+    if (!canDepartCurrentVisit(world)) return;
     setJournalOpen(false);
     setPortalMapOpen(false);
     setFreeCafeExplore(false);
     setWorld((prev) => {
+      if (!canDepartCurrentVisit(prev)) return prev;
       const departed = departCurrentVisit(prev);
       saveWorldState(departed);
       return departed;
@@ -518,7 +521,7 @@ export default function App() {
     cafeAudio.setAcousticEnvironment('interior');
     document.body.dataset.state = 'interval';
     setScreen('interval');
-  }, [isSandbox]);
+  }, [isSandbox, world]);
 
   const handleCompleteFarewell = useCallback(() => {
     cafeAudio.playDepartureSequence();
@@ -773,8 +776,13 @@ export default function App() {
     });
   }, []);
 
-  // Explicit visit conclusion -> next morning transition (NEVER triggered by perspective switches!)
+  // Explicit visit conclusion -> next morning transition (001-003 MUST always go through unified Farewell -> Interval!)
   const handleAdvanceCampaignEpisode = useCallback(() => {
+    const activeId = world.dramaturgia.activeEpisodeId;
+    if (!isSandbox && (activeId === '001' || activeId === '002' || activeId === '003')) {
+      handleDepartVisit();
+      return;
+    }
     cafeAudio.playThresholdEntry();
     setFreeCafeExplore(false);
     setWorld((prev) => {
@@ -785,7 +793,7 @@ export default function App() {
       }
       return next;
     });
-  }, []);
+  }, [isSandbox, world.dramaturgia.activeEpisodeId, handleDepartVisit]);
 
   const handleMoveObject = useCallback((id: TableObjectId, x: number, y: number) => {
     setWorld((prev) => {

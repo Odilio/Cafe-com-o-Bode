@@ -125,6 +125,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [showOpticalAid002, setShowOpticalAid002] = useState(false);
   const [coffeeRippleNonce, setCoffeeRippleNonce] = useState(0);
   const [isCoffeeRippling, setIsCoffeeRippling] = useState(false);
+  const [chalkPhase003, setChalkPhase003] = useState<'blank' | 'written' | 'erased' | 'reappeared'>('blank');
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
@@ -218,6 +219,38 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       prevLampFlickeredRef.current = false;
     }
   }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
+
+  // Stage visibly perceptible 3-phase chalkboard sequence in Morning 003:
+  // 1) 6 words written in crisp chalk -> 2) felt sweep erases them -> 3) "Medo" reappears alone
+  useEffect(() => {
+    if (episodeId !== '003') {
+      setChalkPhase003('blank');
+      return;
+    }
+    const enc = world.encounter003;
+    if (enc.medoReappeared) {
+      setChalkPhase003('reappeared');
+      return;
+    }
+    if (enc.chalkWordsWritten.length === 0) {
+      setChalkPhase003('blank');
+      return;
+    }
+    if (enc.stepId === 'm003_quadro_palavras' && !world.reducedMotion) {
+      setChalkPhase003('written');
+      const timer = window.setTimeout(() => {
+        setChalkPhase003('erased');
+      }, 1750);
+      return () => window.clearTimeout(timer);
+    }
+    setChalkPhase003('erased');
+  }, [
+    episodeId,
+    world.encounter003.stepId,
+    world.encounter003.chalkWordsWritten.length,
+    world.encounter003.medoReappeared,
+    world.reducedMotion,
+  ]);
 
   // Auto-open the protagonist's interactive reflection study once when the narrative brings up the reflection in 002
   useEffect(() => {
@@ -388,10 +421,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         : 'Xícara 014 · A Marca na Xícara';
 
   const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
+  const isHallContemplation = encState.framing === 'plano_amplo';
   const showContextualFramingReturn =
-    !encState.isDwellingInSilence &&
     episodeId !== '014' &&
-    (encState.framing === 'plano_detalhe' || encState.framing === 'plano_aproximado');
+    (encState.framing === 'plano_amplo' ||
+      (!encState.isDwellingInSilence &&
+        (encState.framing === 'plano_detalhe' || encState.framing === 'plano_aproximado')));
+  const canContemplateHallNow =
+    episodeId !== '014' &&
+    !isHallContemplation &&
+    (step.isFreeLingering ||
+      encState.isDwellingInSilence ||
+      (episodeId === '002' && enc002.stepId === 'm002_chegada') ||
+      (episodeId === '003' && enc003.stepId === 'm003_chegada'));
   const canToggleOpticalAid002 =
     episodeId === '002' &&
     (enc002.stepId !== 'm002_chegada' ||
@@ -518,24 +560,54 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {/* Chalkboard overlay mapped precisely to the blank slate frame in cenario_manha_003.webp */}
               <div
                 data-testid="chalkboard-003"
+                data-chalk-phase={chalkPhase003}
                 data-erased={enc003.chalkWordsErased ? 'true' : 'false'}
                 data-medo-reappeared={enc003.medoReappeared ? 'true' : 'false'}
-                className="absolute left-[1006px] top-[200px] w-[166px] h-[238px] flex flex-col items-center justify-center px-3 text-center pointer-events-none"
+                className="absolute left-[1006px] top-[200px] w-[166px] h-[238px] flex flex-col items-center justify-center px-3 text-center pointer-events-none overflow-hidden"
               >
-                {enc003.chalkWordsErased && !enc003.medoReappeared && (
-                  <div className="flex flex-col items-center gap-0.5 opacity-30">
-                    {enc003.chalkErasedWords.map((word) => (
+                {chalkPhase003 === 'written' && (
+                  <div
+                    data-testid="chalkboard-written-003"
+                    className="flex flex-col items-center gap-1 transition-opacity duration-500"
+                  >
+                    {enc003.chalkWordsWritten.map((word) => (
                       <span
                         key={word}
-                        className="font-serif-editorial italic text-[13px] tracking-[0.14em] text-[#C8CFD6] line-through decoration-[#8E969E]/55"
+                        className="font-serif-editorial text-[15px] tracking-[0.12em] text-[#EDE5D6] drop-shadow-[0_0_4px_rgba(233,225,210,0.35)]"
                       >
                         {word}
                       </span>
                     ))}
                   </div>
                 )}
-                {enc003.medoReappeared && (
-                  <>
+                {chalkPhase003 === 'erased' && (
+                  <div
+                    data-testid="chalkboard-erased-003"
+                    className="relative flex flex-col items-center gap-0.5 opacity-32 transition-opacity duration-700"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-x-4 inset-y-2 rounded-full blur-md"
+                      style={{
+                        background:
+                          'linear-gradient(125deg, rgba(210,218,224,0.14) 0%, rgba(210,218,224,0.03) 65%, transparent 100%)',
+                      }}
+                    />
+                    {enc003.chalkErasedWords.map((word) => (
+                      <span
+                        key={word}
+                        className="font-serif-editorial italic text-[13px] tracking-[0.14em] text-[#C8CFD6] line-through decoration-[#8E969E]/60"
+                      >
+                        {word}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {chalkPhase003 === 'reappeared' && (
+                  <div
+                    data-testid="chalkboard-medo-003"
+                    className="flex flex-col items-center"
+                  >
                     <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 mb-2.5 opacity-18">
                       {enc003.chalkErasedWords
                         .filter((w) => w !== 'Medo')
@@ -554,7 +626,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     <span className="mt-1.5 text-[10px] uppercase tracking-[0.2em] text-[#B8A992]/60">
                       giz úmido
                     </span>
-                  </>
+                  </div>
                 )}
               </div>
 
@@ -1501,7 +1573,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       />
 
-      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus Return ONLY when zoomed */}
+      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus / Hall Return */}
       <div className="fixed top-4 left-5 z-30 flex flex-col items-start gap-2 pointer-events-none">
         <p className="font-serif-editorial text-xs tracking-[0.08em] text-[#E6D6BC]/70 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
           {episodeHeaderLabel}
@@ -1514,7 +1586,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Voltar ao olhar da mesa
+            Voltar à mesa
           </button>
         )}
       </div>
@@ -1567,6 +1639,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           >
             Retomar conversa
           </button>
+          {canContemplateHallNow && (
+            <button
+              type="button"
+              data-testid="contemplate-hall-btn"
+              onClick={() => onChangeFraming('plano_amplo')}
+              className="px-3 py-1 text-xs text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
+            >
+              Contemplar o salão
+            </button>
+          )}
         </div>
       ) : (
         <div
@@ -1590,7 +1672,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canContemplateHallNow && !step.isFreeLingering && (
+                <button
+                  type="button"
+                  data-testid="contemplate-hall-btn"
+                  onClick={() => onChangeFraming('plano_amplo')}
+                  className="px-2 py-1 text-[11px] text-[#CBBBA0] hover:text-[#F0E2C8] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                >
+                  Contemplar o salão
+                </button>
+              )}
               {canToggleOpticalAid002 && (
                 <button
                   type="button"
@@ -1701,7 +1793,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   ? 'Esta manhã foi vivida. Você pode permanecer no café o quanto quiser.'
                   : 'Você pode descansar à mesa no seu ritmo.'}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {episodeId !== '014' && (
+                  <button
+                    type="button"
+                    data-testid="contemplate-hall-btn"
+                    onClick={() =>
+                      onChangeFraming(isHallContemplation ? 'plano_encontro' : 'plano_amplo')
+                    }
+                    className="px-3 py-1.5 text-[12px] text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
+                  >
+                    {isHallContemplation ? 'Voltar à mesa' : 'Contemplar o salão'}
+                  </button>
+                )}
                 {!isSandbox && (
                   <button
                     type="button"

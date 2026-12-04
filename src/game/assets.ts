@@ -19,6 +19,8 @@ export const ASSETS = {
 
   // Supporting characters & Prologue approved reference artwork
   protagonista: '/assets/runtime/personagens/protagonista.webp',
+  prologoDoisBodes: null as string | null,
+  prologoMaosFaltas: null as string | null,
   prologoDeserto: '/assets/aistudio/Captura_de_tela_2026-12-03_162747_290d80ec.png',
 
   // Architectural & atmospheric backdrops

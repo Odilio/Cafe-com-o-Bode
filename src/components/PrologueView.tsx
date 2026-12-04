@@ -212,190 +212,102 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         key={transitionKey}
         className="absolute inset-0 overflow-hidden transition-opacity duration-700"
       >
-        {/* Movement 1: Os dois bodes diante do sagrado (Aquatint dusk stone plate harmonized with desert palette) */}
+        {/* Movement 1: Os dois bodes diante do sagrado (Clean drop-in plate slot + cohesive painterly dusk chiaroscuro) */}
         {movement.visualKind === 'sacred_two_goats' && (
-          <div className="relative h-full w-full bg-[#120D0A]">
-            <img
-              src={ASSETS.prologoDeserto}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-top opacity-28 blur-[6px] scale-110"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 42%, rgba(212, 134, 62, 0.22) 0%, rgba(28, 17, 13, 0.84) 56%, rgba(12, 9, 8, 0.97) 100%)',
-              }}
-            />
-            <svg
-              role="img"
-              aria-label={movement.imageAlt}
-              viewBox="0 0 1440 900"
-              preserveAspectRatio="xMidYMid slice"
-              className="absolute inset-0 h-full w-full"
-            >
-              <defs>
-                <radialGradient id="altarEmber" cx="50%" cy="42%" r="42%">
-                  <stop offset="0%" stopColor="#F2B86B" stopOpacity="0.34" />
-                  <stop offset="55%" stopColor="#A9532A" stopOpacity="0.14" />
-                  <stop offset="100%" stopColor="#120D0A" stopOpacity="0" />
-                </radialGradient>
-                <linearGradient id="stoneMonolith" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#433126" />
-                  <stop offset="100%" stopColor="#1B130E" />
-                </linearGradient>
-              </defs>
-              <rect width="1440" height="900" fill="url(#altarEmber)" />
-              {/* Distant desert ridge horizon */}
-              <path
-                d="M0 580 Q240 538 480 562 T960 554 T1440 572 L1440 900 L0 900 Z"
-                fill="#17110D"
-                opacity="0.92"
+          <div
+            data-testid="prologue-plate-slot-m1"
+            role="img"
+            aria-label={movement.imageAlt}
+            className="relative h-full w-full bg-[#110C09]"
+          >
+            {movement.plateAssetSrc ? (
+              <img
+                src={movement.plateAssetSrc}
+                alt={movement.imageAlt}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover object-center"
               />
-              {/* Sacred ancient stone altar in center */}
-              <g opacity="0.9">
-                <path
-                  d="M652 570 L666 420 L774 420 L788 570 Z"
-                  fill="url(#stoneMonolith)"
-                  stroke="#9D7246"
-                  strokeOpacity="0.38"
-                  strokeWidth="1.5"
+            ) : (
+              <>
+                {/* Warm dusk horizon detail from approved desert artwork — zero clashing vector cartoons */}
+                <img
+                  src={ASSETS.prologoDeserto}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover object-top opacity-46 brightness-[0.72] contrast-[1.14] scale-[1.08]"
+                  style={{
+                    transform: reducedMotion ? 'scale(1.08)' : 'scale(1.11)',
+                    transition: reducedMotion ? 'none' : 'transform 16s ease-out',
+                  }}
                 />
-                <rect x="640" y="408" width="160" height="16" rx="2" fill="#35261D" stroke="#C5965B" strokeOpacity="0.4" />
-                {/* Twin quiet smoke threads rising from stone altar */}
-                <path
-                  d="M712 406 C698 355, 730 315, 714 252 C704 214, 722 180, 716 146"
-                  fill="none"
-                  stroke="#E5C392"
-                  strokeOpacity="0.32"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 68% 58% at 50% 38%, rgba(218, 138, 66, 0.14) 0%, rgba(24, 15, 11, 0.72) 56%, rgba(11, 8, 7, 0.96) 100%)',
+                  }}
                 />
-                <path
-                  d="M730 406 C744 362, 716 322, 736 266 C746 232, 728 194, 734 162"
-                  fill="none"
-                  stroke="#D9A05B"
-                  strokeOpacity="0.22"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
-              </g>
-              {/* Left goat — turned toward the sacred altar */}
-              <g transform="translate(420, 448)" opacity="0.88">
-                <ellipse cx="76" cy="144" rx="68" ry="12" fill="#090705" opacity="0.65" />
-                <path
-                  d="M32 138 L38 92 C40 72, 62 64, 92 66 L112 52 C116 40, 126 36, 134 40 C130 28, 120 22, 108 24 C122 16, 138 22, 144 36 C150 42, 152 49, 147 54 L134 62 L122 86 L124 138 L112 138 L108 104 L62 104 L54 138 Z"
-                  fill="#241B15"
-                  stroke="#C9985F"
-                  strokeOpacity="0.45"
-                  strokeWidth="1.4"
-                />
-              </g>
-              {/* Right goat — slightly apart, marked for the desert horizon */}
-              <g transform="translate(866, 448)" opacity="0.92">
-                <ellipse cx="74" cy="144" rx="68" ry="12" fill="#090705" opacity="0.65" />
-                <path
-                  d="M118 138 L112 92 C110 72, 88 64, 58 66 L38 52 C34 40, 24 36, 16 40 C20 28, 30 22, 42 24 C28 16, 12 22, 6 36 C0 42, -2 49, 3 54 L16 62 L28 86 L26 138 L38 138 L42 104 L88 104 L96 138 Z"
-                  fill="#2C221A"
-                  stroke="#E0BC88"
-                  strokeOpacity="0.58"
-                  strokeWidth="1.5"
-                />
-                {/* Subtle crimson-ochre cord mark on the exiled goat */}
-                <path d="M22 44 Q32 48 39 58" stroke="#A64D34" strokeWidth="2.4" fill="none" opacity="0.82" />
-              </g>
-              {/* Subtle celestial crescent & sun emblem above the altar */}
-              <g transform="translate(720, 124)" opacity="0.5">
-                <circle cx="0" cy="0" r="16" stroke="#D8B579" strokeWidth="1" fill="none" />
-                <path d="M-10 26 C-4 34, 4 34, 10 26 C5 30, -5 30, -10 26 Z" fill="#D8B579" />
-              </g>
-            </svg>
+                {/* Subtle archival framing rule & sacred threshold emblem */}
+                <div className="absolute inset-x-10 top-20 bottom-[38%] flex items-center justify-center pointer-events-none">
+                  <div className="flex flex-col items-center gap-6 opacity-70">
+                    <div className="h-24 w-px bg-gradient-to-b from-transparent via-[#D8B579]/55 to-transparent" />
+                    <div className="flex items-center gap-10">
+                      <span className="h-2.5 w-2.5 rounded-full border border-[#E0BC88]/65" />
+                      <span className="h-px w-16 bg-gradient-to-r from-[#D8B579]/30 via-[#D8B579]/75 to-[#D8B579]/30" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#B1623D]/75 ring-4 ring-[#B1623D]/20" />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
-        {/* Movement 2: As mãos humanas depositando suas faltas sobre o animal */}
+        {/* Movement 2: As mãos humanas depositando suas faltas (Clean drop-in plate slot + intimate ember chiaroscuro) */}
         {movement.visualKind === 'hands_burden' && (
-          <div className="relative h-full w-full bg-[#110C09]">
-            <img
-              src={ASSETS.prologoDeserto}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-center opacity-22 blur-[8px] scale-105"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 45%, rgba(186, 108, 52, 0.24) 0%, rgba(20, 14, 11, 0.88) 58%, rgba(11, 8, 7, 0.98) 100%)',
-              }}
-            />
-            <svg
-              role="img"
-              aria-label={movement.imageAlt}
-              viewBox="0 0 1440 900"
-              preserveAspectRatio="xMidYMid slice"
-              className="absolute inset-0 h-full w-full"
-            >
-              <defs>
-                <radialGradient id="burdenHalo" cx="50%" cy="46%" r="36%">
-                  <stop offset="0%" stopColor="#E6B274" stopOpacity="0.28" />
-                  <stop offset="60%" stopColor="#6B3420" stopOpacity="0.12" />
-                  <stop offset="100%" stopColor="#110C09" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <rect width="1440" height="900" fill="url(#burdenHalo)" />
-              {/* Bowed dignified head and curved horns of the living goat */}
-              <g transform="translate(720, 498)">
-                <path
-                  d="M-38 -74 C-86 -132, -154 -138, -190 -96 C-152 -106, -106 -94, -66 -46"
-                  fill="none"
-                  stroke="#D9B482"
-                  strokeOpacity="0.62"
-                  strokeWidth="6"
-                  strokeLinecap="round"
+          <div
+            data-testid="prologue-plate-slot-m2"
+            role="img"
+            aria-label={movement.imageAlt}
+            className="relative h-full w-full bg-[#0E0A08]"
+          >
+            {movement.plateAssetSrc ? (
+              <img
+                src={movement.plateAssetSrc}
+                alt={movement.imageAlt}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover object-center"
+              />
+            ) : (
+              <>
+                <img
+                  src={ASSETS.prologoDeserto}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover object-bottom opacity-32 blur-[3px] brightness-[0.58] contrast-[1.18] scale-[1.06]"
                 />
-                <path
-                  d="M38 -74 C86 -132, 154 -138, 190 -96 C152 -106, 106 -94, 66 -46"
-                  fill="none"
-                  stroke="#D9B482"
-                  strokeOpacity="0.62"
-                  strokeWidth="6"
-                  strokeLinecap="round"
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 56% 50% at 50% 42%, rgba(186, 114, 58, 0.2) 0%, rgba(20, 13, 10, 0.82) 55%, rgba(10, 8, 7, 0.97) 100%)',
+                  }}
                 />
-                <path
-                  d="M-66 -44 C-78 12, -52 78, -24 118 C-10 138, 10 138, 24 118 C52 78, 78 12, 66 -44 C44 -68, -44 -68, -66 -44 Z"
-                  fill="#211813"
-                  stroke="#C49A64"
-                  strokeOpacity="0.52"
-                  strokeWidth="1.8"
-                />
-                {/* Calm closed / enduring eyes */}
-                <path d="M-34 -4 Q-22 2 -12 -4" stroke="#D8B579" strokeOpacity="0.55" strokeWidth="1.6" fill="none" />
-                <path d="M12 -4 Q22 2 34 -4" stroke="#D8B579" strokeOpacity="0.55" strokeWidth="1.6" fill="none" />
-                {/* Solemn human hands resting gently on the brow from left and right */}
-                <path
-                  d="M-246 -132 C-170 -104, -104 -86, -42 -66 C-26 -60, -14 -52, -8 -44 C-24 -38, -48 -42, -74 -50 C-122 -64, -182 -76, -252 -92"
-                  fill="#2A1F18"
-                  stroke="#E2BF8D"
-                  strokeOpacity="0.62"
-                  strokeWidth="1.6"
-                />
-                <path
-                  d="M246 -132 C170 -104, 104 -86, 42 -66 C26 -60, 14 -52, 8 -44 C24 -38, 48 -42, 74 -50 C122 -64, 182 -76, 252 -92"
-                  fill="#2A1F18"
-                  stroke="#E2BF8D"
-                  strokeOpacity="0.62"
-                  strokeWidth="1.6"
-                />
-                {/* Fine descending ash threads representing unspoken burdens */}
-                <line x1="-18" y1="-168" x2="-18" y2="-70" stroke="#D9A46B" strokeOpacity="0.24" strokeDasharray="3 7" />
-                <line x1="0" y1="-186" x2="0" y2="-66" stroke="#D9A46B" strokeOpacity="0.32" strokeDasharray="3 7" />
-                <line x1="18" y1="-168" x2="18" y2="-70" stroke="#D9A46B" strokeOpacity="0.24" strokeDasharray="3 7" />
-              </g>
-            </svg>
+                {/* Quiet descending ember veil evoking unspoken weight without cartoon outlines */}
+                <div className="absolute inset-x-10 top-24 bottom-[38%] flex items-center justify-center pointer-events-none">
+                  <div className="flex flex-col items-center gap-4 opacity-65">
+                    <div className="flex items-end gap-5">
+                      <span className="h-16 w-px bg-gradient-to-b from-transparent via-[#D8B579]/40 to-[#D8B579]/10" />
+                      <span className="h-24 w-px bg-gradient-to-b from-transparent via-[#E0BC88]/60 to-[#D8B579]/15" />
+                      <span className="h-16 w-px bg-gradient-to-b from-transparent via-[#D8B579]/40 to-[#D8B579]/10" />
+                    </div>
+                    <span className="h-px w-28 bg-gradient-to-r from-transparent via-[#B17D43]/60 to-transparent" />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -404,7 +316,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           <div className="relative h-full w-full bg-[#120D0A]">
             <img
               data-testid="prologue-desert-artwork"
-              src={ASSETS.prologoDeserto}
+              src={movement.plateAssetSrc ?? ASSETS.prologoDeserto}
               alt={movement.imageAlt}
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover object-center"
@@ -451,28 +363,35 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           </div>
         )}
 
-        {/* Movement 5: A cadeira e a xícara na cafeteria */}
+        {/* Movement 5: A cadeira e a xícara na cafeteria (Painterly hall + chair + oak table + steaming cup) */}
         {movement.visualKind === 'cafe_table' && (
           <div className="relative h-full w-full bg-[#131419]">
             <img
-              src={ASSETS.encontroFundo}
+              src={ASSETS.cafeteriaHabitada}
               alt={movement.imageAlt}
               referrerPolicy="no-referrer"
               className="absolute inset-0 h-full w-full object-cover object-center brightness-90"
+            />
+            {/* Wooden chair waiting peacefully beside the oak table */}
+            <img
+              src={ASSETS.cadeira}
+              alt="Cadeira de madeira vazia aguardando diante da mesa"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none absolute left-[52%] -translate-x-1/2 bottom-[24%] h-[42vh] max-h-[340px] w-auto object-contain opacity-92 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)]"
             />
             <img
               src={ASSETS.mesaFrontal}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="absolute inset-x-0 bottom-0 w-full h-[46%] object-cover object-top"
+              className="absolute inset-x-0 bottom-0 w-full h-[44%] object-cover object-top"
             />
-            <div className="absolute left-1/2 -translate-x-1/2 bottom-[25%] flex items-end gap-16 pointer-events-none">
+            <div className="absolute left-[44%] -translate-x-1/2 bottom-[23%] flex items-end pointer-events-none">
               <img
                 src={ASSETS.xicara}
                 alt="Xícara fumegante sobre a mesa de carvalho"
                 referrerPolicy="no-referrer"
-                className="w-[148px] h-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.85)]"
+                className="w-[144px] h-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.85)]"
               />
             </div>
           </div>

@@ -112,9 +112,17 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
     : ASSETS.ruaChuvosa;
 
   const handleStepOutside = () => {
-    cafeAudio.playDepartureSequence();
+    // Departure audio sequence is played once by App's handleCompleteFarewell
     onCompleteFarewell();
   };
+
+  // Subtle exterior morning light shift across intervals without spoiling what awaits inside
+  const intervalLightFilter =
+    script.completedEpisodeId === '001'
+      ? 'brightness(0.74) saturate(0.88) hue-rotate(-4deg)'
+      : script.completedEpisodeId === '002'
+        ? 'brightness(0.8) saturate(0.82) contrast(1.04)'
+        : 'brightness(0.72) saturate(0.85) contrast(1.06)';
 
   return (
     <main
@@ -130,29 +138,29 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         src={backdropSrc}
         alt={
           isFarewell
-            ? 'Interior silencioso da cafeteria no momento da despedida'
-            : 'A rua chuvosa diante da porta sem placa entre duas manhãs'
+            ? 'Interior silencioso da cafeteria no momento da saída'
+            : 'A porta fechada e a rua chuvosa diante da cafeteria'
         }
         referrerPolicy="no-referrer"
-        className="absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700"
+        className="absolute inset-0 h-full w-full object-cover object-center transition-all duration-1000"
         style={{
-          filter: isFarewell ? 'brightness(0.84) saturate(0.95)' : 'brightness(0.76) saturate(0.9)',
+          filter: isFarewell ? 'brightness(0.84) saturate(0.95)' : intervalLightFilter,
         }}
       />
 
-      {/* Brief farewell framing shift: O Bode looking calmly toward the exit */}
+      {/* Brief farewell framing: O Bode quietly collecting objects / nodding toward the door */}
       {isFarewell && (
         <div className="absolute inset-x-0 bottom-[22%] flex justify-center pointer-events-none z-10">
           <img
             src={ASSETS.bodePorta}
-            alt="O Bode acompanhando sua despedida com serenidade"
+            alt="O Bode acompanhando sua saída em silêncio"
             referrerPolicy="no-referrer"
             className="h-[58vh] max-h-[520px] w-auto object-contain drop-shadow-[0_22px_40px_rgba(0,0,0,0.88)]"
           />
         </div>
       )}
 
-      {/* Subtle rain layer during outdoor temporal interval */}
+      {/* Subtle rain layer during outdoor sensory interval */}
       {!isFarewell && (
         <canvas
           ref={rainCanvasRef}
@@ -166,35 +174,37 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         className="absolute inset-0 pointer-events-none z-10"
         style={{
           background: isFarewell
-            ? 'linear-gradient(to top, rgba(16, 17, 22, 0.96) 0%, rgba(16, 17, 22, 0.62) 48%, rgba(16, 17, 22, 0.28) 100%)'
-            : 'linear-gradient(to top, rgba(16, 18, 23, 0.96) 0%, rgba(16, 18, 23, 0.68) 55%, rgba(16, 18, 23, 0.42) 100%)',
+            ? 'linear-gradient(to top, rgba(16, 17, 22, 0.94) 0%, rgba(16, 17, 22, 0.56) 48%, rgba(16, 17, 22, 0.24) 100%)'
+            : 'linear-gradient(to top, rgba(14, 16, 21, 0.94) 0%, rgba(14, 16, 21, 0.54) 52%, rgba(14, 16, 21, 0.28) 100%)',
         }}
       />
 
-      {/* Literary Farewell or Temporal Passage Panel (zero scores, zero mission-complete chrome) */}
-      <section className="relative z-20 max-w-2xl mx-auto w-[92%] mb-12 px-6 py-7 bg-[#15171D]/86 border border-[#B17D43]/28 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
-        <p className="text-[11px] tracking-[0.22em] uppercase text-[#C7B18F]/85">
+      {/* Understated Farewell or Purely Sensory Street Break */}
+      <section className="relative z-20 max-w-xl mx-auto w-[92%] mb-12 px-6 py-6 bg-[#15171D]/82 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)]">
+        <p className="text-[11px] tracking-[0.22em] uppercase text-[#C7B18F]/80">
           {isFarewell ? script.farewellHeading : script.intervalHeading}
         </p>
 
         {isFarewell ? (
           <>
-            <p className="mt-3 text-sm italic text-[#BFB09B] leading-relaxed">
+            <p className="mt-2.5 text-sm italic text-[#BFB09B] leading-relaxed">
               {script.bodeFarewellObservation}
             </p>
-            <div className="mt-4 space-y-2 font-display text-xl sm:text-2xl text-[#F2E6D2] leading-snug">
-              {script.bodeFarewellLines.map((line, idx) => (
-                <p key={idx}>{line}</p>
-              ))}
-            </div>
-            <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+            {script.bodeFarewellLines.length > 0 && (
+              <div className="mt-3 space-y-1.5 font-display text-xl sm:text-2xl text-[#F2E6D2] leading-snug">
+                {script.bodeFarewellLines.map((line, idx) => (
+                  <p key={idx}>{line}</p>
+                ))}
+              </div>
+            )}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 data-testid="farewell-stay-btn"
                 onClick={onStayAtCafe}
                 className="px-4 py-2 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Ainda ficar um pouco à mesa
+                Ficar mais um pouco
               </button>
               <button
                 type="button"
@@ -202,39 +212,26 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 onClick={handleStepOutside}
                 className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Sair para a rua chuvosa
+                Sair para a rua
               </button>
             </div>
           </>
         ) : (
           <>
-            <div className="mt-3.5 space-y-3 font-display text-lg sm:text-xl text-[#EDE0CB] leading-relaxed">
+            <div className="mt-3 space-y-2 font-display text-lg sm:text-xl text-[#EDE0CB] leading-relaxed">
               {script.intervalProse.map((paragraph, idx) => (
                 <p key={idx}>{paragraph}</p>
               ))}
             </div>
 
-            {script.continuityTraces.length > 0 && (
-              <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-1.5">
-                <p className="text-[11px] tracking-[0.18em] uppercase text-[#A99B88]">
-                  O que permanece na cafeteria
-                </p>
-                {script.continuityTraces.map((trace, idx) => (
-                  <p key={idx} className="text-xs sm:text-sm text-[#CBBBA3] leading-relaxed">
-                    {trace}
-                  </p>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 data-testid="interval-save-exit-btn"
                 onClick={onSaveAndExitToTitle}
                 className="px-4 py-2 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Encerrar sessão por hoje
+                Encerrar por hoje
               </button>
 
               {script.returnButtonLabel ? (
@@ -253,7 +250,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                   onClick={onStayAtCafe}
                   className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Voltar a sentar na cafeteria
+                  Voltar à cafeteria
                 </button>
               )}
             </div>

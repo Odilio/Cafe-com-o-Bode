@@ -224,12 +224,12 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
             : 'O Bode está sentado à mesa polindo com vagar uma colher de prata. Acima de vocês, a lâmpada branca pende forte demais sobre o carvalho e a xícara fumegante.',
         lines: refusedYesterday
           ? [
-              '— Voltou cedo. Desta vez deixei o café à mesa sem perguntar antes — mas ele continua sabendo esperar, se preferir.',
-              '— Só peço desculpa pela lâmpada de hoje. Clara demais para uma manhã que ainda nem terminou de acordar.',
+              '— Voltou cedo. Desta vez servi o café sem perguntar antes — mas ele sabe esperar, se preferir.',
+              '— Hoje a claridade desceu mais forte sobre a mesa.',
             ]
           : [
-              '— Bom dia. O café já está na xícara, e a chuva lá fora resolveu insistir mais um pouco.',
-              '— Hoje a lâmpada branca resolveu iluminar tudo de uma vez. Quando há luz demais, a gente acha que está vendo melhor.',
+              '— Bom dia. O café já está na mesa, e a chuva lá fora resolveu insistir.',
+              '— A lâmpada acima de nós amanheceu clara demais.',
             ],
         bodePose: 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
@@ -532,7 +532,8 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
  */
 export function toggleClothFilterIn002(
   world: WorldState,
-  byBode = false
+  byBode = false,
+  allowStepAdvance = false
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
@@ -553,13 +554,16 @@ export function toggleClothFilterIn002(
       ? 'softened'
       : 'harsh_tense';
 
-  const nextStepId: Encounter002StepId = isEarly
-    ? enc.stepId
-    : nextOnLamp && enc.stepId === 'm002_explorar_colher'
-      ? 'm002_filtrar_luz'
-      : !nextOnLamp && enc.stepId === 'm002_filtrar_luz'
-        ? 'm002_pano_retirado'
-        : enc.stepId;
+  // Direct material cloth interaction NEVER fabricates dialogue steps or Bode speeches.
+  // Only explicit dialogue choices (`allowStepAdvance = true`) advance the beat.
+  const nextStepId: Encounter002StepId =
+    !allowStepAdvance || isEarly
+      ? enc.stepId
+      : nextOnLamp && enc.stepId === 'm002_explorar_colher'
+        ? 'm002_filtrar_luz'
+        : !nextOnLamp && enc.stepId === 'm002_filtrar_luz'
+          ? 'm002_pano_retirado'
+          : enc.stepId;
 
   const next: WorldState = {
     ...world,
@@ -627,10 +631,30 @@ export function advanceEncounter002(
 
   switch (choiceId) {
     case 'olhar_mesa_002':
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'O Bode acompanha seu comentário sem pressa e olha para o clarão sobre o café.',
+          encounter002: {
+            ...baseEnc,
+            coffeeReflectionObserved: true,
+            activeEverydayReply: '— Brilho demais costuma pedir pressa a quem olha.',
+            stepId: 'm002_luz_excessiva',
+            bodePose: 'inclinacao_cabeca',
+            framing: 'plano_encontro',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+
     case 'olhar_cafe_002':
       return {
         world: {
           ...world,
+          lastObservation:
+            'Você se inclina sobre o café escuro e a prata polida; sob o clarão branco, o metal devolve um sorriso tenso.',
           encounter002: {
             ...baseEnc,
             coffeeReflectionObserved: true,
@@ -643,8 +667,44 @@ export function advanceEncounter002(
         changed: true,
       };
 
-    case 'perguntar_mascara_luz_002':
+    case 'perguntar_mascara_luz_002': {
+      // Spoken question -> verbal reply from O Bode without rotating the spoon as if the player touched it
+      const obs =
+        'O Bode pousa a colher sobre o carvalho ao ouvir sua pergunta; o clarão recorta o sorriso rígido no metal polido.';
+      return {
+        world: {
+          ...world,
+          lastObservation: obs,
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
+            status: 'Sob a luz branca direta, devolve um sorriso rígido demais',
+            event: {
+              episodeId: '002',
+              text: 'Observada sob a lâmpada branca após a pergunta sobre a máscara da luz.',
+            },
+          }),
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene002SpoonInspected: true,
+            },
+          },
+          encounter002: {
+            ...baseEnc,
+            spoonObserved: true,
+            activeEverydayReply:
+              '— Quando a luz obriga tudo a brilhar, o rosto escolhe primeiro a pose que ninguém vai questionar.',
+            stepId: 'm002_explorar_colher',
+            bodePose: 'inclinacao_cabeca',
+          },
+        },
+        audioCue: 'silver',
+        changed: true,
+      };
+    }
+
     case 'girar_colher_002': {
+      // Physical gesture -> rotates the silver spoon and registers its specular shift
       const spun = rotateSpoonIn002(
         { ...world, encounter002: { ...baseEnc, stepId: 'm002_explorar_colher' } },
         32
@@ -656,7 +716,7 @@ export function advanceEncounter002(
           encounter002: {
             ...spun.world.encounter002,
             stepId: 'm002_explorar_colher',
-            bodePose: spun.world.encounter002.clothOnLamp ? 'inclinacao_cabeca' : 'manipular_objeto',
+            bodePose: spun.world.encounter002.clothOnLamp ? 'inclinacao_cabeca' : 'olhar_xicara',
           },
         },
       };
@@ -678,20 +738,19 @@ export function advanceEncounter002(
       };
 
     case 'erguer_pano_002':
-      return toggleClothFilterIn002({ ...world, encounter002: baseEnc }, false);
+      return toggleClothFilterIn002({ ...world, encounter002: baseEnc }, false, true);
 
     case 'pedir_bode_pano_002':
-      return toggleClothFilterIn002({ ...world, encounter002: baseEnc }, true);
+      return toggleClothFilterIn002({ ...world, encounter002: baseEnc }, true, true);
 
-    case 'retirar_pano_002':
-    case 'comentar_desapareceu_002': {
-      // Both paths return the cloth to the oak table so the restored harsh glare & canonical distinction are lived
+    case 'retirar_pano_002': {
+      // Physical gesture by player lowering the stained cloth back onto the oak
       const baseWorld: WorldState = {
         ...world,
         encounter002: { ...baseEnc, stepId: 'm002_filtrar_luz' },
       };
       if (baseEnc.clothOnLamp) {
-        const lowered = toggleClothFilterIn002(baseWorld, choiceId === 'comentar_desapareceu_002');
+        const lowered = toggleClothFilterIn002(baseWorld, false, true);
         return {
           ...lowered,
           world: {
@@ -699,7 +758,7 @@ export function advanceEncounter002(
             encounter002: {
               ...lowered.world.encounter002,
               stepId: 'm002_pano_retirado',
-              bodePose: 'sorriso_discreto',
+              bodePose: 'olhar_xicara',
               framing: 'plano_aproximado',
             },
           },
@@ -708,6 +767,8 @@ export function advanceEncounter002(
       return {
         world: {
           ...world,
+          lastObservation:
+            'O pano manchado repousa sobre a madeira. Sem o anteparo, o clarão branco volta inteiro sobre a xícara e a colher.',
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
@@ -727,7 +788,7 @@ export function advanceEncounter002(
             lampHarshness: 0.96,
             reflectionSmileState: 'harsh_tense',
             stepId: 'm002_pano_retirado',
-            bodePose: 'sorriso_discreto',
+            bodePose: 'olhar_xicara',
             framing: 'plano_aproximado',
           },
         },
@@ -736,8 +797,56 @@ export function advanceEncounter002(
       };
     }
 
+    case 'comentar_desapareceu_002': {
+      // Spoken comment -> Bode answers verbally while lowering the cloth back to the oak
+      const baseWorld: WorldState = {
+        ...world,
+        encounter002: { ...baseEnc, stepId: 'm002_filtrar_luz' },
+      };
+      const lowered = baseEnc.clothOnLamp
+        ? toggleClothFilterIn002(baseWorld, true, true)
+        : {
+            world: {
+              ...world,
+              dramaturgia: {
+                ...world.dramaturgia,
+                sceneRuntime: {
+                  ...world.dramaturgia.sceneRuntime,
+                  scene002GlareActive: true,
+                  scene002GlareFiltered: true,
+                  clothStained: true,
+                },
+              },
+              encounter002: {
+                ...baseEnc,
+                clothOnLamp: false,
+                clothPosition: 'table' as const,
+                affectedLightSource: 'none' as const,
+                clothReturnedToTable: true,
+                hadFilteredLamp: true,
+                lampHarshness: 0.96,
+                reflectionSmileState: 'harsh_tense' as const,
+              },
+            },
+            audioCue: 'cloth' as const,
+            changed: true,
+          };
+      return {
+        ...lowered,
+        world: {
+          ...lowered.world,
+          encounter002: {
+            ...lowered.world.encounter002,
+            activeEverydayReply: '— Sumiu porque só precisava existir para a lâmpada.',
+            stepId: 'm002_pano_retirado',
+            bodePose: 'sorriso_discreto',
+            framing: 'plano_aproximado',
+          },
+        },
+      };
+    }
+
     case 'observar_contraste_002':
-    case 'perguntar_inteiro_002':
       return {
         world: {
           ...world,
@@ -762,6 +871,40 @@ export function advanceEncounter002(
             reflectionsCompared: true,
             stepId: 'm002_comparacao',
             bodePose: 'escuta',
+            framing: 'plano_aproximado',
+          },
+        },
+        audioCue: 'lamp_flicker',
+        changed: true,
+      };
+
+    case 'perguntar_inteiro_002':
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Enquanto o Bode responde, a lâmpada branca oscila de leve e o reflexo rígido na colher cede lugar ao seu rosto quieto.',
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene002GlareActive: false,
+              scene002SpoonInspected: true,
+              scene002GlareFiltered: true,
+              scene002ReflectionsCompared: true,
+              clothStained: true,
+            },
+          },
+          encounter002: {
+            ...baseEnc,
+            lampFlickered: true,
+            lampHarshness: 0.56,
+            reflectionSmileState: 'settled_true',
+            reflectionsCompared: true,
+            activeEverydayReply:
+              '— Inteiro é quando você não precisa decidir o que esconder antes de olhar para a própria xícara.',
+            stepId: 'm002_comparacao',
+            bodePose: 'inclinacao_cabeca',
             framing: 'plano_aproximado',
           },
         },
@@ -878,8 +1021,8 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
           ? 'A cafeteria parece discretamente menor esta manhã. Mesmo com sua mão já tendo alcançado a prateleira de vidros escuros, o Bode volta-se primeiro ao quadro negro fosco.'
           : 'A cafeteria parece discretamente menor esta manhã. Na prateleira atrás da mesa alinham-se frascos escuros sem rótulo junto a um quadro negro fosco.',
         lines: [
-          '— Terceira manhã. Você já entra sem olhar duas vezes para a maçaneta.',
-          '— Hoje a sala amanheceu um pouco mais perto da mesa. E eu estava passando um giz no quadro antes de você chegar.',
+          '— Você já entra sem olhar duas vezes para a maçaneta.',
+          '— Sente-se. Vou terminar de passar o giz no quadro ali atrás.',
         ],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
@@ -1200,12 +1343,17 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
   }
 }
 
-export function openJarIn003(world: WorldState, jarId: JarId): EncounterTransitionResult {
+export function openJarIn003(
+  world: WorldState,
+  jarId: JarId,
+  allowStepAdvance = false
+): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '003' || world.encounter003.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
   const jar = APOTHECARY_JARS_003.find((j) => j.id === jarId);
   if (!jar) return { world, audioCue: 'none', changed: false };
+
   const enc = world.encounter003;
   const nextOpened = enc.openedJars.includes(jarId) ? enc.openedJars : [...enc.openedJars, jarId];
   const isMedo = Boolean(jar.triggersChalkMedo);
@@ -1255,9 +1403,9 @@ export function openJarIn003(world: WorldState, jarId: JarId): EncounterTransiti
       chalkWord: revealsMedoNow ? 'Medo' : enc.chalkWord,
       medoReappeared: enc.medoReappeared || revealsMedoNow,
       bodePose: revealsMedoNow ? 'escuta' : isBeforeJarStep ? enc.bodePose : 'olhar_xicara',
-      // Only advance when the player is actually at m003_frascos_prateleira and opens medo_escuro!
+      // Direct tabletop/shelf jar touch NEVER fabricates dialogue steps; only explicit dialogue choices advance.
       stepId:
-        enc.stepId === 'm003_frascos_prateleira' && isMedo
+        allowStepAdvance && enc.stepId === 'm003_frascos_prateleira' && isMedo
           ? 'm003_medo_reaparece'
           : enc.stepId,
     },
@@ -1340,12 +1488,32 @@ export function advanceEncounter003(
 
   switch (choiceId) {
     case 'notar_quadro_003':
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'O Bode responde com um gesto de giz: escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e as apaga com o feltro.',
+          encounter003: {
+            ...baseEnc,
+            activeEverydayReply: '— Palavras que quase sempre chegam antes de quem senta.',
+            stepId: 'm003_quadro_palavras',
+            bodePose: 'manipular_objeto',
+            chalkWord: '',
+            chalkWordsWritten: [...CANONICAL_WORDS_003],
+            chalkWordsErased: true,
+            chalkErasedWords: [...CANONICAL_WORDS_003],
+          },
+        },
+        audioCue: 'chalk',
+        changed: true,
+      };
+
     case 'olhar_frascos_003':
       return {
         world: {
           ...world,
           lastObservation:
-            'O Bode escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e as apaga todas com o feltro.',
+            'Enquanto você observa os frascos escuros na prateleira, o Bode escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e passa o feltro sobre todas.',
           encounter003: {
             ...baseEnc,
             stepId: 'm003_quadro_palavras',
@@ -1361,12 +1529,29 @@ export function advanceEncounter003(
       };
 
     case 'perguntar_apagar_003':
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'O Bode responde sem pressa; sobre a mesa, a xícara com fissura fina permanece seca.',
+          encounter003: {
+            ...baseEnc,
+            activeEverydayReply: '— Porque o que a gente escreve por obrigação não aguenta uma passada de feltro.',
+            stepId: 'm003_volta_sozinha',
+            bodePose: 'inclinacao_cabeca',
+            cupLeaking: false,
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+
     case 'olhar_lousa_limpa_003':
       return {
         world: {
           ...world,
           lastObservation:
-            '“Para ver qual delas volta sozinha.” Sobre a mesa, a xícara com uma fissura fina permanece seca.',
+            'A poeira clara de giz assenta na lousa escura. Diante de você, a fissura fina da xícara continua seca.',
           encounter003: {
             ...baseEnc,
             stepId: 'm003_volta_sozinha',
@@ -1379,6 +1564,32 @@ export function advanceEncounter003(
       };
 
     case 'perguntar_rachadura_003':
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'O Bode olha para a porcelana, traz um frasco escuro sem rótulo da prateleira e o pousa sobre a madeira de carvalho diante de você.',
+          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
+            present: true,
+            status: 'Pousado sobre a mesa de carvalho, ainda fechado com rolha e sem rótulo',
+            event: {
+              episodeId: '003',
+              text: 'Oferecido pelo Bode sobre a mesa de carvalho na terceira manhã.',
+            },
+          }),
+          encounter003: {
+            ...baseEnc,
+            activeEverydayReply:
+              '— Já estava. Porcelana antiga aguenta o quente — só cede quando a gente chama uma coisa pelo nome de outra.',
+            jarOfferedOnTable: true,
+            stepId: 'm003_frascos_prateleira',
+            bodePose: 'olhar_xicara',
+          },
+        },
+        audioCue: 'glass',
+        changed: true,
+      };
+
     case 'perguntar_humano_003':
       return {
         world: {
@@ -1395,6 +1606,8 @@ export function advanceEncounter003(
           }),
           encounter003: {
             ...baseEnc,
+            activeEverydayReply:
+              '— O que fica sem nome ocupa a sala inteira. Quando ganha nome, cabe num vidro pequeno.',
             jarOfferedOnTable: true,
             stepId: 'm003_frascos_prateleira',
             bodePose: 'manipular_objeto',
@@ -1430,26 +1643,57 @@ export function advanceEncounter003(
       };
 
     case 'abrir_frasco_escuro_003':
-    case 'pedir_bode_abrir_003':
-      return openJarIn003({ ...world, encounter003: { ...baseEnc, jarOfferedOnTable: true } }, 'medo_escuro');
+      return openJarIn003(
+        { ...world, encounter003: { ...baseEnc, jarOfferedOnTable: true } },
+        'medo_escuro',
+        true
+      );
+
+    case 'pedir_bode_abrir_003': {
+      const opened = openJarIn003(
+        { ...world, encounter003: { ...baseEnc, jarOfferedOnTable: true } },
+        'medo_escuro',
+        true
+      );
+      return {
+        ...opened,
+        world: {
+          ...opened.world,
+          encounter003: {
+            ...opened.world.encounter003,
+            activeEverydayReply: '— Pronto. Agora olhe para o quadro atrás de mim.',
+            bodePose: 'manipular_objeto',
+          },
+        },
+      };
+    }
 
     case 'resistir_nome_003':
     case 'hesitar_nome_003': {
-      // Calling it "cansaço" triggers the extraordinary material leak: real fill loss + persistent coffee drop/ring!
-      const nextFill = Math.max(
-        0.12,
-        Number((world.tableObjects.xicara.fill - 0.08).toFixed(2))
-      );
+      // Material integrity guard: NEVER fabricate coffee when the cup is already empty!
+      const currentFill = world.tableObjects.xicara.fill;
+      const hasLiquid = currentFill > 0.05;
+      const nextFill = hasLiquid
+        ? Math.max(0.06, Number((currentFill - 0.08).toFixed(2)))
+        : currentFill;
       const leakRing = {
         x: world.tableObjects.xicara.x + 14,
         y: world.tableObjects.xicara.y + 10,
         opacity: 0.34,
       };
+      const isHesitation = choiceId === 'hesitar_nome_003';
+      const obs = hasLiquid
+        ? isHesitation
+          ? 'Enquanto você hesita em nomear o que está na lousa, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
+          : 'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
+        : isHesitation
+          ? 'Enquanto você hesita, a porcelana vazia estala de leve na fissura seca — não há café para vazar, apenas o risco escuro destacado no fundo.'
+          : 'Assim que você chama aquilo de “cansaço”, a porcelana vazia estala de leve na fissura seca — sem líquido para escorrer, o traço apenas se acentua.';
+
       return {
         world: {
           ...world,
-          lastObservation:
-            'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.',
+          lastObservation: obs,
           tableObjects: {
             ...world.tableObjects,
             xicara: {
@@ -1457,21 +1701,25 @@ export function advanceEncounter003(
               fill: nextFill,
             },
           },
-          coffeeRings: [...world.coffeeRings, leakRing],
+          coffeeRings: hasLiquid ? [...world.coffeeRings, leakRing] : world.coffeeRings,
           narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
             present: true,
-            status: 'Vazou um fio fino de café quando o medo foi chamado de cansaço',
-            addProperties: ['fissura_fina', 'rastro_cafe'],
+            status: hasLiquid
+              ? 'Vazou um fio fino de café quando o medo foi chamado de cansaço'
+              : 'Estalou na fissura seca sem líquido para vazar',
+            addProperties: hasLiquid ? ['fissura_fina', 'rastro_cafe'] : ['fissura_fina'],
             event: {
               episodeId: '003',
-              text: 'Um fio de café escorreu pela rachadura ao tentar chamar o medo de cansaço.',
+              text: hasLiquid
+                ? 'Um fio de café escorreu pela rachadura ao tentar chamar o medo de cansaço.'
+                : 'A fissura seca estalou levemente na xícara vazia.',
             },
           }),
           encounter003: {
             ...baseEnc,
             resistanceSpoken: true,
-            cupLeaking: true,
-            leakDropCreated: true,
+            cupLeaking: hasLiquid,
+            leakDropCreated: hasLiquid,
             stepId: 'm003_resistencia_xicara',
             bodePose: 'olhar_xicara',
             framing: 'plano_detalhe',

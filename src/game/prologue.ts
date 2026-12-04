@@ -1,3 +1,4 @@
+import { ASSETS } from './assets';
 import { AcousticEnvironment } from './types';
 
 export type PrologueVisualKind =
@@ -14,6 +15,8 @@ export interface PrologueMovement {
   title: string;
   subtitle?: string;
   visualKind: PrologueVisualKind;
+  /** Optional approved creative-direction illustration plate for drop-in rendering */
+  plateAssetSrc?: string | null;
   acousticEnv: AcousticEnvironment;
   /** Progress 0..1 blending desert wind into rainy morning street */
   rainBlend: number;
@@ -26,24 +29,25 @@ export interface PrologueMovement {
 
 /**
  * Prólogo da Nigredo — O Bode no Deserto.
- * Five narrative movements + brief Portal I — Luz e Sombra title card leading into the rainy street.
- * Preserves the ancestral dignity of O Bode without mechanics tutorials or aggressive horror.
- * Visual slots for Movements 1 & 2 are structured so approved creative-direction plates drop straight in.
+ * Five narrative movements + Portal I — Luz e Sombra opening card leading into the rainy street.
+ * Preserves verbatim the central literary passages of the revised prologue and Portal I inscription.
+ * Movements 1 & 2 expose clean drop-in artwork slots (`plateAssetSrc`) without incompatible vector placeholders.
  */
 export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
   {
     id: 'm1_dois_bodes',
     orderLabel: 'I · O Sagrado',
-    title: 'Os dois bodes diante do altar',
+    title: 'Os dois bodes diante do sagrado',
     visualKind: 'sacred_two_goats',
+    plateAssetSrc: ASSETS.prologoDoisBodes,
     acousticEnv: 'desert',
     rainBlend: 0,
     lines: [
-      'No rito antigo, dois bodes eram postos lado a lado diante da pedra silenciosa.',
-      'Um permanecia junto ao altar de luz; o outro era apartado para atravessar a fronteira onde ninguém desejava olhar.',
+      'Aquilo que se explica demais perde os cascos.',
+      'No rito antigo, dois bodes eram postos diante do sagrado: um permanecia junto ao altar; o outro era apartado para atravessar a fronteira onde ninguém desejava olhar.',
     ],
     imageAlt:
-      'Gravura em claro-escuro ocre e cinza de dois bodes diante de um altar de pedra antiga sob o crepúsculo',
+      'Claro-escuro crepuscular em ocre e cinza evocando os dois bodes diante do sagrado sob o céu antigo',
     continueLabel: 'Continuar',
   },
   {
@@ -51,14 +55,15 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     orderLabel: 'II · O Peso',
     title: 'As mãos sobre o animal vivo',
     visualKind: 'hands_burden',
+    plateAssetSrc: ASSETS.prologoMaosFaltas,
     acousticEnv: 'desert',
     rainBlend: 0,
     lines: [
-      'Mãos humanas pousaram sobre sua cabeça para depositar ali o medo, a culpa e tudo aquilo que a cidade preferiu chamar de erro.',
-      'Ele recebeu o fardo sem se debater — não por fraqueza, mas porque alguém precisava suportar o que ninguém conseguia nomear.',
+      'Mãos humanas pousavam sobre a cabeça do animal vivo para depositar ali suas faltas, seus medos e o que a cidade não suportava nomear.',
+      'Não por ser o mais culpado.',
     ],
     imageAlt:
-      'Composição em claro-escuro de mãos humanas repousadas sobre a fronte do bode sob poeira e luz baixa',
+      'Composição em claro-escuro sombrio evocando o silêncio do peso depositado sobre o animal vivo antes do exílio',
     continueLabel: 'Continuar',
   },
   {
@@ -66,11 +71,12 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     orderLabel: 'III · O Exílio',
     title: 'O Bode sozinho no deserto',
     visualKind: 'approved_desert',
+    plateAssetSrc: ASSETS.prologoDeserto,
     acousticEnv: 'desert',
     rainBlend: 0.08,
     lines: [
-      'Foi conduzido para além dos muros, onde a pedra seca se abre sob o céu em brasa.',
-      'Acreditaram que o deserto o apagaria. Mas o deserto não destrói o que aprende a caminhar sem pressa.',
+      'Foi conduzido para longe dos muros, onde a pedra seca se abre sob o céu em brasa.',
+      'Mas aqui o Bode não será expulso. Aqui ele volta.',
     ],
     imageAlt:
       'O bode caminhando sozinho de costas pelo deserto de pedras ocres em direção a ruínas distantes sob um céu incendiado ao pôr do sol',
@@ -79,16 +85,17 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
   {
     id: 'm4_retorno',
     orderLabel: 'IV · O Retorno',
-    title: 'A volta da figura exilada',
+    title: 'A interrupção do exílio',
     visualKind: 'bode_return',
+    plateAssetSrc: ASSETS.bodeAlegorico,
     acousticEnv: 'desert',
     rainBlend: 0.48,
     lines: [
-      'Ele voltou. Não como acusação nem como espanto, mas trazendo inteiro tudo o que lhe entregaram.',
-      'Em vez de castigo, aprendeu o ofício da vigília: uma lamparina baixa para a sombra e café escuro para quem atravessa o frio.',
+      'A Nigredo começa aqui. Não como castigo da sombra. Como interrupção do exílio.',
+      'Há uma diferença profunda entre dar trono ao escuro e oferecer uma cadeira ao que foi banido.',
     ],
     imageAlt:
-      'O Bode retornando da penumbra com dignidade ancestral, segurando uma lamparina acesa e uma xícara fumegante enquanto o vento cede lugar à chuva',
+      'O Bode retornando da penumbra com dignidade ancestral, segurando uma lamparina acesa enquanto o vento do deserto cede lugar à chuva',
     continueLabel: 'Continuar',
   },
   {
@@ -96,14 +103,15 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     orderLabel: 'V · A Mesa',
     title: 'A cadeira e a xícara',
     visualKind: 'cafe_table',
+    plateAssetSrc: ASSETS.cafeteriaHabitada,
     acousticEnv: 'street',
     rainBlend: 0.85,
     lines: [
-      'Numa esquina sem placa, entre a dúvida e o desejo, deixou a porta de madeira entreaberta.',
-      'Ajeitou uma cadeira vazia diante da mesa de carvalho e passou café fresco — esperando quem um dia parasse de fugir da própria chuva.',
+      'Numa esquina sem placa, uma cadeira foi posta diante da mesa de carvalho e o café escuro foi passado sem pressa.',
+      'O deserto entrou na cafeteria. E o Bode, enfim, não está mais sozinho.',
     ],
     imageAlt:
-      'A mesa de carvalho sob luz âmbar na cafeteria silenciosa, com uma xícara fumegante e um lugar aguardando quem chega da chuva',
+      'A cafeteria silenciosa sob luz âmbar, com uma cadeira de madeira e uma xícara fumegante aguardando sobre a mesa',
     continueLabel: 'Atravessar o limiar',
   },
   {
@@ -112,11 +120,12 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     title: 'Café com o Bode',
     subtitle: 'Portal I — Luz e Sombra',
     visualKind: 'portal_title_card',
+    plateAssetSrc: ASSETS.ruaChuvosa,
     acousticEnv: 'street',
     rainBlend: 1,
     lines: [
-      'A chuva da manhã desce sobre as calçadas escuras.',
-      'Reconhecer o que permanece à margem da claridade começa diante de uma porta sem placa.',
+      'Não entre para vencer a sombra.',
+      'Entre para descobrir de que luz ela foi expulsa.',
     ],
     imageAlt: 'Abertura da Nigredo — Portal I: Luz e Sombra sob chuva da manhã',
     continueLabel: 'Seguir para a rua chuvosa',
