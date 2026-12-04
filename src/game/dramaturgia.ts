@@ -4,6 +4,7 @@ import {
   EpisodeId,
   EpisodeImplementationStatus,
   EpisodeOutcomeMode,
+  ParticipationContext,
   PerspectiveId,
   PortalCupId,
   PortalId,
@@ -1456,8 +1457,128 @@ export function isEpisodeSatisfiedByWorld(
 }
 
 /**
+ * Single shared narrative authority defining legitimate closure for the consolidated
+ * first three mornings (001, 002, 003) and all campaign episodes.
+ * Consulted identically by concludeEpisode, canDepartCurrentVisit, scenes.ts, and visit transitions.
+ */
+export function isEpisodeLegitimatelyConcludable(
+  world: WorldState,
+  id: EpisodeId,
+  outcomeMode: EpisodeOutcomeMode = 'realized'
+): boolean {
+  // Literary reference reading NEVER concludes or fabricates campaign progress
+  if (outcomeMode === 'reference_reading') {
+    return false;
+  }
+
+  if (id !== '001' && id !== '002' && id !== '003') {
+    return true;
+  }
+
+  const rt = world.dramaturgia.sceneRuntime;
+
+  // Contemplative observation requires the genuine contemplative sequence to have been presented end-to-end
+  if (outcomeMode === 'observed') {
+    return rt.contemplativeVerifiedEpisodes.includes(id);
+  }
+
+  if (id === '001') {
+    const enc = world.encounter001;
+    if (enc.stepId === 'mov1_rua' || enc.stepId === 'mov2_limiar') {
+      return false;
+    }
+    const encounterMet = world.hasMetBode;
+    const steamManifested = enc.steamStaircaseActive && rt.scene001SteamStairsObserved;
+    const doorFound = enc.doorDiscovered && rt.cellarDoorDiscovered;
+    const conversationClosed = enc.conversationFinished || enc.stepId === 'mov8_silencio_livre';
+    // Coffee acceptance / consumption is explicitly NOT required
+    return encounterMet && steamManifested && doorFound && conversationClosed;
+  }
+
+  if (id === '002') {
+    const enc = world.encounter002;
+    if (enc.stepId === 'm002_chegada') {
+      return false;
+    }
+    const investigated = enc.spoonObserved && rt.scene002SpoonInspected;
+    // Historical filtering memory (NOT present lamp/cloth position!)
+    const filteredLegitimately = enc.hadFilteredLamp && rt.scene002GlareFiltered;
+    const reflectionsCompared = enc.reflectionsCompared && rt.scene002ReflectionsCompared;
+    const finalManifestation =
+      enc.lampFlickered && enc.reflectionSmileState === 'settled_true';
+    const conversationClosed = enc.conversationFinished || enc.stepId === 'm002_silencio_livre';
+    return (
+      investigated &&
+      filteredLegitimately &&
+      reflectionsCompared &&
+      finalManifestation &&
+      conversationClosed
+    );
+  }
+
+  // id === '003'
+  const enc = world.encounter003;
+  if (enc.stepId === 'm003_chegada') {
+    return false;
+  }
+  const boardPrepared = enc.chalkWordsWritten.length >= 6 && enc.chalkWordsErased;
+  const medoReturned = enc.medoReappeared && rt.scene003ChalkMedoVisible;
+  const resistanceHappened = enc.resistanceSpoken;
+  const medoSpoken = enc.medoSpokenByProtagonist && rt.scene003MedoNamed;
+  const labeledAndShelved =
+    enc.labelWrittenByBode && enc.jarPlacedOnShelf && world.dramaturgia.medoLabeled;
+  const conversationClosed = enc.conversationFinished || enc.stepId === 'm003_silencio_livre';
+  return (
+    boardPrepared &&
+    medoReturned &&
+    resistanceHappened &&
+    medoSpoken &&
+    labeledAndShelved &&
+    conversationClosed
+  );
+}
+
+/**
+ * Shared predicate checking whether an episode has ALREADY legitimately concluded in the campaign.
+ */
+export function hasEpisodeLegitimateClosure(world: WorldState, id: EpisodeId): boolean {
+  if (!world.dramaturgia.completedEpisodes.includes(id)) {
+    return false;
+  }
+  if (id === '001' || id === '002' || id === '003') {
+    return (
+      isEpisodeLegitimatelyConcludable(world, id, 'realized') ||
+      isEpisodeLegitimatelyConcludable(world, id, 'observed')
+    );
+  }
+  return true;
+}
+
+/**
+ * Explicit distinction between campaign realization, contemplative observation,
+ * literary reference reading, and isolated revisit.
+ */
+export function getEpisodeParticipationContext(
+  world: WorldState,
+  id: EpisodeId,
+  isIsolatedRevisit = false
+): ParticipationContext {
+  if (isIsolatedRevisit) {
+    return 'isolated_revisit';
+  }
+  const outcome = world.dramaturgia.sceneRuntime.episodeOutcomes[id];
+  if (outcome === 'realized' && hasEpisodeLegitimateClosure(world, id)) {
+    return 'campaign_realized';
+  }
+  if (outcome === 'observed' && hasEpisodeLegitimateClosure(world, id)) {
+    return 'contemplative_observed';
+  }
+  return 'reference_reading';
+}
+
+/**
  * Unified state transformation for concluding an episode.
- * Both organic in-world play and explicit/contemplative paths pass through here
+ * Both organic in-world play and verified contemplative paths pass through here
  * so persistent material aftermath and narrative object history stay 100% consistent.
  */
 export function concludeEpisode(
@@ -1472,36 +1593,10 @@ export function concludeEpisode(
   const ep = getEpisode(id);
   const outcomeMode: EpisodeOutcomeMode = options?.outcomeMode ?? 'realized';
 
-  // Event authority guard for consolidated mornings 001–003:
-  // NEVER mark 001, 002, or 003 as 'realized' or fabricate aftermath when required lived events did not happen.
-  if (outcomeMode === 'realized' && (id === '001' || id === '002' || id === '003')) {
-    const rt = world.dramaturgia.sceneRuntime;
-    const hasLivedEvents =
-      id === '001'
-        ? rt.scene001SteamStairsObserved &&
-          rt.cellarDoorDiscovered &&
-          (world.encounter001.stepId === 'mov1_rua' ||
-            world.encounter001.stepId === 'mov2_limiar' ||
-            world.encounter001.conversationFinished ||
-            world.encounter001.stepId === 'mov8_empurra_xicara' ||
-            world.encounter001.stepId === 'mov8_silencio_livre')
-        : id === '002'
-          ? rt.scene002SpoonInspected &&
-            rt.scene002GlareFiltered &&
-            rt.scene002ReflectionsCompared &&
-            (world.encounter002.stepId === 'm002_chegada' ||
-              world.encounter002.conversationFinished ||
-              (world.encounter002.hadFilteredLamp && world.encounter002.reflectionsCompared))
-          : rt.scene003OpenedJars.includes('medo_escuro') &&
-            rt.scene003ChalkMedoVisible &&
-            rt.scene003MedoNamed &&
-            world.dramaturgia.medoLabeled &&
-            (world.encounter003.stepId === 'm003_chegada' ||
-              world.encounter003.conversationFinished ||
-              world.encounter003.medoSpokenByProtagonist);
-    if (!hasLivedEvents) {
-      return world;
-    }
+  // Single shared narrative authority guard:
+  // Blocks premature conclusion from initial states, unverified 'observed' shortcuts, and 'reference_reading'.
+  if (!isEpisodeLegitimatelyConcludable(world, id, outcomeMode)) {
+    return world;
   }
 
   const alreadyDone = world.dramaturgia.completedEpisodes.includes(id);
@@ -1717,66 +1812,25 @@ export function applyEpisodeAction(
   const rt = d.sceneRuntime;
 
   if (mode === 'observe') {
+    // Consolidated mornings 001–003 MUST NEVER fabricate material/narrative events via a direct observe call.
+    // Contemplative observation is valid ONLY after the full contemplative sequence was genuinely presented.
+    if (id === '001' || id === '002' || id === '003') {
+      if (!rt.contemplativeVerifiedEpisodes.includes(id)) {
+        return {
+          ...world,
+          lastObservation:
+            'Acompanhe a cena contemplativa passo a passo em “Observar em silêncio” para concluir esta manhã sem executar os gestos manualmente.',
+        };
+      }
+      return concludeEpisode(world, id, {
+        variation: 'observed',
+        customObservation: `Você acompanhou a cena em silêncio. ${ep.outcome}`,
+        outcomeMode: 'observed',
+      });
+    }
+
     let base: WorldState = world;
-    if (id === '001') {
-      base = {
-        ...world,
-        hasMetBode: true,
-        tableObjects: {
-          ...world.tableObjects,
-          xicara: {
-            ...world.tableObjects.xicara,
-            name: 'Primeira Xícara',
-            subtitle: 'Café escuro servido pelo Bode',
-            fill: Math.max(0.78, world.tableObjects.xicara.fill),
-            heat: Math.max(0.86, world.tableObjects.xicara.heat),
-            active: true,
-          },
-        },
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            arrivedFromRain: true,
-            scene001FirstCoffeeServed: true,
-            scene001SteamStairsObserved: true,
-            cellarDoorDiscovered: true,
-          },
-        },
-      };
-    } else if (id === '002') {
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            scene002SpoonInspected: true,
-            scene002GlareActive: false,
-            scene002GlareFiltered: true,
-            scene002ReflectionsCompared: true,
-            clothStained: true,
-          },
-        },
-      };
-    } else if (id === '003') {
-      const opened = rt.scene003OpenedJars.includes('medo_escuro')
-        ? rt.scene003OpenedJars
-        : ([...rt.scene003OpenedJars, 'medo_escuro'] as typeof rt.scene003OpenedJars);
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          medoLabeled: true,
-          sceneRuntime: {
-            ...rt,
-            scene003OpenedJars: opened,
-            scene003ChalkMedoVisible: true,
-            scene003MedoNamed: true,
-          },
-        },
-      };
-    } else if (id === '004') {
+    if (id === '004') {
       base = {
         ...world,
         dramaturgia: {
@@ -1917,14 +1971,13 @@ export function applyEpisodeAction(
   const LIVED_GUARDED_IDS: EpisodeId[] = ['001', '002', '003', '004', '005', '006', '007', '014'];
   if (LIVED_GUARDED_IDS.includes(id)) {
     const prerequisiteMet =
-      (id === '001' && rt.scene001FirstCoffeeServed && rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered) ||
-      (id === '002' && rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared) ||
-      (id === '003' && rt.scene003OpenedJars.includes('medo_escuro') && rt.scene003ChalkMedoVisible && rt.scene003MedoNamed) ||
-      (id === '004' && rt.scene004SecondCupInspected && rt.scene004ReflectionPhase >= 3 && rt.scene004CupsCompared) ||
-      (id === '005' && rt.scene005NapkinTorn && rt.scene005ChalkSimsErased && rt.scene005SweetenerChoice !== 'none') ||
-      (id === '006' && rt.scene006ContrastCupRotated && rt.scene006MirrorSmudgeAligned && rt.scene006CupHeldBothHands && rt.scene006HairlineCrackHeard) ||
-      (id === '007' && rt.scene007BlackLidRemoved && rt.scene007DarkSteamObserved && rt.scene007RustyKeyTaken && rt.scene007DoorApproached && rt.scene007DoorOutcome !== 'none') ||
-      (id === '014' && rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none');
+      id === '001' || id === '002' || id === '003'
+        ? isEpisodeLegitimatelyConcludable(world, id, 'realized')
+        : (id === '004' && rt.scene004SecondCupInspected && rt.scene004ReflectionPhase >= 3 && rt.scene004CupsCompared) ||
+          (id === '005' && rt.scene005NapkinTorn && rt.scene005ChalkSimsErased && rt.scene005SweetenerChoice !== 'none') ||
+          (id === '006' && rt.scene006ContrastCupRotated && rt.scene006MirrorSmudgeAligned && rt.scene006CupHeldBothHands && rt.scene006HairlineCrackHeard) ||
+          (id === '007' && rt.scene007BlackLidRemoved && rt.scene007DarkSteamObserved && rt.scene007RustyKeyTaken && rt.scene007DoorApproached && rt.scene007DoorOutcome !== 'none') ||
+          (id === '014' && rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none');
 
     if (!prerequisiteMet) {
       return {

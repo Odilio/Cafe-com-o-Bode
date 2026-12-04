@@ -60,6 +60,7 @@ export function createInitialSceneRuntime(): SceneRuntimeState {
     contemplativeActive: false,
     contemplativeEpisodeId: null,
     contemplativeBeatIndex: 0,
+    contemplativeVerifiedEpisodes: [],
   };
 }
 
@@ -170,6 +171,11 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
   const mergedRuntime = {
     ...base.dramaturgia.sceneRuntime,
     ...(parsed.dramaturgia?.sceneRuntime ?? {}),
+    contemplativeVerifiedEpisodes: Array.isArray(
+      parsed.dramaturgia?.sceneRuntime?.contemplativeVerifiedEpisodes
+    )
+      ? parsed.dramaturgia!.sceneRuntime!.contemplativeVerifiedEpisodes
+      : [],
   };
 
   // Infer & migrate encounter001 state gracefully from v3 or earlier v4 saves
@@ -342,17 +348,34 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       const cleanWrittenWords = (merged003.chalkWordsWritten ?? []).filter(
         (w) => w !== 'Calma' && w !== 'Ordem'
       );
+      const inferredStage: WorldState['encounter003']['chalkBoardStage'] =
+        parsed.encounter003?.chalkBoardStage ??
+        (merged003.medoReappeared
+          ? 'reappeared'
+          : merged003.chalkWordsErased
+            ? 'erased'
+            : cleanWrittenWords.length > 0
+              ? 'written'
+              : 'blank');
       return {
         ...merged003,
+        chalkBoardStage: inferredStage,
         chalkWord: cleanChalkWord,
         chalkWordsWritten: cleanWrittenWords,
         chalkErasedWords: cleanErasedWords,
+        leakAmountLost:
+          typeof parsed.encounter003?.leakAmountLost === 'number'
+            ? parsed.encounter003.leakAmountLost
+            : merged003.leakDropCreated
+              ? 0.08
+              : 0,
         medoSpokenByProtagonist:
           parsed.encounter003?.medoSpokenByProtagonist ??
           Boolean(merged003.labelWrittenByBode || mergedRuntime.scene003MedoNamed),
         cafeBreathed:
           parsed.encounter003?.cafeBreathed ??
           Boolean(merged003.jarPlacedOnShelf || merged003.conversationFinished),
+        contextualLeadLine: parsed.encounter003?.contextualLeadLine ?? null,
       };
     })(),
     encounter014: {

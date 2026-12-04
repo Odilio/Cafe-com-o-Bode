@@ -73,6 +73,7 @@ export function createInitialEncounter002State(): Encounter002State {
     conversationFinished: false,
     exploredEverydayTopics: [],
     activeEverydayReply: null,
+    contextualLeadLine: null,
   };
 }
 
@@ -84,6 +85,7 @@ export function createInitialEncounter003State(): Encounter003State {
     bodeIdleBehavior: null,
     isDwellingInSilence: false,
     chalkWord: '',
+    chalkBoardStage: 'blank',
     chalkWordsWritten: [],
     chalkWordsErased: false,
     chalkErasedWords: [],
@@ -96,6 +98,7 @@ export function createInitialEncounter003State(): Encounter003State {
     resistanceSpoken: false,
     cupLeaking: false,
     leakDropCreated: false,
+    leakAmountLost: 0,
     medoSpokenByProtagonist: false,
     cafeBreathed: false,
     labelWrittenByBode: false,
@@ -108,7 +111,13 @@ export function createInitialEncounter003State(): Encounter003State {
     conversationFinished: false,
     exploredEverydayTopics: [],
     activeEverydayReply: null,
+    contextualLeadLine: null,
   };
+}
+
+function withLeadLine(lead: string | null | undefined, lines: string[]): string[] {
+  if (!lead) return lines;
+  return [lead, ...lines];
 }
 
 export function createInitialEncounter014State(): Encounter014State {
@@ -264,10 +273,10 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         sensoryProse: enc.clothOnLamp
           ? 'Com o pano já erguido sob a cúpula, o clarão abrandou — mas o contraste entre a superfície do café e o metal polido continua à sua frente.'
           : 'Na superfície escura do café o reflexo parece composto demais sob o facho branco; na curva polida da colher, o mesmo rosto estica-se num sorriso tenso.',
-        lines: [
+        lines: withLeadLine(enc.contextualLeadLine, [
           '— Repare no rosto devolvido pelo café e no reflexo que corre na colher de prata.',
           '— Muita gente confunde claridade com sinceridade. Às vezes a luz forte só ajuda a manter a compostura no lugar.',
-        ],
+        ]),
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -301,15 +310,18 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         sensoryProse: enc.clothOnLamp
           ? 'O pano bordô já amortiza parte do facho branco acima da mesa. A sala ficou menos clara, mas cada contorno sobre o carvalho ficou mais visível.'
           : 'Na prata polida, o reflexo insiste num sorriso forçado e duro sob a lâmpada branca. Sobre a madeira repousa o pano bordô.',
-        lines: enc.clothOnLamp
-          ? [
-              '— Principalmente a luz. Claridade demais não revela; achata o cansaço e lustra o sorriso até parecer de catálogo.',
-              '— Veja como o pano bordô que você ergueu já deixou a mesa menos brilhante e, ainda assim, mais nítida.',
-            ]
-          : [
-              '— Principalmente a luz. Brilho demais não revela; achata tudo que precisa de sombra para ter contorno.',
-              '— Experimente usar o pano bordô como anteparo parcial junto à luminária branca — sem encostar no vidro — e veja o que muda na mesa.',
-            ],
+        lines: withLeadLine(
+          enc.contextualLeadLine,
+          enc.clothOnLamp
+            ? [
+                '— Principalmente a luz. Claridade demais não revela; achata o cansaço e lustra o sorriso até parecer de catálogo.',
+                '— Veja como o pano bordô que você ergueu já deixou a mesa menos brilhante e, ainda assim, mais nítida.',
+              ]
+            : [
+                '— Principalmente a luz. Brilho demais não revela; achata tudo que precisa de sombra para ter contorno.',
+                '— Experimente usar o pano bordô como anteparo parcial junto à luminária branca — sem encostar no vidro — e veja o que muda na mesa.',
+              ]
+        ),
         bodePose: enc.clothOnLamp ? 'inclinacao_cabeca' : 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
         choices: enc.clothOnLamp
@@ -385,10 +397,10 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         speaker: 'O Bode',
         sensoryProse:
           'De volta sobre o carvalho, o pano bordô conserva a mancha escura. Sem o anteparo, a claridade branca volta a cair dura sobre a mesa — agora reconhecível pelo que faz ao reflexo.',
-        lines: [
+        lines: withLeadLine(enc.contextualLeadLine, [
           '— Máscara também brilha quando está bem polida.',
           '— A luz verdadeira deixa você mais inteiro. A falsa deixa você mais aceitável.',
-        ],
+        ]),
         bodePose: 'sorriso_discreto',
         recommendedFraming: 'plano_aproximado',
         choices: [
@@ -417,13 +429,13 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         stepId: 'm002_comparacao',
         movement: 6,
         movementTitle: 'A Oscilação da Lâmpada',
-        voiceKind: 'narration',
-        speaker: null,
+        voiceKind: enc.contextualLeadLine ? 'bode_speech' : 'narration',
+        speaker: enc.contextualLeadLine ? 'O Bode' : null,
         sensoryProse:
           'A lâmpada branca acima da mesa oscila num estalo breve de filamento. No instante em que a claridade vacila, o sorriso forçado descola-se do reflexo no café e na prata, deixando apenas um rosto quieto.',
-        lines: [
+        lines: withLeadLine(enc.contextualLeadLine, [
           'O Bode não diz nada durante a oscilação; apenas acompanha com os olhos a colher perder o exagero e o café assentar seu espelho escuro.',
-        ],
+        ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
@@ -627,6 +639,7 @@ export function advanceEncounter002(
     ...enc,
     bodeIdleBehavior: null,
     activeEverydayReply: null,
+    contextualLeadLine: null,
   };
 
   switch (choiceId) {
@@ -639,7 +652,7 @@ export function advanceEncounter002(
           encounter002: {
             ...baseEnc,
             coffeeReflectionObserved: true,
-            activeEverydayReply: '— Brilho demais costuma pedir pressa a quem olha.',
+            contextualLeadLine: '— Brilho demais costuma pedir pressa a quem olha.',
             stepId: 'm002_luz_excessiva',
             bodePose: 'inclinacao_cabeca',
             framing: 'plano_encontro',
@@ -692,7 +705,7 @@ export function advanceEncounter002(
           encounter002: {
             ...baseEnc,
             spoonObserved: true,
-            activeEverydayReply:
+            contextualLeadLine:
               '— Quando a luz obriga tudo a brilhar, o rosto escolhe primeiro a pose que ninguém vai questionar.',
             stepId: 'm002_explorar_colher',
             bodePose: 'inclinacao_cabeca',
@@ -837,7 +850,7 @@ export function advanceEncounter002(
           ...lowered.world,
           encounter002: {
             ...lowered.world.encounter002,
-            activeEverydayReply: '— Sumiu porque só precisava existir para a lâmpada.',
+            contextualLeadLine: '— Sumiu porque só precisava existir para a lâmpada.',
             stepId: 'm002_pano_retirado',
             bodePose: 'sorriso_discreto',
             framing: 'plano_aproximado',
@@ -901,7 +914,7 @@ export function advanceEncounter002(
             lampHarshness: 0.56,
             reflectionSmileState: 'settled_true',
             reflectionsCompared: true,
-            activeEverydayReply:
+            contextualLeadLine:
               '— Inteiro é quando você não precisa decidir o que esconder antes de olhar para a própria xícara.',
             stepId: 'm002_comparacao',
             bodePose: 'inclinacao_cabeca',
@@ -1047,32 +1060,49 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         isFreeLingering: false,
       };
 
-    case 'm003_quadro_palavras':
+    case 'm003_quadro_palavras': {
+      const stillWritten = enc.chalkBoardStage === 'written' && !enc.chalkWordsErased;
       return {
         stepId: 'm003_quadro_palavras',
         movement: 2,
-        movementTitle: 'As Seis Palavras Apagadas',
-        voiceKind: 'narration',
-        speaker: null,
-        sensoryProse:
-          'O Bode escreve seis palavras em giz branco na lousa escura — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e, sem pressa, passa o apagador de feltro sobre cada uma delas até restar apenas poeira clara.',
-        lines: [
-          'As seis palavras somem sob o feltro na mesma ordem em que apareceram: Raiva, Inveja, Medo, Desejo, Vergonha, Luto. O quadro volta a ficar escuro.',
-        ],
+        movementTitle: stillWritten ? 'As Seis Palavras no Quadro' : 'As Seis Palavras Apagadas',
+        voiceKind: enc.contextualLeadLine ? 'bode_speech' : 'narration',
+        speaker: enc.contextualLeadLine ? 'O Bode' : null,
+        sensoryProse: stillWritten
+          ? 'O Bode escreve seis palavras em giz branco na lousa escura: Raiva, Inveja, Medo, Desejo, Vergonha, Luto.'
+          : 'O feltro deslizou devagar sobre o giz branco. As seis palavras — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — sumiram na poeira clara da lousa escura.',
+        lines: withLeadLine(
+          enc.contextualLeadLine,
+          stillWritten
+            ? [
+                'As seis palavras ficam visíveis em giz branco sobre o quadro escuro, lado a lado, enquanto o Bode pousa a mão sobre o apagador de feltro.',
+              ]
+            : [
+                'As seis palavras somem sob o feltro na mesma ordem em que apareceram: Raiva, Inveja, Medo, Desejo, Vergonha, Luto. O quadro volta a ficar escuro.',
+              ]
+        ),
         bodePose: 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
-        choices: [
-          {
-            id: 'perguntar_apagar_003',
-            label: '— Por que você escreveu todas elas só para apagar em seguida?',
-            kind: 'speech',
-          },
-          {
-            id: 'olhar_lousa_limpa_003',
-            label: 'Observar a poeira de giz assentar sobre a lousa escura',
-            kind: 'action',
-          },
-        ],
+        choices: stillWritten
+          ? [
+              {
+                id: 'apagar_quadro_003',
+                label: 'Acompanhar o Bode apagando as seis palavras com o feltro',
+                kind: 'action',
+              },
+            ]
+          : [
+              {
+                id: 'perguntar_apagar_003',
+                label: '— Por que você escreveu todas elas só para apagar em seguida?',
+                kind: 'speech',
+              },
+              {
+                id: 'olhar_lousa_limpa_003',
+                label: 'Observar a poeira de giz assentar sobre a lousa escura',
+                kind: 'action',
+              },
+            ],
         allowDwellingSilence: true,
         canManipulateCup: true,
         canAskForCoffee: true,
@@ -1081,6 +1111,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm003_volta_sozinha':
       return {
@@ -1091,10 +1122,10 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         speaker: 'O Bode',
         sensoryProse:
           'Diante de você, a xícara de café quente exibe uma fissura fina descendo pela porcelana — seca, intacta o bastante para segurar todo o líquido sem deixar escapar uma gota.',
-        lines: [
+        lines: withLeadLine(enc.contextualLeadLine, [
           '— Para ver qual delas volta sozinha.',
           '— Repare na sua xícara hoje. Há uma rachadura fina no esmalte, mas ela não vaza enquanto a gente não tenta empurrar o que não cabe no nome.',
-        ],
+        ]),
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -1129,13 +1160,16 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         sensoryProse: openedMedo
           ? 'O frasco de vidro escuro já está destampado sobre o carvalho. Uma névoa fria desprende-se do gargalo enquanto traços de giz se recompõem na lousa atrás da mesa.'
           : 'O Bode retira um frasco escuro sem rótulo da prateleira e o pousa diretamente sobre o carvalho entre vocês. Uma rolha de cortiça fecha o gargalo.',
-        lines: openedMedo
-          ? [
-              '— Você já soltou a rolha mais cedo. Olhe para o quadro negro atrás de mim agora.',
-            ]
-          : [
-              '— Não precisa adivinhar nada no escuro. Pouse a mão no vidro ou retire a rolha quando quiser.',
-            ],
+        lines: withLeadLine(
+          enc.contextualLeadLine,
+          openedMedo
+            ? [
+                '— Você já soltou a rolha mais cedo. Olhe para o quadro negro atrás de mim agora.',
+              ]
+            : [
+                '— Não precisa adivinhar nada no escuro. Pouse a mão no vidro ou retire a rolha quando quiser.',
+              ]
+        ),
         bodePose: 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
         choices: openedMedo
@@ -1173,24 +1207,19 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         stepId: 'm003_medo_reaparece',
         movement: 5,
         movementTitle: '“Medo” Volta Sozinha',
-        voiceKind: 'narration',
-        speaker: null,
+        voiceKind: enc.contextualLeadLine ? 'bode_speech' : 'narration',
+        speaker: enc.contextualLeadLine ? 'O Bode' : null,
         sensoryProse:
           'Uma névoa fria e breve escapa do frasco escuro destampado sobre a mesa. Na lousa atrás do Bode, entre a poeira apagada das seis palavras, uma única reaparece em giz nítido: “Medo”.',
-        lines: [
+        lines: withLeadLine(enc.contextualLeadLine, [
           'Das seis palavras que viraram pó — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — somente “Medo” voltou sozinha. O impulso imediato é chamá-la de outra coisa menor.',
-        ],
+        ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'resistir_nome_003',
             label: '— Não é medo. É só cansaço.',
-            kind: 'speech',
-          },
-          {
-            id: 'hesitar_nome_003',
-            label: '— Acho que isso é só cansaço acumulado desta semana.',
             kind: 'speech',
           },
         ],
@@ -1203,20 +1232,30 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         isFreeLingering: false,
       };
 
-    case 'm003_resistencia_xicara':
+    case 'm003_resistencia_xicara': {
+      const didLeak = enc.cupLeaking || enc.leakDropCreated;
       return {
         stepId: 'm003_resistencia_xicara',
         movement: 6,
-        movementTitle: 'A Fissura que Vaza',
+        movementTitle: didLeak ? 'A Fissura que Vaza' : 'A Fissura Seca que Estala',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: enc.crackTouched
-          ? 'Seus dedos sentem o calor úmido na fissura da porcelana. O fio escuro de café deixou uma gota real no pires e baixou discretamente o nível da xícara.'
-          : 'No instante em que você chama aquilo de “cansaço”, um fio escuro de café atravessa devagar a fissura antes seca da xícara e pousa em gota escura sobre o pires.',
-        lines: [
-          '— Viu a xícara? Quando a gente chama uma coisa pelo nome errado, ela não desaparece — só procura uma rachadura para sair.',
-          '— O nome certo não aumenta o que está no frasco. Só devolve o tamanho real dele.',
-        ],
+        sensoryProse: didLeak
+          ? enc.crackTouched
+            ? 'Seus dedos sentem o calor úmido na fissura da porcelana. O fio escuro de café deixou uma gota real no pires e baixou discretamente o nível da xícara.'
+            : 'No instante em que você chama aquilo de “cansaço”, um fio escuro de café atravessa devagar a fissura antes seca da xícara e pousa em gota escura sobre o pires.'
+          : enc.crackTouched
+            ? 'Seus dedos percorrem a fissura seca na porcelana vazia. Nenhuma gota escorreu — apenas o traço fino marcado no esmalte após o estalo.'
+            : 'A xícara já estava vazia. No instante em que você chama aquilo de “cansaço”, a porcelana estala de leve na fissura seca — sem líquido para vazar, apenas o risco escuro acentuado no esmalte.',
+        lines: didLeak
+          ? [
+              '— Viu a xícara? Quando a gente chama uma coisa pelo nome errado, ela não desaparece — só procura uma rachadura para sair.',
+              '— O nome certo não aumenta o que está no frasco. Só devolve o tamanho real dele.',
+            ]
+          : [
+              '— Ouviu a porcelana estalar? Mesmo sem café dentro, quando a gente chama uma coisa pelo nome errado, a rachadura acusa o peso.',
+              '— O nome certo não aumenta o que está no frasco. Só devolve o tamanho real dele.',
+            ],
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_detalhe',
         choices: [
@@ -1229,7 +1268,9 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
             ? [
                 {
                   id: 'tocar_fissura_003',
-                  label: 'Tocar de leve a fissura morna da xícara',
+                  label: didLeak
+                    ? 'Tocar de leve a fissura morna da xícara'
+                    : 'Tocar de leve a fissura seca na porcelana',
                   kind: 'action' as const,
                 },
               ]
@@ -1243,6 +1284,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm003_nome_dito':
       return {
@@ -1251,8 +1293,9 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         movementTitle: 'A Cafeteria Respira',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'Assim que a palavra é dita em voz calma, a cafeteria inteira parece soltar o ar preso entre as vigas. O fio de café cessa na fissura e, ao fundo da sala, o contorno da porta estreita torna-se mais nítido.',
+        sensoryProse: enc.leakDropCreated
+          ? 'Assim que a palavra é dita em voz calma, a cafeteria inteira parece soltar o ar preso entre as vigas. O fio de café cessa na fissura e, ao fundo da sala, o contorno da porta estreita torna-se mais nítido.'
+          : 'Assim que a palavra é dita em voz calma, a cafeteria inteira parece soltar o ar preso entre as vigas. A porcelana aquietou-se sobre o pires e, ao fundo da sala, o contorno da porta estreita torna-se mais nítido.',
         lines: [
           '— Então alguma coisa em você vai parar de usar máscara para ser ouvida.',
           '— Agora sim posso colocar etiqueta neste vidro sem mentir sobre o que tem dentro.',
@@ -1324,8 +1367,9 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         movementTitle: 'Permanência · Terceira Manhã',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          'O frasco “Medo” repousa entre os demais vidros escuros na prateleira. A gota seca no pires guarda o vestígio da manhã, e a porta ao fundo distingue-se melhor.',
+        sensoryProse: enc.leakDropCreated
+          ? 'O frasco “Medo” repousa entre os demais vidros escuros na prateleira. A gota seca no pires guarda o vestígio da manhã, e a porta ao fundo distingue-se melhor.'
+          : 'O frasco “Medo” repousa entre os demais vidros escuros na prateleira. A fissura seca na porcelana guarda o vestígio da manhã, e a porta ao fundo distingue-se melhor.',
         lines: [
           'A cafeteria voltou ao seu fôlego sereno sob a chuva. Você pode permanecer aqui ou explorar a cafeteria livremente.',
         ],
@@ -1363,7 +1407,11 @@ export function openJarIn003(
     enc.stepId === 'm003_volta_sozinha';
 
   // Early jar inspection is recognized materially without skipping the 6-words setup!
-  const revealsMedoNow = isMedo && !isBeforeJarStep;
+  const revealsMedoNow =
+    isMedo &&
+    !isBeforeJarStep &&
+    enc.chalkWordsErased &&
+    enc.chalkWordsWritten.length === CANONICAL_WORDS_003.length;
   const obs = isBeforeJarStep
     ? 'Você solta por um instante a rolha do vidro escuro na prateleira; um sopro frio escapa sem pressa enquanto a conversa na mesa ainda começa.'
     : isMedo
@@ -1401,6 +1449,7 @@ export function openJarIn003(
       openedJars: nextOpened,
       earlyJarOpened: enc.earlyJarOpened || isBeforeJarStep,
       chalkWord: revealsMedoNow ? 'Medo' : enc.chalkWord,
+      chalkBoardStage: revealsMedoNow ? 'reappeared' : enc.chalkBoardStage,
       medoReappeared: enc.medoReappeared || revealsMedoNow,
       bodePose: revealsMedoNow ? 'escuta' : isBeforeJarStep ? enc.bodePose : 'olhar_xicara',
       // Direct tabletop/shelf jar touch NEVER fabricates dialogue steps; only explicit dialogue choices advance.
@@ -1411,6 +1460,40 @@ export function openJarIn003(
     },
   };
   return { world: next, audioCue: 'cork', changed: true };
+}
+
+/**
+ * Explicit persisted transition for the Morning 003 chalkboard:
+ * transitions 'written' (6 visible words) -> 'erased' (felt sweep dust).
+ * Safe on timer, fast player click, reducedMotion static progression, and save/reload.
+ */
+export function advanceChalkboardEraseIn003(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '003') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter003;
+  if (enc.chalkBoardStage !== 'written') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return {
+    world: {
+      ...world,
+      lastObservation:
+        'O Bode passa o apagador de feltro sobre as seis palavras; apenas poeira clara resta na lousa escura.',
+      encounter003: {
+        ...enc,
+        chalkBoardStage: 'erased',
+        chalkWordsWritten:
+          enc.chalkWordsWritten.length === CANONICAL_WORDS_003.length
+            ? enc.chalkWordsWritten
+            : [...CANONICAL_WORDS_003],
+        chalkWordsErased: true,
+        chalkErasedWords: [...CANONICAL_WORDS_003],
+      },
+    },
+    audioCue: 'chalk',
+    changed: true,
+  };
 }
 
 /**
@@ -1484,6 +1567,7 @@ export function advanceEncounter003(
     ...enc,
     bodeIdleBehavior: null,
     activeEverydayReply: null,
+    contextualLeadLine: null,
   };
 
   switch (choiceId) {
@@ -1492,16 +1576,17 @@ export function advanceEncounter003(
         world: {
           ...world,
           lastObservation:
-            'O Bode responde com um gesto de giz: escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e as apaga com o feltro.',
+            'O Bode escreve seis palavras em giz branco na lousa escura: Raiva, Inveja, Medo, Desejo, Vergonha, Luto.',
           encounter003: {
             ...baseEnc,
-            activeEverydayReply: '— Palavras que quase sempre chegam antes de quem senta.',
+            contextualLeadLine: '— Palavras que quase sempre chegam antes de quem senta.',
             stepId: 'm003_quadro_palavras',
             bodePose: 'manipular_objeto',
             chalkWord: '',
+            chalkBoardStage: 'written',
             chalkWordsWritten: [...CANONICAL_WORDS_003],
-            chalkWordsErased: true,
-            chalkErasedWords: [...CANONICAL_WORDS_003],
+            chalkWordsErased: false,
+            chalkErasedWords: [],
           },
         },
         audioCue: 'chalk',
@@ -1513,20 +1598,24 @@ export function advanceEncounter003(
         world: {
           ...world,
           lastObservation:
-            'Enquanto você observa os frascos escuros na prateleira, o Bode escreve seis palavras na lousa — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e passa o feltro sobre todas.',
+            'Enquanto você observa os frascos escuros na prateleira, o Bode escreve seis palavras em giz branco na lousa: Raiva, Inveja, Medo, Desejo, Vergonha, Luto.',
           encounter003: {
             ...baseEnc,
             stepId: 'm003_quadro_palavras',
             bodePose: 'manipular_objeto',
             chalkWord: '',
+            chalkBoardStage: 'written',
             chalkWordsWritten: [...CANONICAL_WORDS_003],
-            chalkWordsErased: true,
-            chalkErasedWords: [...CANONICAL_WORDS_003],
+            chalkWordsErased: false,
+            chalkErasedWords: [],
           },
         },
         audioCue: 'chalk',
         changed: true,
       };
+
+    case 'apagar_quadro_003':
+      return advanceChalkboardEraseIn003({ ...world, encounter003: baseEnc });
 
     case 'perguntar_apagar_003':
       return {
@@ -1536,7 +1625,11 @@ export function advanceEncounter003(
             'O Bode responde sem pressa; sobre a mesa, a xícara com fissura fina permanece seca.',
           encounter003: {
             ...baseEnc,
-            activeEverydayReply: '— Porque o que a gente escreve por obrigação não aguenta uma passada de feltro.',
+            chalkBoardStage: 'erased',
+            chalkWordsErased: true,
+            chalkErasedWords: [...CANONICAL_WORDS_003],
+            contextualLeadLine:
+              '— Porque o que a gente escreve por obrigação não aguenta uma passada de feltro.',
             stepId: 'm003_volta_sozinha',
             bodePose: 'inclinacao_cabeca',
             cupLeaking: false,
@@ -1554,6 +1647,9 @@ export function advanceEncounter003(
             'A poeira clara de giz assenta na lousa escura. Diante de você, a fissura fina da xícara continua seca.',
           encounter003: {
             ...baseEnc,
+            chalkBoardStage: 'erased',
+            chalkWordsErased: true,
+            chalkErasedWords: [...CANONICAL_WORDS_003],
             stepId: 'm003_volta_sozinha',
             bodePose: 'olhar_xicara',
             cupLeaking: false,
@@ -1579,7 +1675,7 @@ export function advanceEncounter003(
           }),
           encounter003: {
             ...baseEnc,
-            activeEverydayReply:
+            contextualLeadLine:
               '— Já estava. Porcelana antiga aguenta o quente — só cede quando a gente chama uma coisa pelo nome de outra.',
             jarOfferedOnTable: true,
             stepId: 'm003_frascos_prateleira',
@@ -1606,7 +1702,7 @@ export function advanceEncounter003(
           }),
           encounter003: {
             ...baseEnc,
-            activeEverydayReply:
+            contextualLeadLine:
               '— O que fica sem nome ocupa a sala inteira. Quando ganha nome, cabe num vidro pequeno.',
             jarOfferedOnTable: true,
             stepId: 'm003_frascos_prateleira',
@@ -1633,6 +1729,12 @@ export function advanceEncounter003(
           encounter003: {
             ...baseEnc,
             chalkWord: 'Medo',
+            chalkBoardStage: 'reappeared',
+            chalkWordsErased: true,
+            chalkErasedWords:
+              baseEnc.chalkErasedWords.length === CANONICAL_WORDS_003.length
+                ? baseEnc.chalkErasedWords
+                : [...CANONICAL_WORDS_003],
             medoReappeared: true,
             stepId: 'm003_medo_reaparece',
             bodePose: 'escuta',
@@ -1661,34 +1763,31 @@ export function advanceEncounter003(
           ...opened.world,
           encounter003: {
             ...opened.world.encounter003,
-            activeEverydayReply: '— Pronto. Agora olhe para o quadro atrás de mim.',
+            contextualLeadLine: '— Pronto. Agora olhe para o quadro atrás de mim.',
             bodePose: 'manipular_objeto',
           },
         },
       };
     }
 
-    case 'resistir_nome_003':
-    case 'hesitar_nome_003': {
-      // Material integrity guard: NEVER fabricate coffee when the cup is already empty!
-      const currentFill = world.tableObjects.xicara.fill;
-      const hasLiquid = currentFill > 0.05;
-      const nextFill = hasLiquid
-        ? Math.max(0.06, Number((currentFill - 0.08).toFixed(2)))
-        : currentFill;
+    case 'resistir_nome_003': {
+      // Idempotency guard & strict material liquid conservation:
+      // NEVER creates coffee liquid at ANY fill level (including 0%, 0.1%, 5%, 5.1%, 5.5%, 6%, 8%, 100%).
+      if (baseEnc.resistanceSpoken || baseEnc.stepId !== 'm003_medo_reaparece') {
+        return { world, audioCue: 'none', changed: false };
+      }
+      const currentFill = Math.max(0, Math.min(1, world.tableObjects.xicara.fill));
+      const lost = Math.min(currentFill, 0.08);
+      const nextFill = Math.max(0, Number((currentFill - lost).toFixed(6)));
+      const didLeak = lost > 0;
       const leakRing = {
         x: world.tableObjects.xicara.x + 14,
         y: world.tableObjects.xicara.y + 10,
         opacity: 0.34,
       };
-      const isHesitation = choiceId === 'hesitar_nome_003';
-      const obs = hasLiquid
-        ? isHesitation
-          ? 'Enquanto você hesita em nomear o que está na lousa, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
-          : 'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
-        : isHesitation
-          ? 'Enquanto você hesita, a porcelana vazia estala de leve na fissura seca — não há café para vazar, apenas o risco escuro destacado no fundo.'
-          : 'Assim que você chama aquilo de “cansaço”, a porcelana vazia estala de leve na fissura seca — sem líquido para escorrer, o traço apenas se acentua.';
+      const obs = didLeak
+        ? 'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
+        : 'Assim que você chama aquilo de “cansaço”, a porcelana vazia estala de leve na fissura seca — sem líquido para escorrer, o traço apenas se acentua.';
 
       return {
         world: {
@@ -1701,16 +1800,16 @@ export function advanceEncounter003(
               fill: nextFill,
             },
           },
-          coffeeRings: hasLiquid ? [...world.coffeeRings, leakRing] : world.coffeeRings,
+          coffeeRings: didLeak ? [...world.coffeeRings, leakRing] : world.coffeeRings,
           narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
             present: true,
-            status: hasLiquid
+            status: didLeak
               ? 'Vazou um fio fino de café quando o medo foi chamado de cansaço'
               : 'Estalou na fissura seca sem líquido para vazar',
-            addProperties: hasLiquid ? ['fissura_fina', 'rastro_cafe'] : ['fissura_fina'],
+            addProperties: didLeak ? ['fissura_fina', 'rastro_cafe'] : ['fissura_fina'],
             event: {
               episodeId: '003',
-              text: hasLiquid
+              text: didLeak
                 ? 'Um fio de café escorreu pela rachadura ao tentar chamar o medo de cansaço.'
                 : 'A fissura seca estalou levemente na xícara vazia.',
             },
@@ -1718,14 +1817,15 @@ export function advanceEncounter003(
           encounter003: {
             ...baseEnc,
             resistanceSpoken: true,
-            cupLeaking: hasLiquid,
-            leakDropCreated: hasLiquid,
+            cupLeaking: didLeak,
+            leakDropCreated: didLeak,
+            leakAmountLost: lost,
             stepId: 'm003_resistencia_xicara',
             bodePose: 'olhar_xicara',
             framing: 'plano_detalhe',
           },
         },
-        audioCue: 'crack',
+        audioCue: didLeak ? 'crack' : 'ceramic',
         changed: true,
       };
     }

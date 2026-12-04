@@ -40,6 +40,7 @@ import {
 } from './game/encounter001';
 import { stepEncounterWorldTime } from './game/encounterEngine';
 import {
+  advanceChalkboardEraseIn003,
   advanceEncounter002,
   advanceEncounter003,
   advanceEncounter014,
@@ -737,6 +738,14 @@ export default function App() {
   const handleTouchCrackInMorning003 = useCallback(() => {
     setWorld((prev) => {
       const res = touchCrackIn003(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleAdvanceChalkboardErase003 = useCallback(() => {
+    setWorld((prev) => {
+      const res = advanceChalkboardEraseIn003(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1552,6 +1561,7 @@ export default function App() {
             onToggleClothFilter002={handleToggleClothFilter002}
             onOpenJar003={handleOpenJarInMorning003}
             onTouchCrack003={handleTouchCrackInMorning003}
+            onAdvanceChalkboardErase003={handleAdvanceChalkboardErase003}
             onRotateCup014={handleRotateCup014}
             onAskEverydayTopic={handleMorningEverydayTopic}
             onOpenCaderno={() => {

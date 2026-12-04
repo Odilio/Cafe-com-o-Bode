@@ -1766,8 +1766,12 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         actingCue: 'vapor_organiza_em_degraus',
         lines: [
           enc.steamSource === 'bode_cup'
-            ? 'Da xícara quente diante do Bode, o vapor deixa de se desfazer e desenha degraus lentos no ar.'
-            : 'O vapor da sua xícara deixa de se desfazer e desenha degraus lentos no ar.',
+            ? enc.earlySteamForeshadowed
+              ? 'Da xícara quente diante do Bode, o mesmo vapor que hesitou mais cedo deixa de se desfazer e desenha degraus lentos no ar.'
+              : 'Da xícara quente diante do Bode, o vapor deixa de se desfazer e desenha degraus lentos no ar.'
+            : enc.earlySteamForeshadowed
+              ? 'O mesmo vapor que você viu hesitar mais cedo deixa de se desfazer sobre a sua xícara e desenha degraus lentos no ar.'
+              : 'O vapor da sua xícara deixa de se desfazer e desenha degraus lentos no ar.',
         ],
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',

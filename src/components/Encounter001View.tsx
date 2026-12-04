@@ -396,8 +396,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
 
-      // During wide architectural arrival (mov2_limiar), render gentle warmth near the room's coffee urn/table — not floating frontal-table steam
-      if (enc.stepId === 'mov2_limiar') {
+      // During wide architectural arrival (mov2_limiar) OR salon contemplation (plano_amplo), render gentle warmth near the room's coffee urn/table — not floating frontal-table steam
+      const wideHallNow =
+        enc.stepId === 'mov2_limiar' ||
+        (enc.framing === 'plano_amplo' &&
+          !(enc.stepId === 'mov7_olhar_porta' && (enc.doorAttentionDirected || enc.doorDiscovered)));
+      if (wideHallNow) {
         drawWisps(1210, 420, 0.48, 0.68);
         drawWisps(392, 610, 0.32, 0.56);
       } else {
@@ -443,6 +447,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     paused,
     world.reducedMotion,
     enc.stepId,
+    enc.framing,
+    enc.doorAttentionDirected,
+    enc.doorDiscovered,
     enc.coffeeServedInEncounter,
     enc.steamStaircaseActive,
     enc.steamSource,
@@ -524,15 +531,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     step.canInspectDoor || enc.doorAttentionDirected || enc.doorDiscovered;
   const cupNeedsRefill = enc.coffeeServedInEncounter && (cup.fill <= 0.16 || cup.heat <= 0.3);
   const isEstablishingArrival = enc.stepId === 'mov2_limiar';
-  const focusTarget: NarrativeFocusTarget =
-    enc.stepId === 'mov7_olhar_porta' && (enc.doorAttentionDirected || enc.doorDiscovered)
-      ? 'door'
-      : 'default';
+  const isDoorFocus =
+    enc.stepId === 'mov7_olhar_porta' && (enc.doorAttentionDirected || enc.doorDiscovered);
+  const isSalonContemplation =
+    enc.framing === 'plano_amplo' && !isEstablishingArrival && !isDoorFocus;
+  const showWideHallScene = isEstablishingArrival || isSalonContemplation;
+  const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
     !enc.isDwellingInSilence &&
     !isEstablishingArrival &&
-    (enc.framing === 'plano_detalhe' || enc.framing === 'plano_aproximado');
+    !step.isFreeLingering &&
+    (isSalonContemplation || enc.framing === 'plano_detalhe' || enc.framing === 'plano_aproximado');
 
   return (
     <section
@@ -542,8 +552,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       data-step={enc.stepId}
       data-framing={enc.framing}
       data-arrival-wide={isEstablishingArrival ? 'true' : 'false'}
-      data-backdrop={isEstablishingArrival ? 'sala_principal' : 'cafeteria_habitada'}
-      data-frontal-table={isEstablishingArrival ? 'false' : 'true'}
+      data-salon-contemplation={isSalonContemplation ? 'true' : 'false'}
+      data-backdrop={showWideHallScene ? 'sala_principal' : 'cafeteria_habitada'}
+      data-frontal-table={showWideHallScene ? 'false' : 'true'}
       data-bode-pose={effectiveBodePose}
       data-dwelling-silence={enc.isDwellingInSilence ? 'true' : 'false'}
       data-steam-staircase={step.showSteamStaircase || enc.steamStaircaseActive ? 'true' : 'false'}
@@ -568,13 +579,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           transition: world.reducedMotion ? 'none' : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
-        {/* LAYER 0: Architectural Backdrop — True wide sala_principal.webp on first entry (mov2_limiar), crossfading into seated cafeteria_habitada.webp */}
+        {/* LAYER 0: Architectural Backdrop — True wide sala_principal.webp on entry (mov2_limiar) and salon contemplation (plano_amplo), crossfading into seated cafeteria_habitada.webp */}
         <img
           src={ASSETS.cafeteriaHabitada}
           alt="Interior habitado da cafeteria numa manhã escura e chuvosa, com janela alta arqueada à esquerda, estante de livros antigos sob lâmpada baixa ao centro e porta estreita de madeira escura entreaberta ao fundo à direita"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-fill transition-opacity duration-700"
-          style={{ opacity: isEstablishingArrival ? 0 : 1 }}
+          style={{ opacity: showWideHallScene ? 0 : 1 }}
         />
         <img
           src={ASSETS.sala}
@@ -582,7 +593,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           referrerPolicy="no-referrer"
           data-testid="arrival-wide-backdrop"
           className="absolute inset-0 h-full w-full object-fill pointer-events-none transition-opacity duration-700"
-          style={{ opacity: isEstablishingArrival ? 1 : 0 }}
+          style={{ opacity: showWideHallScene ? 1 : 0 }}
         />
 
         {/* Animated cold morning rain on the left arched café window */}
@@ -596,14 +607,14 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         <div
           className="absolute inset-0 pointer-events-none z-[3]"
           style={{
-            background: isEstablishingArrival
+            background: showWideHallScene
               ? 'radial-gradient(ellipse at 52% 38%, rgba(216, 181, 121, 0.08) 0%, rgba(16, 17, 21, 0.16) 58%, rgba(12, 13, 16, 0.52) 100%)'
               : 'radial-gradient(ellipse at 50% 34%, rgba(216, 181, 121, 0.11) 0%, rgba(23, 25, 30, 0.18) 56%, rgba(23, 25, 30, 0.56) 100%)',
           }}
         />
 
-        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox (seated perspective only — never active during wide threshold arrival) */}
-        {!isEstablishingArrival && (
+        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox (seated perspective only — never active during wide threshold arrival or wide salon contemplation) */}
+        {!showWideHallScene && (
           <button
             type="button"
             data-testid="encounter-cellar-door"
@@ -641,15 +652,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* LAYER 2: O Bode — Integrated inside the wide café behind the carved right counter on mov2_limiar, then seated across the oak table */}
+        {/* LAYER 2: O Bode — Integrated inside the wide café hall during entry & salon contemplation, then seated across the oak table */}
         <div
           data-testid="bode-stage-actor-001"
           className="absolute pointer-events-none z-[10] flex items-end justify-center"
           style={{
-            left: isEstablishingArrival ? '1188px' : '515px',
-            bottom: isEstablishingArrival ? '372px' : '220px',
-            width: isEstablishingArrival ? '310px' : '570px',
-            height: isEstablishingArrival ? '335px' : '585px',
+            left: showWideHallScene ? '1188px' : '515px',
+            bottom: showWideHallScene ? '372px' : '220px',
+            width: showWideHallScene ? '310px' : '570px',
+            height: showWideHallScene ? '335px' : '585px',
             transition: world.reducedMotion
               ? 'none'
               : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -662,11 +673,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             className="h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)]"
             style={{
               transform: activePose.transformStyle,
-              filter: isEstablishingArrival ? 'brightness(0.84) contrast(1.04)' : 'none',
-              maskImage: isEstablishingArrival
+              filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : 'none',
+              maskImage: showWideHallScene
                 ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                 : undefined,
-              WebkitMaskImage: isEstablishingArrival
+              WebkitMaskImage: showWideHallScene
                 ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                 : undefined,
               transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 650ms ease-out',
@@ -674,8 +685,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           />
         </div>
 
-        {/* Soft ambient occlusion & frontal oak tabletop ONLY when seated at the shared table (NEVER on mov2_limiar!) */}
-        {!isEstablishingArrival && (
+        {/* Soft ambient occlusion & frontal oak tabletop ONLY when seated at the shared table (NEVER on mov2_limiar or wide salon contemplation!) */}
+        {!showWideHallScene && (
           <>
             <div
               className="absolute inset-x-0 pointer-events-none z-[12]"
@@ -711,7 +722,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         )}
 
         {/* Shared Mesa Viva Brass Candle directly on the left edge of the oak tabletop (live simulation sync) */}
-        {!isEstablishingArrival && onToggleCandle && (
+        {!showWideHallScene && onToggleCandle && (
           <button
             type="button"
             data-testid="table-candle-001"
@@ -769,8 +780,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* Shared Coffee Ring Marks & Bode's Tabletop Cup — ONLY when seated at the oak table (NOT on mov2_limiar!) */}
-        {!isEstablishingArrival && (
+        {/* Shared Coffee Ring Marks & Bode's Tabletop Cup — ONLY when seated at the oak table (NOT on mov2_limiar or wide salon contemplation!) */}
+        {!showWideHallScene && (
           <>
             {world.coffeeRings.map((ring, idx) => {
               const rPos = mapCupToStageCoords(ring.x, ring.y);
@@ -815,7 +826,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
         {/* Real dedicated bode_servindo.webp now carries the copper kettle; only animate pour stream on pour! */}
 
-        {isPouringAnim && showPlayerCup && (
+        {isPouringAnim && showPlayerCup && !showWideHallScene && (
           <div
             data-testid="encounter-pour-stream"
             aria-hidden="true"
@@ -846,8 +857,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </div>
         )}
 
-        {/* LAYER 4: Player's Real Manipulable Ceramic Cup & Saucer (synced to tableObjects.xicara) */}
-        {showPlayerCup && (
+        {/* LAYER 4: Player's Real Manipulable Ceramic Cup & Saucer (synced to tableObjects.xicara; hidden during wide salon contemplation) */}
+        {showPlayerCup && !showWideHallScene && (
           <div
             data-testid="encounter-player-cup"
             data-fill={cup.fill.toFixed(2)}

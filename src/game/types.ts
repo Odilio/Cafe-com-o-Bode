@@ -235,6 +235,12 @@ export type EpisodeId =
 
 export type EpisodeOutcomeMode = 'realized' | 'observed' | 'reference_reading';
 
+export type ParticipationContext =
+  | 'campaign_realized'
+  | 'contemplative_observed'
+  | 'reference_reading'
+  | 'isolated_revisit';
+
 export type EpisodeImplementationStatus = 'playable' | 'reference_only';
 
 export type SmallChairOrientation = 'wall' | 'side';
@@ -351,6 +357,8 @@ export interface SceneRuntimeState {
   contemplativeActive: boolean;
   contemplativeEpisodeId: EpisodeId | null;
   contemplativeBeatIndex: number;
+  /** Episodes whose full contemplative beat sequence was genuinely presented end-to-end */
+  contemplativeVerifiedEpisodes: EpisodeId[];
 }
 
 export interface DramaturgiaState {
@@ -558,7 +566,11 @@ export interface Encounter002State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
+  contextualLeadLine?: string | null;
 }
+
+export type ChalkBoardStage003 = 'blank' | 'written' | 'erased' | 'reappeared';
 
 export type Encounter003StepId =
   | 'm003_chegada'
@@ -577,6 +589,8 @@ export interface Encounter003State {
   bodePose: BodePose;
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
+  /** Persisted chalkboard visual/narrative stage so save/reload and reduced-motion stay 100% coherent */
+  chalkBoardStage: ChalkBoardStage003;
   chalkWord: string;
   /** Canonical six words written on the chalkboard by Bode before erasing */
   chalkWordsWritten: string[];
@@ -589,9 +603,11 @@ export interface Encounter003State {
   crackNoticedEarly: boolean;
   crackTouched: boolean;
   resistanceSpoken: boolean;
-  /** Visual leak triggered strictly during protagonist's authorial resistance ("cansaço") — never before! */
+  /** Visual leak triggered strictly during protagonist's authorial resistance ("cansaço") when lost > 0 */
   cupLeaking: boolean;
   leakDropCreated: boolean;
+  /** Exact normalized coffee volume (0..0.08) lost during the resistance leak; 0 for dry porcelain creak */
+  leakAmountLost: number;
   /** True ONLY after protagonist explicitly speaks "Medo" before Bode writes the label */
   medoSpokenByProtagonist: boolean;
   cafeBreathed: boolean;
@@ -605,6 +621,8 @@ export interface Encounter003State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
+  contextualLeadLine?: string | null;
 }
 
 export type Encounter014StepId =

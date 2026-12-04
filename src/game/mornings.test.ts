@@ -32,8 +32,17 @@ import {
   prepareMorningVisitState,
   syncScene002FromTable,
 } from './scenes';
+import {
+  beginNextVisitFromInterval,
+  completeFarewellToInterval,
+  departCurrentVisit,
+} from './visitLifecycle';
 import { createInitialWorldState, hydrateWorldState } from './storage';
 import { WorldState } from './types';
+
+function departAndReturnToNextMorning(w: WorldState): WorldState {
+  return beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+}
 
 function completeMorning001(refuseCoffeeFirst = false): WorldState {
   let w = enterCafeIntoEncounter001(createInitialWorldState()).world;
@@ -56,7 +65,7 @@ function completeMorning001(refuseCoffeeFirst = false): WorldState {
 }
 
 function completeMorning002(after001: WorldState): WorldState {
-  let w = advanceCampaignToNextEpisode(after001);
+  let w = departAndReturnToNextMorning(after001);
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
   w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
   w = advanceEncounter002(w, 'erguer_pano_002').world;
@@ -89,8 +98,11 @@ test('001 conclusion enters lingering; perspective switches NEVER auto-advance t
   const blockedAdvance = advanceCampaignToNextEpisode(freshSeated);
   assert.equal(blockedAdvance.dramaturgia.activeEpisodeId, '001');
 
-  // Explicit departure & arrival into Morning 002 preserves preferences & cellar door vestige
-  const w002 = advanceCampaignToNextEpisode(backSala);
+  // Cannot bypass Farewell + Interval directly via advanceCampaignToNextEpisode
+  assert.equal(advanceCampaignToNextEpisode(backSala).dramaturgia.activeEpisodeId, '001');
+
+  // Explicit Farewell -> Interval -> Voluntary return into Morning 002 preserves preferences & cellar door vestige
+  const w002 = departAndReturnToNextMorning(backSala);
   assert.equal(w002.dramaturgia.activeEpisodeId, '002');
   assert.equal(w002.perspective, 'sala');
   assert.equal(w002.visit.phase, 'active');
@@ -122,7 +134,7 @@ test('Dwelling silence blocks dialogue, everyday topics, and refills in 001 unti
 
 test('Morning 002 (A Máscara da Luz): full canonical flow, cloth removal restores glare while preserving stain, canonical line & lamp flicker', () => {
   const w001Done = completeMorning001(false);
-  let w = advanceCampaignToNextEpisode(w001Done);
+  let w = departAndReturnToNextMorning(w001Done);
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
   assert.equal(w.encounter002.bodePose, 'manipular_objeto');
   assert.equal(w.encounter002.clothPosition, 'table');
@@ -200,7 +212,7 @@ test('Morning 002 (A Máscara da Luz): full canonical flow, cloth removal restor
 });
 
 test('Morning 002 early spoon & cloth initiatives are recognized WITHOUT skipping m002_chegada/m002_luz_excessiva, and candle blocking NEVER filters overhead white lamp', () => {
-  let w002 = advanceCampaignToNextEpisode(completeMorning001());
+  let w002 = departAndReturnToNextMorning(completeMorning001());
   assert.equal(w002.encounter002.stepId, 'm002_chegada');
 
   // Early spoon rotation MUST NOT skip m002_chegada!
@@ -228,7 +240,7 @@ test('Morning 002 early spoon & cloth initiatives are recognized WITHOUT skippin
   assert.equal(w002.encounter002.stepId, 'm002_filtrar_luz');
 
   // Candle blocking in Mesa Viva MUST NOT count as filtering 002's white overhead lamp!
-  const fresh002 = advanceCampaignToNextEpisode(completeMorning001());
+  const fresh002 = departAndReturnToNextMorning(completeMorning001());
   const candleBlockedWorld: WorldState = {
     ...fresh002,
     tableObjects: {
@@ -246,9 +258,9 @@ test('Morning 002 early spoon & cloth initiatives are recognized WITHOUT skippin
   assert.equal(syncRes.world.encounter002.stepId, 'm002_chegada');
 });
 
-test('Morning 003 (O Nome no Escuro): 6 canonical words (zero Calma/Ordem), dry crack, tabletop jar uncork, real fill loss + leak vestige, crack touch never labels, explicit Medo utterance, room breathes & door sharpens', () => {
+test('Morning 003 (O Nome no Escuro): 6 canonical words (zero Calma/Ordem), persisted written->erased->reappeared, dry crack, tabletop jar uncork, real fill loss + leak vestige, crack touch never labels, explicit Medo utterance, room breathes & door sharpens', () => {
   const w002Done = completeMorning002(completeMorning001(false));
-  let w = advanceCampaignToNextEpisode(w002Done);
+  let w = departAndReturnToNextMorning(w002Done);
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   assert.equal(w.perspective, 'sala');
   assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
@@ -272,12 +284,21 @@ test('Morning 003 (O Nome no Escuro): 6 canonical words (zero Calma/Ordem), dry 
   assert.equal(w.encounter003.stepId, 'm003_chegada');
   assert.equal(w.encounter003.earlyJarOpened, true);
 
-  // Step 1 -> Step 2: 6 canonical words written & erased (ZERO Calma / Ordem)
+  // Step 1 -> Step 2a: 6 canonical words written (persisted 'written' stage first, ZERO Calma / Ordem)
   const boardRes = advanceEncounter003(w, 'notar_quadro_003');
   assert.equal(boardRes.audioCue, 'chalk');
   w = boardRes.world;
   assert.equal(w.encounter003.stepId, 'm003_quadro_palavras');
+  assert.equal(w.encounter003.chalkBoardStage, 'written');
   assert.deepEqual(w.encounter003.chalkWordsWritten, [...CANONICAL_WORDS_003]);
+  assert.equal(w.encounter003.chalkWordsErased, false);
+
+  // Step 2a -> Step 2b: Felt eraser sweeps the 6 words (persisted 'erased' stage)
+  const eraseRes = advanceEncounter003(w, 'apagar_quadro_003');
+  assert.equal(eraseRes.audioCue, 'chalk');
+  w = eraseRes.world;
+  assert.equal(w.encounter003.stepId, 'm003_quadro_palavras');
+  assert.equal(w.encounter003.chalkBoardStage, 'erased');
   assert.equal(w.encounter003.chalkWordsErased, true);
   const allBoardText = [
     ...w.encounter003.chalkWordsWritten,
@@ -428,7 +449,7 @@ test('Isolated 014 (A Marca na Xícara): free rotation NEVER auto-concludes or l
 
 test('Hydration preserves consolidated 002/003 state, migrates legacy Calma/Ordem saves, and produces ZERO duplicate history entries', () => {
   const w001Done = completeMorning001(true);
-  let w002 = advanceCampaignToNextEpisode(w001Done);
+  let w002 = departAndReturnToNextMorning(w001Done);
   w002 = rotateSpoonIn002(w002, 25).world;
   w002 = rotateSpoonIn002(w002, 25).world;
   w002 = toggleClothFilterIn002(w002, false).world;

@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ASSETS, PROVISIONAL_ART_ASSETS } from './assets';
 import {
+  advancePrologueCursor,
   getPrologueMovement,
   isFinalPrologueMovement,
   nextPrologueIndex,
   prevPrologueIndex,
   PROLOGUE_MOVEMENTS,
+  retreatPrologueCursor,
 } from './prologue';
 import {
   beginNextVisitFromInterval,
@@ -26,6 +29,7 @@ import {
   setEncounter001Framing,
 } from './encounter001';
 import {
+  advanceChalkboardEraseIn003,
   advanceEncounter002,
   advanceEncounter003,
   getEncounter002Step,
@@ -34,8 +38,18 @@ import {
   setActiveMorningFraming,
   toggleClothFilterIn002,
 } from './mornings';
-import { executeSceneAction } from './scenes';
-import { concludeEpisode } from './dramaturgia';
+import {
+  advanceContemplativeScene,
+  beginContemplativeScene,
+  executeSceneAction,
+  getContemplativeBeats,
+} from './scenes';
+import {
+  applyEpisodeAction,
+  concludeEpisode,
+  getEpisodeParticipationContext,
+  recordReferenceReading,
+} from './dramaturgia';
 import { WorldState } from './types';
 
 function completeMorning001(): WorldState {
@@ -76,11 +90,11 @@ function completeMorning003(worldAfter002: WorldState): WorldState {
   return w;
 }
 
-test('Prologue preserves authentic verbatim literary passages and exact Portal I inscription with bounded navigation', () => {
+test('Prologue preserves authentic verbatim literary passages, fragment cursor navigation, provisional slots (no Small Chair), and exact Portal I inscription', () => {
   assert.equal(PROLOGUE_MOVEMENTS.length, 6);
-  const allPrologueText = PROLOGUE_MOVEMENTS.flatMap((m) => m.lines).join('\n');
+  const allPrologueText = PROLOGUE_MOVEMENTS.flatMap((m) => m.lines).join(' ');
 
-  // Required verbatim passages from "Prólogo da Nigredo — O Bode no Deserto"
+  // Required verbatim passages from §4 / "Prólogo da Nigredo — O Bode no Deserto"
   assert.ok(allPrologueText.includes('Aquilo que se explica demais perde os cascos.'));
   assert.ok(allPrologueText.includes('Não por ser o mais culpado.'));
   assert.ok(allPrologueText.includes('Mas aqui o Bode não será expulso. Aqui ele volta.'));
@@ -97,12 +111,40 @@ test('Prologue preserves authentic verbatim literary passages and exact Portal I
   assert.ok(
     allPrologueText.includes('O deserto entrou na cafeteria. E o Bode, enfim, não está mais sozinho.')
   );
+  assert.ok(allPrologueText.includes('Antes da primeira xícara, é preciso falar do Bode.'));
+  assert.ok(allPrologueText.includes('O Bode é o animal que voltou do exílio.'));
+  assert.ok(allPrologueText.includes('A xícara está servida.'));
 
   // Exact Portal I inscription in Movement 6
   const portalCard = PROLOGUE_MOVEMENTS[5];
   assert.equal(portalCard.id, 'm6_portal_abertura');
+  assert.equal(portalCard.chapterLabel, 'Nigredo — A Descida ao Porão');
+  assert.equal(portalCard.portalLabel, 'Portal I — Luz e Sombra');
   assert.ok(portalCard.lines.includes('Não entre para vencer a sombra.'));
   assert.ok(portalCard.lines.includes('Entre para descobrir de que luz ela foi expulsa.'));
+
+  // Movement V uses adult hospitality slot (NEVER cadeira_pequena)
+  assert.equal(PROLOGUE_MOVEMENTS[4].plateAssetSrc, ASSETS.prologoMesaCadeiraAdulta);
+  assert.equal('prologoMesaCadeiraAdulta' in ASSETS, true);
+  assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.slotKey === 'prologoMesaCadeiraAdulta'));
+
+  // Fragment cursor navigation advances through all fragments cleanly with zero dead-ends
+  let cursor = { movementIndex: 0, fragmentIndex: 0 };
+  let steps = 0;
+  let reachedEnd = false;
+  while (steps < 40) {
+    const next = advancePrologueCursor(cursor);
+    steps += 1;
+    if (next.completed) {
+      reachedEnd = true;
+      break;
+    }
+    cursor = next.cursor;
+  }
+  assert.equal(reachedEnd, true);
+  assert.ok(steps >= 10, 'Multiple readable fragments across the 6 movements');
+  const retreated = retreatPrologueCursor({ movementIndex: 0, fragmentIndex: 0 });
+  assert.deepEqual(retreated, { movementIndex: 0, fragmentIndex: 0 });
 
   // Desert-to-rain audio blend and navigation bounds
   assert.equal(PROLOGUE_MOVEMENTS[0].rainBlend, 0);
@@ -255,49 +297,99 @@ test('Salon contemplation switches framing cleanly without altering active visit
   assert.equal(back002.dramaturgia.activeEpisodeId, '002');
 });
 
-test('003 empty-cup non-leak guard: resisting with an empty cup NEVER fabricates coffee liquid', () => {
+test('003 liquid conservation & idempotency across ALL 8 fill levels (0, 0.001, 0.05, 0.051, 0.055, 0.06, 0.08, 1.0)', () => {
   const done002 = completeMorning002(completeMorning001());
   let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
-  // Advance to m003_medo_reaparece
+  // Advance to m003_medo_reaparece through written -> erased -> reappeared
   w003 = advanceEncounter003(w003, 'notar_quadro_003').world;
+  w003 = advanceEncounter003(w003, 'apagar_quadro_003').world;
   w003 = advanceEncounter003(w003, 'perguntar_apagar_003').world;
   w003 = advanceEncounter003(w003, 'perguntar_rachadura_003').world;
   w003 = advanceEncounter003(w003, 'abrir_frasco_escuro_003').world;
   assert.equal(w003.encounter003.stepId, 'm003_medo_reaparece');
 
-  // Empty the cup completely before resisting
-  const emptyCupWorld: WorldState = {
-    ...w003,
-    tableObjects: {
-      ...w003.tableObjects,
-      xicara: { ...w003.tableObjects.xicara, fill: 0 },
-    },
-  };
-  const ringsBefore = emptyCupWorld.coffeeRings.length;
-  const resisted = advanceEncounter003(emptyCupWorld, 'resistir_nome_003');
-  assert.equal(resisted.changed, true);
-  assert.equal(resisted.world.tableObjects.xicara.fill, 0, 'Empty cup must stay at 0 fill');
-  assert.equal(resisted.world.encounter003.cupLeaking, false, 'Empty cup must not leak');
-  assert.equal(resisted.world.encounter003.leakDropCreated, false);
-  assert.equal(resisted.world.coffeeRings.length, ringsBefore, 'Empty cup must not create a coffee ring');
+  // Verify single authorial resistance choice (no duplicate hesitar_nome_003!)
+  const medoChoices = getEncounter003Step(w003).choices.map((c) => c.id);
+  assert.equal(medoChoices.includes('resistir_nome_003'), true);
+  assert.equal(medoChoices.includes('hesitar_nome_003'), false);
+
+  const fillLevels = [0, 0.001, 0.05, 0.051, 0.055, 0.06, 0.08, 1.0];
+  for (const fill of fillLevels) {
+    const seeded: WorldState = {
+      ...w003,
+      tableObjects: {
+        ...w003.tableObjects,
+        xicara: { ...w003.tableObjects.xicara, fill },
+      },
+    };
+    const ringsBefore = seeded.coffeeRings.length;
+    const res = advanceEncounter003(seeded, 'resistir_nome_003');
+    assert.equal(res.changed, true);
+
+    const expectedLost = Math.min(fill, 0.08);
+    const expectedNextFill = Math.max(0, Number((fill - expectedLost).toFixed(6)));
+    const expectedDidLeak = expectedLost > 0;
+
+    assert.ok(
+      res.world.tableObjects.xicara.fill <= fill + 1e-9,
+      `Fill ${fill}: must NEVER create liquid (got ${res.world.tableObjects.xicara.fill})`
+    );
+    assert.ok(
+      Math.abs(res.world.tableObjects.xicara.fill - expectedNextFill) < 1e-6,
+      `Fill ${fill}: expected nextFill=${expectedNextFill}, got ${res.world.tableObjects.xicara.fill}`
+    );
+    assert.ok(
+      Math.abs(res.world.encounter003.leakAmountLost - expectedLost) < 1e-6,
+      `Fill ${fill}: expected lost=${expectedLost}, got ${res.world.encounter003.leakAmountLost}`
+    );
+    assert.equal(res.world.encounter003.cupLeaking, expectedDidLeak);
+    assert.equal(res.world.encounter003.leakDropCreated, expectedDidLeak);
+    assert.equal(res.world.coffeeRings.length, ringsBefore + (expectedDidLeak ? 1 : 0));
+    assert.equal(res.audioCue, expectedDidLeak ? 'crack' : 'ceramic');
+
+    // Prose alignment: empty cup NEVER claims coffee seeped onto the saucer
+    const stepText = [
+      getEncounter003Step(res.world).sensoryProse ?? '',
+      ...getEncounter003Step(res.world).lines,
+    ].join(' ');
+    if (expectedDidLeak) {
+      assert.ok(stepText.includes('fio escuro de café') && stepText.includes('gota escura'));
+    } else {
+      assert.ok(stepText.includes('fissura seca') || stepText.includes('vazia'));
+      assert.equal(stepText.includes('fio escuro de café'), false);
+    }
+
+    // Idempotency guard: repeating resistir_nome_003 NEVER subtracts again or duplicates ring!
+    const repeat = advanceEncounter003(res.world, 'resistir_nome_003');
+    assert.equal(repeat.changed, false);
+    assert.equal(repeat.world.tableObjects.xicara.fill, res.world.tableObjects.xicara.fill);
+    assert.equal(repeat.world.coffeeRings.length, res.world.coffeeRings.length);
+  }
 });
 
-test('Direct material interactions NEVER fabricate dialogue steps, and questions vs gestures receive distinct responses', () => {
+test('Direct material interactions NEVER fabricate dialogue steps, and verbal answers flow inline (contextualLeadLine) without sidebar hijack', () => {
   const done001 = completeMorning001();
-  let w002 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done001)));
+  const w002 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done001)));
 
   // Move to m002_luz_excessiva via spoken choice vs physical action
   const spoken002 = advanceEncounter002(w002, 'olhar_mesa_002').world;
   const gesture002 = advanceEncounter002(w002, 'olhar_cafe_002').world;
-  assert.ok(spoken002.encounter002.activeEverydayReply, 'Spoken comment receives verbal reply');
-  assert.equal(gesture002.encounter002.activeEverydayReply, null, 'Pure physical gaze keeps quiet observation');
+  assert.ok(spoken002.encounter002.contextualLeadLine, 'Spoken comment produces inline contextual reply');
+  assert.equal(spoken002.encounter002.activeEverydayReply, null, 'Must not hijack everyday sidebar box');
+  assert.equal(
+    getEncounter002Step(spoken002).lines[0],
+    spoken002.encounter002.contextualLeadLine,
+    'Bode answers directly at the opening of his speech'
+  );
+  assert.equal(gesture002.encounter002.contextualLeadLine, null, 'Pure physical gaze keeps quiet observation');
 
   // Question vs physical spoon rotation at m002_luz_excessiva
   const angleBefore = gesture002.tableObjects.colher.angle;
   const asked002 = advanceEncounter002(gesture002, 'perguntar_mascara_luz_002').world;
   const rotated002 = advanceEncounter002(gesture002, 'girar_colher_002').world;
   assert.equal(asked002.tableObjects.colher.angle, angleBefore, 'Asking a question does not rotate spoon');
-  assert.ok(asked002.encounter002.activeEverydayReply, 'Asking a question receives verbal reply');
+  assert.ok(asked002.encounter002.contextualLeadLine, 'Asking a question receives inline verbal reply');
+  assert.equal(getEncounter002Step(asked002).lines[0], asked002.encounter002.contextualLeadLine);
   assert.notEqual(rotated002.tableObjects.colher.angle, angleBefore, 'Physical gesture rotates spoon');
 
   // Direct tabletop cloth click at m002_explorar_colher MUST NOT fabricate dialogue step advance!
@@ -315,10 +407,13 @@ test('Direct material interactions NEVER fabricate dialogue steps, and questions
   const done002 = completeMorning002(done001);
   let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
   w003 = advanceEncounter003(w003, 'notar_quadro_003').world;
+  w003 = advanceEncounter003(w003, 'apagar_quadro_003').world;
   const askedErase = advanceEncounter003(w003, 'perguntar_apagar_003').world;
   const gazedBoard = advanceEncounter003(w003, 'olhar_lousa_limpa_003').world;
-  assert.ok(askedErase.encounter003.activeEverydayReply, 'Question about erasing gets verbal reply');
-  assert.equal(gazedBoard.encounter003.activeEverydayReply, null, 'Gazing at slate stays quiet');
+  assert.ok(askedErase.encounter003.contextualLeadLine, 'Question about erasing gets inline verbal reply');
+  assert.equal(askedErase.encounter003.activeEverydayReply, null);
+  assert.equal(getEncounter003Step(askedErase).lines[0], askedErase.encounter003.contextualLeadLine);
+  assert.equal(gazedBoard.encounter003.contextualLeadLine, null, 'Gazing at slate stays quiet');
 
   const atJarStep = advanceEncounter003(askedErase, 'perguntar_rachadura_003').world;
   assert.equal(atJarStep.encounter003.stepId, 'm003_frascos_prateleira');
@@ -330,12 +425,141 @@ test('Direct material interactions NEVER fabricate dialogue steps, and questions
     'm003_frascos_prateleira',
     'Direct jar uncork must not jump dialogue step'
   );
+});
 
-  // Legacy actions & concludeEpisode cannot short-circuit active 002/003 encounters before lived events
-  const premature002 = executeSceneAction(asked002, '002', 'compare_reflections_002');
-  assert.equal(premature002.applied, false);
-  const premature003 = executeSceneAction(atJarStep, '003', 'label_medo_jar_003');
-  assert.equal(premature003.applied, false);
-  const fakeConclude003 = concludeEpisode(atJarStep, '003', { outcomeMode: 'realized' });
-  assert.equal(fakeConclude003.dramaturgia.completedEpisodes.includes('003'), false);
+test('Single narrative authority (§2 & §13 A/B/C/D): blocks premature closure from initial states, supports contemplative observation, and keeps reference reading strictly non-mutating', () => {
+  // A: Initial states of 001 (mov1_rua & mov2_limiar), 002 (m002_chegada), 003 (m003_chegada) CANNOT be concluded by any shortcut
+  const mov1 = createInitialWorldState();
+  const mov2 = enterCafeIntoEncounter001(mov1).world;
+
+  for (const state001 of [mov1, mov2]) {
+    assert.equal(concludeEpisode(state001, '001', { outcomeMode: 'realized' }).dramaturgia.completedEpisodes.includes('001'), false);
+    assert.equal(concludeEpisode(state001, '001', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('001'), false);
+    assert.equal(applyEpisodeAction(state001, '001', 'observe').dramaturgia.completedEpisodes.includes('001'), false);
+    assert.equal(executeSceneAction(state001, '001', 'discover_cellar_door').applied, false);
+    assert.equal(canDepartCurrentVisit(state001), false);
+  }
+
+  // B: 001 with refusal of coffee STILL legitimately concludes & authorizes departure
+  let refused001 = enterCafeIntoEncounter001(createInitialWorldState()).world;
+  let refusedUsed = false;
+  for (let i = 0; i < 30 && !refused001.dramaturgia.completedEpisodes.includes('001'); i++) {
+    const st = getEncounter001Step(refused001);
+    if (st.stepId === 'mov7_olhar_porta' && !refused001.encounter001.doorDiscovered) {
+      refused001 = inspectCellarDoorInEncounter001(refused001).world;
+      continue;
+    }
+    if (!refusedUsed && st.choices.some((c) => c.id === 'esperar_cafe')) {
+      refusedUsed = true;
+      refused001 = advanceEncounter001(refused001, 'esperar_cafe').world;
+      continue;
+    }
+    refused001 = advanceEncounter001(refused001, st.choices[0].id).world;
+  }
+  assert.equal(refused001.preferences.refusedFirstCoffeeInitially, true);
+  assert.equal(canDepartCurrentVisit(refused001), true);
+
+  // Initial state of 002 (m002_chegada) blocks shortcuts
+  const m002Start = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(refused001)));
+  assert.equal(m002Start.encounter002.stepId, 'm002_chegada');
+  assert.equal(concludeEpisode(m002Start, '002', { outcomeMode: 'realized' }).dramaturgia.completedEpisodes.includes('002'), false);
+  assert.equal(concludeEpisode(m002Start, '002', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('002'), false);
+  assert.equal(applyEpisodeAction(m002Start, '002', 'observe').dramaturgia.completedEpisodes.includes('002'), false);
+  assert.equal(executeSceneAction(m002Start, '002', 'compare_reflections_002').applied, false);
+  assert.equal(canDepartCurrentVisit(m002Start), false);
+
+  // Initial state of 003 (m003_chegada) blocks shortcuts
+  const done002 = completeMorning002(refused001);
+  const m003Start = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  assert.equal(m003Start.encounter003.stepId, 'm003_chegada');
+  assert.equal(concludeEpisode(m003Start, '003', { outcomeMode: 'realized' }).dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(concludeEpisode(m003Start, '003', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(applyEpisodeAction(m003Start, '003', 'observe').dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(executeSceneAction(m003Start, '003', 'label_medo_jar_003').applied, false);
+  assert.equal(canDepartCurrentVisit(m003Start), false);
+
+  // C: Contemplative observation concludes as 'observed' ONLY after all beats complete
+  const beats002 = getContemplativeBeats('002');
+  let contemp = beginContemplativeScene(m002Start, '002').world;
+  assert.equal(getEpisodeParticipationContext(refused001, '001'), 'campaign_realized');
+  // Partial beats do NOT authorize conclusion
+  contemp = advanceContemplativeScene(contemp).world;
+  assert.equal(contemp.dramaturgia.completedEpisodes.includes('002'), false);
+  assert.equal(concludeEpisode(contemp, '002', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('002'), false);
+  for (let i = 1; i < beats002.length; i++) {
+    contemp = advanceContemplativeScene(contemp).world;
+  }
+  assert.equal(contemp.dramaturgia.completedEpisodes.includes('002'), true);
+  assert.equal(contemp.dramaturgia.sceneRuntime.episodeOutcomes['002'], 'observed');
+  assert.equal(getEpisodeParticipationContext(contemp, '002'), 'contemplative_observed');
+
+  // D: Reference reading never fabricates events or concludes an episode
+  const afterRef = recordReferenceReading(m003Start, '010');
+  assert.equal(afterRef.dramaturgia.completedEpisodes.includes('010'), false);
+  assert.equal(afterRef.dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(getEpisodeParticipationContext(afterRef, '010'), 'reference_reading');
+  assert.equal(getEpisodeParticipationContext(m003Start, '003', true), 'isolated_revisit');
+});
+
+test('003 chalkboard persistence, save/reload mid-scene, fast progression, reducedMotion, and farewell/interval reload guards (§13 I/J/K)', () => {
+  const done002 = completeMorning002(completeMorning001());
+  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  w003 = { ...w003, reducedMotion: true };
+
+  // Stage 1: written — persists across save/reload even in reducedMotion
+  w003 = advanceEncounter003(w003, 'notar_quadro_003').world;
+  assert.equal(w003.encounter003.chalkBoardStage, 'written');
+  assert.equal(w003.encounter003.chalkWordsErased, false);
+  const reloadWritten = hydrateWorldState(JSON.parse(JSON.stringify(w003)));
+  assert.equal(reloadWritten.encounter003.chalkBoardStage, 'written');
+  assert.equal(reloadWritten.encounter003.chalkWordsErased, false);
+
+  // Stage 2: erased (via advanceChalkboardEraseIn003 or choice) — persists across save/reload
+  w003 = advanceChalkboardEraseIn003(reloadWritten).world;
+  assert.equal(w003.encounter003.chalkBoardStage, 'erased');
+  assert.equal(w003.encounter003.chalkWordsErased, true);
+  const reloadErased = hydrateWorldState(JSON.parse(JSON.stringify(w003)));
+  assert.equal(reloadErased.encounter003.chalkBoardStage, 'erased');
+  assert.equal(reloadErased.encounter003.chalkWordsErased, true);
+
+  // Stage 3: reappeared — persists across save/reload
+  w003 = advanceEncounter003(reloadErased, 'perguntar_apagar_003').world;
+  w003 = advanceEncounter003(w003, 'perguntar_rachadura_003').world;
+  w003 = advanceEncounter003(w003, 'abrir_frasco_escuro_003').world;
+  assert.equal(w003.encounter003.chalkBoardStage, 'reappeared');
+  const reloadReappeared = hydrateWorldState(JSON.parse(JSON.stringify(w003)));
+  assert.equal(reloadReappeared.encounter003.chalkBoardStage, 'reappeared');
+  assert.equal(reloadReappeared.encounter003.medoReappeared, true);
+
+  // Leak & naming save/reload preserve exact fill, rings, and flags without duplicating
+  w003 = advanceEncounter003(reloadReappeared, 'resistir_nome_003').world;
+  const ringsAtLeak = w003.coffeeRings.length;
+  const fillAtLeak = w003.tableObjects.xicara.fill;
+  const reloadLeak = hydrateWorldState(JSON.parse(JSON.stringify(w003)));
+  assert.equal(reloadLeak.encounter003.cupLeaking, true);
+  assert.equal(reloadLeak.coffeeRings.length, ringsAtLeak);
+  assert.equal(reloadLeak.tableObjects.xicara.fill, fillAtLeak);
+
+  w003 = advanceEncounter003(reloadLeak, 'dizer_medo_003').world;
+  const reloadNamed = hydrateWorldState(JSON.parse(JSON.stringify(w003)));
+  assert.equal(reloadNamed.encounter003.medoSpokenByProtagonist, true);
+  assert.equal(reloadNamed.encounter003.cafeBreathed, true);
+
+  w003 = advanceEncounter003(reloadNamed, 'acompanhar_rotulo_003').world;
+  w003 = advanceEncounter003(w003, 'fixar_frasco_prateleira_003').world;
+
+  // Save/reload during farewell (departed, farewellCompleted: false) & interval (departed, farewellCompleted: true)
+  const inFarewell = departCurrentVisit(w003);
+  const reloadFarewell = hydrateWorldState(JSON.parse(JSON.stringify(inFarewell)));
+  assert.equal(reloadFarewell.visit.phase, 'departed');
+  assert.equal(reloadFarewell.visit.farewellCompleted, false);
+  assert.equal(reloadFarewell.visit.pendingNextEpisodeId, '004');
+
+  const inInterval = completeFarewellToInterval(reloadFarewell);
+  const reloadInterval = hydrateWorldState(JSON.parse(JSON.stringify(inInterval)));
+  assert.equal(reloadInterval.visit.phase, 'departed');
+  assert.equal(reloadInterval.visit.farewellCompleted, true);
+  assert.equal(reloadInterval.visit.pendingNextEpisodeId, '004');
+  // Cannot reopen same visit after farewellCompleted === true
+  assert.equal(returnToSameVisitFromFarewell(reloadInterval), reloadInterval);
 });

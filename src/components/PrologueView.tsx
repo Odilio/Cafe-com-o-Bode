@@ -3,11 +3,12 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import {
+  advancePrologueCursor,
   getPrologueMovement,
   isFinalPrologueMovement,
-  nextPrologueIndex,
-  prevPrologueIndex,
   PROLOGUE_MOVEMENTS,
+  PrologueCursor,
+  retreatPrologueCursor,
 } from '../game/prologue';
 
 interface PrologueViewProps {
@@ -27,27 +28,37 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   onComplete,
   onSkip,
 }) => {
-  const [index, setIndex] = useState<number>(0);
+  const [cursor, setCursor] = useState<PrologueCursor>({
+    movementIndex: 0,
+    fragmentIndex: 0,
+  });
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
-  const [transitionKey, setTransitionKey] = useState<number>(0);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const movement = getPrologueMovement(index);
-  const isLast = isFinalPrologueMovement(index);
+  const movement = getPrologueMovement(cursor.movementIndex);
+  const activeFragment =
+    movement.fragments[cursor.fragmentIndex] ?? movement.fragments[0] ?? movement.lines;
+  const isLastFragmentOfMovement = cursor.fragmentIndex >= movement.fragments.length - 1;
+  const isFinalStep = isFinalPrologueMovement(cursor.movementIndex) && isLastFragmentOfMovement;
+  const canGoBack = cursor.movementIndex > 0 || cursor.fragmentIndex > 0;
 
-  // Sync acoustic crossfade (desert wind -> morning rain) across the 5 movements & Portal I card
+  // Sync acoustic crossfade (desert wind -> morning rain) across the 6 movements
   useEffect(() => {
     cafeAudio.startAmbience(movement.acousticEnv);
     cafeAudio.setPrologueRainBlend(movement.rainBlend);
   }, [movement.acousticEnv, movement.rainBlend]);
 
-  // Optional browser speech narration (off by default; text stays 100% accessible regardless of audio)
+  // Optional browser speech narration synced strictly to the CURRENT fragment only,
+  // cancelling cleanly on fragment change, movement change, mute, skip, or unmount.
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     if (!narrationEnabled || muted) return;
 
-    const spoken = `${movement.title}. ${movement.lines.join(' ')}`;
+    const spoken =
+      movement.visualKind === 'portal_title_card'
+        ? `${movement.title}. ${movement.subtitle ?? ''}. ${movement.portalLabel ?? ''}. ${activeFragment.join(' ')}`
+        : activeFragment.join(' ');
     const utterance = new SpeechSynthesisUtterance(spoken);
     utterance.lang = 'pt-BR';
     utterance.rate = 0.88;
@@ -57,7 +68,17 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     return () => {
       window.speechSynthesis.cancel();
     };
-  }, [narrationEnabled, muted, movement.id, movement.title, movement.lines]);
+  }, [
+    narrationEnabled,
+    muted,
+    movement.id,
+    movement.visualKind,
+    movement.title,
+    movement.subtitle,
+    movement.portalLabel,
+    cursor.fragmentIndex,
+    activeFragment,
+  ]);
 
   // Ambient dust (desert) morphing smoothly into rain streaks (street)
   useEffect(() => {
@@ -155,22 +176,21 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }, [movement.rainBlend, reducedMotion]);
 
   const handleNext = useCallback(() => {
-    if (isLast) {
+    const result = advancePrologueCursor(cursor);
+    if (result.completed) {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
       onComplete();
       return;
     }
-    setIndex((prev) => nextPrologueIndex(prev));
-    setTransitionKey((k) => k + 1);
-  }, [isLast, onComplete]);
+    setCursor(result.cursor);
+  }, [cursor, onComplete]);
 
   const handlePrev = useCallback(() => {
-    if (index <= 0) return;
-    setIndex((prev) => prevPrologueIndex(prev));
-    setTransitionKey((k) => k + 1);
-  }, [index]);
+    if (!canGoBack) return;
+    setCursor((prev) => retreatPrologueCursor(prev));
+  }, [canGoBack]);
 
   const handleSkipClick = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -179,7 +199,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     onSkip();
   }, [onSkip]);
 
-  // Player-controlled keyboard pacing (never locks user into a rigid duration timer)
+  // Player-controlled keyboard pacing (zero forced wait time)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
@@ -198,21 +218,31 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }, [handleNext, handlePrev, handleSkipClick]);
 
   const speechAvailable = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const primaryButtonLabel = isFinalStep
+    ? isReplay
+      ? 'Concluir revisão do prólogo'
+      : movement.continueLabel
+    : isLastFragmentOfMovement
+      ? movement.continueLabel
+      : 'Continuar';
 
   return (
     <main
       data-testid="prologue-view"
-      data-movement-index={index}
+      data-movement-index={cursor.movementIndex}
       data-movement-id={movement.id}
+      data-fragment-index={cursor.fragmentIndex}
+      data-fragment-count={movement.fragments.length}
+      data-uses-small-chair="false"
       aria-label="Prólogo da Nigredo — O Bode no Deserto"
       className="relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between"
     >
-      {/* Visual Stage per movement */}
+      {/* Visual Stage keyed strictly by movement.id so reading fragments keeps the illustration steady */}
       <div
-        key={transitionKey}
+        key={movement.id}
         className="absolute inset-0 overflow-hidden transition-opacity duration-700"
       >
-        {/* Movement 1: Os dois bodes diante do sagrado (Clean drop-in plate slot + cohesive painterly dusk chiaroscuro) */}
+        {/* Movement 1: Os dois bodes diante do sagrado (Drop-in plate slot + painterly dusk chiaroscuro) */}
         {movement.visualKind === 'sacred_two_goats' && (
           <div
             data-testid="prologue-plate-slot-m1"
@@ -229,7 +259,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
               />
             ) : (
               <>
-                {/* Warm dusk horizon detail from approved desert artwork — zero clashing vector cartoons */}
                 <img
                   src={ASSETS.prologoDeserto}
                   alt=""
@@ -248,7 +277,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                       'radial-gradient(ellipse 68% 58% at 50% 38%, rgba(218, 138, 66, 0.14) 0%, rgba(24, 15, 11, 0.72) 56%, rgba(11, 8, 7, 0.96) 100%)',
                   }}
                 />
-                {/* Subtle archival framing rule & sacred threshold emblem */}
                 <div className="absolute inset-x-10 top-20 bottom-[38%] flex items-center justify-center pointer-events-none">
                   <div className="flex flex-col items-center gap-6 opacity-70">
                     <div className="h-24 w-px bg-gradient-to-b from-transparent via-[#D8B579]/55 to-transparent" />
@@ -264,7 +292,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           </div>
         )}
 
-        {/* Movement 2: As mãos humanas depositando suas faltas (Clean drop-in plate slot + intimate ember chiaroscuro) */}
+        {/* Movement 2: As mãos humanas depositando suas faltas (Drop-in plate slot + ember chiaroscuro) */}
         {movement.visualKind === 'hands_burden' && (
           <div
             data-testid="prologue-plate-slot-m2"
@@ -295,7 +323,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                       'radial-gradient(ellipse 56% 50% at 50% 42%, rgba(186, 114, 58, 0.2) 0%, rgba(20, 13, 10, 0.82) 55%, rgba(10, 8, 7, 0.97) 100%)',
                   }}
                 />
-                {/* Quiet descending ember veil evoking unspoken weight without cartoon outlines */}
                 <div className="absolute inset-x-10 top-24 bottom-[38%] flex items-center justify-center pointer-events-none">
                   <div className="flex flex-col items-center gap-4 opacity-65">
                     <div className="flex items-end gap-5">
@@ -328,76 +355,105 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           </div>
         )}
 
-        {/* Movement 4: O retorno da figura exilada (dusk desert fading into rainy twilight + O Bode returning) */}
+        {/* Movement 4: O retorno da figura exilada (Drop-in plate slot + provisional dusk-to-rain transition) */}
         {movement.visualKind === 'bode_return' && (
-          <div className="relative h-full w-full bg-[#121318]">
-            <img
-              src={ASSETS.ruaChuvosa}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-center opacity-55"
-            />
-            <img
-              src={ASSETS.prologoDeserto}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-center opacity-22 mix-blend-screen"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 42%, rgba(212, 155, 75, 0.2) 0%, rgba(16, 17, 22, 0.78) 60%, rgba(11, 10, 12, 0.94) 100%)',
-              }}
-            />
-            <div className="absolute inset-x-0 bottom-[16%] flex justify-center pointer-events-none">
+          <div
+            data-testid="prologue-plate-slot-m4"
+            className="relative h-full w-full bg-[#121318]"
+          >
+            {movement.plateAssetSrc ? (
               <img
-                src={ASSETS.bodeAlegorico}
+                src={movement.plateAssetSrc}
                 alt={movement.imageAlt}
                 referrerPolicy="no-referrer"
-                className="h-[68vh] max-h-[600px] w-auto object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.9)]"
+                className="h-full w-full object-cover object-center"
               />
-            </div>
+            ) : (
+              <>
+                <img
+                  src={ASSETS.ruaChuvosa}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover object-center opacity-55"
+                />
+                <img
+                  src={ASSETS.prologoDeserto}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover object-center opacity-22 mix-blend-screen"
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at 50% 42%, rgba(212, 155, 75, 0.2) 0%, rgba(16, 17, 22, 0.78) 60%, rgba(11, 10, 12, 0.94) 100%)',
+                  }}
+                />
+                <div className="absolute inset-x-0 bottom-[18%] flex justify-center pointer-events-none">
+                  <img
+                    src={ASSETS.bodeAlegorico}
+                    alt={movement.imageAlt}
+                    referrerPolicy="no-referrer"
+                    className="h-[64vh] max-h-[560px] w-auto object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.9)]"
+                  />
+                </div>
+              </>
+            )}
           </div>
         )}
 
-        {/* Movement 5: A cadeira e a xícara na cafeteria (Painterly hall + chair + oak table + steaming cup) */}
+        {/* Movement 5: A cadeira adulta e a xícara servida na cafeteria (NEVER renders cadeira_pequena.webp!) */}
         {movement.visualKind === 'cafe_table' && (
-          <div className="relative h-full w-full bg-[#131419]">
-            <img
-              src={ASSETS.cafeteriaHabitada}
-              alt={movement.imageAlt}
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-center brightness-90"
-            />
-            {/* Wooden chair waiting peacefully beside the oak table */}
-            <img
-              src={ASSETS.cadeira}
-              alt="Cadeira de madeira vazia aguardando diante da mesa"
-              referrerPolicy="no-referrer"
-              className="pointer-events-none absolute left-[52%] -translate-x-1/2 bottom-[24%] h-[42vh] max-h-[340px] w-auto object-contain opacity-92 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)]"
-            />
-            <img
-              src={ASSETS.mesaFrontal}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-x-0 bottom-0 w-full h-[44%] object-cover object-top"
-            />
-            <div className="absolute left-[44%] -translate-x-1/2 bottom-[23%] flex items-end pointer-events-none">
+          <div
+            data-testid="prologue-plate-slot-m5"
+            className="relative h-full w-full bg-[#131419]"
+          >
+            {movement.plateAssetSrc ? (
               <img
-                src={ASSETS.xicara}
-                alt="Xícara fumegante sobre a mesa de carvalho"
+                src={movement.plateAssetSrc}
+                alt={movement.imageAlt}
                 referrerPolicy="no-referrer"
-                className="w-[144px] h-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.85)]"
+                className="h-full w-full object-cover object-center"
               />
-            </div>
+            ) : (
+              <>
+                {/* Wide café hall featuring adult wooden chairs around the oak table — zero Small Chair! */}
+                <img
+                  src={ASSETS.sala}
+                  alt={movement.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover object-center brightness-[0.88] contrast-[1.04]"
+                />
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 58% 48% at 50% 52%, rgba(216, 172, 108, 0.12) 0%, rgba(16, 15, 18, 0.42) 64%, rgba(10, 10, 13, 0.82) 100%)',
+                  }}
+                />
+                <img
+                  src={ASSETS.mesaFrontal}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-x-0 bottom-0 w-full h-[42%] object-cover object-top"
+                />
+                <div className="absolute left-1/2 -translate-x-1/2 bottom-[24%] flex items-end pointer-events-none">
+                  <img
+                    src={ASSETS.xicara}
+                    alt="Xícara fumegante servida sobre a mesa de carvalho"
+                    referrerPolicy="no-referrer"
+                    className="w-[148px] h-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)]"
+                  />
+                </div>
+              </>
+            )}
           </div>
         )}
 
-        {/* Movement 6: Brief Portal I — Luz e Sombra opening title card */}
+        {/* Movement 6: Portal I — Luz e Sombra opening title card */}
         {movement.visualKind === 'portal_title_card' && (
           <div className="relative h-full w-full bg-[#111318]">
             <img
@@ -413,10 +469,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                   'radial-gradient(ellipse at 50% 42%, rgba(216, 181, 121, 0.14) 0%, rgba(16, 18, 23, 0.86) 62%, rgba(12, 13, 17, 0.96) 100%)',
               }}
             />
-            <div className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-24">
+            <div className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-28 sm:pb-24">
               <svg
                 viewBox="0 0 120 72"
-                className="w-20 h-12 mb-5 text-[#D8B579]"
+                className="w-16 h-10 sm:w-20 sm:h-12 mb-4 text-[#D8B579]"
                 fill="none"
                 aria-hidden="true"
               >
@@ -429,18 +485,27 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                 />
                 <line x1="16" y1="62" x2="104" y2="62" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
               </svg>
-              <p className="text-xs tracking-[0.26em] uppercase text-[#C7B18F]/85">
-                Livro I · Nigredo
-              </p>
               <h1
-                className="mt-3 font-display text-5xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
+                className="font-display text-4xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
                 style={{ textShadow: '0 4px 28px rgba(0,0,0,0.85)', textWrap: 'balance' }}
               >
-                Café com o Bode
+                {movement.title}
               </h1>
-              <p className="mt-4 font-display italic text-2xl sm:text-3xl text-[#D8B579]">
-                Portal I — Luz e Sombra
-              </p>
+              {movement.subtitle && (
+                <p className="mt-2 text-xs sm:text-sm tracking-[0.24em] uppercase text-[#C7B18F]/90">
+                  {movement.subtitle}
+                </p>
+              )}
+              {movement.chapterLabel && (
+                <p className="mt-4 text-xs sm:text-sm text-[#D8C9B2]/85">
+                  {movement.chapterLabel}
+                </p>
+              )}
+              {movement.portalLabel && (
+                <p className="mt-2 font-display italic text-xl sm:text-3xl text-[#D8B579]">
+                  {movement.portalLabel}
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -454,10 +519,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         }}
       />
       <div
-        className="absolute inset-x-0 bottom-0 h-[48%] pointer-events-none z-10"
+        className="absolute inset-x-0 bottom-0 h-[52%] pointer-events-none z-10"
         style={{
           background:
-            'linear-gradient(to top, rgba(12, 10, 9, 0.96) 0%, rgba(12, 10, 9, 0.78) 54%, rgba(12, 10, 9, 0) 100%)',
+            'linear-gradient(to top, rgba(12, 10, 9, 0.97) 0%, rgba(12, 10, 9, 0.82) 58%, rgba(12, 10, 9, 0) 100%)',
         }}
       />
 
@@ -469,22 +534,22 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       />
 
       {/* Top minimal bar: movement indicator + optional narration + mute + skip */}
-      <header className="relative z-20 flex items-center justify-between gap-4 px-6 sm:px-10 pt-6">
-        <div className="flex items-center gap-3 text-xs text-[#C7B18F]/90">
-          <span className="tracking-[0.2em] uppercase">{movement.orderLabel}</span>
+      <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-10 pt-5 sm:pt-6">
+        <div className="flex items-center gap-2.5 text-xs text-[#C7B18F]/90 min-w-0">
+          <span className="tracking-[0.18em] uppercase truncate">{movement.orderLabel}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums text-[#A99B88]">
-            {index + 1} / {PROLOGUE_MOVEMENTS.length}
+          <span className="tabular-nums text-[#A99B88] shrink-0">
+            {cursor.movementIndex + 1} / {PROLOGUE_MOVEMENTS.length}
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {speechAvailable && (
             <button
               type="button"
               data-testid="prologue-narration-btn"
               onClick={() => setNarrationEnabled((v) => !v)}
-              className="px-3 py-1.5 text-xs text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#171513]/75 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3 py-1.5 text-xs text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#171513]/75 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {narrationEnabled ? 'Narração: Ligada' : 'Narração: Opcional'}
             </button>
@@ -502,45 +567,62 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             type="button"
             data-testid="prologue-skip-btn"
             onClick={handleSkipClick}
-            className="px-3.5 py-1.5 text-xs text-[#C7B18F] hover:text-[#F4EAD6] bg-[#171513]/75 hover:bg-[#221D19] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3 sm:px-3.5 py-1.5 text-xs text-[#C7B18F] hover:text-[#F4EAD6] bg-[#171513]/75 hover:bg-[#221D19] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             {isReplay ? 'Fechar prólogo' : 'Pular introdução'}
           </button>
         </div>
       </header>
 
-      {/* Bottom literary text + player-controlled pacing */}
-      <section className="relative z-20 max-w-2xl mx-auto w-[92%] pb-10 sm:pb-12 text-center">
+      {/* Bottom literary text + player-controlled fragmented pacing */}
+      <section className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center">
         {movement.visualKind !== 'portal_title_card' && (
-          <h2 className="font-display text-2xl sm:text-3xl text-[#F2E6D2] tracking-[0.02em] mb-3 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
+          <h2 className="font-display text-xl sm:text-3xl text-[#F2E6D2] tracking-[0.02em] mb-3 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
             {movement.title}
           </h2>
         )}
 
-        <div className="space-y-2.5 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
-          {movement.lines.map((line, i) => (
-            <p key={i}>{line}</p>
+        <div
+          data-testid="prologue-fragment-text"
+          className="space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
+        >
+          {activeFragment.map((line, i) => (
+            <p key={`${movement.id}-${cursor.fragmentIndex}-${i}`}>{line}</p>
           ))}
         </div>
 
-        {/* Quiet progress hairlines */}
-        <div className="mt-6 flex items-center justify-center gap-2" aria-hidden="true">
-          {PROLOGUE_MOVEMENTS.map((m, i) => (
-            <span
-              key={m.id}
-              className={`h-[2px] transition-all duration-300 ${
-                i === index
-                  ? 'w-9 bg-[#D8B579]'
-                  : i < index
-                    ? 'w-5 bg-[#B17D43]/60'
-                    : 'w-4 bg-[#E0CCAC]/20'
-              }`}
-            />
-          ))}
+        {/* Quiet progress hairlines (movements + subtle fragment dots when multi-fragment) */}
+        <div className="mt-5 flex flex-col items-center gap-2" aria-hidden="true">
+          {movement.fragments.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              {movement.fragments.map((_, fi) => (
+                <span
+                  key={fi}
+                  className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
+                    fi === cursor.fragmentIndex ? 'bg-[#D8B579]' : 'bg-[#E0CCAC]/25'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+          <div className="flex items-center justify-center gap-2">
+            {PROLOGUE_MOVEMENTS.map((m, i) => (
+              <span
+                key={m.id}
+                className={`h-[2px] transition-all duration-300 ${
+                  i === cursor.movementIndex
+                    ? 'w-9 bg-[#D8B579]'
+                    : i < cursor.movementIndex
+                      ? 'w-5 bg-[#B17D43]/60'
+                      : 'w-4 bg-[#E0CCAC]/20'
+                }`}
+              />
+            ))}
+          </div>
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-3">
-          {index > 0 && (
+        <div className="mt-5 flex items-center justify-center gap-3">
+          {canGoBack && (
             <button
               type="button"
               data-testid="prologue-prev-btn"
@@ -556,7 +638,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             onClick={handleNext}
             className="px-6 py-2.5 text-xs sm:text-sm font-medium tracking-wide text-[#14110F] bg-[#D8B579] hover:bg-[#E7C992] active:bg-[#C09A5E] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            {isReplay && isLast ? 'Concluir revisão do prólogo' : movement.continueLabel}
+            {primaryButtonLabel}
           </button>
         </div>
       </section>

@@ -1,4 +1,4 @@
-import { getEpisode, getNextEpisodeId } from './dramaturgia';
+import { getEpisode, getNextEpisodeId, hasEpisodeLegitimateClosure } from './dramaturgia';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
 import { CameraFraming, EpisodeId, WorldState } from './types';
 
@@ -62,42 +62,12 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
 
 /**
  * True ONLY after the active morning's legitimate narrative closure has occurred.
- * Changing perspective, lingering, or raw completedEpisodes flags without lived events NEVER bypass this check.
+ * Delegates directly to the shared narrative authority (`hasEpisodeLegitimateClosure`) —
+ * zero competing condition layers.
  */
 export function canDepartCurrentVisit(world: WorldState): boolean {
   const activeId = world.dramaturgia.activeEpisodeId;
-  if (!world.dramaturgia.completedEpisodes.includes(activeId)) {
-    return false;
-  }
-  const rt = world.dramaturgia.sceneRuntime;
-  const outcome = rt.episodeOutcomes[activeId];
-  if (outcome === 'observed') {
-    return true;
-  }
-  if (activeId === '001') {
-    return (
-      (world.encounter001.conversationFinished && rt.cellarDoorDiscovered) ||
-      (rt.scene001SteamStairsObserved && rt.cellarDoorDiscovered)
-    );
-  }
-  if (activeId === '002') {
-    return (
-      (world.encounter002.conversationFinished &&
-        rt.scene002GlareFiltered &&
-        rt.scene002ReflectionsCompared) ||
-      (rt.scene002SpoonInspected && rt.scene002GlareFiltered && rt.scene002ReflectionsCompared)
-    );
-  }
-  if (activeId === '003') {
-    return (
-      (world.encounter003.conversationFinished && world.encounter003.medoSpokenByProtagonist) ||
-      (rt.scene003OpenedJars.includes('medo_escuro') &&
-        rt.scene003ChalkMedoVisible &&
-        rt.scene003MedoNamed &&
-        world.dramaturgia.medoLabeled)
-    );
-  }
-  return true;
+  return hasEpisodeLegitimateClosure(world, activeId);
 }
 
 /**
@@ -157,11 +127,12 @@ export function completeFarewellToInterval(world: WorldState): WorldState {
 }
 
 /**
- * If the player chooses to remain a little longer during the farewell beat,
+ * If the player chooses to remain a little longer during the farewell beat (BEFORE farewell completion),
  * returns seamlessly to the exact same visit in `lingering` phase without losing any trace.
+ * After farewell completion (inside the street interval), returning to the café starts the next authorized visit instead.
  */
 export function returnToSameVisitFromFarewell(world: WorldState): WorldState {
-  if (world.visit.phase !== 'departed') {
+  if (world.visit.phase !== 'departed' || world.visit.farewellCompleted) {
     return world;
   }
   return {

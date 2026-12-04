@@ -23,6 +23,18 @@ import {
   getContemplativeBeats,
   navigateToPerspective,
 } from './scenes';
+import {
+  advanceEncounter001,
+  enterCafeIntoEncounter001,
+  getEncounter001Step,
+  inspectCellarDoorInEncounter001,
+} from './encounter001';
+import { advanceEncounter002, advanceEncounter003 } from './mornings';
+import {
+  beginNextVisitFromInterval,
+  completeFarewellToInterval,
+  departCurrentVisit,
+} from './visitLifecycle';
 import { createCoffeeDrink, evaluateTableSimulation } from './simulation';
 import { createInitialWorldState } from './storage';
 
@@ -132,48 +144,64 @@ test('Executable Scene Engine enforces preconditions and NEVER retroactively fab
 });
 
 test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with centralized navigation and persistent narrativeObjects', () => {
-  let w = completeArrivalFromRain(createInitialWorldState());
-
-  // 001 — Receive coffee -> observe steam stairs -> discover cellar door
-  w = executeSceneAction(w, '001', 'serve_first_coffee').world;
-  assert.ok(w.tableObjects.xicara.fill > 0.8);
-  assert.ok(w.narrativeObjects.xicara_primeira.properties.includes('servida_pelo_bode'));
-  w = navigateToPerspective(w, 'mesa');
-  w = executeSceneAction(w, '001', 'observe_steam_stairs').world;
-  assert.equal(w.dramaturgia.sceneRuntime.scene001SteamStairsObserved, true);
-  w = navigateToPerspective(w, 'sala');
-  w = executeSceneAction(w, '001', 'discover_cellar_door').world;
+  // 001 — Real lived encounter from rain threshold to cellar door discovery
+  let w = enterCafeIntoEncounter001(createInitialWorldState()).world;
+  for (let i = 0; i < 30 && !w.dramaturgia.completedEpisodes.includes('001'); i++) {
+    const step = getEncounter001Step(w);
+    if (step.stepId === 'mov7_olhar_porta' && !w.encounter001.doorDiscovered) {
+      w = inspectCellarDoorInEncounter001(w).world;
+      continue;
+    }
+    if (step.choices.length === 0) break;
+    w = advanceEncounter001(w, step.choices[0].id).world;
+  }
+  assert.ok(w.tableObjects.xicara.fill > 0.2);
   assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
   assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'realized');
   assert.equal(w.narrativeObjects.porta_porao.present, true);
 
-  // Changing perspective after concluding 001 MUST NOT auto-advance; explicit departure enters 002
+  // Changing perspective after concluding 001 MUST NOT auto-advance; explicit Farewell + Interval enters 002
   w = navigateToPerspective(w, 'mesa');
   assert.equal(w.dramaturgia.activeEpisodeId, '001');
-  w = advanceCampaignToNextEpisode(w);
+  assert.equal(
+    advanceCampaignToNextEpisode(w).dramaturgia.activeEpisodeId,
+    '001',
+    'Direct advance without Farewell + Interval is blocked for 001'
+  );
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
   assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
-  w = executeSceneAction(w, '002', 'inspect_spoon_002').world;
-  w = executeSceneAction(w, '002', 'filter_glare_002', 'cloth').world;
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
+  w = advanceEncounter002(w, 'erguer_pano_002').world;
   assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
-  w = executeSceneAction(w, '002', 'compare_reflections_002').world;
+  w = advanceEncounter002(w, 'retirar_pano_002').world;
+  w = advanceEncounter002(w, 'observar_contraste_002').world;
+  w = advanceEncounter002(w, 'permanecer_manha_002').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
 
-  // Explicit departure enters 003 (perspective switch stays in 002 lingering)
+  // Explicit Farewell + Interval enters 003 (perspective switch stays in 002 lingering)
   w = navigateToPerspective(w, 'bancada');
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
-  w = advanceCampaignToNextEpisode(w);
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   assert.equal(w.narrativeObjects.frasco_medo.present, true);
-  w = executeSceneAction(w, '003', 'open_jar_003', 'medo_escuro').world;
+  w = advanceEncounter003(w, 'notar_quadro_003').world;
+  w = advanceEncounter003(w, 'apagar_quadro_003').world;
+  w = advanceEncounter003(w, 'perguntar_apagar_003').world;
+  w = advanceEncounter003(w, 'perguntar_rachadura_003').world;
+  w = advanceEncounter003(w, 'abrir_frasco_escuro_003').world;
   assert.equal(w.dramaturgia.sceneRuntime.scene003ChalkMedoVisible, true);
-  w = executeSceneAction(w, '003', 'label_medo_jar_003').world;
+  w = advanceEncounter003(w, 'resistir_nome_003').world;
+  w = advanceEncounter003(w, 'dizer_medo_003').world;
+  w = advanceEncounter003(w, 'acompanhar_rotulo_003').world;
+  w = advanceEncounter003(w, 'fixar_frasco_prateleira_003').world;
   assert.equal(w.dramaturgia.medoLabeled, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
 
-  // Explicit advancement continues campaign past 003 into 004
-  w = advanceCampaignToNextEpisode(w);
+  // Explicit Farewell + Interval continues campaign past 003 into 004
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '004');
   assert.equal(w.narrativeObjects.xicara_segunda.present, true);
   w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;

@@ -14,27 +14,40 @@ export interface PrologueMovement {
   orderLabel: string;
   title: string;
   subtitle?: string;
+  chapterLabel?: string;
+  portalLabel?: string;
   visualKind: PrologueVisualKind;
   /** Optional approved creative-direction illustration plate for drop-in rendering */
   plateAssetSrc?: string | null;
   acousticEnv: AcousticEnvironment;
   /** Progress 0..1 blending desert wind into rainy morning street */
   rainBlend: number;
-  lines: string[];
+  /** Verbatim literary fragments displayed sequentially over the same movement illustration */
+  fragments: readonly (readonly string[])[];
+  /** Flattened verbatim lines for accessibility/narration/testing */
+  lines: readonly string[];
   /** Accessible alt / literary scene description */
   imageAlt: string;
-  /** Primary button label on this movement */
+  /** Primary button label when completing this movement */
   continueLabel: string;
+}
+
+function makeMovement(
+  spec: Omit<PrologueMovement, 'lines'>
+): PrologueMovement {
+  return {
+    ...spec,
+    lines: spec.fragments.flat(),
+  };
 }
 
 /**
  * Prólogo da Nigredo — O Bode no Deserto.
- * Five narrative movements + Portal I — Luz e Sombra opening card leading into the rainy street.
- * Preserves verbatim the central literary passages of the revised prologue and Portal I inscription.
- * Movements 1 & 2 expose clean drop-in artwork slots (`plateAssetSrc`) without incompatible vector placeholders.
+ * Texto literário integral preservado verbatim em seis movimentos,
+ * fragmentado em blocos curtos e legíveis sobre cada ilustração.
  */
 export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
-  {
+  makeMovement({
     id: 'm1_dois_bodes',
     orderLabel: 'I · O Sagrado',
     title: 'Os dois bodes diante do sagrado',
@@ -42,15 +55,23 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     plateAssetSrc: ASSETS.prologoDoisBodes,
     acousticEnv: 'desert',
     rainBlend: 0,
-    lines: [
-      'Aquilo que se explica demais perde os cascos.',
-      'No rito antigo, dois bodes eram postos diante do sagrado: um permanecia junto ao altar; o outro era apartado para atravessar a fronteira onde ninguém desejava olhar.',
+    fragments: [
+      [
+        'Antes da primeira xícara, é preciso falar do Bode.',
+        'Não para explicá-lo por inteiro.',
+        'Aquilo que se explica demais perde os cascos.',
+      ],
+      [
+        'Houve um tempo em que dois bodes eram colocados diante do sagrado.',
+        'A sorte destinava um ao altar.',
+        'O outro ficava vivo.',
+      ],
     ],
     imageAlt:
       'Claro-escuro crepuscular em ocre e cinza evocando os dois bodes diante do sagrado sob o céu antigo',
     continueLabel: 'Continuar',
-  },
-  {
+  }),
+  makeMovement({
     id: 'm2_maos_faltas',
     orderLabel: 'II · O Peso',
     title: 'As mãos sobre o animal vivo',
@@ -58,15 +79,18 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     plateAssetSrc: ASSETS.prologoMaosFaltas,
     acousticEnv: 'desert',
     rainBlend: 0,
-    lines: [
-      'Mãos humanas pousavam sobre a cabeça do animal vivo para depositar ali suas faltas, seus medos e o que a cidade não suportava nomear.',
-      'Não por ser o mais culpado.',
+    fragments: [
+      [
+        'Sobre ele, mãos humanas depositavam faltas, culpas, impurezas, vergonhas e tudo aquilo de que a comunidade precisava se purificar.',
+        'Depois, esse bode era enviado ao deserto.',
+        'Não por ser o mais culpado.',
+      ],
     ],
     imageAlt:
       'Composição em claro-escuro sombrio evocando o silêncio do peso depositado sobre o animal vivo antes do exílio',
     continueLabel: 'Continuar',
-  },
-  {
+  }),
+  makeMovement({
     id: 'm3_deserto',
     orderLabel: 'III · O Exílio',
     title: 'O Bode sozinho no deserto',
@@ -74,62 +98,90 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     plateAssetSrc: ASSETS.prologoDeserto,
     acousticEnv: 'desert',
     rainBlend: 0.08,
-    lines: [
-      'Foi conduzido para longe dos muros, onde a pedra seca se abre sob o céu em brasa.',
-      'Mas aqui o Bode não será expulso. Aqui ele volta.',
+    fragments: [
+      [
+        'Há algo nessa antiga imagem que ainda nos pertence: a facilidade com que mandamos para longe aquilo que não suportamos reconhecer como nosso.',
+      ],
+      [
+        'Mas aqui o Bode não será expulso.',
+        'Aqui ele volta.',
+        'Volta com areia presa ao pelo, os cascos gastos, os olhos antigos de quem atravessou longe demais carregando o que não era só seu.',
+      ],
     ],
     imageAlt:
       'O bode caminhando sozinho de costas pelo deserto de pedras ocres em direção a ruínas distantes sob um céu incendiado ao pôr do sol',
     continueLabel: 'Continuar',
-  },
-  {
+  }),
+  makeMovement({
     id: 'm4_retorno',
     orderLabel: 'IV · O Retorno',
     title: 'A interrupção do exílio',
     visualKind: 'bode_return',
-    plateAssetSrc: ASSETS.bodeAlegorico,
+    plateAssetSrc: ASSETS.prologoRetorno,
     acousticEnv: 'desert',
     rainBlend: 0.48,
-    lines: [
-      'A Nigredo começa aqui. Não como castigo da sombra. Como interrupção do exílio.',
-      'Há uma diferença profunda entre dar trono ao escuro e oferecer uma cadeira ao que foi banido.',
+    fragments: [
+      [
+        'E, em vez de ser mandado outra vez para fora, ele se senta à mesa.',
+        'Porque talvez a sombra seja isto:',
+        'Aquilo que carregou para o deserto o que não soubemos olhar.',
+      ],
+      [
+        'A raiva que não recebeu nome.',
+        'O desejo chamado de pecado antes de ser escutado.',
+        'A criança deixada do lado de fora para que o adulto parecesse forte.',
+        'O Bode é o animal que voltou do exílio.',
+      ],
     ],
     imageAlt:
-      'O Bode retornando da penumbra com dignidade ancestral, segurando uma lamparina acesa enquanto o vento do deserto cede lugar à chuva',
+      'O Bode retornando da penumbra com dignidade ancestral enquanto o vento do deserto cede lugar à chuva',
     continueLabel: 'Continuar',
-  },
-  {
+  }),
+  makeMovement({
     id: 'm5_cadeira_xicara',
     orderLabel: 'V · A Mesa',
     title: 'A cadeira e a xícara',
     visualKind: 'cafe_table',
-    plateAssetSrc: ASSETS.cafeteriaHabitada,
+    plateAssetSrc: ASSETS.prologoMesaCadeiraAdulta,
     acousticEnv: 'street',
     rainBlend: 0.85,
-    lines: [
-      'Numa esquina sem placa, uma cadeira foi posta diante da mesa de carvalho e o café escuro foi passado sem pressa.',
-      'O deserto entrou na cafeteria. E o Bode, enfim, não está mais sozinho.',
+    fragments: [
+      [
+        'Há uma diferença profunda entre dar trono ao escuro e oferecer uma cadeira ao que foi banido.',
+        'A Nigredo começa aqui.',
+        'Não como castigo da sombra.',
+        'Como interrupção do exílio.',
+      ],
+      [
+        'A xícara está servida.',
+        'O deserto entrou na cafeteria.',
+        'E o Bode, enfim, não está mais sozinho.',
+      ],
     ],
     imageAlt:
-      'A cafeteria silenciosa sob luz âmbar, com uma cadeira de madeira e uma xícara fumegante aguardando sobre a mesa',
+      'O salão silencioso da cafeteria sob luz âmbar, com cadeiras adultas ao redor da mesa de carvalho e uma xícara fumegante servida',
     continueLabel: 'Atravessar o limiar',
-  },
-  {
+  }),
+  makeMovement({
     id: 'm6_portal_abertura',
-    orderLabel: 'Livro I · Nigredo',
+    orderLabel: 'VI · O Limiar',
     title: 'Café com o Bode',
-    subtitle: 'Portal I — Luz e Sombra',
+    subtitle: 'A Cafeteria do Limiar',
+    chapterLabel: 'Nigredo — A Descida ao Porão',
+    portalLabel: 'Portal I — Luz e Sombra',
     visualKind: 'portal_title_card',
     plateAssetSrc: ASSETS.ruaChuvosa,
     acousticEnv: 'street',
     rainBlend: 1,
-    lines: [
-      'Não entre para vencer a sombra.',
-      'Entre para descobrir de que luz ela foi expulsa.',
+    fragments: [
+      [
+        'Não entre para vencer a sombra.',
+        'Entre para descobrir de que luz ela foi expulsa.',
+      ],
     ],
     imageAlt: 'Abertura da Nigredo — Portal I: Luz e Sombra sob chuva da manhã',
     continueLabel: 'Seguir para a rua chuvosa',
-  },
+  }),
 ];
 
 export function getPrologueMovement(index: number): PrologueMovement {
@@ -147,4 +199,53 @@ export function prevPrologueIndex(current: number): number {
 
 export function isFinalPrologueMovement(index: number): boolean {
   return index >= PROLOGUE_MOVEMENTS.length - 1;
+}
+
+export interface PrologueCursor {
+  movementIndex: number;
+  fragmentIndex: number;
+}
+
+export function advancePrologueCursor(cursor: PrologueCursor): {
+  cursor: PrologueCursor;
+  completed: boolean;
+} {
+  const movement = getPrologueMovement(cursor.movementIndex);
+  if (cursor.fragmentIndex < movement.fragments.length - 1) {
+    return {
+      cursor: {
+        movementIndex: cursor.movementIndex,
+        fragmentIndex: cursor.fragmentIndex + 1,
+      },
+      completed: false,
+    };
+  }
+  if (isFinalPrologueMovement(cursor.movementIndex)) {
+    return { cursor, completed: true };
+  }
+  return {
+    cursor: {
+      movementIndex: nextPrologueIndex(cursor.movementIndex),
+      fragmentIndex: 0,
+    },
+    completed: false,
+  };
+}
+
+export function retreatPrologueCursor(cursor: PrologueCursor): PrologueCursor {
+  if (cursor.fragmentIndex > 0) {
+    return {
+      movementIndex: cursor.movementIndex,
+      fragmentIndex: cursor.fragmentIndex - 1,
+    };
+  }
+  if (cursor.movementIndex <= 0) {
+    return cursor;
+  }
+  const prevMovementIndex = prevPrologueIndex(cursor.movementIndex);
+  const prevMovement = getPrologueMovement(prevMovementIndex);
+  return {
+    movementIndex: prevMovementIndex,
+    fragmentIndex: Math.max(0, prevMovement.fragments.length - 1),
+  };
 }

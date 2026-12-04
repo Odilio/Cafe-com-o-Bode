@@ -3,6 +3,8 @@ import {
   enterEpisode,
   getEpisode,
   getNextEpisodeId,
+  hasEpisodeLegitimateClosure,
+  isEpisodeLegitimatelyConcludable,
 } from './dramaturgia';
 import {
   createInitialEncounter002State,
@@ -256,24 +258,18 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
             return fail('A penumbra dos fundos ainda parece parede fechada. Observe primeiro o vapor da xícara na Mesa Viva.');
           }
           const enc = world.encounter001;
-          const inActiveSeatedEncounterBeforeDoor =
-            enc.stepId !== 'mov1_rua' &&
-            enc.stepId !== 'mov2_limiar' &&
-            !enc.conversationFinished &&
-            !enc.doorAttentionDirected &&
-            enc.stepId !== 'mov7_olhar_porta' &&
-            enc.stepId !== 'mov7_luz_desce' &&
-            enc.stepId !== 'mov8_empurra_xicara' &&
-            enc.stepId !== 'mov8_silencio_livre';
-          if (inActiveSeatedEncounterBeforeDoor) {
-            return fail('A conversa à mesa ainda está em andamento; siga o olhar do Bode quando o vapor se erguer.');
+          if (enc.stepId === 'mov1_rua' || enc.stepId === 'mov2_limiar' || !world.hasMetBode) {
+            return fail('Sente-se diante do Bode e converse à mesa antes de procurar a porta nos fundos.');
           }
-          if (
-            !enc.conversationFinished &&
-            !world.dramaturgia.sceneRuntime.scene001FirstCoffeeServed &&
-            !world.hasMetBode
-          ) {
-            return fail('Sente-se diante do Bode antes de procurar a porta nos fundos.');
+          const readyForDoor =
+            enc.conversationFinished ||
+            enc.doorAttentionDirected ||
+            enc.stepId === 'mov7_olhar_porta' ||
+            enc.stepId === 'mov7_luz_desce' ||
+            enc.stepId === 'mov8_empurra_xicara' ||
+            enc.stepId === 'mov8_silencio_livre';
+          if (!readyForDoor) {
+            return fail('A conversa à mesa ainda está em andamento; siga o olhar do Bode quando o vapor se erguer.');
           }
           return ok();
         },
@@ -293,18 +289,17 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
               ...world.encounter001,
               doorDiscovered: true,
             },
+            lastObservation: observation,
           };
-          // If still inside the active seated encounter 001 before Mov VIII, record discovery without cutting the conversation short
-          const isMidEncounter =
-            world.encounter001.stepId === 'mov7_olhar_porta' ||
-            world.encounter001.stepId === 'mov7_luz_desce';
-          const resolved = isMidEncounter
-            ? { ...staged, lastObservation: observation }
-            : concludeEpisode(staged, '001', {
+          // Never fabricate or short-circuit 001 closure from a standalone door click:
+          // concludeEpisode enforces the shared narrative closure authority.
+          const resolved = isEpisodeLegitimatelyConcludable(staged, '001', 'realized')
+            ? concludeEpisode(staged, '001', {
                 variation: 'door_discovered',
                 customObservation: observation,
                 outcomeMode: 'realized',
-              });
+              })
+            : staged;
           return {
             world: resolved,
             applied: true,
@@ -472,19 +467,17 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         perspective: 'mesa',
         canExecute: (world) => {
           const rt = world.dramaturgia.sceneRuntime;
-          if (!rt.scene002SpoonInspected) {
+          const enc002 = world.encounter002;
+          if (enc002.stepId === 'm002_chegada') {
+            return fail('A segunda manhã ainda está começando à mesa; converse com o Bode sob a luz excessiva antes de comparar os reflexos.');
+          }
+          if (!rt.scene002SpoonInspected || !enc002.spoonObserved) {
             return fail('Examine ou gire primeiro a colher de prata para perceber o sorriso tenso.');
           }
-          if (!rt.scene002GlareFiltered) {
-            return fail('O brilho ainda ofusca a mesa. Filtre a luz com o Pano Bordô ou apague a chama primeiro.');
+          if (!rt.scene002GlareFiltered || !enc002.hadFilteredLamp) {
+            return fail('O brilho ainda não foi filtrado sobre a luminária branca. Filtre a luz com o Pano Bordô primeiro.');
           }
-          const enc002 = world.encounter002;
-          if (
-            enc002.stepId !== 'm002_chegada' &&
-            enc002.stepId !== 'm002_silencio_livre' &&
-            !enc002.conversationFinished &&
-            !enc002.hadFilteredLamp
-          ) {
+          if (!enc002.lampFlickered && !enc002.conversationFinished) {
             return fail('A conversa da segunda manhã ainda está em andamento à mesa.');
           }
           return ok();
@@ -501,12 +494,19 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
                 scene002ReflectionsCompared: true,
               },
             },
+            encounter002: {
+              ...world.encounter002,
+              reflectionsCompared: true,
+            },
+            lastObservation: observation,
           };
-          const concluded = concludeEpisode(staged, '002', {
-            variation: 'glare_filtered_and_compared',
-            customObservation: observation,
-            outcomeMode: 'realized',
-          });
+          const concluded = isEpisodeLegitimatelyConcludable(staged, '002', 'realized')
+            ? concludeEpisode(staged, '002', {
+                variation: 'glare_filtered_and_compared',
+                customObservation: observation,
+                outcomeMode: 'realized',
+              })
+            : staged;
           return {
             world: concluded,
             applied: true,
@@ -701,26 +701,24 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         perspective: 'bancada',
         canExecute: (world) => {
           const rt = world.dramaturgia.sceneRuntime;
+          const enc003 = world.encounter003;
+          if (enc003.stepId === 'm003_chegada') {
+            return fail('A terceira manhã ainda está começando; acompanhe o quadro negro e a conversa à mesa antes de rotular o frasco.');
+          }
           if (!rt.scene003OpenedJars.includes('medo_escuro')) {
             return fail('Você ainda não destampou o frasco frio que guarda o que não tem nome.');
           }
-          if (!rt.scene003ChalkMedoVisible) {
-            return fail('A palavra ainda não apareceu no quadro negro da bancada.');
+          if (!rt.scene003ChalkMedoVisible || !enc003.medoReappeared) {
+            return fail('A palavra ainda não reapareceu no quadro negro após o apagamento.');
           }
-          const enc003 = world.encounter003;
-          if (
-            enc003.stepId !== 'm003_chegada' &&
-            enc003.stepId !== 'm003_silencio_livre' &&
-            !enc003.medoSpokenByProtagonist &&
-            !enc003.conversationFinished
-          ) {
-            return fail('Nomeie o medo à mesa antes de fechar o frasco na prateleira.');
+          if (!enc003.medoSpokenByProtagonist) {
+            return fail('A palavra “Medo” precisa ser efetivamente pronunciada à mesa antes de rotular o frasco.');
           }
           return ok();
         },
         execute: (world) => {
           const observation =
-            'Você escreve “Medo” à mão na etiqueta e a fixa no vidro escuro. O frasco permanece na prateleira — agora menor do que a sala inteira.';
+            'Você acompanha o rótulo “Medo” escrito à mão e fixado no vidro escuro. O frasco permanece na prateleira — agora menor do que a sala inteira.';
           const staged: WorldState = {
             ...world,
             dramaturgia: {
@@ -728,15 +726,23 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
               medoLabeled: true,
               sceneRuntime: {
                 ...world.dramaturgia.sceneRuntime,
-                scene003MedoNamed: true,
+                // Only preserve scene003MedoNamed when Medo was truly spoken
+                scene003MedoNamed: world.encounter003.medoSpokenByProtagonist,
               },
             },
+            encounter003: {
+              ...world.encounter003,
+              labelWrittenByBode: true,
+            },
+            lastObservation: observation,
           };
-          const concluded = concludeEpisode(staged, '003', {
-            variation: 'medo_named_in_scene',
-            customObservation: observation,
-            outcomeMode: 'realized',
-          });
+          const concluded = isEpisodeLegitimatelyConcludable(staged, '003', 'realized')
+            ? concludeEpisode(staged, '003', {
+                variation: 'medo_named_in_scene',
+                customObservation: observation,
+                outcomeMode: 'realized',
+              })
+            : staged;
           return {
             world: concluded,
             applied: true,
@@ -2026,13 +2032,23 @@ export function prepareMorningVisitState(
  */
 export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
   const activeId = world.dramaturgia.activeEpisodeId;
-  if (!world.dramaturgia.completedEpisodes.includes(activeId)) {
+  if (!hasEpisodeLegitimateClosure(world, activeId)) {
     return world;
   }
   const nextEpId = getNextEpisodeId(activeId);
   if (!nextEpId) return world;
   if (nextEpId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
     return world;
+  }
+  // Consolidated visits 001, 002, 003 MUST pass through farewell + temporal interval (never bypassed!)
+  if (activeId === '001' || activeId === '002' || activeId === '003') {
+    if (
+      world.visit.phase !== 'departed' ||
+      !world.visit.farewellCompleted ||
+      world.visit.pendingNextEpisodeId !== nextEpId
+    ) {
+      return world;
+    }
   }
   return prepareMorningVisitState(world, nextEpId);
 }
@@ -2248,8 +2264,11 @@ export function advanceContemplativeScene(
     };
   }
 
-  // Final confirmation: close overlay and run unified concludeEpisode with outcomeMode: 'observed'
+  // Final confirmation: mark this episode's contemplative walkthrough as genuinely verified
+  // BEFORE calling unified concludeEpisode with outcomeMode: 'observed'
   const ep = getEpisode(epId);
+  const prevVerified = world.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes;
+  const nextVerified = prevVerified.includes(epId) ? prevVerified : [...prevVerified, epId];
   const closed: WorldState = {
     ...world,
     dramaturgia: {
@@ -2259,6 +2278,7 @@ export function advanceContemplativeScene(
         contemplativeActive: false,
         contemplativeEpisodeId: null,
         contemplativeBeatIndex: 0,
+        contemplativeVerifiedEpisodes: nextVerified,
       },
     },
   };

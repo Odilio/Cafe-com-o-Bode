@@ -53,6 +53,7 @@ interface MorningEncounterViewProps {
   onToggleClothFilter002: () => void;
   onOpenJar003: (jarId: JarId) => void;
   onTouchCrack003: () => void;
+  onAdvanceChalkboardErase003?: () => void;
   onRotateCup014: (deltaDeg: number) => void;
   onAskEverydayTopic: (topicId: string) => void;
   onOpenCaderno: () => void;
@@ -80,6 +81,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onToggleClothFilter002,
   onOpenJar003,
   onTouchCrack003,
+  onAdvanceChalkboardErase003,
   onRotateCup014,
   onAskEverydayTopic,
   onOpenCaderno,
@@ -125,7 +127,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [showOpticalAid002, setShowOpticalAid002] = useState(false);
   const [coffeeRippleNonce, setCoffeeRippleNonce] = useState(0);
   const [isCoffeeRippling, setIsCoffeeRippling] = useState(false);
-  const [chalkPhase003, setChalkPhase003] = useState<'blank' | 'written' | 'erased' | 'reappeared'>('blank');
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
@@ -220,36 +221,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
   }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
 
-  // Stage visibly perceptible 3-phase chalkboard sequence in Morning 003:
-  // 1) 6 words written in crisp chalk -> 2) felt sweep erases them -> 3) "Medo" reappears alone
+  // Persisted 3-stage chalkboard progression in Morning 003:
+  // 1) 'written' (6 words in chalk) -> 2) 'erased' (felt sweep, auto after 1.75s when motion enabled OR manual choice in reducedMotion/fast play) -> 3) 'reappeared' ("Medo" alone)
+  const chalkPhase003 = episodeId === '003' ? world.encounter003.chalkBoardStage : 'blank';
+
   useEffect(() => {
-    if (episodeId !== '003') {
-      setChalkPhase003('blank');
-      return;
-    }
-    const enc = world.encounter003;
-    if (enc.medoReappeared) {
-      setChalkPhase003('reappeared');
-      return;
-    }
-    if (enc.chalkWordsWritten.length === 0) {
-      setChalkPhase003('blank');
-      return;
-    }
-    if (enc.stepId === 'm003_quadro_palavras' && !world.reducedMotion) {
-      setChalkPhase003('written');
+    if (paused || world.reducedMotion || episodeId !== '003') return;
+    if (!onAdvanceChalkboardErase003) return;
+    if (
+      world.encounter003.stepId === 'm003_quadro_palavras' &&
+      world.encounter003.chalkBoardStage === 'written'
+    ) {
       const timer = window.setTimeout(() => {
-        setChalkPhase003('erased');
+        onAdvanceChalkboardErase003();
       }, 1750);
       return () => window.clearTimeout(timer);
     }
-    setChalkPhase003('erased');
   }, [
+    paused,
+    world.reducedMotion,
     episodeId,
     world.encounter003.stepId,
-    world.encounter003.chalkWordsWritten.length,
-    world.encounter003.medoReappeared,
-    world.reducedMotion,
+    world.encounter003.chalkBoardStage,
+    onAdvanceChalkboardErase003,
   ]);
 
   // Auto-open the protagonist's interactive reflection study once when the narrative brings up the reflection in 002
@@ -347,6 +341,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     canvas.width = STAGE_W;
     canvas.height = STAGE_H;
 
+    const wideHallNow = episodeId !== '014' && encState.framing === 'plano_amplo';
     const cupX = episodeId === '014' ? 840 : 1030;
     const cupY = episodeId === '014' ? 625 : 642;
     let rafId = 0;
@@ -354,7 +349,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     const render = (now: number) => {
       const t = (now - start) / 1000;
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-      if (!paused && !world.reducedMotion && cup.fill > 0.08 && cup.heat > 0.22) {
+      if (!paused && !world.reducedMotion) {
         const drawWisps = (ox: number, oy: number, strength: number) => {
           for (let i = 0; i < 4; i++) {
             const phase = (t * 0.42 + i * 0.25) % 1;
@@ -371,16 +366,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             ctx.fill();
           }
         };
-        drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
-        if (episodeId !== '014') {
-          drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
+        if (wideHallNow) {
+          drawWisps(1210, 420, 0.46);
+          drawWisps(392, 610, 0.3);
+        } else if (cup.fill > 0.08 && cup.heat > 0.22) {
+          drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
+          if (episodeId !== '014') {
+            drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
+          }
         }
       }
       rafId = window.requestAnimationFrame(render);
     };
     rafId = window.requestAnimationFrame(render);
     return () => window.cancelAnimationFrame(rafId);
-  }, [paused, world.reducedMotion, cup.fill, cup.heat, episodeId]);
+  }, [paused, world.reducedMotion, cup.fill, cup.heat, episodeId, encState.framing]);
 
   const activePose = isPouringAnim
     ? 'servir_cafe'
@@ -394,18 +394,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const enc014 = world.encounter014;
   const intact014 = isIntactRimOriented(enc014.cupAngle);
 
+  const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
+  const isHallContemplation = episodeId !== '014' && encState.framing === 'plano_amplo';
+
   const backdropSrc =
     episodeId === '003' ? ASSETS.cenarioManha003 : ASSETS.cafeteriaHabitada;
   // Morning 003 begins subtly closer/more intimate, then visibly breathes open once "Medo" is spoken
   const intimateOffset =
-    episodeId === '003' ? (enc003.cafeBreathed || enc003.medoSpokenByProtagonist ? 0.012 : 0.055) : 0;
+    isHallContemplation
+      ? 0
+      : episodeId === '003'
+        ? enc003.cafeBreathed || enc003.medoSpokenByProtagonist
+          ? 0.012
+          : 0.055
+        : 0;
   const focusTarget: NarrativeFocusTarget =
-    episodeId === '003' &&
-    (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
-      ? 'shelf'
-      : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
-        ? 'door'
-        : 'default';
+    isHallContemplation
+      ? 'default'
+      : episodeId === '003' &&
+          (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
+        ? 'shelf'
+        : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
+          ? 'door'
+          : 'default';
   const cameraTransform = getSharedCameraTransform(encState.framing, intimateOffset, focusTarget);
 
   const visibleText = fullText.slice(0, revealedChars);
@@ -420,11 +431,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         ? 'Xícara 003 · Terceira Manhã'
         : 'Xícara 014 · A Marca na Xícara';
 
-  const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
-  const isHallContemplation = encState.framing === 'plano_amplo';
   const showContextualFramingReturn =
     episodeId !== '014' &&
-    (encState.framing === 'plano_amplo' ||
+    (isHallContemplation ||
       (!encState.isDwellingInSilence &&
         (encState.framing === 'plano_detalhe' || encState.framing === 'plano_aproximado')));
   const canContemplateHallNow =
@@ -470,10 +479,20 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-testid={`morning-encounter-${episodeId}`}
       data-step={encState.stepId}
       data-framing={encState.framing}
+      data-salon-contemplation={isHallContemplation ? 'true' : 'false'}
+      data-backdrop={
+        isHallContemplation
+          ? 'sala_principal'
+          : episodeId === '003'
+            ? 'cenario_manha_003'
+            : 'cafeteria_habitada'
+      }
+      data-frontal-table={isHallContemplation ? 'false' : 'true'}
       data-bode-pose={activePose}
       data-cloth-pos={episodeId === '002' ? enc002.clothPosition : undefined}
       data-smile-state={episodeId === '002' ? enc002.reflectionSmileState : undefined}
       data-cafe-breathed={episodeId === '003' ? (enc003.cafeBreathed ? 'true' : 'false') : undefined}
+      data-chalk-stage={episodeId === '003' ? enc003.chalkBoardStage : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
     >
       {/* Unified 1600x900 World-Space Stage */}
@@ -494,15 +513,37 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
-          {/* Architectural Café Backdrop */}
+          {/* Architectural Café Backdrop — crossfades to true wide sala_principal.webp during salon contemplation */}
           <img
             src={backdropSrc}
             alt="Interior da Cafeteria do Limiar sob a chuva da manhã"
-            className="absolute inset-0 h-full w-full object-cover pointer-events-none"
+            className="absolute inset-0 h-full w-full object-cover pointer-events-none transition-opacity duration-700"
+            style={{ opacity: isHallContemplation ? 0 : 1 }}
           />
+          <img
+            src={ASSETS.sala}
+            alt="Salão amplo da cafeteria do limiar com arcos escuros, janela chuvosa à esquerda, mesas de madeira e o balcão ao fundo"
+            data-testid={`wide-hall-backdrop-${episodeId}`}
+            className="absolute inset-0 h-full w-full object-fill pointer-events-none transition-opacity duration-700"
+            style={{ opacity: isHallContemplation ? 1 : 0 }}
+          />
+          {isHallContemplation && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none z-[3]"
+              style={{
+                background:
+                  episodeId === '002' && !enc002.clothOnLamp
+                    ? 'radial-gradient(ellipse at 50% 24%, rgba(232, 242, 255, 0.18) 0%, rgba(18, 22, 30, 0.24) 58%, rgba(12, 13, 16, 0.56) 100%)'
+                    : episodeId === '003'
+                      ? 'radial-gradient(ellipse at 52% 38%, rgba(168, 178, 192, 0.08) 0%, rgba(16, 18, 24, 0.28) 58%, rgba(10, 11, 16, 0.62) 100%)'
+                      : 'radial-gradient(ellipse at 52% 38%, rgba(216, 181, 121, 0.1) 0%, rgba(16, 17, 21, 0.18) 58%, rgba(12, 13, 16, 0.54) 100%)',
+              }}
+            />
+          )}
 
-          {/* 002: Harsh White Overhead Lamp Fixture & Glare Wash (NOT replaced by candle!) */}
-          {episodeId === '002' && (
+          {/* 002: Harsh White Overhead Lamp Fixture & Glare Wash (seated frontal table only — NOT overlaid on wide hall) */}
+          {episodeId === '002' && !isHallContemplation && (
             <div className="absolute inset-0 pointer-events-none">
               <div
                 data-testid="lamp-glare-002"
@@ -554,8 +595,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* 003: Live Slate Chalkboard & Interactive Unlabeled Apothecary Jars */}
-          {episodeId === '003' && (
+          {/* 003: Live Slate Chalkboard & Interactive Unlabeled Apothecary Jars (seated view only) */}
+          {episodeId === '003' && !isHallContemplation && (
             <>
               {/* Chalkboard overlay mapped precisely to the blank slate frame in cenario_manha_003.webp */}
               <div
@@ -664,30 +705,41 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </>
           )}
 
-          {/* Back cellar door clarity — subtly sharper after "Medo" is spoken in 003 (arched radial light, zero square seam) */}
-          <div
-            data-testid="cellar-door-clarity"
-            data-sharpened={doorSharpened003 ? 'true' : 'false'}
-            className="absolute pointer-events-none rounded-t-[130px] transition-opacity duration-700"
-            style={{
-              left: `${DOOR_STAGE_RECT.left}px`,
-              top: `${DOOR_STAGE_RECT.top}px`,
-              width: `${DOOR_STAGE_RECT.width}px`,
-              height: `${DOOR_STAGE_RECT.height}px`,
-              opacity: doorSharpened003 ? 0.88 : 0,
-              background:
-                'radial-gradient(ellipse at 50% 52%, rgba(216,181,121,0.18) 0%, rgba(216,181,121,0.05) 55%, transparent 76%)',
-            }}
-          />
+          {/* Back cellar door clarity — subtly sharper after "Medo" is spoken in 003 (seated perspective only) */}
+          {!isHallContemplation && (
+            <div
+              data-testid="cellar-door-clarity"
+              data-sharpened={doorSharpened003 ? 'true' : 'false'}
+              className="absolute pointer-events-none rounded-t-[130px] transition-opacity duration-700"
+              style={{
+                left: `${DOOR_STAGE_RECT.left}px`,
+                top: `${DOOR_STAGE_RECT.top}px`,
+                width: `${DOOR_STAGE_RECT.width}px`,
+                height: `${DOOR_STAGE_RECT.height}px`,
+                opacity: doorSharpened003 ? 0.88 : 0,
+                background:
+                  'radial-gradient(ellipse at 50% 52%, rgba(216,181,121,0.18) 0%, rgba(216,181,121,0.05) 55%, transparent 76%)',
+              }}
+            />
+          )}
 
           {/* Animated rain over left arched window */}
           <canvas ref={rainCanvasRef} className="absolute inset-0 pointer-events-none" />
 
-          {/* Everyday Dark-Apron Bode Seated Across the Oak Table (behind mesaFrontal z-[15]) */}
+          {/* Everyday Dark-Apron Bode — integrated inside wide hall during salon contemplation, or seated across oak table */}
           <div
             data-testid="bode-stage-actor"
             data-pose={activePose}
-            className="absolute left-1/2 top-[96px] -translate-x-1/2 w-[540px] h-[580px] flex items-end justify-center pointer-events-none z-[12]"
+            className="absolute flex items-end justify-center pointer-events-none z-[12]"
+            style={{
+              left: isHallContemplation ? '1188px' : '530px',
+              bottom: isHallContemplation ? '372px' : '224px',
+              width: isHallContemplation ? '310px' : '540px',
+              height: isHallContemplation ? '335px' : '580px',
+              transition: world.reducedMotion
+                ? 'none'
+                : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
           >
             <img
               src={poseMeta.src}
@@ -695,57 +747,69 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
               style={{
                 transform: poseMeta.transformStyle,
-                filter:
-                  episodeId === '002' && !enc002.clothOnLamp
+                filter: isHallContemplation
+                  ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
+                  : episodeId === '002' && !enc002.clothOnLamp
                     ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
                     : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))',
+                maskImage: isHallContemplation
+                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                  : undefined,
+                WebkitMaskImage: isHallContemplation
+                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                  : undefined,
               }}
             />
           </div>
 
-          {/* Grounded Frontal Aged Oak Tabletop Surface (full 1600x900 alpha-composited layer matching Encounter001View) */}
-          <img
-            src={ASSETS.mesaFrontal}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-0 bottom-0 h-[440px] pointer-events-none z-[16] transition-opacity duration-700"
-            style={{
-              background:
-                episodeId === '002' && !enc002.clothOnLamp
-                  ? 'radial-gradient(ellipse at 54% 28%, rgba(235, 243, 255, 0.16) 0%, rgba(180, 194, 212, 0.05) 45%, rgba(18, 20, 26, 0.56) 100%)'
-                  : candle.active
-                    ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.18) 0%, rgba(216, 181, 121, 0.1) 38%, rgba(23, 25, 30, 0.54) 100%)'
-                    : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
-            }}
-          />
-
-          {/* Persistent Coffee Ring Marks carried across mornings on the shared oak tabletop */}
-          {world.coffeeRings.map((ring, idx) => {
-            const rPos = mapCupToStageCoords(ring.x, ring.y);
-            return (
-              <div
-                key={`morning-ring-${idx}`}
+          {/* Grounded Frontal Aged Oak Tabletop Surface (NEVER overlaid during wide salon contemplation!) */}
+          {!isHallContemplation && (
+            <>
+              <img
+                src={ASSETS.mesaFrontal}
+                alt=""
                 aria-hidden="true"
-                className="pointer-events-none absolute z-[17] rounded-full border border-[#321f14]"
+                data-testid={`frontal-oak-table-${episodeId}`}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[440px] pointer-events-none z-[16] transition-opacity duration-700"
                 style={{
-                  left: `${rPos.x}px`,
-                  top: `${rPos.y + 18}px`,
-                  width: '92px',
-                  height: '32px',
-                  transform: 'translate(-50%, -50%)',
-                  opacity: ring.opacity * 1.35,
+                  background:
+                    episodeId === '002' && !enc002.clothOnLamp
+                      ? 'radial-gradient(ellipse at 54% 28%, rgba(235, 243, 255, 0.16) 0%, rgba(180, 194, 212, 0.05) 45%, rgba(18, 20, 26, 0.56) 100%)'
+                      : candle.active
+                        ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.18) 0%, rgba(216, 181, 121, 0.1) 38%, rgba(23, 25, 30, 0.54) 100%)'
+                        : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
                 }}
               />
-            );
-          })}
 
-          {/* Shared Mesa Viva Brass Candle directly on the oak tabletop in 002/003 (live simulation sync) */}
-          {episodeId !== '014' && onToggleCandle && (
+              {/* Persistent Coffee Ring Marks carried across mornings on the shared oak tabletop */}
+              {world.coffeeRings.map((ring, idx) => {
+                const rPos = mapCupToStageCoords(ring.x, ring.y);
+                return (
+                  <div
+                    key={`morning-ring-${idx}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-[17] rounded-full border border-[#321f14]"
+                    style={{
+                      left: `${rPos.x}px`,
+                      top: `${rPos.y + 18}px`,
+                      width: '92px',
+                      height: '32px',
+                      transform: 'translate(-50%, -50%)',
+                      opacity: ring.opacity * 1.35,
+                    }}
+                  />
+                );
+              })}
+            </>
+          )}
+
+          {/* Shared Mesa Viva Brass Candle directly on the oak tabletop in 002/003 (live simulation sync; hidden in wide hall) */}
+          {episodeId !== '014' && !isHallContemplation && onToggleCandle && (
             <button
               type="button"
               data-testid={`table-candle-${episodeId}`}
@@ -800,8 +864,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Bode's own cup on the left side of the oak table */}
-          {episodeId !== '014' && (
+          {/* Bode's own cup on the left side of the oak table (hidden during wide salon contemplation) */}
+          {episodeId !== '014' && !isHallContemplation && (
             <div
               className="absolute pointer-events-none z-[18]"
               style={{
@@ -821,7 +885,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           )}
 
           {/* Pour stream when Bode refills coffee in 002/003 */}
-          {isPouringAnim && episodeId !== '014' && (
+          {isPouringAnim && episodeId !== '014' && !isHallContemplation && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute z-[24] animate-pour-stream"
@@ -852,7 +916,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           )}
 
           {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Contextual Reflection Study */}
-          {episodeId === '002' && (
+          {episodeId === '002' && !isHallContemplation && (
             <>
               {/* Burgundy Cloth on open right-center oak tabletop (clear of bottom-left dialogue) */}
               <button
@@ -983,185 +1047,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 </span>
               </button>
 
-              {/* Interactive Protagonist Reflection Close-Up (coffee meniscus + curved silver spoon) */}
-              {canToggleOpticalAid002 && showOpticalAid002 && (
-                <div
-                  data-testid="optical-reflection-study-002"
-                  data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
-                  data-smile-state={enc002.reflectionSmileState}
-                  data-ripple-nonce={coffeeRippleNonce}
-                  className="absolute right-[52px] top-[236px] w-[312px] p-4 bg-[#14161C]/92 border border-[#B17D43]/38 rounded-sm shadow-[0_22px_48px_rgba(0,0,0,0.88)] z-[26]"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
-                      Seu reflexo · {reflectionStateSummary002}
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="close-reflection-study-002"
-                      onClick={() => setShowOpticalAid002(false)}
-                      aria-label="Ocultar reflexo de perto"
-                      className="text-[11px] text-[#A99B88] hover:text-[#F0E2C8] px-1.5 py-0.5 cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    {/* Dark Coffee Surface Mirror with actual protagonist reflected portrait */}
-                    <div className="flex flex-col items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="reflection-portrait-coffee-002"
-                        onClick={triggerCoffeeRipple}
-                        title="Tocar a borda para agitar o reflexo no café"
-                        className="relative w-[124px] h-[94px] rounded-sm bg-[#0C0907] border border-[#7F6344]/45 overflow-hidden flex items-center justify-center cursor-pointer group"
-                      >
-                        <div className="relative w-[104px] h-[72px] rounded-full overflow-hidden border border-[#8E6F49]/55 shadow-[inset_0_0_20px_rgba(0,0,0,0.92)]">
-                          <img
-                            src={ASSETS.protagonista}
-                            alt="Seu rosto refletido na superfície escura do café"
-                            className={`w-full h-full object-cover object-top transition-all duration-500 ${
-                              isCoffeeRippling && !world.reducedMotion ? 'scale-[1.12] blur-[1.2px]' : 'scale-105'
-                            }`}
-                            style={{
-                              transform: `scaleY(-1) scaleX(-1) ${isCoffeeRippling && !world.reducedMotion ? 'scale(1.08)' : ''}`,
-                              opacity: enc002.clothOnLamp ? 0.68 : enc002.reflectionSmileState === 'settled_true' ? 0.64 : 0.72,
-                              filter: reflectionPortraitFilter002,
-                            }}
-                          />
-                          {/* Dark roast liquid glaze */}
-                          <div
-                            className="pointer-events-none absolute inset-0 transition-colors duration-500"
-                            style={{
-                              background: enc002.clothOnLamp
-                                ? 'radial-gradient(ellipse at 48% 42%, rgba(92,58,31,0.18) 0%, rgba(18,11,7,0.72) 78%, rgba(8,5,3,0.92) 100%)'
-                                : enc002.reflectionSmileState === 'settled_true'
-                                  ? 'radial-gradient(ellipse at 48% 42%, rgba(44,30,20,0.22) 0%, rgba(16,11,7,0.72) 78%, rgba(8,5,3,0.9) 100%)'
-                                  : 'radial-gradient(ellipse at 44% 30%, rgba(246,250,255,0.44) 0%, rgba(36,28,22,0.52) 60%, rgba(10,8,7,0.88) 100%)',
-                            }}
-                          />
-                          {/* Meniscus ripple ring when agitated */}
-                          {isCoffeeRippling && (
-                            <span
-                              data-testid="coffee-ripple-ring-002"
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-2 rounded-full border border-[#E5C996]/65 animate-ping"
-                            />
-                          )}
-                        </div>
-                      </button>
-                      <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                        {enc002.clothOnLamp
-                          ? 'Café: contornos quentes'
-                          : enc002.reflectionSmileState === 'settled_true'
-                            ? 'Café: rosto quieto'
-                            : 'Café: clarão lavado'}
-                      </span>
-                    </div>
-
-                    {/* Curved Silver Spoon Mirror with actual protagonist reflected portrait */}
-                    <div className="flex flex-col items-center gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="reflection-portrait-spoon-002"
-                        onClick={() => onRotateSpoon002(24)}
-                        title="Inclinar a colher para mover o reflexo"
-                        className="relative w-[124px] h-[94px] rounded-sm bg-[#111318] border border-[#8E96A4]/40 overflow-hidden flex items-center justify-center cursor-pointer"
-                      >
-                        <div className="relative w-[100px] h-[64px] rounded-full overflow-hidden border border-[#B2B9C5]/55 shadow-[inset_0_0_18px_rgba(0,0,0,0.88)]">
-                          <img
-                            src={ASSETS.protagonista}
-                            alt="Seu rosto refletido na concha curva da colher de prata"
-                            className="w-full h-full object-cover object-top transition-transform duration-500"
-                            style={{
-                              transform: `scaleX(-1.14) scaleY(1.06) translateX(${spoonReflectShiftX}px) skewX(${spoonReflectSkew}deg)`,
-                              opacity: enc002.clothOnLamp ? 0.62 : 0.72,
-                              filter: enc002.clothOnLamp
-                                ? 'sepia(0.28) brightness(0.84) contrast(1.06) saturate(0.65)'
-                                : enc002.reflectionSmileState === 'settled_true'
-                                  ? 'grayscale(0.45) brightness(0.84) contrast(1.05)'
-                                  : 'grayscale(0.32) brightness(1.42) contrast(1.38)',
-                            }}
-                          />
-                          {/* Curved silver metallic sheen */}
-                          <div
-                            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-                            style={{
-                              background: enc002.clothOnLamp
-                                ? 'linear-gradient(125deg, rgba(226,194,142,0.22) 0%, rgba(40,36,31,0.34) 55%, rgba(16,14,12,0.72) 100%)'
-                                : enc002.reflectionSmileState === 'settled_true'
-                                  ? 'linear-gradient(125deg, rgba(212,208,198,0.18) 0%, rgba(36,38,44,0.36) 55%, rgba(14,16,20,0.72) 100%)'
-                                  : 'linear-gradient(125deg, rgba(255,255,255,0.52) 0%, rgba(188,204,224,0.22) 48%, rgba(20,24,30,0.68) 100%)',
-                            }}
-                          />
-                        </div>
-                      </button>
-                      <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
-                        {enc002.clothOnLamp
-                          ? 'Prata: metal calmo'
-                          : enc002.reflectionSmileState === 'settled_true'
-                            ? 'Prata: sem pose'
-                            : 'Prata: sorriso rígido'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Interactive Tactile Controls for the Reflection */}
-                  <div className="mt-3 pt-2.5 border-t border-[#B17D43]/22 flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        data-testid="reflection-tilt-left-002"
-                        onClick={() => onRotateSpoon002(-24)}
-                        aria-label="Inclinar colher para a esquerda"
-                        title="Inclinar colher"
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        Colher
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="reflection-tilt-right-002"
-                        onClick={() => onRotateSpoon002(24)}
-                        aria-label="Inclinar colher para a direita"
-                        title="Inclinar colher"
-                        className="inline-flex items-center px-1.5 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
-                      >
-                        <RotateCw className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      data-testid="reflection-ripple-coffee-002"
-                      onClick={triggerCoffeeRipple}
-                      className="px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
-                    >
-                      Agitar café
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="reflection-toggle-cloth-002"
-                      onClick={onToggleClothFilter002}
-                      className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer transition-colors ${
-                        enc002.clothOnLamp
-                          ? 'text-[#15171C] bg-[#D8B579] border-[#E7C992] font-medium'
-                          : 'text-[#D8B579] bg-[#1D2028] hover:bg-[#272B35] border-[#B17D43]/40'
-                      }`}
-                    >
-                      {enc002.clothOnLamp ? 'Recolher pano' : 'Filtrar luz'}
-                    </button>
-                  </div>
-                </div>
-              )}
             </>
           )}
 
           {/* 003 MATERIAL TABLETOP OBJECT: Dark Glass Apothecary Jar with Removable Cork, Cool Mist & Kraft Label */}
-          {episodeId === '003' && enc003.jarOfferedOnTable && !enc003.jarPlacedOnShelf && (
+          {episodeId === '003' && !isHallContemplation && enc003.jarOfferedOnTable && !enc003.jarPlacedOnShelf && (
             <button
               type="button"
               data-testid="tabletop-jar-003"
@@ -1396,8 +1286,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-            /* XÍCARA 002 & 003: Layered teacup grounded solidly on open right oak tabletop */
+          ) : !isHallContemplation ? (
+            /* XÍCARA 002 & 003: Layered teacup grounded solidly on open right oak tabletop (hidden in wide salon contemplation) */
             <div
               data-testid={`player-cup-${episodeId}`}
               className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
@@ -1557,7 +1447,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 )}
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* Organic Steam Layer */}
           <canvas ref={steamCanvasRef} className="absolute inset-0 pointer-events-none z-20" />
@@ -1590,6 +1480,181 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* Interactive Protagonist Reflection Close-Up (002 fixed viewport overlay — never clips under zoom or mobile) */}
+      {episodeId === '002' && !isHallContemplation && canToggleOpticalAid002 && showOpticalAid002 && (
+        <div
+          data-testid="optical-reflection-study-002"
+          data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
+          data-smile-state={enc002.reflectionSmileState}
+          data-ripple-nonce={coffeeRippleNonce}
+          className="fixed top-16 right-4 sm:right-5 z-[28] w-[min(92vw,312px)] p-3.5 sm:p-4 bg-[#14161C]/92 border border-[#B17D43]/38 rounded-sm shadow-[0_22px_48px_rgba(0,0,0,0.88)]"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
+              Seu reflexo · {reflectionStateSummary002}
+            </div>
+            <button
+              type="button"
+              data-testid="close-reflection-study-002"
+              onClick={() => setShowOpticalAid002(false)}
+              aria-label="Ocultar reflexo de perto"
+              className="text-[11px] text-[#A99B88] hover:text-[#F0E2C8] px-1.5 py-0.5 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            {/* Dark Coffee Surface Mirror with actual protagonist reflected portrait */}
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="reflection-portrait-coffee-002"
+                onClick={triggerCoffeeRipple}
+                title="Tocar a borda para agitar o reflexo no café"
+                className="relative w-full max-w-[124px] h-[94px] rounded-sm bg-[#0C0907] border border-[#7F6344]/45 overflow-hidden flex items-center justify-center cursor-pointer group"
+              >
+                <div className="relative w-[104px] h-[72px] rounded-full overflow-hidden border border-[#8E6F49]/55 shadow-[inset_0_0_20px_rgba(0,0,0,0.92)]">
+                  <img
+                    src={ASSETS.reflexoCafe002 ?? ASSETS.protagonista}
+                    alt="Seu rosto refletido na superfície escura do café"
+                    className={`w-full h-full object-cover object-top transition-all duration-500 ${
+                      isCoffeeRippling && !world.reducedMotion ? 'scale-[1.12] blur-[1.2px]' : 'scale-105'
+                    }`}
+                    style={{
+                      transform: `scaleY(-1) scaleX(-1) ${isCoffeeRippling && !world.reducedMotion ? 'scale(1.08)' : ''}`,
+                      opacity: enc002.clothOnLamp ? 0.68 : enc002.reflectionSmileState === 'settled_true' ? 0.64 : 0.72,
+                      filter: reflectionPortraitFilter002,
+                    }}
+                  />
+                  {/* Dark roast liquid glaze */}
+                  <div
+                    className="pointer-events-none absolute inset-0 transition-colors duration-500"
+                    style={{
+                      background: enc002.clothOnLamp
+                        ? 'radial-gradient(ellipse at 48% 42%, rgba(92,58,31,0.18) 0%, rgba(18,11,7,0.72) 78%, rgba(8,5,3,0.92) 100%)'
+                        : enc002.reflectionSmileState === 'settled_true'
+                          ? 'radial-gradient(ellipse at 48% 42%, rgba(44,30,20,0.22) 0%, rgba(16,11,7,0.72) 78%, rgba(8,5,3,0.9) 100%)'
+                          : 'radial-gradient(ellipse at 44% 30%, rgba(246,250,255,0.44) 0%, rgba(36,28,22,0.52) 60%, rgba(10,8,7,0.88) 100%)',
+                    }}
+                  />
+                  {/* Meniscus ripple ring when agitated */}
+                  {isCoffeeRippling && (
+                    <span
+                      data-testid="coffee-ripple-ring-002"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-2 rounded-full border border-[#E5C996]/65 animate-ping"
+                    />
+                  )}
+                </div>
+              </button>
+              <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
+                {enc002.clothOnLamp
+                  ? 'Café: contornos quentes'
+                  : enc002.reflectionSmileState === 'settled_true'
+                    ? 'Café: rosto quieto'
+                    : 'Café: clarão lavado'}
+              </span>
+            </div>
+
+            {/* Curved Silver Spoon Mirror with actual protagonist reflected portrait */}
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="reflection-portrait-spoon-002"
+                onClick={() => onRotateSpoon002(24)}
+                title="Inclinar a colher para mover o reflexo"
+                className="relative w-full max-w-[124px] h-[94px] rounded-sm bg-[#111318] border border-[#8E96A4]/40 overflow-hidden flex items-center justify-center cursor-pointer"
+              >
+                <div className="relative w-[100px] h-[64px] rounded-full overflow-hidden border border-[#B2B9C5]/55 shadow-[inset_0_0_18px_rgba(0,0,0,0.88)]">
+                  <img
+                    src={ASSETS.reflexoColher002 ?? ASSETS.protagonista}
+                    alt="Seu rosto refletido na concha curva da colher de prata"
+                    className="w-full h-full object-cover object-top transition-transform duration-500"
+                    style={{
+                      transform: `scaleX(-1.14) scaleY(1.06) translateX(${spoonReflectShiftX}px) skewX(${spoonReflectSkew}deg)`,
+                      opacity: enc002.clothOnLamp ? 0.62 : 0.72,
+                      filter: enc002.clothOnLamp
+                        ? 'sepia(0.28) brightness(0.84) contrast(1.06) saturate(0.65)'
+                        : enc002.reflectionSmileState === 'settled_true'
+                          ? 'grayscale(0.45) brightness(0.84) contrast(1.05)'
+                          : 'grayscale(0.32) brightness(1.42) contrast(1.38)',
+                    }}
+                  />
+                  {/* Curved silver metallic sheen */}
+                  <div
+                    className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+                    style={{
+                      background: enc002.clothOnLamp
+                        ? 'linear-gradient(125deg, rgba(226,194,142,0.22) 0%, rgba(40,36,31,0.34) 55%, rgba(16,14,12,0.72) 100%)'
+                        : enc002.reflectionSmileState === 'settled_true'
+                          ? 'linear-gradient(125deg, rgba(212,208,198,0.18) 0%, rgba(36,38,44,0.36) 55%, rgba(14,16,20,0.72) 100%)'
+                          : 'linear-gradient(125deg, rgba(255,255,255,0.52) 0%, rgba(188,204,224,0.22) 48%, rgba(20,24,30,0.68) 100%)',
+                    }}
+                  />
+                </div>
+              </button>
+              <span className="text-[11px] text-[#D8C9B2] text-center leading-tight">
+                {enc002.clothOnLamp
+                  ? 'Prata: metal calmo'
+                  : enc002.reflectionSmileState === 'settled_true'
+                    ? 'Prata: sem pose'
+                    : 'Prata: sorriso rígido'}
+              </span>
+            </div>
+          </div>
+
+          {/* Interactive Tactile Controls for the Reflection */}
+          <div className="mt-3 pt-2.5 border-t border-[#B17D43]/22 flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="reflection-tilt-left-002"
+                onClick={() => onRotateSpoon002(-24)}
+                aria-label="Inclinar colher para a esquerda"
+                title="Inclinar colher"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Colher
+              </button>
+              <button
+                type="button"
+                data-testid="reflection-tilt-right-002"
+                onClick={() => onRotateSpoon002(24)}
+                aria-label="Inclinar colher para a direita"
+                title="Inclinar colher"
+                className="inline-flex items-center px-1.5 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+              >
+                <RotateCw className="w-3 h-3" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="reflection-ripple-coffee-002"
+              onClick={triggerCoffeeRipple}
+              className="px-2 py-1 text-[11px] text-[#E6D6BC] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/28 rounded-sm cursor-pointer"
+            >
+              Agitar café
+            </button>
+
+            <button
+              type="button"
+              data-testid="reflection-toggle-cloth-002"
+              onClick={onToggleClothFilter002}
+              className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer transition-colors ${
+                enc002.clothOnLamp
+                  ? 'text-[#15171C] bg-[#D8B579] border-[#E7C992] font-medium'
+                  : 'text-[#D8B579] bg-[#1D2028] hover:bg-[#272B35] border-[#B17D43]/40'
+              }`}
+            >
+              {enc002.clothOnLamp ? 'Recolher pano' : 'Filtrar luz'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Minimal Essential Top-Right Controls — Zero permanent Mesa Viva or region switcher */}
       <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
