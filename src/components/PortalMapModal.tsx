@@ -59,14 +59,15 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
         <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 bg-[#1b120c] border-b border-[#c8964e]/30">
           <div>
             <p className="text-xs tracking-[0.2em] text-[#bfa888]">
-              Sandbox de Revisita e Testes · Livro I — Nigredo (85 xícaras · 5 portais · 5 rupturas)
+              Horizonte planejado: Livro I — Nigredo (85 xícaras · 5 portais · 5 rupturas)
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f5e8d0] mt-0.5">
               Revisitar Xícara / Mapa de Testes
             </h2>
             <p className="text-xs text-[#cbb899] mt-1 max-w-2xl">
-              Saltar para qualquer xícara por aqui abre um ambiente isolado de revisita. Sua
-              campanha salva permanece protegida e pode ser retomada a qualquer momento.
+              Cadastradas nesta versão: 36 xícaras e 2 rupturas (consolidação atual: Prólogo e
+              001–003). Saltar por aqui abre um ambiente isolado de revisita sem alterar sua
+              campanha salva.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">

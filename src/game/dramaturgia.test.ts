@@ -282,16 +282,24 @@ test('Unified contemplative participation enforces authorization, steps real 001
   assert.equal(blocked003.world.dramaturgia.activeEpisodeId, '001');
   assert.equal(blocked003.world.dramaturgia.sceneRuntime.contemplativeActive, false);
 
-  // Verify unified contemplative 001 starts at mov1_rua (never skipping arrival), steps through arrival & table, manifests steam stairs, and discovers cellar door
+  // Verify unified contemplative 001 starts at mov1_rua (never skipping arrival), pauses at personal coffee decision,
+  // and after player decision manifests steam stairs and discovers cellar door
   let w1 = beginContemplativeScene(createInitialWorldState(), '001').world;
   assert.equal(w1.encounter001.stepId, 'mov1_rua');
   assert.equal(w1.dramaturgia.sceneRuntime.arrivedFromRain, false);
   w1 = advanceContemplativeScene(w1).world;
   assert.equal(w1.encounter001.stepId, 'mov2_limiar');
   assert.equal(w1.dramaturgia.sceneRuntime.arrivedFromRain, true);
-  for (let i = 0; i < 25 && w1.dramaturgia.sceneRuntime.contemplativeActive; i++) {
-    w1 = advanceContemplativeScene(w1).world;
+  let pausedForCoffeeDecision = false;
+  for (let i = 0; i < 30 && w1.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(w1);
+    w1 = res.world;
+    if (res.awaitingDecision) {
+      pausedForCoffeeDecision = true;
+      w1 = advanceEncounter001(w1, 'aceitar_cafe').world;
+    }
   }
+  assert.equal(pausedForCoffeeDecision, true, 'Contemplative 001 MUST pause for player coffee decision');
   assert.equal(w1.dramaturgia.sceneRuntime.contemplativeActive, false);
   assert.ok(w1.tableObjects.xicara.fill > 0.2);
   assert.equal(w1.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);

@@ -37,8 +37,10 @@ Este jogo é exclusivamente a adaptação jogável do **Livro I** de *Café com 
 
 ---
 
-## 4. Recorte atual de produção
+## 4. Distinção de produção — Planejado, Cadastrado e Realizado
 
-- **Consolidação imediata**: Prólogo e Xícaras **001**, **002** e **003**, com participação ativa e contemplativa unificadas sobre o mesmo encontro principal, despedidas, intervalos e continuidade legítima para a **004**.
-- **Preservado nesta versão**: Xícaras **004–036**, **Ruptura I** e **Ruptura II**, mantidas íntegras e acessíveis na continuidade da campanha e no ambiente isolado de revisita.
-- **Horizonte futuro da Nigredo**: Xícaras **037–085**, **Ruptura III**, **Ruptura IV** e **Ruptura V — A Chave Devolvida** (encerramento próprio da obra).
+1. **Conteúdo planejado (horizonte definitivo da Nigredo)**: Prólogo, **85 xícaras**, **5 portais**, **5 rupturas** e encerramento próprio na **Ruptura V — A Chave Devolvida**. As 85 xícaras não devem ser anunciadas como já jogáveis enquanto sua produção estiver incompleta.
+2. **Conteúdo cadastrado nesta versão**: **36 xícaras (001–036)** e **2 rupturas (Ruptura I e Ruptura II)**, distinguindo explicitamente experiências jogáveis preservadas e referências literárias ainda pendentes de encenação.
+3. **Experiências efetivamente consolidadas nesta etapa**: **Prólogo** e **Xícaras 001, 002 e 003**, com participação ativa e contemplativa unificadas sobre os encontros principais, decisão pessoal preservada (como aceitar ou recusar café), encerramento compartilhado, despedidas, intervalos, revisitas historicamente coerentes e continuidade legítima para a **004**.
+4. **Próxima frente (direção artística)**: integração das artes definitivas aprovadas para o Bode, pinturas do prólogo, reflexos da 002 e objetos narrativos da 003, usando os espaços já catalogados em `src/game/assets.ts` sem criar sistemas artificiais substitutivos.
+

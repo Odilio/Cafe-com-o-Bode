@@ -1734,7 +1734,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         >
           {/* Speaker + Quiet Controls Row */}
           <div className="flex items-center justify-between gap-3 mb-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
               {step.speaker ? (
                 <span className="font-serif-editorial text-xs uppercase tracking-[0.22em] text-[#D8B579]">
                   {step.speaker}

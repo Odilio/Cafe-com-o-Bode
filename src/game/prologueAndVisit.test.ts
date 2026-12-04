@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ASSETS, PROVISIONAL_ART_ASSETS } from './assets';
+import { ASSETS, BODE_ART_INTEGRATION_SLOTS, PROVISIONAL_ART_ASSETS } from './assets';
 import {
   advancePrologueCursor,
   getPrologueMovement,
@@ -774,11 +774,20 @@ test('§8.1 Contemplative start from rainy street (mov1_rua) NEVER skips arrival
   assert.equal(step1.world.dramaturgia.sceneRuntime.arrivedFromRain, true);
   assert.equal(step1.world.encounter001.coffeeServedInEncounter, false);
 
-  // Step to natural closure and confirm every indispensable 001 milestone occurred
+  // Step to personal coffee decision, choose explicitly, then finish to natural closure
   let w = step1.world;
-  for (let i = 0; i < 25 && w.dramaturgia.sceneRuntime.contemplativeActive; i++) {
-    w = advanceContemplativeScene(w).world;
+  let pausedAtCoffee = false;
+  for (let i = 0; i < 30 && w.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(w);
+    w = res.world;
+    if (res.awaitingDecision) {
+      pausedAtCoffee = true;
+      assert.equal(w.encounter001.stepId, 'mov4_oferta_cafe');
+      assert.equal(w.encounter001.coffeeServedInEncounter, false);
+      w = advanceEncounter001(w, 'aceitar_cafe').world;
+    }
   }
+  assert.equal(pausedAtCoffee, true);
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, false);
   assert.equal(w.encounter001.stepId, 'mov8_silencio_livre');
   assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
@@ -875,8 +884,12 @@ test('§8.4 Interruption and resumption of contemplative participation mid-encou
   assert.equal(resumed.applied, true);
   assert.equal(resumed.world.encounter001.stepId, stepAfterManual);
   w = resumed.world;
-  for (let i = 0; i < 25 && w.dramaturgia.sceneRuntime.contemplativeActive; i++) {
-    w = advanceContemplativeScene(w).world;
+  for (let i = 0; i < 30 && w.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(w);
+    w = res.world;
+    if (res.awaitingDecision) {
+      w = advanceEncounter001(w, 'aceitar_cafe').world;
+    }
   }
   assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
   assert.equal(w.encounter001.stepId, 'mov8_silencio_livre');
@@ -904,10 +917,14 @@ test('§8.5 Isolated revisit of completed 001 during active morning 002 NEVER co
   assert.equal(revisitSession.revisitWorld.visit.phase, 'active');
   assert.equal(revisitSession.revisitWorld.encounter001.stepId, 'mov2_limiar');
 
-  // Running unified contemplative inside the isolated revisit works cleanly from mov1_rua
+  // Running unified contemplative inside the isolated revisit works cleanly (pausing for coffee choice)
   let rev = beginContemplativeScene(revisitSession.revisitWorld, '001').world;
-  for (let i = 0; i < 25 && rev.dramaturgia.sceneRuntime.contemplativeActive; i++) {
-    rev = advanceContemplativeScene(rev).world;
+  for (let i = 0; i < 30 && rev.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(rev);
+    rev = res.world;
+    if (res.awaitingDecision) {
+      rev = advanceEncounter001(rev, 'aceitar_cafe').world;
+    }
   }
   assert.equal(rev.dramaturgia.completedEpisodes.includes('001'), true);
   assert.equal(rev.visit.episodeId, '001');
@@ -921,5 +938,175 @@ test('§8.5 Isolated revisit of completed 001 during active morning 002 NEVER co
   assert.equal(restored.dramaturgia.completedEpisodes.includes('001'), true);
   assert.equal(restored.dramaturgia.completedEpisodes.includes('002'), false);
 });
+
+test('§7.1 Personal decision vs delegation: contemplative 001 pauses at coffee offer for explicit accept OR refuse without silent authorization', () => {
+  // Walk contemplatively from mov1_rua until mov4_oferta_cafe
+  let base = beginContemplativeScene(createInitialWorldState(), '001').world;
+  let reachedDecision = false;
+  for (let i = 0; i < 15; i++) {
+    const res = advanceContemplativeScene(base);
+    base = res.world;
+    if (res.awaitingDecision) {
+      reachedDecision = true;
+      break;
+    }
+  }
+  assert.equal(reachedDecision, true);
+  assert.equal(base.encounter001.stepId, 'mov4_oferta_cafe');
+  assert.equal(base.encounter001.coffeeServedInEncounter, false);
+  assert.equal(base.tableObjects.xicara.fill, 0);
+  assert.equal(base.dramaturgia.sceneRuntime.contemplativeActive, true);
+
+  // Calling advanceContemplativeScene again MUST NOT force coffee!
+  const stillPaused = advanceContemplativeScene(base);
+  assert.equal(stillPaused.awaitingDecision, true);
+  assert.equal(stillPaused.world.encounter001.stepId, 'mov4_oferta_cafe');
+  assert.equal(stillPaused.world.encounter001.coffeeServedInEncounter, false);
+  assert.equal(stillPaused.world.tableObjects.xicara.fill, 0);
+
+  // Branch A: Player explicitly accepts coffee -> contemplative resumes cleanly with coffee served
+  let accepted = advanceEncounter001(base, 'aceitar_cafe').world;
+  assert.equal(accepted.encounter001.coffeeServedInEncounter, true);
+  assert.ok(accepted.tableObjects.xicara.fill > 0.2);
+  assert.equal(accepted.dramaturgia.sceneRuntime.contemplativeActive, true);
+  for (let i = 0; i < 25 && accepted.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    accepted = advanceContemplativeScene(accepted).world;
+  }
+  assert.equal(accepted.dramaturgia.completedEpisodes.includes('001'), true);
+  assert.equal(accepted.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.equal(accepted.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
+
+  // Branch B: Player explicitly refuses coffee -> contemplative resumes cleanly WITHOUT ever serving coffee
+  let refused = advanceEncounter001(base, 'esperar_cafe').world;
+  assert.equal(refused.encounter001.coffeeServedInEncounter, false);
+  assert.equal(refused.tableObjects.xicara.fill, 0);
+  assert.equal(refused.dramaturgia.sceneRuntime.contemplativeActive, true);
+  for (let i = 0; i < 25 && refused.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    refused = advanceContemplativeScene(refused).world;
+    assert.equal(refused.encounter001.coffeeServedInEncounter, false);
+    assert.equal(refused.tableObjects.xicara.fill, 0);
+  }
+  assert.equal(refused.encounter001.steamSource, 'bode_cup');
+  assert.equal(refused.dramaturgia.completedEpisodes.includes('001'), true);
+  assert.equal(refused.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.equal(refused.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
+});
+
+test('§7.2 Shared closure cleanup: manual final choice during contemplative accompaniment clears contemplativeActive in 001 and 003', () => {
+  // 001: run contemplatively until mov8_empurra_xicara, then finish manually via ficar_a_mesa
+  let w1 = beginContemplativeScene(enterCafeIntoEncounter001(createInitialWorldState()).world, '001').world;
+  for (let i = 0; i < 30 && w1.encounter001.stepId !== 'mov8_empurra_xicara'; i++) {
+    const res = advanceContemplativeScene(w1);
+    w1 = res.world;
+    if (res.awaitingDecision) {
+      w1 = advanceEncounter001(w1, 'aceitar_cafe').world;
+    }
+  }
+  assert.equal(w1.encounter001.stepId, 'mov8_empurra_xicara');
+  assert.equal(w1.dramaturgia.sceneRuntime.contemplativeActive, true);
+
+  // Player finishes manually!
+  const manualClosed001 = advanceEncounter001(w1, 'ficar_a_mesa').world;
+  assert.equal(manualClosed001.dramaturgia.completedEpisodes.includes('001'), true);
+  assert.equal(manualClosed001.visit.phase, 'lingering');
+  assert.equal(manualClosed001.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.equal(manualClosed001.dramaturgia.sceneRuntime.contemplativeEpisodeId, null);
+  assert.equal(manualClosed001.dramaturgia.sceneRuntime.contemplativeBeatIndex, 0);
+
+  // 003: start contemplatively until m003_rotulo_medo, then finish manually via fixar_frasco_prateleira_003
+  const done002 = completeMorning002(manualClosed001);
+  let w3 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  w3 = beginContemplativeScene(w3, '003').world;
+  for (let i = 0; i < 20 && w3.encounter003.stepId !== 'm003_rotulo_medo'; i++) {
+    w3 = advanceContemplativeScene(w3).world;
+  }
+  assert.equal(w3.encounter003.stepId, 'm003_rotulo_medo');
+  assert.equal(w3.dramaturgia.sceneRuntime.contemplativeActive, true);
+
+  const manualClosed003 = advanceEncounter003(w3, 'fixar_frasco_prateleira_003').world;
+  assert.equal(manualClosed003.dramaturgia.completedEpisodes.includes('003'), true);
+  assert.equal(manualClosed003.visit.phase, 'lingering');
+  assert.equal(manualClosed003.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.equal(manualClosed003.dramaturgia.sceneRuntime.contemplativeEpisodeId, null);
+});
+
+test('§7.3 Historical coherence of isolated 003 (and 002) revisit: NO premature Medo label or future history, and full campaign restoration on exit', () => {
+  const done001 = completeMorning001();
+  const done002 = completeMorning002(done001);
+  const done003 = completeMorning003(done002);
+  // Advance legitimately into 004 so campaign is beyond 003 with full 003 traces
+  const active004 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done003)));
+  assert.equal(active004.dramaturgia.activeEpisodeId, '004');
+  assert.equal(active004.dramaturgia.medoLabeled, true);
+  assert.ok(active004.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
+  assert.ok(active004.narrativeObjects.frasco_medo.history.length > 0);
+
+  // Revisit 003 in isolation
+  const revisit003 = createIsolatedRevisitSession(active004, '003');
+  const r3 = revisit003.revisitWorld;
+  assert.equal(r3.dramaturgia.activeEpisodeId, '003');
+  assert.equal(r3.visit.episodeId, '003');
+  assert.equal(r3.visit.phase, 'active');
+  assert.equal(r3.encounter003.stepId, 'm003_chegada');
+  assert.equal(r3.encounter003.chalkBoardStage, 'blank');
+  assert.equal(r3.encounter003.chalkWordsErased, false);
+  assert.equal(r3.encounter003.openedJars.length, 0);
+  // MUST NOT anticipate 003 completion, Medo label, or post-003 jar history!
+  assert.equal(r3.dramaturgia.medoLabeled, false);
+  assert.equal(r3.dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(r3.dramaturgia.sceneRuntime.episodeOutcomes['003'], undefined);
+  assert.equal(r3.dramaturgia.sceneRuntime.scene003MedoNamed, false);
+  assert.equal(r3.dramaturgia.sceneRuntime.scene003ChalkMedoVisible, false);
+  assert.equal(r3.narrativeObjects.frasco_medo.present, true);
+  assert.equal(r3.narrativeObjects.frasco_medo.status, 'Sem rótulo, fechado na prateleira');
+  assert.equal(r3.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'), false);
+  assert.equal(r3.narrativeObjects.frasco_medo.history.length, 1);
+  assert.equal(
+    r3.narrativeObjects.frasco_medo.history[0]?.event,
+    'Surgiu na prateleira de boticário da Bancada.',
+  );
+  assert.equal(
+    r3.narrativeObjects.frasco_medo.history.some((ev) => /medo|r[oó]tul|abert/i.test(ev.event)),
+    false,
+  );
+  assert.equal(r3.narrativeObjects.xicara_segunda.present, false);
+  // Prior 001 & 002 vestiges ARE preserved cleanly
+  assert.equal(r3.dramaturgia.completedEpisodes.includes('001'), true);
+  assert.equal(r3.dramaturgia.completedEpisodes.includes('002'), true);
+  assert.equal(r3.dramaturgia.sceneRuntime.clothStained, true);
+  assert.equal(r3.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
+
+  // Also verify revisiting 002 from active004 strips BOTH 002 and 003 future consequences
+  const revisit002 = createIsolatedRevisitSession(active004, '002');
+  const r2 = revisit002.revisitWorld;
+  assert.equal(r2.dramaturgia.activeEpisodeId, '002');
+  assert.equal(r2.dramaturgia.medoLabeled, false);
+  assert.equal(r2.dramaturgia.sceneRuntime.clothStained, false);
+  assert.equal(r2.dramaturgia.completedEpisodes.includes('002'), false);
+  assert.equal(r2.dramaturgia.completedEpisodes.includes('003'), false);
+  assert.equal(r2.narrativeObjects.frasco_medo.present, false);
+  assert.equal(r2.narrativeObjects.frasco_medo.history.length, 0);
+
+  // Exiting revisit MUST restore the main campaign 100% intact (004 active, medoLabeled true, jar labeled!)
+  const restored = exitIsolatedRevisitSession(revisit003.campaignBackup);
+  assert.equal(restored.dramaturgia.activeEpisodeId, '004');
+  assert.equal(restored.visit.episodeId, '004');
+  assert.equal(restored.dramaturgia.medoLabeled, true);
+  assert.equal(restored.dramaturgia.completedEpisodes.includes('003'), true);
+  assert.ok(restored.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
+  assert.ok(restored.narrativeObjects.frasco_medo.history.length > 0);
+});
+
+test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidated) and artistic direction slots', () => {
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.plannedCups, 85);
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.catalogedCups, 36);
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.catalogedRuptures, 2);
+  assert.deepEqual(NIGREDO_CAMPAIGN_SCOPE.productionStatus.consolidatedFocusEpisodes, ['001', '002', '003']);
+  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 8);
+  assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'prologo'));
+  assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));
+  assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'objetos'));
+});
+
 
 

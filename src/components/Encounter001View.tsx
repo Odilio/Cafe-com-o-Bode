@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucid
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
+import { getObservantChoiceForUnifiedEncounter } from '../game/scenes';
 import { evaluateTableSimulation } from '../game/simulation';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
 import {
@@ -1305,46 +1306,56 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             </div>
 
             {/* Unified In-Scene Contemplative Accompaniment Bar (same encounter, zero overlay summary) */}
-            {contemplativeActive && !step.isFreeLingering && onAdvanceContemplative && (
-              <div
-                data-testid="unified-contemplative-bar"
-                className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
-              >
-                <span className="text-[11px] italic text-[#D8B579]">
-                  Observação ativa na mesma cena
-                </span>
-                <div className="flex items-center gap-2">
-                  {onCancelContemplative && (
-                    <button
-                      type="button"
-                      data-testid="unified-contemplative-stop-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onCancelContemplative();
-                      }}
-                      className="px-2.5 py-1 text-xs text-[#a99b88] hover:text-[#E0CCAC] cursor-pointer"
-                    >
-                      Retomar controle
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    data-testid="unified-contemplative-step-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!textFullyRevealed) {
-                        setRevealedChars(fullText.length);
-                        return;
-                      }
-                      onAdvanceContemplative();
-                    }}
-                    className="px-3.5 py-1.5 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
-                  >
-                    Seguir observando
-                  </button>
+            {contemplativeActive && !step.isFreeLingering && onAdvanceContemplative && (() => {
+              const observantChoice = getObservantChoiceForUnifiedEncounter(world, '001');
+              const awaitingDecision = Boolean(observantChoice?.requiresPlayerDecision);
+              return (
+                <div
+                  data-testid="unified-contemplative-bar"
+                  data-awaiting-decision={awaitingDecision ? 'true' : 'false'}
+                  className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="text-[11px] italic text-[#D8B579]">
+                    {awaitingDecision
+                      ? observantChoice?.decisionPrompt ??
+                        'Escolha pessoal: aceite ou aguarde o café acima para seguir acompanhando.'
+                      : 'Observação ativa na mesma cena'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {onCancelContemplative && (
+                      <button
+                        type="button"
+                        data-testid="unified-contemplative-stop-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCancelContemplative();
+                        }}
+                        className="px-2.5 py-1 text-xs text-[#a99b88] hover:text-[#E0CCAC] cursor-pointer"
+                      >
+                        Retomar controle
+                      </button>
+                    )}
+                    {!awaitingDecision && (
+                      <button
+                        type="button"
+                        data-testid="unified-contemplative-step-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!textFullyRevealed) {
+                            setRevealedChars(fullText.length);
+                            return;
+                          }
+                          onAdvanceContemplative();
+                        }}
+                        className="px-3.5 py-1.5 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
+                      >
+                        Seguir observando
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* True Non-Advancing Silence Toggle + Unified Observation Toggle + Optional Late Coffee Request */}
             {(step.allowDwellingSilence ||

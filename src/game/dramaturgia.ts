@@ -163,6 +163,15 @@ export const NIGREDO_CAMPAIGN_SCOPE = {
   totalRuptures: 5,
   hasPrologue: true,
   hasNigredoEnding: true,
+  /** Clear distinction between planned full campaign, cataloged build entries, and consolidated focus */
+  productionStatus: {
+    plannedCups: 85,
+    plannedPortals: 5,
+    plannedRuptures: 5,
+    catalogedCups: 36,
+    catalogedRuptures: 2,
+    consolidatedFocusEpisodes: ['001', '002', '003'] as const,
+  },
   arcs: [
     {
       id: 'portal_1',
@@ -1838,6 +1847,10 @@ export function concludeEpisode(
         }
       : world.visit;
 
+  const shouldClearContemplative =
+    nextDramaturgia.sceneRuntime.contemplativeActive &&
+    nextDramaturgia.sceneRuntime.contemplativeEpisodeId === id;
+
   return {
     ...world,
     visit: nextVisit,
@@ -1860,6 +1873,13 @@ export function concludeEpisode(
         : nextDramaturgia.episodeVariations,
       sceneRuntime: {
         ...nextDramaturgia.sceneRuntime,
+        ...(shouldClearContemplative
+          ? {
+              contemplativeActive: false,
+              contemplativeEpisodeId: null,
+              contemplativeBeatIndex: 0,
+            }
+          : {}),
         episodeOutcomes: {
           ...nextDramaturgia.sceneRuntime.episodeOutcomes,
           [id]: resolvedOutcome,

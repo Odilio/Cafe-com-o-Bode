@@ -2065,16 +2065,24 @@ export function isUnifiedContemplativeEpisode(
 }
 
 export interface UnifiedObservantStepChoice {
-  choiceId: string;
+  choiceId: string | null;
   label: string;
   delegatesToBode: boolean;
+  /**
+   * True when the current narrative beat is a meaningful personal decision of the
+   * protagonist (e.g., accepting or declining the first cup of coffee in 001).
+   * Contemplative accompaniment pauses cleanly so the player decides directly.
+   */
+  requiresPlayerDecision?: boolean;
+  decisionPrompt?: string;
 }
 
 /**
  * Selects the canonical observant / Bode-delegated choice on the LIVE main encounter
  * for 001, 002, or 003 without creating a separate summary adaptation:
  * - Never skips arrival (`mov1_rua` -> `entrar_porta` -> `mov2_limiar`).
- * - Never overrides a legitimate coffee refusal (`mov4_espera_cafe` -> `seguir_sem_cafe`).
+ * - Never silently authorizes a personal coffee acceptance/refusal (`mov4_oferta_cafe` / `mov4_que_cafe`
+ *   pauses cleanly for the player's own decision; once decided, follows the chosen branch faithfully).
  * - Preserves 003's full staged chalkboard (`blank` -> `written` -> `erased` -> `reappeared`).
  * - Delegates tabletop manipulations to O Bode (`pedir_bode_pano_002`, `pedir_bode_abrir_003`,
  *   `acompanhar_rotulo_003`, `observar_bode_guardar_003`) using the exact same material operations.
@@ -2091,6 +2099,23 @@ export function getObservantChoiceForUnifiedEncounter(
       world.preferences.refusedFirstCoffeeInitially ||
       world.encounter001.coffeeOfferStatus === 'waiting';
 
+    // Personal protagonist decision: accepting or declining coffee MUST remain the player's own choice,
+    // never silently authorized by contemplative accompaniment!
+    if (
+      (step.stepId === 'mov4_oferta_cafe' || step.stepId === 'mov4_que_cafe') &&
+      !refusedCoffee &&
+      !world.encounter001.coffeeServedInEncounter
+    ) {
+      return {
+        choiceId: null,
+        label: 'Decisão pessoal à mesa: aceitar ou recusar o café',
+        delegatesToBode: false,
+        requiresPlayerDecision: true,
+        decisionPrompt:
+          'Aceitar ou recusar o primeiro café é uma escolha pessoal — escolha diretamente acima para continuar acompanhando.',
+      };
+    }
+
     const preferredByStep: Partial<Record<string, string[]>> = {
       mov1_rua: ['entrar_porta'],
       mov2_limiar: ['aproximar_mesa'],
@@ -2099,8 +2124,8 @@ export function getObservantChoiceForUnifiedEncounter(
       mov3_resposta_bode: ['perguntar_lugar', 'retrucar_enigma'],
       mov3_retruca_enigma: ['seguir_para_mesa'],
       mov3_pergunta_lugar: ['seguir_para_mesa'],
-      mov4_oferta_cafe: refusedCoffee ? ['esperar_cafe'] : ['aceitar_cafe'],
-      mov4_que_cafe: refusedCoffee ? ['esperar_cafe'] : ['aceitar_cafe'],
+      mov4_oferta_cafe: ['esperar_cafe'],
+      mov4_que_cafe: ['esperar_cafe'],
       mov4_espera_cafe: ['seguir_sem_cafe'],
       mov5_pergunta_humana_1: ['falar_esforco'],
       mov5_pergunta_humana_2: ['perguntar_arrancar'],
@@ -2131,7 +2156,7 @@ export function getObservantChoiceForUnifiedEncounter(
     return {
       choiceId: chosen.id,
       label: chosen.label,
-      delegatesToBode: chosen.id === 'aceitar_cafe' || chosen.id === 'olhar_porta_fundo',
+      delegatesToBode: chosen.id === 'olhar_porta_fundo',
     };
   }
 
@@ -2352,7 +2377,12 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
 
 export function advanceContemplativeScene(
   world: WorldState
-): { world: WorldState; finished: boolean; sensory?: SceneActionResult['sensory'] } {
+): {
+  world: WorldState;
+  finished: boolean;
+  awaitingDecision?: boolean;
+  sensory?: SceneActionResult['sensory'];
+} {
   const rt = world.dramaturgia.sceneRuntime;
   if (!rt.contemplativeActive || !rt.contemplativeEpisodeId) {
     return { world, finished: false };
@@ -2360,7 +2390,8 @@ export function advanceContemplativeScene(
   const epId = rt.contemplativeEpisodeId;
 
   // UNIFIED IN-SCENE STEPPING FOR 001, 002, 003:
-  // Executes the exact real encounter step transition using the observant / Bode-delegated choice.
+  // Executes the exact real encounter step transition using the observant / Bode-delegated choice,
+  // while pausing cleanly at meaningful personal decisions (never silently authorizing coffee).
   if (isUnifiedContemplativeEpisode(epId)) {
     const nextChoice = getObservantChoiceForUnifiedEncounter(world, epId);
     if (!nextChoice) {
@@ -2389,6 +2420,21 @@ export function advanceContemplativeScene(
         world: settled,
         finished: true,
         sensory: { audio: 'manifestation', observation: settled.lastObservation },
+      };
+    }
+
+    if (nextChoice.requiresPlayerDecision || !nextChoice.choiceId) {
+      const prompt =
+        nextChoice.decisionPrompt ??
+        'Esta escolha pertence ao protagonista — decida diretamente à mesa para seguir acompanhando.';
+      return {
+        world: {
+          ...world,
+          lastObservation: prompt,
+        },
+        finished: false,
+        awaitingDecision: true,
+        sensory: { audio: 'paper', observation: prompt },
       };
     }
 

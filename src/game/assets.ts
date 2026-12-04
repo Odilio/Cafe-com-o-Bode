@@ -61,12 +61,30 @@ export const ASSETS = {
   frascoMedoRotulado003: null as string | null,
 } as const;
 
+export type ArtDirectionCategory = 'bode' | 'prologo' | 'reflexos' | 'objetos';
+
 export interface ProvisionalArtAssetEntry {
   slotKey: keyof typeof ASSETS;
+  category: ArtDirectionCategory;
   context: string;
-  status: 'provisional_composition' | 'awaiting_plate';
+  status: 'provisional_composition' | 'awaiting_plate' | 'ready_for_approved_upgrade';
   currentFallback: string;
 }
+
+/**
+ * Registry of everyday Bode pose slots ready for approved definitive plates without
+ * changing identity or component wiring (drop-in replacement by path in ASSETS).
+ */
+export const BODE_ART_INTEGRATION_SLOTS: readonly (keyof typeof ASSETS)[] = [
+  'bodeRepouso',
+  'bodeSorriso',
+  'bodeBebendo',
+  'bodeJanela',
+  'bodePorta',
+  'bodeServindo',
+  'bodeManipulando',
+  'bodeAlegorico',
+];
 
 /**
  * Explicit registry of visual slots awaiting definitive creative-direction illustrations
@@ -75,54 +93,63 @@ export interface ProvisionalArtAssetEntry {
 export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
   {
     slotKey: 'prologoDoisBodes',
+    category: 'prologo',
     context: 'Prólogo — Movimento I (Os dois bodes diante do sagrado)',
     status: 'awaiting_plate',
     currentFallback: 'Composição pictórica crepuscular derivada da paleta aprovada do deserto',
   },
   {
     slotKey: 'prologoMaosFaltas',
+    category: 'prologo',
     context: 'Prólogo — Movimento II (As mãos depositando faltas sobre o animal vivo)',
     status: 'awaiting_plate',
     currentFallback: 'Composição em claro-escuro sombrio derivada da paleta aprovada do deserto',
   },
   {
     slotKey: 'prologoRetorno',
+    category: 'prologo',
     context: 'Prólogo — Movimento IV (O retorno do Bode do deserto para a cafeteria)',
     status: 'provisional_composition',
     currentFallback: 'Composição entre rua_chuvosa.webp, prologoDeserto e bode_alegorico.webp',
   },
   {
     slotKey: 'prologoMesaCadeiraAdulta',
+    category: 'prologo',
     context: 'Prólogo — Movimento V (Cadeira adulta de hospitalidade e xícara servida)',
     status: 'provisional_composition',
     currentFallback: 'Salão com cadeiras adultas (sala_principal.webp), mesa_frontal.webp e xicara.webp',
   },
   {
     slotKey: 'reflexoCafe002',
+    category: 'reflexos',
     context: 'Xícara 002 — Reflexo do protagonista na superfície escura do café',
     status: 'provisional_composition',
     currentFallback: 'Composição ótica com protagonista.webp sob filtro de clarão / pano bordô',
   },
   {
     slotKey: 'reflexoColher002',
+    category: 'reflexos',
     context: 'Xícara 002 — Reflexo distorcido na colher de prata polida',
     status: 'provisional_composition',
     currentFallback: 'Composição ótica curva sobre colher.webp com protagonista.webp',
   },
   {
     slotKey: 'frascoEscuroFechado003',
+    category: 'objetos',
     context: 'Xícara 003 — Frasco escuro com rolha sobre a mesa de carvalho',
     status: 'provisional_composition',
     currentFallback: 'Renderização dedicada em vidro escuro fosco com rolha de cortiça',
   },
   {
     slotKey: 'frascoEscuroAberto003',
+    category: 'objetos',
     context: 'Xícara 003 — Frasco escuro destampado com névoa fria',
     status: 'provisional_composition',
     currentFallback: 'Renderização dedicada com rolha retirada sobre a mesa e névoa fria',
   },
   {
     slotKey: 'frascoMedoRotulado003',
+    category: 'objetos',
     context: 'Xícara 003 — Frasco escuro com etiqueta manuscrita “Medo”',
     status: 'provisional_composition',
     currentFallback: 'Renderização dedicada com tira de papel pardo manuscrita “Medo”',

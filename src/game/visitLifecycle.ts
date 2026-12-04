@@ -6,8 +6,18 @@ import {
   NigredoRuptureId,
 } from './dramaturgia';
 import { resetEncounter001ForSandbox } from './encounter001';
+import { createInitialNarrativeObjects, updateNarrativeObject } from './narrativeObjects';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
-import { CameraFraming, EpisodeId, WorldState } from './types';
+import { createInitialWorldState } from './storage';
+import {
+  CameraFraming,
+  EpisodeId,
+  EpisodeOutcomeMode,
+  NarrativeObjectId,
+  NarrativeObjectState,
+  PortalCupId,
+  WorldState,
+} from './types';
 
 export type EpisodeStagingRegime = 'xicara_cotidiana' | 'ruptura_transformacao';
 
@@ -77,10 +87,210 @@ function deepCloneWorld(world: WorldState): WorldState {
   return JSON.parse(JSON.stringify(world)) as WorldState;
 }
 
+function filterRecordByAllowedEpisodes<T>(
+  record: Partial<Record<EpisodeId, T>>,
+  allowed: readonly EpisodeId[]
+): Partial<Record<EpisodeId, T>> {
+  const next: Partial<Record<EpisodeId, T>> = {};
+  for (const epId of allowed) {
+    if (record[epId] !== undefined) {
+      next[epId] = record[epId];
+    }
+  }
+  return next;
+}
+
+function preservePriorHistoryOnly(
+  source: Record<NarrativeObjectId, NarrativeObjectState>,
+  fresh: Record<NarrativeObjectId, NarrativeObjectState>,
+  allowedEpisodes: readonly EpisodeId[],
+  keepIds: readonly NarrativeObjectId[]
+): Record<NarrativeObjectId, NarrativeObjectState> {
+  const next: Record<NarrativeObjectId, NarrativeObjectState> = { ...fresh };
+  for (const objId of keepIds) {
+    const priorHistory = (source[objId]?.history ?? []).filter((h) =>
+      allowedEpisodes.includes(h.episodeId)
+    );
+    if (priorHistory.length > 0) {
+      next[objId] = {
+        ...next[objId],
+        history: priorHistory,
+      };
+    }
+  }
+  return next;
+}
+
+/**
+ * Reconstructs the historically appropriate narrative world for the opening moment of
+ * an isolated revisit of 001, 002, or 003 without inheriting later episodes' labels,
+ * outcomes, observation records, or object histories (e.g., revisiting 003 after completion
+ * restores `medoLabeled: false` and an unlabeled `frasco_medo` with zero post-003 history).
+ */
+function buildHistoricallyCoherentMorningRevisit(
+  campaignWorking: WorldState,
+  targetEpisodeId: '001' | '002' | '003'
+): WorldState {
+  const fresh = createInitialWorldState();
+  const baseSettings: Partial<WorldState> = {
+    muted: campaignWorking.muted,
+    ambienceVolume: campaignWorking.ambienceVolume,
+    musicVolume: campaignWorking.musicVolume,
+    sfxVolume: campaignWorking.sfxVolume,
+    largeText: campaignWorking.largeText,
+    reducedMotion: campaignWorking.reducedMotion,
+    showCompanionAid: campaignWorking.showCompanionAid,
+    prologueSeen: campaignWorking.prologueSeen,
+    prologueSkipped: campaignWorking.prologueSkipped,
+  };
+
+  if (targetEpisodeId === '001') {
+    const clean001Base: WorldState = {
+      ...fresh,
+      ...baseSettings,
+      narrativeObjects: createInitialNarrativeObjects(),
+    };
+    return resetEncounter001ForSandbox(clean001Base);
+  }
+
+  const priorEpisodes: EpisodeId[] = targetEpisodeId === '002' ? ['001'] : ['001', '002'];
+  const priorCompleted = priorEpisodes.filter((id) =>
+    campaignWorking.dramaturgia.completedEpisodes.includes(id)
+  );
+  // If revisiting 002/003 from a campaign where prior mornings weren't logged yet, establish canonical prior presence
+  const effectiveCompleted: EpisodeId[] =
+    priorCompleted.length > 0 ? priorCompleted : [...priorEpisodes];
+  const effectiveOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>> =
+    filterRecordByAllowedEpisodes(
+      campaignWorking.dramaturgia.sceneRuntime.episodeOutcomes,
+      priorEpisodes
+    );
+  for (const id of effectiveCompleted) {
+    if (!effectiveOutcomes[id]) {
+      effectiveOutcomes[id] = 'realized';
+    }
+  }
+  const effectiveVariations = filterRecordByAllowedEpisodes(
+    campaignWorking.dramaturgia.episodeVariations,
+    priorEpisodes
+  );
+  const effectiveVerified = campaignWorking.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes.filter(
+    (id) => priorEpisodes.includes(id)
+  );
+  const effectivePortal1Cups = effectiveCompleted.filter(
+    (id): id is PortalCupId => id === '001' || id === '002'
+  );
+
+  // Start from fresh initial narrativeObjects and apply ONLY strictly pre-target vestiges
+  let objs = createInitialNarrativeObjects();
+  const refusedCoffee001 = campaignWorking.preferences.refusedFirstCoffeeInitially;
+  objs = updateNarrativeObject(objs, 'porta_porao', {
+    present: true,
+    status: 'Entrevida na penumbra dos fundos através do vapor (001)',
+    addProperties: ['avistada_no_vapor'],
+  });
+  if (!refusedCoffee001) {
+    objs = updateNarrativeObject(objs, 'xicara_primeira', {
+      present: true,
+      status: 'Servida na primeira manhã e guardada à mesa',
+      removeProperties: ['vazia'],
+      addProperties: ['quente', 'cafe_escuro'],
+    });
+  }
+  if (targetEpisodeId === '003') {
+    objs = updateNarrativeObject(objs, 'pano_bordo', {
+      present: true,
+      status: 'Conserva uma mancha escura discreta da luminária da segunda manhã',
+      addProperties: ['manchado_de_luz'],
+    });
+  }
+  objs = preservePriorHistoryOnly(
+    campaignWorking.narrativeObjects,
+    objs,
+    priorEpisodes,
+    targetEpisodeId === '003'
+      ? ['xicara_primeira', 'porta_porao', 'colher_prata', 'pano_bordo']
+      : ['xicara_primeira', 'porta_porao']
+  );
+
+  const preTargetWorld: WorldState = {
+    ...fresh,
+    ...baseSettings,
+    hasMetBode: true,
+    preferences: {
+      ...fresh.preferences,
+      refusedFirstCoffeeInitially: campaignWorking.preferences.refusedFirstCoffeeInitially,
+      coffeeHabit: campaignWorking.preferences.coffeeHabit,
+      preferredFraming: campaignWorking.preferences.preferredFraming,
+    },
+    narrativeObjects: objs,
+    portal1: {
+      ...fresh.portal1,
+      activeCupId: targetEpisodeId,
+      completedCups: effectivePortal1Cups,
+      lastCompletedCupId:
+        effectivePortal1Cups.length > 0
+          ? effectivePortal1Cups[effectivePortal1Cups.length - 1]
+          : null,
+      observedSteamStairs: true,
+    },
+    dramaturgia: {
+      ...fresh.dramaturgia,
+      activeEpisodeId: targetEpisodeId,
+      completedEpisodes: effectiveCompleted,
+      episodeVariations: effectiveVariations,
+      // Explicitly guarantee 003+ flags are unspoiled before entering 002 or 003
+      medoLabeled: false,
+      sceneRuntime: {
+        ...fresh.dramaturgia.sceneRuntime,
+        episodeOutcomes: effectiveOutcomes,
+        arrivedFromRain: true,
+        scene001FirstCoffeeServed: !refusedCoffee001,
+        scene001SteamStairsObserved: true,
+        cellarDoorDiscovered: true,
+        scene002GlareActive: targetEpisodeId === '002',
+        scene002SpoonInspected: targetEpisodeId === '003',
+        scene002GlareFiltered: targetEpisodeId === '003',
+        scene002ReflectionsCompared: targetEpisodeId === '003',
+        clothStained: targetEpisodeId === '003',
+        // Explicitly clear all 003+ runtime flags and contemplative state
+        scene003OpenedJars: [],
+        scene003CrackTouched: false,
+        scene003ChalkMedoVisible: false,
+        scene003MedoNamed: false,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+        contemplativeVerifiedEpisodes: effectiveVerified,
+      },
+    },
+  };
+
+  const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
+  const prepared = prepareMorningVisitState(
+    preTargetWorld,
+    targetEpisodeId,
+    authoredOpening.initialFraming
+  );
+
+  return {
+    ...prepared,
+    visit: {
+      visitNumber: targetEpisodeId === '002' ? 2 : 3,
+      episodeId: targetEpisodeId,
+      phase: 'active',
+      lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
+    },
+  };
+}
+
 /**
  * Launches a strictly isolated revisit of any episode (including an already-completed cup
  * during another active morning visit) without modifying the main campaign state or
  * desynchronizing activeEpisodeId and visit.episodeId.
+ * For 001, 002, and 003, restores historically coherent pre-episode narrative conditions.
  */
 export function createIsolatedRevisitSession(
   campaignWorld: WorldState,
@@ -89,12 +299,12 @@ export function createIsolatedRevisitSession(
   const campaignBackup = deepCloneWorld(campaignWorld);
   const working = deepCloneWorld(campaignWorld);
 
-  if (targetEpisodeId === '001') {
-    const revisitWorld = resetEncounter001ForSandbox(working);
+  if (targetEpisodeId === '001' || targetEpisodeId === '002' || targetEpisodeId === '003') {
+    const revisitWorld = buildHistoricallyCoherentMorningRevisit(working, targetEpisodeId);
     return { campaignBackup, revisitWorld };
   }
 
-  if (targetEpisodeId === '002' || targetEpisodeId === '003' || targetEpisodeId === '014') {
+  if (targetEpisodeId === '014') {
     const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
     const prepared = prepareMorningVisitState(working, targetEpisodeId, authoredOpening.initialFraming);
     const revisitWorld: WorldState = {
@@ -117,14 +327,8 @@ export function createIsolatedRevisitSession(
           contemplativeActive: false,
           contemplativeEpisodeId: null,
           contemplativeBeatIndex: 0,
-          scene014MarkExamined:
-            targetEpisodeId === '014'
-              ? false
-              : prepared.dramaturgia.sceneRuntime.scene014MarkExamined,
-          scene014FacingChoice:
-            targetEpisodeId === '014'
-              ? 'none'
-              : prepared.dramaturgia.sceneRuntime.scene014FacingChoice,
+          scene014MarkExamined: false,
+          scene014FacingChoice: 'none',
         },
       },
     };
