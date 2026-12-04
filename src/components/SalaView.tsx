@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSETS } from '../game/assets';
+import { ASSETS, resolveBodePoseAsset } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EPISODE_ORDER } from '../game/dramaturgia';
 import { getDialogueNode } from '../game/narrative';
 import { canAccessLimiarPerspective } from '../game/scenes';
-import { CharacterId, DialogueChoice, PerspectiveId, WorldState } from '../game/types';
+import { BodePose, CharacterId, DialogueChoice, PerspectiveId, WorldState } from '../game/types';
 
 interface SalaViewProps {
   world: WorldState;
@@ -130,6 +130,16 @@ export const SalaView: React.FC<SalaViewProps> = ({
     rt.scene001SteamStairsObserved || rt.cellarDoorDiscovered || world.limiarMirrorAwakened;
   const adultChairPresent = world.dramaturgia.adultChairPlaced || world.narrativeObjects.cadeira_vazia.present;
   const catPresent = rt.scene004CatArrived;
+  const salaBodePose: BodePose = currentNode
+    ? currentNode.characterId === 'bode'
+      ? 'escuta'
+      : 'repouso'
+    : rt.cellarDoorDiscovered && world.dramaturgia.activeEpisodeId === '007'
+      ? 'direcionar_porta'
+      : world.servedBodeCount > 0
+        ? 'sorriso_discreto'
+        : 'repouso';
+  const salaBodeSrc = resolveBodePoseAsset(salaBodePose);
 
   return (
     <section
@@ -343,8 +353,9 @@ export const SalaView: React.FC<SalaViewProps> = ({
           className="group pointer-events-auto absolute right-[4%] bottom-0 flex flex-col items-center cursor-pointer bg-transparent border-0 p-0"
         >
           <img
-            src={ASSETS.bode}
+            src={salaBodeSrc}
             alt="O Bode, anfitrião da cafeteria"
+            data-bode-pose={salaBodePose}
             referrerPolicy="no-referrer"
             className="h-[54vh] max-h-[470px] w-auto object-contain animate-breath drop-shadow-[0_18px_32px_rgba(0,0,0,0.88)] group-hover:scale-[1.015] transition-transform duration-200 translate-y-2"
           />
@@ -411,7 +422,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
               <div className="hidden sm:flex w-28 shrink-0 bg-[#100a06] border-r border-[#c8964e]/25 items-end justify-center overflow-hidden p-2">
                 {currentNode.characterId === 'bode' && (
                   <img
-                    src={ASSETS.bode}
+                    src={resolveBodePoseAsset('escuta')}
                     alt="Retrato de O Bode"
                     referrerPolicy="no-referrer"
                     className="h-32 w-auto object-cover object-top"

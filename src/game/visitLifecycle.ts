@@ -16,6 +16,7 @@ import {
   NarrativeObjectId,
   NarrativeObjectState,
   PortalCupId,
+  VisitEntrySnapshot,
   WorldState,
 } from './types';
 
@@ -40,6 +41,41 @@ const ALL_NIGREDO_RUPTURES: readonly NigredoRuptureId[] = [
   'ruptura_4',
   'ruptura_5',
 ];
+
+export type ConsolidatedMorningId =
+  | '001'
+  | '002'
+  | '003'
+  | '004'
+  | '005'
+  | '006'
+  | '007'
+  | '008'
+  | '009'
+  | '010';
+
+export const CONSOLIDATED_MORNING_SEQUENCE: readonly ConsolidatedMorningId[] = [
+  '001',
+  '002',
+  '003',
+  '004',
+  '005',
+  '006',
+  '007',
+  '008',
+  '009',
+  '010',
+] as const;
+
+export function isConsolidatedMorningId(
+  id: EpisodeId | NigredoRuptureId
+): id is ConsolidatedMorningId {
+  return (CONSOLIDATED_MORNING_SEQUENCE as readonly string[]).includes(id);
+}
+
+export function requiresVisitDepartureCycle(episodeId: EpisodeId | NigredoRuptureId): boolean {
+  return getEpisodeStagingProfile(episodeId).requiresVisitDepartureCycle;
+}
 
 /**
  * Structural distinction between everyday hospitality visits (xícaras) and
@@ -67,8 +103,7 @@ export function getEpisodeStagingProfile(
   return {
     episodeId,
     regime: 'xicara_cotidiana',
-    requiresVisitDepartureCycle:
-      episodeId === '001' || episodeId === '002' || episodeId === '003',
+    requiresVisitDepartureCycle: isConsolidatedMorningId(episodeId),
     allowsCustomFraming: true,
     allowsEnvironmentProtagonism: false,
     allowsAbsentBode: false,
@@ -83,8 +118,8 @@ export interface IsolatedRevisitSession {
   revisitWorld: WorldState;
 }
 
-function deepCloneWorld(world: WorldState): WorldState {
-  return JSON.parse(JSON.stringify(world)) as WorldState;
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 function filterRecordByAllowedEpisodes<T>(
@@ -122,15 +157,205 @@ function preservePriorHistoryOnly(
 }
 
 /**
+ * §4 fix: determines whether the first cup of coffee was actually served during 001,
+ * even when the player initially refused (`refusedFirstCoffeeInitially === true`) and later accepted.
+ * NEVER treats `refusedFirstCoffeeInitially` alone as proof that coffee was never served.
+ */
+export function wasFirstCoffeeEventuallyServed(campaignWorking: WorldState): boolean {
+  const rt = campaignWorking.dramaturgia.sceneRuntime;
+  if (rt.scene001FirstCoffeeServed) return true;
+  if (campaignWorking.encounter001.coffeeServedInEncounter) return true;
+  const xicara = campaignWorking.narrativeObjects.xicara_primeira;
+  const props = xicara?.properties ?? [];
+  if (props.includes('servida_pelo_bode') || props.includes('cafe_escuro')) {
+    return true;
+  }
+  if (
+    (xicara?.history ?? []).some(
+      (h) => h.episodeId === '001' && /servid|aceit|mesa/i.test(h.event)
+    )
+  ) {
+    return true;
+  }
+  return !campaignWorking.preferences.refusedFirstCoffeeInitially;
+}
+
+/**
+ * Captures a compact, strictly non-recursive historical entry snapshot (§15)
+ * at the moment a campaign enters a morning episode.
+ */
+export function captureVisitEntrySnapshot(
+  world: WorldState,
+  episodeId: EpisodeId
+): VisitEntrySnapshot {
+  const rt = world.dramaturgia.sceneRuntime;
+  return deepClone({
+    episodeId,
+    visitNumber: world.visit.visitNumber,
+    hasMetBode: world.hasMetBode,
+    jardineiraArrived: world.jardineiraArrived,
+    preferences: world.preferences,
+    narrativeObjects: world.narrativeObjects,
+    tableObjects: world.tableObjects,
+    coffeeRings: world.coffeeRings,
+    portal1: world.portal1,
+    completedEpisodes: world.dramaturgia.completedEpisodes.filter((id) => id !== episodeId),
+    episodeVariations: world.dramaturgia.episodeVariations,
+    episodeOutcomes: rt.episodeOutcomes,
+    contemplativeVerifiedEpisodes: rt.contemplativeVerifiedEpisodes.filter((id) => id !== episodeId),
+    medoLabeled: world.dramaturgia.medoLabeled,
+    sugarSweetenedAfter: world.dramaturgia.sugarSweetenedAfter,
+    adultChairPlaced: world.dramaturgia.adultChairPlaced,
+    smallChairOrientation: world.dramaturgia.smallChairOrientation,
+    arrivedFromRain: rt.arrivedFromRain,
+    scene001FirstCoffeeServed: wasFirstCoffeeEventuallyServed(world),
+    scene001SteamStairsObserved: rt.scene001SteamStairsObserved,
+    cellarDoorDiscovered: rt.cellarDoorDiscovered,
+    clothStained: rt.clothStained,
+    scene004CatArrived: rt.scene004CatArrived,
+    scene005NapkinTorn: rt.scene005NapkinTorn,
+    scene005SweetenerChoice: rt.scene005SweetenerChoice,
+    scene006HairlineCrackHeard: rt.scene006HairlineCrackHeard,
+    scene007DoorOutcome: rt.scene007DoorOutcome,
+    scene008SugarArrived: rt.scene008SugarArrived,
+    scene008SweetenerChoice: rt.scene008SweetenerChoice,
+    scene009SilentPourDone: rt.scene009SilentPourDone,
+    scene010DoorCupReductionStage: rt.scene010DoorCupReductionStage,
+  });
+}
+
+function buildRevisitFromEntrySnapshot(
+  campaignWorking: WorldState,
+  snapshot: VisitEntrySnapshot,
+  targetEpisodeId: ConsolidatedMorningId
+): WorldState {
+  const fresh = createInitialWorldState();
+  const targetIdx = CONSOLIDATED_MORNING_SEQUENCE.indexOf(targetEpisodeId);
+  const priorEpisodes = CONSOLIDATED_MORNING_SEQUENCE.slice(0, Math.max(0, targetIdx));
+  const snap = deepClone(snapshot);
+
+  const filteredCompleted = snap.completedEpisodes.filter((id) =>
+    (priorEpisodes as readonly EpisodeId[]).includes(id)
+  );
+  const filteredOutcomes = filterRecordByAllowedEpisodes(snap.episodeOutcomes, priorEpisodes);
+  const filteredVariations = filterRecordByAllowedEpisodes(snap.episodeVariations, priorEpisodes);
+  const filteredVerified = snap.contemplativeVerifiedEpisodes.filter((id) =>
+    (priorEpisodes as readonly EpisodeId[]).includes(id)
+  );
+  const filteredPortal1Cups = snap.portal1.completedCups.filter((id) =>
+    (priorEpisodes as readonly PortalCupId[]).includes(id)
+  );
+
+  const preTargetWorld: WorldState = {
+    ...fresh,
+    encounter001: {
+      ...fresh.encounter001,
+      coffeeServedInEncounter: snap.scene001FirstCoffeeServed,
+      doorDiscovered: snap.cellarDoorDiscovered,
+    },
+    muted: campaignWorking.muted,
+    ambienceVolume: campaignWorking.ambienceVolume,
+    musicVolume: campaignWorking.musicVolume,
+    sfxVolume: campaignWorking.sfxVolume,
+    largeText: campaignWorking.largeText,
+    reducedMotion: campaignWorking.reducedMotion,
+    showCompanionAid: campaignWorking.showCompanionAid,
+    prologueSeen: campaignWorking.prologueSeen,
+    prologueSkipped: campaignWorking.prologueSkipped,
+    hasMetBode: snap.hasMetBode,
+    jardineiraArrived: snap.jardineiraArrived,
+    preferences: snap.preferences,
+    narrativeObjects: snap.narrativeObjects,
+    tableObjects: snap.tableObjects,
+    coffeeRings: snap.coffeeRings,
+    portal1: {
+      ...snap.portal1,
+      activeCupId: targetEpisodeId,
+      completedCups: filteredPortal1Cups,
+      lastCompletedCupId:
+        filteredPortal1Cups.length > 0
+          ? filteredPortal1Cups[filteredPortal1Cups.length - 1]
+          : null,
+    },
+    dramaturgia: {
+      ...fresh.dramaturgia,
+      activeEpisodeId: targetEpisodeId,
+      completedEpisodes: filteredCompleted,
+      episodeVariations: filteredVariations,
+      medoLabeled: targetIdx > 2 ? snap.medoLabeled : false,
+      sugarSweetenedAfter: targetIdx > 4 ? snap.sugarSweetenedAfter : false,
+      adultChairPlaced: targetIdx > 3 ? snap.adultChairPlaced : false,
+      smallChairOrientation: snap.smallChairOrientation,
+      cadeiraPequenaSideways: snap.smallChairOrientation === 'side',
+      sceneRuntime: {
+        ...fresh.dramaturgia.sceneRuntime,
+        episodeOutcomes: filteredOutcomes,
+        arrivedFromRain: snap.arrivedFromRain,
+        scene001FirstCoffeeServed: snap.scene001FirstCoffeeServed,
+        scene001SteamStairsObserved: snap.scene001SteamStairsObserved,
+        cellarDoorDiscovered: snap.cellarDoorDiscovered,
+        scene002GlareActive: targetEpisodeId === '002',
+        scene002SpoonInspected: targetIdx > 1,
+        scene002GlareFiltered: targetIdx > 1,
+        scene002ReflectionsCompared: targetIdx > 1,
+        clothStained: targetIdx > 1 ? snap.clothStained : false,
+        scene004CatArrived: targetIdx > 3 ? snap.scene004CatArrived : false,
+        scene005NapkinTorn: targetIdx > 4 ? snap.scene005NapkinTorn : false,
+        scene005SweetenerChoice: targetIdx > 4 ? snap.scene005SweetenerChoice : 'none',
+        scene006HairlineCrackHeard: targetIdx > 5 ? snap.scene006HairlineCrackHeard : false,
+        scene007DoorOutcome: targetIdx > 6 ? snap.scene007DoorOutcome : 'none',
+        scene008SugarArrived: targetIdx > 7 ? snap.scene008SugarArrived : false,
+        scene008SweetenerChoice: targetIdx > 7 ? snap.scene008SweetenerChoice : 'none',
+        scene009SilentPourDone: targetIdx > 8 ? snap.scene009SilentPourDone : false,
+        scene010DoorCupReductionStage: 0,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+        contemplativeVerifiedEpisodes: filteredVerified,
+      },
+    },
+  };
+
+  if (targetEpisodeId === '001') {
+    return resetEncounter001ForSandbox(preTargetWorld);
+  }
+
+  const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
+  const prepared = prepareMorningVisitState(
+    preTargetWorld,
+    targetEpisodeId,
+    authoredOpening.initialFraming
+  );
+
+  return {
+    ...prepared,
+    visit: {
+      visitNumber: Math.max(1, snap.visitNumber),
+      episodeId: targetEpisodeId,
+      phase: 'active',
+      lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
+    },
+  };
+}
+
+/**
  * Reconstructs the historically appropriate narrative world for the opening moment of
- * an isolated revisit of 001, 002, or 003 without inheriting later episodes' labels,
- * outcomes, observation records, or object histories (e.g., revisiting 003 after completion
- * restores `medoLabeled: false` and an unlabeled `frasco_medo` with zero post-003 history).
+ * an isolated revisit of any consolidated morning (001–010) when no recorded
+ * `visitEntrySnapshots[targetEpisodeId]` exists (e.g., legacy saves).
+ * - Never inherits target-or-later episodes' labels, outcomes, or object histories.
+ * - Never fabricates personal choices; accurately honors refuse-then-accept coffee in 001 (§4).
  */
 function buildHistoricallyCoherentMorningRevisit(
   campaignWorking: WorldState,
-  targetEpisodeId: '001' | '002' | '003'
+  targetEpisodeId: ConsolidatedMorningId
 ): WorldState {
+  const existingSnapshot = campaignWorking.visitEntrySnapshots?.[targetEpisodeId];
+  if (existingSnapshot && targetEpisodeId !== '001') {
+    return buildRevisitFromEntrySnapshot(campaignWorking, existingSnapshot, targetEpisodeId);
+  }
+
   const fresh = createInitialWorldState();
   const baseSettings: Partial<WorldState> = {
     muted: campaignWorking.muted,
@@ -153,11 +378,11 @@ function buildHistoricallyCoherentMorningRevisit(
     return resetEncounter001ForSandbox(clean001Base);
   }
 
-  const priorEpisodes: EpisodeId[] = targetEpisodeId === '002' ? ['001'] : ['001', '002'];
+  const targetIdx = CONSOLIDATED_MORNING_SEQUENCE.indexOf(targetEpisodeId);
+  const priorEpisodes: PortalCupId[] = CONSOLIDATED_MORNING_SEQUENCE.slice(0, targetIdx);
   const priorCompleted = priorEpisodes.filter((id) =>
     campaignWorking.dramaturgia.completedEpisodes.includes(id)
   );
-  // If revisiting 002/003 from a campaign where prior mornings weren't logged yet, establish canonical prior presence
   const effectiveCompleted: EpisodeId[] =
     priorCompleted.length > 0 ? priorCompleted : [...priorEpisodes];
   const effectiveOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>> =
@@ -174,49 +399,116 @@ function buildHistoricallyCoherentMorningRevisit(
     campaignWorking.dramaturgia.episodeVariations,
     priorEpisodes
   );
-  const effectiveVerified = campaignWorking.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes.filter(
-    (id) => priorEpisodes.includes(id)
-  );
-  const effectivePortal1Cups = effectiveCompleted.filter(
-    (id): id is PortalCupId => id === '001' || id === '002'
+  const effectiveVerified =
+    campaignWorking.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes.filter((id) =>
+      (priorEpisodes as readonly EpisodeId[]).includes(id)
+    );
+  const effectivePortal1Cups = effectiveCompleted.filter((id): id is PortalCupId =>
+    priorEpisodes.includes(id as PortalCupId)
   );
 
-  // Start from fresh initial narrativeObjects and apply ONLY strictly pre-target vestiges
+  // §4 fix: distinguish initial refusal preference from whether coffee was eventually served!
+  const firstCoffeeServed = wasFirstCoffeeEventuallyServed(campaignWorking);
+
   let objs = createInitialNarrativeObjects();
-  const refusedCoffee001 = campaignWorking.preferences.refusedFirstCoffeeInitially;
   objs = updateNarrativeObject(objs, 'porta_porao', {
     present: true,
     status: 'Entrevida na penumbra dos fundos através do vapor (001)',
     addProperties: ['avistada_no_vapor'],
   });
-  if (!refusedCoffee001) {
+  if (firstCoffeeServed) {
     objs = updateNarrativeObject(objs, 'xicara_primeira', {
       present: true,
       status: 'Servida na primeira manhã e guardada à mesa',
       removeProperties: ['vazia'],
-      addProperties: ['quente', 'cafe_escuro'],
+      addProperties: ['quente', 'cafe_escuro', 'servida_pelo_bode'],
     });
   }
-  if (targetEpisodeId === '003') {
+  if (targetIdx >= 2) {
     objs = updateNarrativeObject(objs, 'pano_bordo', {
       present: true,
       status: 'Conserva uma mancha escura discreta da luminária da segunda manhã',
       addProperties: ['manchado_de_luz'],
     });
   }
+  if (targetIdx >= 3) {
+    objs = updateNarrativeObject(objs, 'frasco_medo', {
+      name: 'Frasco “Medo”',
+      present: true,
+      status: 'Rotulado à mão como “Medo” e conservado na prateleira',
+      removeProperties: ['sem_rotulo'],
+      addProperties: ['rotulado_medo'],
+    });
+  }
+  if (targetIdx >= 4) {
+    objs = updateNarrativeObject(objs, 'cadeira_vazia', {
+      present: true,
+      status: 'Cadeira adulta vazia presente na sala desde a quarta manhã',
+    });
+    objs = updateNarrativeObject(objs, 'xicara_segunda', {
+      present: true,
+      status: 'Segunda xícara conhecida na quarta manhã',
+    });
+  }
+  if (targetIdx >= 5) {
+    objs = updateNarrativeObject(objs, 'guardanapo_pequeno', {
+      present: true,
+      status: 'Dobrado discretamente numa mesa baixa distante',
+    });
+  }
+  if (targetIdx >= 6) {
+    objs = updateNarrativeObject(objs, 'xicara_rachada', {
+      present: true,
+      status: 'Conserva uma trinca fina estável sem quebrar',
+      addProperties: ['fissura_estavel'],
+    });
+  }
+  if (targetIdx >= 7) {
+    const prior007Outcome = campaignWorking.dramaturgia.sceneRuntime.scene007DoorOutcome;
+    objs = updateNarrativeObject(objs, 'tampa_preta', {
+      present: true,
+      status: 'Tampa preta de porcelana guardada desde a sétima manhã',
+    });
+    objs = updateNarrativeObject(objs, 'chave_enferrujada', {
+      present: true,
+      status: 'Chave enferrujada apresentada na sétima manhã',
+    });
+    if (prior007Outcome === 'turned_latch') {
+      objs = updateNarrativeObject(objs, 'porta_porao', {
+        status: 'Trinco testado sem abrir descida (007)',
+        addProperties: ['trinco_testado'],
+      });
+    }
+  }
+
+  const keepHistoryIds: NarrativeObjectId[] = [
+    'xicara_primeira',
+    'porta_porao',
+    ...(targetIdx >= 2 ? (['colher_prata', 'pano_bordo'] as const) : []),
+    ...(targetIdx >= 3 ? (['frasco_medo', 'xicara_rachada'] as const) : []),
+    ...(targetIdx >= 4 ? (['xicara_segunda', 'cadeira_vazia'] as const) : []),
+    ...(targetIdx >= 5 ? (['guardanapo_pequeno'] as const) : []),
+    ...(targetIdx >= 7 ? (['tampa_preta', 'chave_enferrujada'] as const) : []),
+  ];
   objs = preservePriorHistoryOnly(
     campaignWorking.narrativeObjects,
     objs,
     priorEpisodes,
-    targetEpisodeId === '003'
-      ? ['xicara_primeira', 'porta_porao', 'colher_prata', 'pano_bordo']
-      : ['xicara_primeira', 'porta_porao']
+    keepHistoryIds
   );
+
+  const srcRt = campaignWorking.dramaturgia.sceneRuntime;
+  const prior007TurnedLatch = targetIdx >= 7 && srcRt.scene007DoorOutcome === 'turned_latch';
 
   const preTargetWorld: WorldState = {
     ...fresh,
     ...baseSettings,
     hasMetBode: true,
+    encounter001: {
+      ...fresh.encounter001,
+      coffeeServedInEncounter: firstCoffeeServed,
+      doorDiscovered: true,
+    },
     preferences: {
       ...fresh.preferences,
       refusedFirstCoffeeInitially: campaignWorking.preferences.refusedFirstCoffeeInitially,
@@ -233,31 +525,64 @@ function buildHistoricallyCoherentMorningRevisit(
           ? effectivePortal1Cups[effectivePortal1Cups.length - 1]
           : null,
       observedSteamStairs: true,
+      sugarCleaned: false,
+      cellarKeyTurned: prior007TurnedLatch,
+      tastedBitterCoffee: targetIdx >= 8 ? campaignWorking.portal1.tastedBitterCoffee : false,
+      heardDoorVoice: false,
     },
     dramaturgia: {
       ...fresh.dramaturgia,
       activeEpisodeId: targetEpisodeId,
       completedEpisodes: effectiveCompleted,
       episodeVariations: effectiveVariations,
-      // Explicitly guarantee 003+ flags are unspoiled before entering 002 or 003
-      medoLabeled: false,
+      medoLabeled: targetIdx >= 3,
+      sugarSweetenedAfter: targetIdx >= 5 ? campaignWorking.dramaturgia.sugarSweetenedAfter : false,
+      adultChairPlaced: targetIdx >= 4,
       sceneRuntime: {
         ...fresh.dramaturgia.sceneRuntime,
         episodeOutcomes: effectiveOutcomes,
         arrivedFromRain: true,
-        scene001FirstCoffeeServed: !refusedCoffee001,
+        scene001FirstCoffeeServed: firstCoffeeServed,
         scene001SteamStairsObserved: true,
         cellarDoorDiscovered: true,
         scene002GlareActive: targetEpisodeId === '002',
-        scene002SpoonInspected: targetEpisodeId === '003',
-        scene002GlareFiltered: targetEpisodeId === '003',
-        scene002ReflectionsCompared: targetEpisodeId === '003',
-        clothStained: targetEpisodeId === '003',
-        // Explicitly clear all 003+ runtime flags and contemplative state
-        scene003OpenedJars: [],
-        scene003CrackTouched: false,
-        scene003ChalkMedoVisible: false,
-        scene003MedoNamed: false,
+        scene002SpoonInspected: targetIdx >= 2,
+        scene002GlareFiltered: targetIdx >= 2,
+        scene002ReflectionsCompared: targetIdx >= 2,
+        clothStained: targetIdx >= 2,
+        scene003OpenedJars: targetIdx >= 3 ? ['medo_escuro'] : [],
+        scene003CrackTouched: targetIdx >= 3,
+        scene003ChalkMedoVisible: targetIdx >= 3,
+        scene003MedoNamed: targetIdx >= 3,
+        scene004CatArrived: targetIdx >= 4,
+        scene004SecondCupInspected: targetIdx >= 4,
+        scene004ReflectionPhase: targetIdx >= 4 ? 3 : 0,
+        scene004CupsCompared: targetIdx >= 4,
+        scene005SugarSpilled: targetIdx >= 5,
+        scene005NapkinTorn: targetIdx >= 5,
+        scene005ChalkSimsErased: targetIdx >= 5,
+        scene005SweetenerChoice: targetIdx >= 5 ? srcRt.scene005SweetenerChoice : 'none',
+        scene006ContrastCupRotated: targetIdx >= 6,
+        scene006MirrorSmudgeAligned: targetIdx >= 6,
+        scene006CupHeldBothHands: targetIdx >= 6,
+        scene006HairlineCrackHeard: targetIdx >= 6,
+        scene006VinylScratchStopped: targetIdx >= 6,
+        scene007BlackLidRemoved: targetIdx >= 7,
+        scene007DarkSteamObserved: targetIdx >= 7,
+        scene007RustyKeyTaken: targetIdx >= 7,
+        scene007DoorApproached: targetIdx >= 7,
+        scene007DoorOutcome: targetIdx >= 7 ? srcRt.scene007DoorOutcome : 'none',
+        scene008FirstSipOccurred: targetIdx >= 8,
+        scene008SecondSipOccurred: targetIdx >= 8,
+        scene008SugarArrived: targetIdx >= 8,
+        scene008SweetenerChoice: targetIdx >= 8 ? srcRt.scene008SweetenerChoice : 'none',
+        scene009SilentPourDone: targetIdx >= 9,
+        scene009ChairCreaked: targetIdx >= 9,
+        scene009ThroneDistinguished: targetIdx >= 9,
+        scene010DoorBehindChairNoticed: false,
+        scene010VoiceEventsHeard: [],
+        scene010DoorCupReductionStage: 0,
+        scene010NapkinChoice: 'untouched',
         contemplativeActive: false,
         contemplativeEpisodeId: null,
         contemplativeBeatIndex: 0,
@@ -276,7 +601,7 @@ function buildHistoricallyCoherentMorningRevisit(
   return {
     ...prepared,
     visit: {
-      visitNumber: targetEpisodeId === '002' ? 2 : 3,
+      visitNumber: targetIdx + 1,
       episodeId: targetEpisodeId,
       phase: 'active',
       lingeredAfterConclusion: false,
@@ -290,23 +615,28 @@ function buildHistoricallyCoherentMorningRevisit(
  * Launches a strictly isolated revisit of any episode (including an already-completed cup
  * during another active morning visit) without modifying the main campaign state or
  * desynchronizing activeEpisodeId and visit.episodeId.
- * For 001, 002, and 003, restores historically coherent pre-episode narrative conditions.
+ * For 001–010, restores recorded entry snapshots when available or historically coherent
+ * pre-episode narrative conditions.
  */
 export function createIsolatedRevisitSession(
   campaignWorld: WorldState,
   targetEpisodeId: EpisodeId
 ): IsolatedRevisitSession {
-  const campaignBackup = deepCloneWorld(campaignWorld);
-  const working = deepCloneWorld(campaignWorld);
+  const campaignBackup = deepClone(campaignWorld);
+  const working = deepClone(campaignWorld);
 
-  if (targetEpisodeId === '001' || targetEpisodeId === '002' || targetEpisodeId === '003') {
+  if (isConsolidatedMorningId(targetEpisodeId)) {
     const revisitWorld = buildHistoricallyCoherentMorningRevisit(working, targetEpisodeId);
     return { campaignBackup, revisitWorld };
   }
 
   if (targetEpisodeId === '014') {
     const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
-    const prepared = prepareMorningVisitState(working, targetEpisodeId, authoredOpening.initialFraming);
+    const prepared = prepareMorningVisitState(
+      working,
+      targetEpisodeId,
+      authoredOpening.initialFraming
+    );
     const revisitWorld: WorldState = {
       ...prepared,
       visit: {
@@ -379,7 +709,7 @@ export function createIsolatedRevisitSession(
  * Restores the exact main campaign state after exiting an isolated revisit session.
  */
 export function exitIsolatedRevisitSession(campaignBackup: WorldState): WorldState {
-  return deepCloneWorld(campaignBackup);
+  return deepClone(campaignBackup);
 }
 
 export interface CompanionAdvanceRouteResult {
@@ -411,7 +741,7 @@ export interface VisitDepartureScript {
 
 /**
  * Authored contextual return framing per morning visit (never random, never forcing
- * repetition of the entire first arrival sequence on visits 2 and 3).
+ * repetition of the entire first arrival sequence on visits 2–10).
  */
 export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOpening {
   switch (episodeId) {
@@ -438,6 +768,62 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         focalMotivation:
           'A sala discretamente mais próxima, com o quadro negro fosco e os frascos escuros sem rótulo na prateleira.',
       };
+    case '004':
+      return {
+        episodeId: '004',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'Duas xícaras sobre a mesa compartilhada e uma cadeira adulta vazia junto ao carvalho.',
+      };
+    case '005':
+      return {
+        episodeId: '005',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'Açúcar derramado sobre o carvalho, guardanapo intacto e duas linhas em giz no quadro negro.',
+      };
+    case '006':
+      return {
+        episodeId: '006',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'Xícara branca por fora e escura por dentro, espelho de latão manchado e o som repetido de um vinil riscado.',
+      };
+    case '007':
+      return {
+        episodeId: '007',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'O Bode afiando uma faca pequena atrás do balcão diante da xícara coberta por tampa preta.',
+      };
+    case '008':
+      return {
+        episodeId: '008',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'A mesa simples sem açucareiro, reduzida ao café escuro e à conversa demorada.',
+      };
+    case '009':
+      return {
+        episodeId: '009',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'A cadeira adulta vazia agora puxada ao lado do protagonista diante do bule de ferro.',
+      };
+    case '010':
+      return {
+        episodeId: '010',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation:
+          'A porta baixa delineada atrás da cadeira adulta e a xícara pousada no assoalho diante dela.',
+      };
     default:
       return {
         episodeId,
@@ -459,7 +845,7 @@ export function canDepartCurrentVisit(world: WorldState): boolean {
 }
 
 /**
- * Resolves the next available morning/episode in continuous campaign order without artificially stopping after 003.
+ * Resolves the next available morning/episode in continuous campaign order without artificially stopping after 010.
  */
 export function resolveNextAvailableMorning(world: WorldState): EpisodeId | null {
   const activeId = world.dramaturgia.activeEpisodeId;
@@ -537,7 +923,8 @@ export function returnToSameVisitFromFarewell(world: WorldState): WorldState {
 /**
  * Starts the next morning visit ONCE and ONLY ONCE from the departed temporal interval,
  * strictly after the previous episode's legitimate completion AND after the farewell beat (`farewellCompleted === true`).
- * Applies `getAuthoredReturnOpening(nextEpId)` as the single source of truth for initial camera framing.
+ * Records a non-recursive VisitEntrySnapshot for `nextEpId` (§15) and applies
+ * `getAuthoredReturnOpening(nextEpId)` as the single source of truth for initial camera framing.
  */
 export function beginNextVisitFromInterval(world: WorldState): WorldState {
   const nextEpId = world.visit.pendingNextEpisodeId;
@@ -553,10 +940,26 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
     return world;
   }
 
+  const nextSnapshots = { ...world.visitEntrySnapshots };
+  if (isConsolidatedMorningId(nextEpId) && !nextSnapshots[nextEpId]) {
+    nextSnapshots[nextEpId] = captureVisitEntrySnapshot(
+      {
+        ...world,
+        visit: { ...world.visit, visitNumber: world.visit.visitNumber + 1 },
+      },
+      nextEpId
+    );
+  }
+
   const authoredOpening = getAuthoredReturnOpening(nextEpId);
-  const prepared = prepareMorningVisitState(world, nextEpId, authoredOpening.initialFraming);
+  const prepared = prepareMorningVisitState(
+    { ...world, visitEntrySnapshots: nextSnapshots },
+    nextEpId,
+    authoredOpening.initialFraming
+  );
   return {
     ...prepared,
+    visitEntrySnapshots: nextSnapshots,
     visit: {
       visitNumber: world.visit.visitNumber + 1,
       episodeId: nextEpId,
@@ -570,9 +973,8 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
 
 /**
  * Unified advance router for the optional PortalCupCompanion panel.
- * - For the first three mornings (001, 002, 003), closes the alternative jump shortcut
- *   by routing into the shared farewell -> interval -> return visit lifecycle.
- * - For all other episodes (004–036, Ruptura I/II), preserves direct episode progression.
+ * - For the ten consolidated mornings (001–010), routes into the shared farewell -> interval -> return visit lifecycle.
+ * - For all other episodes (011–036, Ruptura I/II), preserves direct episode progression.
  */
 export function routeCompanionAdvance(
   world: WorldState,
@@ -630,76 +1032,180 @@ export function routeCompanionAdvance(
 export function getVisitDepartureScript(world: WorldState): VisitDepartureScript {
   const activeId = world.dramaturgia.activeEpisodeId;
   const nextEpisodeId = world.visit.pendingNextEpisodeId;
-
   const returnLabel = nextEpisodeId ? 'Voltar à cafeteria' : null;
 
-  if (activeId === '001') {
-    const refusedCoffee =
-      world.preferences.refusedFirstCoffeeInitially && !world.encounter001.coffeeServedInEncounter;
-    return {
-      completedEpisodeId: '001',
-      nextEpisodeId,
-      farewellHeading: 'Saída da cafeteria',
-      bodeFarewellObservation: refusedCoffee
-        ? 'O Bode recolhe o pires ainda seco e apenas acena devagar enquanto você se levanta.'
-        : 'O Bode recolhe a xícara devagar e apenas acena com a cabeça enquanto você se levanta.',
-      bodeFarewellLines: refusedCoffee ? ['— Vá com cuidado.'] : ['— Até outra manhã.'],
-      intervalHeading: 'Lá fora, na chuva',
-      intervalProse: [
-        'A porta de madeira fecha-se devagar. Lá fora, a chuva segue mansa sobre a calçada enquanto a luz da rua muda aos poucos.',
-      ],
-      continuityTraces: [],
-      returnButtonLabel: returnLabel,
-    };
+  switch (activeId) {
+    case '001': {
+      const refusedCoffee =
+        world.preferences.refusedFirstCoffeeInitially &&
+        !wasFirstCoffeeEventuallyServed(world);
+      return {
+        completedEpisodeId: '001',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation: refusedCoffee
+          ? 'O Bode recolhe o pires ainda seco e apenas acena devagar enquanto você se levanta.'
+          : 'O Bode recolhe a xícara devagar e apenas acena com a cabeça enquanto você se levanta.',
+        bodeFarewellLines: refusedCoffee ? ['— Vá com cuidado.'] : ['— Até outra manhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A porta de madeira fecha-se devagar. Lá fora, a chuva segue mansa sobre a calçada enquanto a luz da rua muda aos poucos.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    }
+    case '002':
+      return {
+        completedEpisodeId: '002',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode dobra o pano junto ao pires e guarda a colher de prata em silêncio.',
+        bodeFarewellLines: ['— Até logo.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A porta bate baixo atrás de você. A garoa limpa o vidro da esquina e o ar frio da rua toma conta da manhã.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '003':
+      return {
+        completedEpisodeId: '003',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode ajusta a rolha do frasco, coloca-o na prateleira e inclina a cabeça em silêncio.',
+        bodeFarewellLines: ['— A porta continua aqui.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Você sai outra vez para a calçada úmida. A chuva cai sem pressa diante da porta fechada.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '004':
+      return {
+        completedEpisodeId: '004',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode recolhe o pires baixo devagar enquanto o gato preto segue imóvel sob a mesa.',
+        bodeFarewellLines: ['— Até amanhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A porta fecha-se com um clique leve. O vento úmido corre pela calçada quieta até outra manhã.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '005':
+      return {
+        completedEpisodeId: '005',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode guarda o açucareiro sem comentar nada e acena enquanto você passa pela porta.',
+        bodeFarewellLines: ['— Vá em paz.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Lá fora o ar frio limpa o cheiro doce da mesa. A rua segue quieta sob a garoa fina.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '006':
+      return {
+        completedEpisodeId: '006',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'Na sala ainda silenciosa sem o disco, o Bode apenas apoia as mãos sobre o balcão e acena.',
+        bodeFarewellLines: ['— Até a próxima manhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Você atravessa o batente para a rua calma. As gotas escorrem lentas pelas marquises até o dia virar.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '007':
+      return {
+        completedEpisodeId: '007',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode guarda a tampa preta e a chave enferrujada ao lado do pires, acenando devagar.',
+        bodeFarewellLines: ['— A casa não sai do lugar.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A chuva esfria o rosto na saída. O ruído da rua parece mais distante por alguns instantes.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '008':
+      return {
+        completedEpisodeId: '008',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode recolhe o açucareiro simples e acompanha sua saída com um aceno sereno.',
+        bodeFarewellLines: ['— Até logo.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'O gosto fundo do café ainda acompanha a respiração na calçada molhada enquanto a tarde cai.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '009':
+      return {
+        completedEpisodeId: '009',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'A segunda xícara permanece intocada ao lado da cadeira vazia. O Bode apenas inclina a cabeça.',
+        bodeFarewellLines: ['— Até outra manhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A rua lá fora está quase sem passos. O silêncio da sala parece continuar por alguns metros na chuva.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '010':
+      return {
+        completedEpisodeId: '010',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'A porta baixa atrás da cadeira segue silenciosa. O Bode recolhe o pires e acena junto ao balcão.',
+        bodeFarewellLines: ['— Volte quando quiser.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A décima manhã fecha-se atrás da porta de madeira. A calçada brilha sob a chuva mansa; quando desejar, a cafeteria continua aberta.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    default: {
+      const ep = getEpisode(activeId);
+      return {
+        completedEpisodeId: activeId,
+        nextEpisodeId,
+        farewellHeading: `Saída — ${ep.codeLabel}`,
+        bodeFarewellObservation:
+          'O Bode recolhe o bule e acompanha sua saída com um aceno breve.',
+        bodeFarewellLines: ['— Até a próxima.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A porta fecha-se com calma atrás de você. A chuva segue pela rua vazia diante da esquina sem placa.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    }
   }
-
-  if (activeId === '002') {
-    return {
-      completedEpisodeId: '002',
-      nextEpisodeId,
-      farewellHeading: 'Saída da cafeteria',
-      bodeFarewellObservation:
-        'O Bode dobra o pano junto ao pires e guarda a colher de prata em silêncio.',
-      bodeFarewellLines: ['— Até logo.'],
-      intervalHeading: 'Lá fora, na chuva',
-      intervalProse: [
-        'A porta bate baixo atrás de você. A garoa limpa o vidro da esquina e o ar frio da rua toma conta da manhã.',
-      ],
-      continuityTraces: [],
-      returnButtonLabel: returnLabel,
-    };
-  }
-
-  if (activeId === '003') {
-    return {
-      completedEpisodeId: '003',
-      nextEpisodeId,
-      farewellHeading: 'Saída da cafeteria',
-      bodeFarewellObservation:
-        'O Bode ajusta a rolha do frasco, coloca-o na prateleira e inclina a cabeça em silêncio.',
-      bodeFarewellLines: ['— A porta continua aqui.'],
-      intervalHeading: 'Lá fora, na chuva',
-      intervalProse: [
-        'Você sai outra vez para a calçada úmida. A chuva cai sem pressa diante da porta fechada.',
-      ],
-      continuityTraces: [],
-      returnButtonLabel: returnLabel,
-    };
-  }
-
-  const ep = getEpisode(activeId);
-  return {
-    completedEpisodeId: activeId,
-    nextEpisodeId,
-    farewellHeading: `Saída — ${ep.codeLabel}`,
-    bodeFarewellObservation:
-      'O Bode recolhe o bule e acompanha sua saída com um aceno breve.',
-    bodeFarewellLines: ['— Até a próxima.'],
-    intervalHeading: 'Lá fora, na chuva',
-    intervalProse: [
-      'A porta fecha-se com calma atrás de você. A chuva segue pela rua vazia diante da esquina sem placa.',
-    ],
-    continuityTraces: [],
-    returnButtonLabel: returnLabel,
-  };
 }

@@ -4,6 +4,15 @@ import {
   createInitialEncounter003State,
   createInitialEncounter014State,
 } from './mornings';
+import {
+  createInitialEncounter004State,
+  createInitialEncounter005State,
+  createInitialEncounter006State,
+  createInitialEncounter007State,
+  createInitialEncounter008State,
+  createInitialEncounter009State,
+  createInitialEncounter010State,
+} from './morningsPortal1';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
 import { SceneRuntimeState, WorldState } from './types';
@@ -46,6 +55,17 @@ export function createInitialSceneRuntime(): SceneRuntimeState {
     scene007RustyKeyTaken: false,
     scene007DoorApproached: false,
     scene007DoorOutcome: 'none',
+    scene008FirstSipOccurred: false,
+    scene008SecondSipOccurred: false,
+    scene008SugarArrived: false,
+    scene008SweetenerChoice: 'none',
+    scene009SilentPourDone: false,
+    scene009ChairCreaked: false,
+    scene009ThroneDistinguished: false,
+    scene010DoorBehindChairNoticed: false,
+    scene010VoiceEventsHeard: [],
+    scene010DoorCupReductionStage: 0,
+    scene010NapkinChoice: 'untouched',
     scene014MarkExamined: false,
     scene014FacingChoice: 'none',
     enteredEpisodeId: '001',
@@ -101,6 +121,7 @@ export function createInitialWorldState(): WorldState {
       pendingNextEpisodeId: null,
       farewellCompleted: false,
     },
+    visitEntrySnapshots: {},
     preferences: {
       refusedFirstCoffeeInitially: false,
       coffeeHabit: 'indefinido',
@@ -157,6 +178,13 @@ export function createInitialWorldState(): WorldState {
     encounter001: createInitialEncounter001State(),
     encounter002: createInitialEncounter002State(),
     encounter003: createInitialEncounter003State(),
+    encounter004: createInitialEncounter004State(),
+    encounter005: createInitialEncounter005State(),
+    encounter006: createInitialEncounter006State(),
+    encounter007: createInitialEncounter007State(),
+    encounter008: createInitialEncounter008State(),
+    encounter009: createInitialEncounter009State(),
+    encounter010: createInitialEncounter010State(),
     encounter014: createInitialEncounter014State(),
   };
 }
@@ -283,6 +311,9 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       farewellCompleted: false,
       ...(parsed.visit ?? {}),
     },
+    visitEntrySnapshots: {
+      ...(parsed.visitEntrySnapshots ?? {}),
+    },
     preferences: {
       ...base.preferences,
       ...(parsed.preferences ?? {}),
@@ -378,6 +409,37 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         contextualLeadLine: parsed.encounter003?.contextualLeadLine ?? null,
       };
     })(),
+    encounter004: {
+      ...base.encounter004,
+      ...(parsed.encounter004 ?? {}),
+    },
+    encounter005: {
+      ...base.encounter005,
+      ...(parsed.encounter005 ?? {}),
+    },
+    encounter006: {
+      ...base.encounter006,
+      ...(parsed.encounter006 ?? {}),
+    },
+    encounter007: {
+      ...base.encounter007,
+      ...(parsed.encounter007 ?? {}),
+    },
+    encounter008: {
+      ...base.encounter008,
+      ...(parsed.encounter008 ?? {}),
+    },
+    encounter009: {
+      ...base.encounter009,
+      ...(parsed.encounter009 ?? {}),
+    },
+    encounter010: {
+      ...base.encounter010,
+      ...(parsed.encounter010 ?? {}),
+      heardEvents: Array.isArray(parsed.encounter010?.heardEvents)
+        ? parsed.encounter010!.heardEvents
+        : base.encounter010.heardEvents,
+    },
     encounter014: {
       ...base.encounter014,
       ...(parsed.encounter014 ?? {}),

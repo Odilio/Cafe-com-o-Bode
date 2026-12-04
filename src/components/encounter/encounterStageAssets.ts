@@ -1,4 +1,4 @@
-import { ASSETS } from '../../game/assets';
+import { resolveBodePoseAsset } from '../../game/assets';
 import { BodePose, CameraFraming } from '../../game/types';
 
 /** Shared virtual world-space stage dimensions — every architectural & tabletop element lives here */
@@ -12,65 +12,65 @@ export const CANDLE_STAGE_POS = { x: 1380, y: 602 };
 export type NarrativeFocusTarget = 'default' | 'cup' | 'door' | 'shelf';
 
 /**
- * Unified everyday dark-apron Bode pose library shared across 001, 002, 003, and 014.
- * Uses real dedicated serving and object-manipulation sprites (no provisional composite).
+ * Unified everyday dark-apron Bode pose library shared across 001–010, 014, and SalaView.
+ * Uses real dedicated serving and object-manipulation sprites via resolveBodePoseAsset.
  */
 export const SHARED_BODE_POSE_MAP: Record<
   BodePose,
   { src: string; transformStyle: string; altPose: string }
 > = {
   repouso: {
-    src: ASSETS.bodeRepouso,
+    src: resolveBodePoseAsset('repouso'),
     transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'sentado em repouso calmo diante da mesa',
   },
   escuta: {
-    src: ASSETS.bodeRepouso,
+    src: resolveBodePoseAsset('escuta'),
     transformStyle: 'translate3d(0px, 3px, 0) scale(1.016)',
     altPose: 'escutando com atenção serena do outro lado da mesa',
   },
   olhar_xicara: {
-    src: ASSETS.bodeManipulando,
+    src: resolveBodePoseAsset('olhar_xicara'),
     transformStyle: 'translate3d(2px, 6px, 0) scale(1.018)',
     altPose: 'baixando o olhar com calma para a xícara sobre a madeira',
   },
   olhar_janela: {
-    src: ASSETS.bodeJanela,
+    src: resolveBodePoseAsset('olhar_janela'),
     transformStyle: 'translate3d(-10px, 2px, 0) scale(1.006) rotate(-1.2deg)',
     altPose: 'olhando calmamente pela janela alta sob a chuva da manhã',
   },
   sorriso_discreto: {
-    src: ASSETS.bodeSorriso,
+    src: resolveBodePoseAsset('sorriso_discreto'),
     transformStyle: 'translate3d(0px, 2px, 0) scale(1.012)',
     altPose: 'com um sorriso discreto e sem pressa',
   },
   inclinacao_cabeca: {
-    src: ASSETS.bodeSorriso,
+    src: resolveBodePoseAsset('inclinacao_cabeca'),
     transformStyle: 'translate3d(0px, 6px, 0) scale(1.028) rotate(-1.0deg)',
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
-    src: ASSETS.bodeServindo,
+    src: resolveBodePoseAsset('servir_cafe'),
     transformStyle: 'translate3d(0px, 4px, 0) scale(1.014)',
     altPose: 'servindo café escuro com o bule de cobre martelado',
   },
   empurrar_xicara: {
-    src: ASSETS.bodeManipulando,
+    src: resolveBodePoseAsset('empurrar_xicara'),
     transformStyle: 'translate3d(6px, 10px, 0) scale(1.032)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
-    src: ASSETS.bodeBebendo,
+    src: resolveBodePoseAsset('beber'),
     transformStyle: 'translate3d(-4px, 5px, 0) scale(1.018) rotate(0.8deg)',
     altPose: 'segurando a própria xícara de café com calma',
   },
   direcionar_porta: {
-    src: ASSETS.bodePorta,
+    src: resolveBodePoseAsset('direcionar_porta'),
     transformStyle: 'translate3d(5px, 2px, 0) scale(1.01)',
     altPose: 'voltando o olhar e a mão aberta em direção à porta entreaberta ao fundo',
   },
   manipular_objeto: {
-    src: ASSETS.bodeManipulando,
+    src: resolveBodePoseAsset('manipular_objeto'),
     transformStyle: 'translate3d(0px, 6px, 0) scale(1.022)',
     altPose: 'inclinando-se de leve para ajustar um objeto sobre a mesa com calma',
   },

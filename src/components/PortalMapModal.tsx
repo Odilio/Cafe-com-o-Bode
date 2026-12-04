@@ -66,7 +66,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
             </h2>
             <p className="text-xs text-[#cbb899] mt-1 max-w-2xl">
               Cadastradas nesta versão: 36 xícaras e 2 rupturas (consolidação atual: Prólogo e
-              001–003). Saltar por aqui abre um ambiente isolado de revisita sem alterar sua
+              001–010). Saltar por aqui abre um ambiente isolado de revisita sem alterar sua
               campanha salva.
             </p>
           </div>

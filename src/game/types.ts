@@ -30,7 +30,12 @@ export type SceneAudioCue =
   | 'crack'
   | 'wood_creak'
   | 'chalk'
-  | 'vinyl';
+  | 'vinyl'
+  | 'knife_sharpen'
+  | 'door_latch'
+  | 'door_scratch'
+  | 'weary_voice'
+  | 'door_knock';
 
 export type CoffeeGrainId = 'meia_noite' | 'cinza_antiga' | 'raiz_funda' | 'orvalho_vidro';
 export type CoffeeAromaId = 'cardamomo' | 'laranja_queimada' | 'musgo_doce' | 'cedro_fumaca';
@@ -263,7 +268,8 @@ export type NarrativeObjectId =
   | 'cadeira_pequena'
   | 'espelho_latao'
   | 'planta_helena'
-  | 'porta_porao';
+  | 'porta_porao'
+  | 'porta_atras_cadeira';
 
 export interface NarrativeObjectHistoryEntry {
   episodeId: EpisodeId;
@@ -340,6 +346,20 @@ export interface SceneRuntimeState {
   scene007RustyKeyTaken: boolean;
   scene007DoorApproached: boolean;
   scene007DoorOutcome: 'none' | 'turned_latch' | 'stepped_back';
+  /** Scene 008 — O Café Amargo */
+  scene008FirstSipOccurred: boolean;
+  scene008SecondSipOccurred: boolean;
+  scene008SugarArrived: boolean;
+  scene008SweetenerChoice: 'none' | 'pure' | 'sweetened' | 'declined';
+  /** Scene 009 — A Cadeira Vazia */
+  scene009SilentPourDone: boolean;
+  scene009ChairCreaked: boolean;
+  scene009ThroneDistinguished: boolean;
+  /** Scene 010 — A Voz Atrás da Porta */
+  scene010DoorBehindChairNoticed: boolean;
+  scene010VoiceEventsHeard: string[];
+  scene010DoorCupReductionStage: number; // 0..2 idempotent authorial reduction
+  scene010NapkinChoice: 'untouched' | 'read_only' | 'noted';
   /** Scene 014 — A Marca na Xícara */
   scene014MarkExamined: boolean;
   scene014FacingChoice: 'none' | 'mark_toward_self' | 'intact_toward_self';
@@ -654,6 +674,261 @@ export interface Encounter014State {
   activeEverydayReply: string | null;
 }
 
+export type Encounter004StepId =
+  | 'm004_chegada'
+  | 'm004_pires_gato'
+  | 'm004_reflexo_desprezo'
+  | 'm004_reflexo_inveja'
+  | 'm004_reflexo_traco'
+  | 'm004_comparacao'
+  | 'm004_silencio_livre';
+
+export interface Encounter004State {
+  stepId: Encounter004StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  saucerDropsPoured: boolean;
+  catState: 'absent' | 'entering' | 'sniffing_saucer' | 'curled_under_table';
+  /** 0 = calm dark surface, 1 = despised face, 2 = envied face, 3 = protagonist's own trace */
+  reflectionPhase: number;
+  cupsCompared: boolean;
+  chairCreaked: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter005StepId =
+  | 'm005_chegada'
+  | 'm005_mancha_guardanapo'
+  | 'm005_quadro_sim'
+  | 'm005_apagar_quadro'
+  | 'm005_acucareiro_volta'
+  | 'm005_silencio_livre';
+
+export interface Encounter005State {
+  stepId: Encounter005StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  sugarMessState: 'spilled' | 'spread_sticky';
+  napkinState: 'intact' | 'torn_sticky';
+  /** Exact 2-line chalkboard progression: 'full_inscription' -> 'minor_erased' -> 'erased' */
+  chalkStage: 'full_inscription' | 'minor_erased' | 'erased';
+  sugarBowlPosition: 'withdrawn' | 'returned';
+  sweetenerChoice: 'none' | 'pure' | 'sweetened';
+  smallNapkinNoticed: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter006StepId =
+  | 'm006_chegada'
+  | 'm006_porcelana_espelho'
+  | 'm006_rosto_mandibula'
+  | 'm006_estalo_silencio'
+  | 'm006_calor_lareira'
+  | 'm006_silencio_livre';
+
+export interface Encounter006State {
+  stepId: Encounter006StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  cupInspected: boolean;
+  cupAngle: number;
+  mirrorInspected: boolean;
+  mirrorAngle: number;
+  mirrorExpression: 'serene_tense_jaw' | 'softened_honest';
+  vinylScratchActive: boolean;
+  cupHeldBothHands: boolean;
+  hairlineCrackHeard: boolean;
+  warmthPerceived: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter007StepId =
+  | 'm007_chegada_faca'
+  | 'm007_tampa_preta'
+  | 'm007_chave_enferrujada'
+  | 'm007_limiar_porta'
+  | 'm007_decisao_limiar'
+  | 'm007_silencio_livre';
+
+export interface Encounter007State {
+  stepId: Encounter007StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  spatialZone: 'table' | 'cellar_threshold';
+  knifeSharpeningActive: boolean;
+  blackLidOnCup: boolean;
+  darkSteamObserved: boolean;
+  keyPresented: boolean;
+  keyTouched: boolean;
+  doorRecognized: boolean;
+  handleMoved: boolean;
+  latchTested: boolean;
+  keyUsed: boolean;
+  outcome: 'none' | 'approached_latch' | 'stepped_back';
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter008StepId =
+  | 'm008_chegada_sem_acucar'
+  | 'm008_primeiro_gole'
+  | 'm008_conversa_amargo'
+  | 'm008_segundo_gole'
+  | 'm008_acucareiro_chega'
+  | 'm008_silencio_livre';
+
+export interface Encounter008State {
+  stepId: Encounter008StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** Distinguishes authorial sip stages while allowing observant players never to be forced to drink */
+  protagonistSipStage: 'none' | 'first_sip' | 'second_sip';
+  observedWithoutDrinking: boolean;
+  sugarBowlArrived: boolean;
+  sweetenerChoice: 'none' | 'pure' | 'sweetened' | 'declined';
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter009StepId =
+  | 'm009_chegada_cadeira_lado'
+  | 'm009_bule_ferro_silencioso'
+  | 'm009_silencio_rangido'
+  | 'm009_trono_cadeira'
+  | 'm009_silencio_livre';
+
+export interface Encounter009State {
+  stepId: Encounter009StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** Always the adult empty chair beside the protagonist — NEVER Cadeira Pequena */
+  chairPlacement: 'beside_protagonist';
+  ironKettleUsed: boolean;
+  secondCupServed: boolean;
+  silentPourOccurred: boolean;
+  chairCreaked: boolean;
+  secondCupUntouched: boolean;
+  throneDistinguished: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+export type Encounter010VoiceEventId = 'scratch' | 'nao' | 'chega' | 'eu_avisei' | 'final_knock';
+
+export type Encounter010StepId =
+  | 'm010_chegada_porta_atras'
+  | 'm010_arranhao'
+  | 'm010_nao'
+  | 'm010_chega'
+  | 'm010_eu_avisei'
+  | 'm010_ultima_batida'
+  | 'm010_guardanapo_escuta'
+  | 'm010_silencio_livre';
+
+export interface Encounter010State {
+  stepId: Encounter010StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  spatialZone: 'table' | 'behind_chair_door';
+  doorBehindChairPresent: boolean;
+  doorCupServed: boolean;
+  /** Dedicated authorial cup fill in front of the low door behind the chair (0..1); NEVER leaks physically */
+  doorCupFill: number;
+  /** Idempotent stage guard (0 -> 1 -> 2) ensuring save/reload NEVER duplicates liquid reduction */
+  doorCupReductionStage: number;
+  heardEvents: Encounter010VoiceEventId[];
+  lastHeardCaption: string | null;
+  painDistinguishedFromObedience: boolean;
+  napkinOption: 'untouched' | 'read_only' | 'noted';
+  napkinStartedPhrase: string;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+  contextualLeadLine?: string | null;
+}
+
+/**
+ * Compact, non-recursive historical entry snapshot captured when a campaign genuinely enters
+ * an episode for the first time (§15). Enables historically faithful isolated revisits without
+ * storing recursive copies of the save file.
+ */
+export interface VisitEntrySnapshot {
+  episodeId: EpisodeId;
+  visitNumber: number;
+  hasMetBode: boolean;
+  jardineiraArrived: boolean;
+  preferences: PlayerPreferencesState;
+  narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
+  tableObjects: Record<TableObjectId, TableObjectState>;
+  coffeeRings: CoffeeRingMark[];
+  portal1: Portal1State;
+  completedEpisodes: EpisodeId[];
+  episodeVariations: Partial<Record<EpisodeId, string>>;
+  episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
+  contemplativeVerifiedEpisodes: EpisodeId[];
+  medoLabeled: boolean;
+  sugarSweetenedAfter: boolean;
+  adultChairPlaced: boolean;
+  smallChairOrientation: SmallChairOrientation;
+  arrivedFromRain: boolean;
+  scene001FirstCoffeeServed: boolean;
+  scene001SteamStairsObserved: boolean;
+  cellarDoorDiscovered: boolean;
+  clothStained: boolean;
+  scene004CatArrived: boolean;
+  scene005NapkinTorn: boolean;
+  scene005SweetenerChoice: 'none' | 'pure' | 'sweetened';
+  scene006HairlineCrackHeard: boolean;
+  scene007DoorOutcome: 'none' | 'turned_latch' | 'stepped_back';
+  scene008SugarArrived: boolean;
+  scene008SweetenerChoice: 'none' | 'pure' | 'sweetened' | 'declined';
+  scene009SilentPourDone: boolean;
+  scene010DoorCupReductionStage: number;
+}
+
 export interface WorldState {
   perspective: PerspectiveId;
   nightStage: number;
@@ -683,11 +958,20 @@ export interface WorldState {
   prologueSeen: boolean;
   prologueSkipped: boolean;
   visit: VisitLifecycleState;
+  /** Non-recursive historical entry snapshots per episode entered in this campaign (§15) */
+  visitEntrySnapshots: Partial<Record<EpisodeId, VisitEntrySnapshot>>;
   preferences: PlayerPreferencesState;
   portal1: Portal1State;
   dramaturgia: DramaturgiaState;
   encounter001: Encounter001State;
   encounter002: Encounter002State;
   encounter003: Encounter003State;
+  encounter004: Encounter004State;
+  encounter005: Encounter005State;
+  encounter006: Encounter006State;
+  encounter007: Encounter007State;
+  encounter008: Encounter008State;
+  encounter009: Encounter009State;
+  encounter010: Encounter010State;
   encounter014: Encounter014State;
 }

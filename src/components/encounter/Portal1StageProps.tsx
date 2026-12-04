@@ -1,0 +1,1019 @@
+import React from 'react';
+import { ASSETS, resolveArtSlot } from '../../game/assets';
+import { Portal1MorningId } from '../../game/morningsPortal1';
+import { WorldState } from '../../game/types';
+
+interface Portal1StagePropsProps {
+  world: WorldState;
+  episodeId: Portal1MorningId;
+  isHallContemplation: boolean;
+  isSippingAnim: boolean;
+  onSipCup: () => void;
+  onRefillCup: () => void;
+  onInspectSecondCup004: () => void;
+  onWipeStickySugar005: () => void;
+  onEraseChalkLine005: () => void;
+  onNoticeSmallNapkin005: () => void;
+  onRotateContrastCup006: (deltaDeg: number) => void;
+  onOrientMirror006: (deltaDeg: number) => void;
+  onHoldWarmCup006: () => void;
+  onToggleBlackLid007: () => void;
+  onTouchRustyKey007: () => void;
+  onToggleSpatialZone007: () => void;
+  onListenChairCreak009: () => void;
+  onToggleDoorBehindChairFocus010: () => void;
+}
+
+const AdultChairIllustration: React.FC<{
+  slotSrc: string | null;
+  alt: string;
+  className?: string;
+}> = ({ slotSrc, alt, className = 'w-full h-full' }) => {
+  if (slotSrc) {
+    return (
+      <img
+        src={slotSrc}
+        alt={alt}
+        className={`${className} object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.85)]`}
+      />
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 180 280"
+      aria-label={alt}
+      className={`${className} drop-shadow-[0_18px_24px_rgba(0,0,0,0.85)]`}
+    >
+      {/* Adult dark oak dining chair — distinctly tall adult backrest, never the Small Chair */}
+      <defs>
+        <linearGradient id="adultChairWood" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#432E20" />
+          <stop offset="55%" stopColor="#2A1C14" />
+          <stop offset="100%" stopColor="#18100B" />
+        </linearGradient>
+      </defs>
+      {/* Tall vertical posts */}
+      <rect x="34" y="18" width="13" height="248" rx="3" fill="url(#adultChairWood)" stroke="#6B4D36" strokeOpacity="0.32" />
+      <rect x="133" y="18" width="13" height="248" rx="3" fill="url(#adultChairWood)" stroke="#6B4D36" strokeOpacity="0.32" />
+      {/* Curved adult backrest rails */}
+      <path d="M40 26 Q90 12 140 26 L140 46 Q90 34 40 46 Z" fill="url(#adultChairWood)" stroke="#7B593D" strokeOpacity="0.35" />
+      <rect x="44" y="72" width="92" height="12" rx="2" fill="#291B13" stroke="#6B4D36" strokeOpacity="0.25" />
+      <rect x="44" y="106" width="92" height="10" rx="2" fill="#241710" stroke="#6B4D36" strokeOpacity="0.22" />
+      {/* Vertical spindle splat */}
+      <rect x="83" y="40" width="14" height="114" rx="2" fill="#2E1F16" stroke="#6B4D36" strokeOpacity="0.25" />
+      {/* Solid adult seat */}
+      <path d="M22 152 L158 152 L166 174 L14 174 Z" fill="#322117" stroke="#856244" strokeOpacity="0.35" />
+      {/* Front legs & stretcher */}
+      <rect x="24" y="174" width="12" height="96" rx="2" fill="#211610" />
+      <rect x="144" y="174" width="12" height="96" rx="2" fill="#211610" />
+      <rect x="34" y="218" width="112" height="7" rx="2" fill="#1C120D" />
+    </svg>
+  );
+};
+
+const SugarBowlIllustration: React.FC<{
+  slotSrc: string | null;
+  alt: string;
+}> = ({ slotSrc, alt }) => {
+  if (slotSrc) {
+    return (
+      <img
+        src={slotSrc}
+        alt={alt}
+        className="w-full h-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.84)]"
+      />
+    );
+  }
+  return (
+    <svg viewBox="0 0 110 92" aria-label={alt} className="w-full h-full drop-shadow-[0_12px_16px_rgba(0,0,0,0.84)]">
+      <ellipse cx="55" cy="79" rx="34" ry="8" fill="rgba(0,0,0,0.58)" />
+      {/* Ceramic bowl body */}
+      <path
+        d="M24 38 C22 64, 34 77, 55 77 C76 77, 88 64, 86 38 Z"
+        fill="#2C2824"
+        stroke="#A4855E"
+        strokeWidth="1.2"
+        strokeOpacity="0.55"
+      />
+      {/* Brass lid & knob */}
+      <ellipse cx="55" cy="38" rx="32" ry="9" fill="#8C6B43" stroke="#D5B278" strokeWidth="0.9" strokeOpacity="0.65" />
+      <path d="M30 37 C38 24, 72 24, 80 37 Z" fill="#735634" stroke="#C8A26A" strokeWidth="0.8" strokeOpacity="0.55" />
+      <circle cx="55" cy="22" r="5" fill="#B58E58" stroke="#E2C38B" strokeWidth="0.8" />
+    </svg>
+  );
+};
+
+export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
+  world,
+  episodeId,
+  isHallContemplation,
+  isSippingAnim,
+  onSipCup,
+  onRefillCup,
+  onInspectSecondCup004,
+  onWipeStickySugar005,
+  onEraseChalkLine005,
+  onNoticeSmallNapkin005,
+  onRotateContrastCup006,
+  onOrientMirror006,
+  onHoldWarmCup006,
+  onToggleBlackLid007,
+  onTouchRustyKey007,
+  onToggleSpatialZone007,
+  onListenChairCreak009,
+  onToggleDoorBehindChairFocus010,
+}) => {
+  if (isHallContemplation) return null;
+
+  const cup = world.tableObjects.xicara;
+
+  // =========================================================================
+  // XÍCARA 004 — A SOMBRA NO OUTRO
+  // =========================================================================
+  if (episodeId === '004') {
+    const enc004 = world.encounter004;
+    const chairPlate = resolveArtSlot('cadeiraAdulta004');
+    const secondCupPlate = resolveArtSlot('segundaXicara004');
+    const catPlate = resolveArtSlot('gatoPreto004');
+
+    const reflectionPhaseLabel =
+      enc004.reflectionPhase === 1
+        ? 'Reflexo: desprezo'
+        : enc004.reflectionPhase === 2
+          ? 'Reflexo: inveja'
+          : enc004.reflectionPhase === 3
+            ? 'Reflexo: traço próprio'
+            : 'Segunda xícara';
+
+    return (
+      <>
+        {/* Adult empty chair on right side of the table */}
+        <div
+          data-testid="adult-chair-004"
+          data-art-slot="cadeiraAdulta004"
+          className="pointer-events-none absolute left-[1218px] top-[318px] w-[170px] h-[256px] z-[13] opacity-90"
+        >
+          <AdultChairIllustration
+            slotSrc={chairPlate}
+            alt="Cadeira vazia adulta diante da segunda xícara"
+          />
+        </div>
+
+        {/* Second cup + saucer with drops on oak tabletop */}
+        <button
+          type="button"
+          data-testid="second-cup-004"
+          data-art-slot="segundaXicara004"
+          data-reflection-phase={enc004.reflectionPhase}
+          data-saucer-drops={enc004.saucerDropsPoured ? 'true' : 'false'}
+          onClick={onInspectSecondCup004}
+          title="Observar a segunda xícara diante da cadeira vazia"
+          className="group absolute left-[760px] top-[538px] w-[144px] h-[118px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+        >
+          <img
+            src={secondCupPlate ?? ASSETS.xicara}
+            alt="Segunda xícara de café diante da cadeira vazia"
+            className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.9] transition-transform duration-300 group-hover:scale-105"
+          />
+          {/* Drops poured in the saucer for the cat */}
+          {enc004.saucerDropsPoured && (
+            <svg
+              data-testid="saucer-drops-004"
+              viewBox="0 0 144 118"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+            >
+              <ellipse cx="102" cy="84" rx="13" ry="4.5" fill="#2A150B" opacity="0.88" />
+              <ellipse cx="114" cy="88" rx="6" ry="2.2" fill="#3C2012" opacity="0.82" />
+            </svg>
+          )}
+          {/* Subtle 3-phase reflection glow on the coffee meniscus */}
+          {enc004.reflectionPhase > 0 && (
+            <svg
+              viewBox="0 0 144 118"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+            >
+              <ellipse
+                cx="70"
+                cy="35"
+                rx="22"
+                ry="7"
+                fill={
+                  enc004.reflectionPhase === 1
+                    ? 'rgba(180,196,216,0.22)'
+                    : enc004.reflectionPhase === 2
+                      ? 'rgba(196,158,108,0.24)'
+                      : 'rgba(222,190,136,0.3)'
+                }
+              />
+            </svg>
+          )}
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            {reflectionPhaseLabel}
+          </span>
+        </button>
+
+        {/* Autonomous black cat — moves gently according to enc004.catState */}
+        {enc004.catState !== 'absent' && (
+          <div
+            data-testid="black-cat-004"
+            data-art-slot="gatoPreto004"
+            data-cat-state={enc004.catState}
+            className="pointer-events-none absolute z-[21] transition-all duration-700 ease-out"
+            style={{
+              left:
+                enc004.catState === 'entering'
+                  ? '1256px'
+                  : enc004.catState === 'sniffing_saucer'
+                    ? '868px'
+                    : '1166px',
+              top:
+                enc004.catState === 'entering'
+                  ? '498px'
+                  : enc004.catState === 'sniffing_saucer'
+                    ? '612px'
+                    : '656px',
+              width: enc004.catState === 'curled_under_table' ? '136px' : '128px',
+              height: enc004.catState === 'curled_under_table' ? '90px' : '96px',
+            }}
+          >
+            {catPlate ? (
+              <img
+                src={catPlate}
+                alt="Gato preto silencioso junto à mesa"
+                className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.9)]"
+              />
+            ) : enc004.catState === 'curled_under_table' ? (
+              <svg viewBox="0 0 136 90" aria-label="Gato preto enroscado sob a mesa" className="w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.92)]">
+                <defs>
+                  <radialGradient id="catShadow004Curled" cx="45%" cy="35%" r="65%">
+                    <stop offset="0%" stopColor="#26221F" />
+                    <stop offset="55%" stopColor="#121112" />
+                    <stop offset="100%" stopColor="#09090B" />
+                  </radialGradient>
+                </defs>
+                <ellipse cx="68" cy="72" rx="52" ry="13" fill="rgba(0,0,0,0.68)" />
+                <path
+                  d="M24 62 C22 38, 48 24, 78 28 C102 32, 114 48, 106 64 C98 76, 36 78, 24 62 Z"
+                  fill="url(#catShadow004Curled)"
+                  stroke="rgba(168,136,96,0.22)"
+                  strokeWidth="0.9"
+                />
+                <path d="M38 42 L34 27 L48 34 Z" fill="#131214" />
+                <path d="M54 34 L62 23 L66 36 Z" fill="#131214" />
+                <ellipse cx="47" cy="46" rx="2.4" ry="1.3" fill="#C99A49" opacity="0.78" />
+                <ellipse cx="57" cy="45" rx="2.4" ry="1.3" fill="#C99A49" opacity="0.78" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 128 96" aria-label="Gato preto farejando o pires junto à borda" className="w-full h-full drop-shadow-[0_14px_20px_rgba(0,0,0,0.92)]">
+                <defs>
+                  <linearGradient id="catFur004" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#2A2420" />
+                    <stop offset="45%" stopColor="#141316" />
+                    <stop offset="100%" stopColor="#09090B" />
+                  </linearGradient>
+                </defs>
+                <ellipse cx="68" cy="82" rx="44" ry="9" fill="rgba(0,0,0,0.62)" />
+                {/* Low curved tail resting along the shadow */}
+                <path
+                  d="M94 74 C114 70, 122 54, 114 40"
+                  fill="none"
+                  stroke="#121114"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                />
+                {/* Crouched feline back leaning softly left toward the saucer drops */}
+                <path
+                  d="M34 74 C38 52, 54 36, 78 38 C98 40, 106 58, 98 78 L42 78 Z"
+                  fill="url(#catFur004)"
+                  stroke="rgba(182,146,102,0.22)"
+                  strokeWidth="0.85"
+                />
+                {/* Lowered head & subtle pointed ears oriented toward the saucer */}
+                <ellipse cx="32" cy="56" rx="14" ry="12" fill="url(#catFur004)" stroke="rgba(182,146,102,0.18)" strokeWidth="0.75" />
+                <path d="M26 46 L25 32 L36 42 Z" fill="#161417" />
+                <path d="M36 45 L44 33 L44 47 Z" fill="#121114" />
+                {/* Quiet amber glance */}
+                <ellipse cx="26" cy="55" rx="2.3" ry="1.4" fill="#CFA152" opacity="0.86" />
+              </svg>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 005 — A BONDADE COMO MÁSCARA
+  // =========================================================================
+  if (episodeId === '005') {
+    const enc005 = world.encounter005;
+    const sugarPlate = resolveArtSlot('acucarDerramado005');
+    const napkinPlate = resolveArtSlot('guardanapoMesa005');
+    const smallNapkinPlate = resolveArtSlot('guardanapoPequenoMesaBaixa005');
+    const sugarBowlPlate = resolveArtSlot('acucareiro008');
+
+    return (
+      <>
+        {/* 2-line Slate Chalkboard on back wall: "Sim." / "mesmo quando queria dizer não." */}
+        <button
+          type="button"
+          data-testid="chalkboard-005"
+          data-chalk-stage={enc005.chalkStage}
+          onClick={onEraseChalkLine005}
+          title={
+            enc005.chalkStage === 'erased'
+              ? 'Quadro apagado na parede'
+              : 'Passar a mão pelo giz no quadro'
+          }
+          className="group absolute left-[1012px] top-[198px] w-[198px] h-[168px] px-4 py-3 bg-[#15181C]/92 border-2 border-[#4C3929] rounded-[2px] shadow-[0_14px_30px_rgba(0,0,0,0.82)] flex flex-col items-center justify-center text-center cursor-pointer z-[14]"
+        >
+          {enc005.chalkStage === 'full_inscription' && (
+            <>
+              <span className="font-serif-editorial text-[34px] leading-none text-[#EFE6D6] tracking-[0.06em] drop-shadow-[0_0_6px_rgba(240,232,216,0.3)]">
+                Sim.
+              </span>
+              <span className="mt-2 font-serif-editorial italic text-[13px] leading-snug text-[#D6CBB8]/88">
+                mesmo quando queria dizer não.
+              </span>
+            </>
+          )}
+          {enc005.chalkStage === 'minor_erased' && (
+            <>
+              <span className="font-serif-editorial text-[34px] leading-none text-[#EFE6D6] tracking-[0.06em]">
+                Sim.
+              </span>
+              <span className="mt-2.5 w-28 h-2 rounded-full bg-[#C8CFD6]/14 blur-[2px]" />
+            </>
+          )}
+          {enc005.chalkStage === 'erased' && (
+            <span className="font-serif-editorial italic text-[11px] text-[#9BA3AC]/45 tracking-[0.14em]">
+              pó leve de giz
+            </span>
+          )}
+        </button>
+
+        {/* Discreet distant small folded napkin on far-right background ledge — ZERO quest marker/badge! */}
+        <button
+          type="button"
+          data-testid="small-napkin-005"
+          data-art-slot="guardanapoPequenoMesaBaixa005"
+          data-noticed={enc005.smallNapkinNoticed ? 'true' : 'false'}
+          onClick={onNoticeSmallNapkin005}
+          aria-label="Pequeno guardanapo dobrado sobre a mesa baixa ao fundo"
+          title="Pequeno guardanapo dobrado sobre a mesa baixa"
+          className="absolute left-[1288px] top-[468px] w-[42px] h-[28px] cursor-pointer focus-visible:outline-2 rounded-[1px] z-[11] opacity-70 hover:opacity-95 transition-opacity"
+        >
+          {smallNapkinPlate ? (
+            <img src={smallNapkinPlate} alt="Pequeno guardanapo dobrado" className="w-full h-full object-contain" />
+          ) : (
+            <svg viewBox="0 0 42 28" className="w-full h-full drop-shadow-[0_4px_6px_rgba(0,0,0,0.75)]">
+              <path d="M6 16 L24 8 L37 15 L19 23 Z" fill="#D5CBB8" opacity="0.68" stroke="#8C806E" strokeWidth="0.6" />
+            </svg>
+          )}
+        </button>
+
+        {/* Sticky Spilled Sugar on oak tabletop (spilled -> spread_sticky; NEVER magically clean) */}
+        <button
+          type="button"
+          data-testid="sticky-sugar-005"
+          data-art-slot="acucarDerramado005"
+          data-sugar-state={enc005.sugarMessState}
+          onClick={onWipeStickySugar005}
+          title={
+            enc005.sugarMessState === 'spread_sticky'
+              ? 'Mancha de açúcar espalhada e pegajosa'
+              : 'Tentar limpar o açúcar derramado'
+          }
+          className="group absolute left-[778px] top-[562px] w-[162px] h-[94px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+        >
+          {sugarPlate ? (
+            <img src={sugarPlate} alt="Açúcar derramado sobre a mesa" className="w-full h-full object-contain" />
+          ) : (
+            <svg viewBox="0 0 162 94" className="w-full h-full">
+              <defs>
+                <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="50%">
+                  <stop offset="0%" stopColor="rgba(232,216,192,0.28)" />
+                  <stop offset="60%" stopColor="rgba(180,152,116,0.16)" />
+                  <stop offset="100%" stopColor="rgba(180,152,116,0)" />
+                </radialGradient>
+              </defs>
+              {enc005.sugarMessState === 'spread_sticky' ? (
+                <>
+                  <ellipse cx="82" cy="52" rx="70" ry="25" fill="url(#stickyGlaze005)" />
+                  <ellipse cx="64" cy="48" rx="34" ry="11" fill="rgba(244,235,218,0.12)" />
+                  <ellipse cx="104" cy="56" rx="28" ry="10" fill="rgba(244,235,218,0.10)" />
+                  <circle cx="42" cy="50" r="1.7" fill="#F2E9DB" opacity="0.62" />
+                  <circle cx="56" cy="44" r="1.4" fill="#FFF7EB" opacity="0.58" />
+                  <circle cx="64" cy="59" r="1.8" fill="#F2E9DB" opacity="0.56" />
+                  <circle cx="78" cy="50" r="1.5" fill="#FFF7EB" opacity="0.7" />
+                  <circle cx="96" cy="44" r="2" fill="#F2E9DB" opacity="0.54" />
+                  <circle cx="116" cy="56" r="1.6" fill="#F2E9DB" opacity="0.52" />
+                  <circle cx="88" cy="61" r="1.3" fill="#FFF7EB" opacity="0.48" />
+                  <circle cx="126" cy="49" r="1.2" fill="#F2E9DB" opacity="0.42" />
+                </>
+              ) : (
+                <>
+                  <ellipse cx="82" cy="52" rx="44" ry="18" fill="url(#stickyGlaze005)" />
+                  <circle cx="64" cy="52" r="2.1" fill="#F6EFE2" opacity="0.82" />
+                  <circle cx="72" cy="47" r="2.4" fill="#F6EFE2" opacity="0.88" />
+                  <circle cx="80" cy="54" r="2.8" fill="#FFF8EC" opacity="0.85" />
+                  <circle cx="89" cy="49" r="2.2" fill="#F6EFE2" opacity="0.84" />
+                  <circle cx="96" cy="56" r="1.9" fill="#F6EFE2" opacity="0.76" />
+                  <circle cx="76" cy="59" r="1.8" fill="#F6EFE2" opacity="0.78" />
+                </>
+              )}
+            </svg>
+          )}
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            {enc005.sugarMessState === 'spread_sticky' ? 'Mancha pegajosa' : 'Limpar o açúcar'}
+          </span>
+        </button>
+
+        {/* Paper napkin (intact -> torn_sticky) */}
+        <button
+          type="button"
+          data-testid="napkin-005"
+          data-art-slot="guardanapoMesa005"
+          data-napkin-state={enc005.napkinState}
+          onClick={onWipeStickySugar005}
+          title={
+            enc005.napkinState === 'torn_sticky'
+              ? 'Guardanapo rasgado e encharcado de açúcar'
+              : 'Usar o guardanapo para tentar limpar o açúcar'
+          }
+          className="group absolute left-[682px] top-[572px] w-[96px] h-[72px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+        >
+          {napkinPlate ? (
+            <img src={napkinPlate} alt="Guardanapo de papel sobre a mesa" className="w-full h-full object-contain" />
+          ) : enc005.napkinState === 'torn_sticky' ? (
+            <svg viewBox="0 0 96 72" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.75)]">
+              <path d="M14 38 L42 18 L54 32 L38 56 Z" fill="#C9BFA9" stroke="#8E816D" strokeWidth="0.8" />
+              <path d="M52 28 L78 22 L84 48 L56 54 L60 40 Z" fill="#BFB39A" stroke="#857863" strokeWidth="0.8" />
+              <ellipse cx="48" cy="40" rx="16" ry="8" fill="rgba(122,96,64,0.34)" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 96 72" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.8)]">
+              <path d="M14 40 L48 16 L84 36 L50 58 Z" fill="#E3DAC8" stroke="#A89C86" strokeWidth="0.9" />
+              <path d="M31 28 L66 47" stroke="#BDB19B" strokeWidth="0.7" opacity="0.7" />
+            </svg>
+          )}
+        </button>
+
+        {/* Sugar bowl — withdrawn early, returns smoothly to table after chalkboard truth */}
+        <div
+          data-testid="sugar-bowl-005"
+          data-art-slot="acucareiro008"
+          data-position={enc005.sugarBowlPosition}
+          className="pointer-events-none absolute z-[20] transition-all duration-700 ease-out"
+          style={{
+            left: enc005.sugarBowlPosition === 'returned' ? '894px' : '646px',
+            top: enc005.sugarBowlPosition === 'returned' ? '506px' : '472px',
+            width: enc005.sugarBowlPosition === 'returned' ? '92px' : '74px',
+            height: enc005.sugarBowlPosition === 'returned' ? '78px' : '62px',
+            opacity: enc005.sugarBowlPosition === 'returned' ? 0.96 : 0.56,
+          }}
+        >
+          <SugarBowlIllustration
+            slotSrc={sugarBowlPlate}
+            alt={
+              enc005.sugarBowlPosition === 'returned'
+                ? 'Açucareiro devolvido à mesa'
+                : 'Açucareiro afastado na borda da mesa'
+            }
+          />
+        </div>
+      </>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 006 — A SOMBRA DO ILUMINADO
+  // =========================================================================
+  if (episodeId === '006') {
+    const enc006 = world.encounter006;
+    const contrastCupPlate = resolveArtSlot('xicaraContraste006');
+    const mirrorPlate = resolveArtSlot('espelhoManchado006');
+    const warmthRatio = Math.max(0, Math.min(1, cup.heat));
+
+    return (
+      <>
+        {/* Quiet antique gramophone / vinyl scratch cue on back left shelf */}
+        <div
+          data-testid="vinyl-scratch-indicator-006"
+          data-active={enc006.vinylScratchActive ? 'true' : 'false'}
+          aria-label={
+            enc006.vinylScratchActive
+              ? 'Agulha repetindo em disco riscado ao fundo'
+              : 'Silêncio calmo após a agulha parar'
+          }
+          className="pointer-events-none absolute left-[352px] top-[312px] px-2.5 py-1 bg-[#14161B]/82 border border-[#B17D43]/28 rounded-sm z-[13] flex items-center gap-2"
+        >
+          <span
+            className={`inline-block w-2.5 h-2.5 rounded-full border border-[#D8B579]/75 ${
+              enc006.vinylScratchActive && !world.reducedMotion ? 'animate-spin' : ''
+            }`}
+            style={{
+              background: enc006.vinylScratchActive
+                ? 'conic-gradient(#1A1C22 0deg 260deg, #D8B579 260deg 360deg)'
+                : '#1B1E24',
+            }}
+          />
+          <span className="font-serif-editorial italic text-[11px] text-[#CBBBA0]/85">
+            {enc006.vinylScratchActive ? 'disco preso no mesmo sulco' : 'silêncio sem arranhão'}
+          </span>
+        </div>
+
+        {/* Smudged brass mirror on oak tabletop */}
+        <button
+          type="button"
+          data-testid="smudged-mirror-006"
+          data-art-slot="espelhoManchado006"
+          data-expression={enc006.mirrorExpression}
+          onClick={() => onOrientMirror006(24)}
+          title="Inclinar o espelho manchado sobre a mesa"
+          className="group absolute left-[758px] top-[520px] w-[144px] h-[132px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+        >
+          <div
+            className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
+            style={{ transform: `rotate(${((enc006.mirrorAngle - 35) % 30) * 0.45}deg)` }}
+          >
+            <img
+              src={mirrorPlate ?? ASSETS.espelhoSprite}
+              alt="Espelho manchado de latão sobre a mesa"
+              className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
+            />
+            {/* Reflected serene-yet-tense-jaw -> softened protagonist portrait inside mirror oval */}
+            <svg viewBox="0 0 144 132" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
+              <defs>
+                <clipPath id="mirrorOvalClip006">
+                  <ellipse cx="72" cy="60" rx="34" ry="42" />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.62 : 0.72}>
+                <image
+                  href={ASSETS.protagonista}
+                  x="34"
+                  y="14"
+                  width="76"
+                  height="88"
+                  preserveAspectRatio="xMidYMin slice"
+                  style={{
+                    filter:
+                      enc006.mirrorExpression === 'softened_honest'
+                        ? 'sepia(0.28) brightness(0.86) contrast(1.02)'
+                        : 'brightness(1.24) contrast(1.28) saturate(0.62)',
+                  }}
+                />
+                {/* Frosted smudge band across glass */}
+                <ellipse cx="62" cy="54" rx="26" ry="11" fill="rgba(210,214,220,0.22)" transform="rotate(-14 62 54)" />
+              </g>
+            </svg>
+          </div>
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            {enc006.mirrorExpression === 'softened_honest'
+              ? 'Espelho: rosto mais solto'
+              : 'Espelho: serenidade tensa'}
+          </span>
+        </button>
+
+        {/* White-outside / Dark-inside Contrast Teacup with Optional Hairline Crack & Real Cup Heat */}
+        <div
+          data-testid="contrast-cup-006"
+          data-art-slot="xicaraContraste006"
+          data-cracked={enc006.hairlineCrackHeard ? 'true' : 'false'}
+          data-heat={warmthRatio.toFixed(2)}
+          className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
+        >
+          <button
+            type="button"
+            onClick={onHoldWarmCup006}
+            title="Segurar a xícara branca por fora e escura por dentro"
+            className={`relative w-full h-full cursor-pointer focus:outline-none transition-transform duration-500 ${
+              isSippingAnim ? '-translate-y-7 -rotate-6 scale-105' : 'hover:scale-[1.03]'
+            }`}
+          >
+            {/* Subtle real warmth halo proportional to world.tableObjects.xicara.heat */}
+            {warmthRatio > 0.25 && cup.fill > 0.05 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-1 rounded-full blur-md"
+                style={{
+                  background: `radial-gradient(circle, rgba(224,162,92,${(warmthRatio * 0.32).toFixed(2)}) 0%, transparent 72%)`,
+                }}
+              />
+            )}
+            {contrastCupPlate ? (
+              <img
+                src={contrastCupPlate}
+                alt="Xícara branca por fora e escura por dentro"
+                className="relative w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
+              />
+            ) : (
+              <svg viewBox="0 0 166 136" className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]">
+                {/* Saucer */}
+                <ellipse cx="83" cy="108" rx="64" ry="18" fill="#DCD6CA" stroke="#9F9788" strokeWidth="1.2" />
+                <ellipse cx="83" cy="106" rx="34" ry="9" fill="#BEB6A6" />
+                {/* Handle */}
+                <path
+                  d="M120 56 C142 56, 144 82, 118 88"
+                  fill="none"
+                  stroke="#E5DFD2"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                />
+                {/* Bright white porcelain exterior */}
+                <path
+                  d="M42 46 C42 86, 56 105, 83 105 C110 105, 124 86, 124 46 Z"
+                  fill="#ECE7DC"
+                  stroke="#A8A092"
+                  strokeWidth="1.1"
+                />
+                {/* Deep dark interior & coffee */}
+                <ellipse cx="83" cy="46" rx="41" ry="13" fill="#171210" stroke="#DDD6C8" strokeWidth="2.4" />
+                <ellipse
+                  cx="83"
+                  cy="49"
+                  rx="33"
+                  ry="8.5"
+                  fill={cup.fill > 0.08 ? '#23130B' : '#14100E'}
+                />
+                {/* Fine hairline crack appearing strictly after estalo (without breaking cup!) */}
+                {enc006.hairlineCrackHeard && (
+                  <path
+                    data-testid="hairline-crack-006"
+                    d="M98 56 L95 69 L99 81 L96 92"
+                    fill="none"
+                    stroke="#483B30"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
+                    opacity="0.86"
+                  />
+                )}
+              </svg>
+            )}
+          </button>
+          <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+            <button
+              type="button"
+              data-testid="rotate-cup-006"
+              onClick={() => onRotateContrastCup006(36)}
+              className="px-2 py-0.5 text-[10px] bg-[#16181E]/92 hover:bg-[#232630] text-[#E5D5BA] rounded-sm cursor-pointer"
+            >
+              Girar
+            </button>
+            <button
+              type="button"
+              data-testid="hold-cup-006"
+              onClick={onHoldWarmCup006}
+              className="px-2 py-0.5 text-[10px] bg-[#16181E]/92 hover:bg-[#232630] text-[#D8B579] rounded-sm cursor-pointer"
+            >
+              Segurar
+            </button>
+            <button
+              type="button"
+              data-testid="sip-btn-006"
+              onClick={onSipCup}
+              className="px-2 py-0.5 text-[10px] bg-[#16181E]/92 hover:bg-[#232630] text-[#E5D5BA] rounded-sm cursor-pointer"
+            >
+              Gole
+            </button>
+            {cup.fill < 0.45 && (
+              <button
+                type="button"
+                onClick={onRefillCup}
+                className="px-2 py-0.5 text-[10px] bg-[#16181E]/92 hover:bg-[#232630] text-[#D8B579] rounded-sm cursor-pointer"
+              >
+                Mais café
+              </button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 007 — A PORTA DO PORÃO
+  // =========================================================================
+  if (episodeId === '007') {
+    const enc007 = world.encounter007;
+    const lidPlate = resolveArtSlot('tampaPreta007');
+    const keyPlate = resolveArtSlot('chaveEnferrujada007');
+    const knifePlate = resolveArtSlot('facaAfiada007');
+
+    if (enc007.spatialZone === 'cellar_threshold') {
+      return (
+        <div
+          data-testid="cellar-threshold-007"
+          data-outcome={enc007.outcome}
+          data-key-used={enc007.keyUsed ? 'true' : 'false'}
+          className="absolute inset-0 z-[22] pointer-events-none"
+        >
+          {/* Subtle highlight on the cellar door lock / brass handle without descending */}
+          <div
+            className="absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full transition-opacity duration-700"
+            style={{
+              opacity: enc007.latchTested ? 0.85 : 0.48,
+              background:
+                'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
+            }}
+          />
+          <button
+            type="button"
+            data-testid="toggle-zone-007"
+            onClick={onToggleSpatialZone007}
+            className="pointer-events-auto absolute right-[148px] top-[104px] px-3.5 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/90 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.75)] whitespace-nowrap cursor-pointer"
+          >
+            Olhar de volta para a mesa
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {/* Small knife & whetstone while Bode calmly sharpens behind counter */}
+        {enc007.knifeSharpeningActive && (
+          <div
+            data-testid="knife-sharpening-007"
+            data-art-slot="facaAfiada007"
+            className="pointer-events-none absolute left-[662px] top-[512px] w-[124px] h-[54px] z-[20]"
+          >
+            {knifePlate ? (
+              <img src={knifePlate} alt="Pequena faca sendo afiada calmamente" className="w-full h-full object-contain" />
+            ) : (
+              <svg viewBox="0 0 124 54" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]">
+                <rect x="22" y="34" width="78" height="12" rx="2" fill="#3B3A3D" stroke="#6B686E" strokeWidth="0.8" />
+                <path d="M18 28 L86 20 L92 26 L22 33 Z" fill="#A9B0B8" stroke="#E0E6EC" strokeWidth="0.7" />
+                <rect x="86" y="19" width="26" height="9" rx="2" fill="#3C2719" stroke="#6E4C35" strokeWidth="0.7" />
+              </svg>
+            )}
+          </div>
+        )}
+
+        {/* Black porcelain lid (atop player's cup OR resting beside it on the oak table) */}
+        <button
+          type="button"
+          data-testid="black-lid-007"
+          data-art-slot="tampaPreta007"
+          data-on-cup={enc007.blackLidOnCup ? 'true' : 'false'}
+          onClick={onToggleBlackLid007}
+          title={
+            enc007.blackLidOnCup
+              ? 'Levantar a tampa preta da xícara'
+              : 'Recolocar a tampa preta sobre a xícara'
+          }
+          className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[24] transition-all duration-500"
+          style={{
+            left: enc007.blackLidOnCup ? '1014px' : '874px',
+            top: enc007.blackLidOnCup ? '568px' : '612px',
+            width: '104px',
+            height: '44px',
+          }}
+        >
+          {lidPlate ? (
+            <img src={lidPlate} alt="Tampa de porcelana preta" className="w-full h-full object-contain" />
+          ) : (
+            <svg viewBox="0 0 104 44" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.88)]">
+              <ellipse cx="52" cy="28" rx="46" ry="12" fill="#131418" stroke="#4D505A" strokeWidth="1" />
+              <path d="M14 27 C28 11, 76 11, 90 27 Z" fill="#191B21" stroke="#5A5D68" strokeWidth="0.8" />
+              <circle cx="52" cy="12" r="5" fill="#23262E" stroke="#7A7E8C" strokeWidth="0.8" />
+            </svg>
+          )}
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            {enc007.blackLidOnCup ? 'Destampar xícara' : 'Tampa preta'}
+          </span>
+        </button>
+
+        {/* Rusty iron key on tabletop once presented */}
+        {enc007.keyPresented && (
+          <button
+            type="button"
+            data-testid="rusty-key-007"
+            data-art-slot="chaveEnferrujada007"
+            data-touched={enc007.keyTouched ? 'true' : 'false'}
+            onClick={onTouchRustyKey007}
+            title="Tocar a chave enferrujada sobre a mesa"
+            className="group absolute left-[786px] top-[560px] w-[112px] h-[56px] cursor-pointer focus-visible:outline-2 rounded-sm z-[23]"
+          >
+            {keyPlate ? (
+              <img src={keyPlate} alt="Chave enferrujada antiga" className="w-full h-full object-contain" />
+            ) : (
+              <svg viewBox="0 0 112 56" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.88)] transition-transform duration-300 group-hover:scale-105">
+                <circle cx="28" cy="28" r="13" fill="none" stroke="#855137" strokeWidth="5.5" />
+                <circle cx="28" cy="28" r="13" fill="none" stroke="#B67652" strokeWidth="1.2" strokeDasharray="4 3" />
+                <rect x="40" y="25" width="54" height="6" rx="2" fill="#764731" />
+                <rect x="76" y="31" width="6" height="12" rx="1" fill="#6D412C" />
+                <rect x="86" y="31" width="5" height="9" rx="1" fill="#6D412C" />
+              </svg>
+            )}
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+              {enc007.keyTouched ? 'Chave enferrujada' : 'Tocar a chave'}
+            </span>
+          </button>
+        )}
+
+        {/* Motivated link to step toward the cellar door once recognized */}
+        {enc007.doorRecognized && (
+          <button
+            type="button"
+            data-testid="toggle-zone-007"
+            onClick={onToggleSpatialZone007}
+            className="absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm cursor-pointer z-[20]"
+          >
+            Aproximar-se da porta do porão
+          </button>
+        )}
+      </>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 008 — O CAFÉ AMARGO
+  // =========================================================================
+  if (episodeId === '008') {
+    const enc008 = world.encounter008;
+    const sugarBowlPlate = resolveArtSlot('acucareiro008');
+
+    // Sugar bowl arrives ONLY after the conversation (zero supernatural overlays!)
+    if (!enc008.sugarBowlArrived) return null;
+
+    return (
+      <div
+        data-testid="sugar-bowl-008"
+        data-art-slot="acucareiro008"
+        data-sweetener-choice={enc008.sweetenerChoice}
+        className="pointer-events-none absolute left-[846px] top-[548px] w-[96px] h-[82px] z-[22] transition-opacity duration-700"
+      >
+        <SugarBowlIllustration
+          slotSrc={sugarBowlPlate}
+          alt="Açucareiro pousado ao alcance após a conversa"
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 009 — A CADEIRA VAZIA
+  // =========================================================================
+  if (episodeId === '009') {
+    const enc009 = world.encounter009;
+    const chairPlate = resolveArtSlot('cadeiraAdulta004');
+    const secondCupPlate = resolveArtSlot('segundaXicara004');
+
+    return (
+      <>
+        {/* Adult empty chair directly beside protagonist (NEVER cadeira_pequena!) */}
+        <button
+          type="button"
+          data-testid="adult-empty-chair-009"
+          data-art-slot="cadeiraAdulta004"
+          data-creaked={enc009.chairCreaked ? 'true' : 'false'}
+          onClick={onListenChairCreak009}
+          title="Escutar a cadeira adulta vazia ao seu lado"
+          className="group absolute left-[1214px] top-[324px] w-[178px] h-[272px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14]"
+        >
+          <AdultChairIllustration
+            slotSrc={chairPlate}
+            alt="Cadeira adulta vazia encostada à mesa ao seu lado"
+          />
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            Cadeira vazia ao lado
+          </span>
+        </button>
+
+        {/* Untouched second cup served in complete silence before the adult chair */}
+        <div
+          data-testid="untouched-second-cup-009"
+          data-art-slot="segundaXicara004"
+          data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
+          className="pointer-events-none absolute left-[804px] top-[542px] w-[142px] h-[116px] z-[21]"
+        >
+          <img
+            src={secondCupPlate ?? ASSETS.xicara}
+            alt="Segunda xícara servida e intocada diante da cadeira vazia"
+            className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86]"
+          />
+        </div>
+
+        {/* Matte dark cast-iron kettle once used */}
+        {enc009.ironKettleUsed && (
+          <div
+            data-testid="iron-kettle-009"
+            className="pointer-events-none absolute left-[636px] top-[488px] w-[116px] h-[104px] z-[19]"
+          >
+            <img
+              src={ASSETS.buleSprite}
+              alt="Bule de ferro escuro pousado em silêncio"
+              className="w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.9)]"
+              style={{ filter: 'grayscale(0.92) brightness(0.52) contrast(1.25)' }}
+            />
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // =========================================================================
+  // XÍCARA 010 — A VOZ ATRÁS DA PORTA
+  // =========================================================================
+  const enc010 = world.encounter010;
+  const lowDoorPlate = resolveArtSlot('portaAtrasCadeira010');
+  const chairPlate = resolveArtSlot('cadeiraAdulta004');
+  const meniscusDepth = Math.round(enc010.doorCupFill * 100);
+
+  return (
+    <>
+      {/* Low door behind the adult chair — spatially & visually distinct from the central back-wall cellar door */}
+      <button
+        type="button"
+        data-testid="low-door-behind-chair-010"
+        data-art-slot="portaAtrasCadeira010"
+        data-spatial-zone={enc010.spatialZone}
+        onClick={onToggleDoorBehindChairFocus010}
+        title="Observar a porta baixa atrás da cadeira"
+        className="group absolute left-[1222px] top-[236px] w-[178px] h-[296px] cursor-pointer focus-visible:outline-2 rounded-sm z-[11]"
+      >
+        {lowDoorPlate ? (
+          <img src={lowDoorPlate} alt="Porta baixa de madeira escura atrás da cadeira" className="w-full h-full object-contain" />
+        ) : (
+          <svg viewBox="0 0 178 296" className="w-full h-full drop-shadow-[0_16px_26px_rgba(0,0,0,0.88)]">
+            {/* Dark low doorframe recessed behind the chair */}
+            <rect x="18" y="28" width="142" height="258" rx="3" fill="#14110F" stroke="#4A382B" strokeWidth="4" />
+            <rect x="28" y="38" width="122" height="238" fill="#1D1714" stroke="#36281E" strokeWidth="1.5" />
+            {/* Recessed wooden panels */}
+            <rect x="42" y="54" width="94" height="84" fill="#171210" stroke="#3A2B20" strokeWidth="1" />
+            <rect x="42" y="152" width="94" height="106" fill="#171210" stroke="#3A2B20" strokeWidth="1" />
+            {/* Subtle iron knob */}
+            <circle cx="132" cy="166" r="5.5" fill="#5D4C3E" stroke="#9A8268" strokeWidth="0.9" />
+            {/* Faint horizontal scratch marks near lower panel once scratch is heard */}
+            {enc010.heardEvents.includes('scratch') && (
+              <g stroke="#7A6552" strokeWidth="1" opacity="0.55">
+                <line x1="62" y1="204" x2="88" y2="210" />
+                <line x1="65" y1="212" x2="92" y2="217" />
+              </g>
+            )}
+          </svg>
+        )}
+        <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute top-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+          Porta baixa atrás da cadeira
+        </span>
+      </button>
+
+      {/* Adult chair placed slightly ahead of the low door */}
+      <div
+        data-testid="adult-chair-010"
+        data-art-slot="cadeiraAdulta004"
+        className="pointer-events-none absolute left-[1182px] top-[350px] w-[166px] h-[252px] z-[13] opacity-90"
+      >
+        <AdultChairIllustration
+          slotSrc={chairPlate}
+          alt="Cadeira adulta diante da porta baixa"
+        />
+      </div>
+
+      {/* Cup placed on the floor before the low door — visibly empties in idempotent stages (0.86 -> 0.52 -> 0.22) */}
+      {enc010.doorCupServed && (
+        <div
+          data-testid="floor-door-cup-010"
+          data-fill={enc010.doorCupFill.toFixed(2)}
+          data-stage={enc010.doorCupReductionStage}
+          className="pointer-events-none absolute left-[1292px] top-[452px] w-[78px] h-[64px] z-[14]"
+        >
+          <img
+            src={enc010.doorCupFill <= 0.25 ? ASSETS.xicaraVazia : ASSETS.xicara}
+            alt={`Xícara pousada no chão diante da porta baixa (${meniscusDepth}% de café)`}
+            className="w-full h-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.95)] brightness-[0.8]"
+          />
+          <div className="mt-0.5 text-center text-[10px] font-serif-editorial italic text-[#D5C3A8]/80 bg-[#13151B]/84 px-2 py-0.5 rounded-sm whitespace-nowrap">
+            {enc010.doorCupReductionStage >= 2
+              ? 'Soleira · quase vazia'
+              : enc010.doorCupReductionStage === 1
+                ? 'Soleira · café baixou'
+                : 'Soleira · café servido'}
+          </div>
+        </div>
+      )}
+
+      {/* Optional napkin with started phrase ("Acho que o que eu não disse foi...") */}
+      {(enc010.stepId === 'm010_guardanapo_escuta' ||
+        enc010.stepId === 'm010_silencio_livre' ||
+        enc010.napkinOption !== 'untouched') && (
+        <div
+          data-testid="napkin-note-010"
+          data-napkin-option={enc010.napkinOption}
+          data-started-phrase={enc010.napkinStartedPhrase ? 'true' : 'false'}
+          className="pointer-events-none absolute left-[760px] top-[562px] w-[168px] px-3.5 py-2.5 bg-[#DDD2BD]/94 border border-[#9B8B71] rounded-[2px] shadow-[0_12px_20px_rgba(0,0,0,0.82)] -rotate-2 z-[22]"
+        >
+          <p className="font-serif-editorial italic text-[12px] leading-snug text-[#271F19]">
+            {enc010.napkinStartedPhrase
+              ? `“${enc010.napkinStartedPhrase}”`
+              : 'Guardanapo dobrado ao lado da sua mão.'}
+          </p>
+        </div>
+      )}
+    </>
+  );
+};

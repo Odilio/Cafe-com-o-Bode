@@ -170,7 +170,18 @@ export const NIGREDO_CAMPAIGN_SCOPE = {
     plannedRuptures: 5,
     catalogedCups: 36,
     catalogedRuptures: 2,
-    consolidatedFocusEpisodes: ['001', '002', '003'] as const,
+    consolidatedFocusEpisodes: [
+      '001',
+      '002',
+      '003',
+      '004',
+      '005',
+      '006',
+      '007',
+      '008',
+      '009',
+      '010',
+    ] as const,
   },
   arcs: [
     {
@@ -1183,6 +1194,9 @@ export const PLAYABLE_EPISODE_IDS: readonly EpisodeId[] = [
   '005',
   '006',
   '007',
+  '008',
+  '009',
+  '010',
   '014',
   'ruptura_1',
   'ruptura_2',
@@ -1323,7 +1337,39 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
     });
     nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
       present: true,
-      status: 'Úmida aos fundos, com leve som de faca ao longe',
+      status: 'Úmida aos fundos, com som cadenciado de faca sendo afiada ao balcão',
+    });
+  } else if (episodeId === '008') {
+    ensureWarmCupIfNeeded();
+  } else if (episodeId === '009') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_vazia', {
+      present: true,
+      status: 'Cadeira adulta vazia puxada diretamente ao seu lado à mesa',
+      event: {
+        episodeId: '009',
+        text: 'A cadeira adulta vazia veio para o seu lado na nona manhã (distinta da Cadeira Pequena voltada à parede).',
+      },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_segunda', {
+      present: true,
+      status: 'Aguardando café do bule de ferro diante da cadeira vazia',
+      event: {
+        episodeId: '009',
+        text: 'Posta diante da cadeira adulta vazia ao seu lado.',
+      },
+    });
+  } else if (episodeId === '010') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_atras_cadeira', {
+      present: true,
+      status: 'Porta baixa delineada atrás da cadeira adulta, distinta da porta do porão aos fundos',
+      event: {
+        episodeId: '010',
+        text: 'Surgiu logo atrás da cadeira adulta vazia, com uma xícara posta na soleira.',
+      },
     });
   } else if (episodeId === '014') {
     ensureWarmCupIfNeeded();
@@ -1472,11 +1518,17 @@ export function isEpisodeSatisfiedByWorld(
         rt.scene007DoorOutcome !== 'none'
       );
     case '008':
-      return portal1.tastedBitterCoffee;
+      return (
+        (rt.scene008FirstSipOccurred &&
+          rt.scene008SecondSipOccurred &&
+          rt.scene008SugarArrived &&
+          rt.scene008SweetenerChoice !== 'none') ||
+        portal1.tastedBitterCoffee
+      );
     case '009':
       return dramaturgia.adultChairPlaced && rt.enteredEpisodeId === '009';
     case '010':
-      return portal1.heardDoorVoice;
+      return portal1.heardDoorVoice || rt.scene010VoiceEventsHeard.length >= 5;
     case '011': {
       const clothNearWater =
         distanceBetween(tableObjects.pano, tableObjects.xicara) < 220 ||
@@ -1552,9 +1604,22 @@ export function isEpisodeSatisfiedByWorld(
   }
 }
 
+const CONSOLIDATED_MORNING_IDS: readonly EpisodeId[] = [
+  '001',
+  '002',
+  '003',
+  '004',
+  '005',
+  '006',
+  '007',
+  '008',
+  '009',
+  '010',
+];
+
 /**
- * Single shared narrative authority defining legitimate closure for the consolidated
- * first three mornings (001, 002, 003) and all campaign episodes.
+ * Single shared narrative authority defining legitimate closure for all ten consolidated
+ * Nigredo mornings (001–010) and all campaign episodes.
  * Consulted identically by concludeEpisode, canDepartCurrentVisit, scenes.ts, and visit transitions.
  */
 export function isEpisodeLegitimatelyConcludable(
@@ -1567,7 +1632,7 @@ export function isEpisodeLegitimatelyConcludable(
     return false;
   }
 
-  if (id !== '001' && id !== '002' && id !== '003') {
+  if (!CONSOLIDATED_MORNING_IDS.includes(id)) {
     return true;
   }
 
@@ -1613,25 +1678,118 @@ export function isEpisodeLegitimatelyConcludable(
     );
   }
 
-  // id === '003'
-  const enc = world.encounter003;
-  if (enc.stepId === 'm003_chegada') {
-    return false;
+  if (id === '003') {
+    const enc = world.encounter003;
+    if (enc.stepId === 'm003_chegada') {
+      return false;
+    }
+    const boardPrepared = enc.chalkWordsWritten.length >= 6 && enc.chalkWordsErased;
+    const medoReturned = enc.medoReappeared && rt.scene003ChalkMedoVisible;
+    const resistanceHappened = enc.resistanceSpoken;
+    const medoSpoken = enc.medoSpokenByProtagonist && rt.scene003MedoNamed;
+    const labeledAndShelved =
+      enc.labelWrittenByBode && enc.jarPlacedOnShelf && world.dramaturgia.medoLabeled;
+    const conversationClosed = enc.conversationFinished || enc.stepId === 'm003_silencio_livre';
+    return (
+      boardPrepared &&
+      medoReturned &&
+      resistanceHappened &&
+      medoSpoken &&
+      labeledAndShelved &&
+      conversationClosed
+    );
   }
-  const boardPrepared = enc.chalkWordsWritten.length >= 6 && enc.chalkWordsErased;
-  const medoReturned = enc.medoReappeared && rt.scene003ChalkMedoVisible;
-  const resistanceHappened = enc.resistanceSpoken;
-  const medoSpoken = enc.medoSpokenByProtagonist && rt.scene003MedoNamed;
-  const labeledAndShelved =
-    enc.labelWrittenByBode && enc.jarPlacedOnShelf && world.dramaturgia.medoLabeled;
-  const conversationClosed = enc.conversationFinished || enc.stepId === 'm003_silencio_livre';
+
+  if (id === '004') {
+    const enc = world.encounter004;
+    if (enc.stepId === 'm004_chegada') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm004_silencio_livre';
+    return (
+      rt.scene004CatArrived &&
+      rt.scene004SecondCupInspected &&
+      rt.scene004ReflectionPhase >= 3 &&
+      rt.scene004CupsCompared &&
+      closed
+    );
+  }
+
+  if (id === '005') {
+    const enc = world.encounter005;
+    if (enc.stepId === 'm005_chegada') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm005_silencio_livre';
+    return (
+      rt.scene005NapkinTorn &&
+      rt.scene005ChalkSimsErased &&
+      rt.scene005SweetenerChoice !== 'none' &&
+      closed
+    );
+  }
+
+  if (id === '006') {
+    const enc = world.encounter006;
+    if (enc.stepId === 'm006_chegada') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm006_silencio_livre';
+    return (
+      rt.scene006ContrastCupRotated &&
+      rt.scene006MirrorSmudgeAligned &&
+      rt.scene006CupHeldBothHands &&
+      rt.scene006HairlineCrackHeard &&
+      rt.scene006VinylScratchStopped &&
+      closed
+    );
+  }
+
+  if (id === '007') {
+    const enc = world.encounter007;
+    if (enc.stepId === 'm007_chegada_faca') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm007_silencio_livre';
+    return (
+      rt.scene007BlackLidRemoved &&
+      rt.scene007DarkSteamObserved &&
+      rt.scene007RustyKeyTaken &&
+      rt.scene007DoorApproached &&
+      rt.scene007DoorOutcome !== 'none' &&
+      closed
+    );
+  }
+
+  if (id === '008') {
+    const enc = world.encounter008;
+    if (enc.stepId === 'm008_chegada_sem_acucar') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm008_silencio_livre';
+    // Explicitly supports non-drinking observant path as well as tasting bitter coffee
+    return (
+      rt.scene008FirstSipOccurred &&
+      rt.scene008SecondSipOccurred &&
+      rt.scene008SugarArrived &&
+      rt.scene008SweetenerChoice !== 'none' &&
+      closed
+    );
+  }
+
+  if (id === '009') {
+    const enc = world.encounter009;
+    if (enc.stepId === 'm009_chegada_cadeira_lado') return false;
+    const closed = enc.conversationFinished || enc.stepId === 'm009_silencio_livre';
+    return (
+      world.dramaturgia.adultChairPlaced &&
+      rt.scene009SilentPourDone &&
+      rt.scene009ChairCreaked &&
+      rt.scene009ThroneDistinguished &&
+      closed
+    );
+  }
+
+  // id === '010'
+  const enc10 = world.encounter010;
+  if (enc10.stepId === 'm010_chegada_porta_atras') return false;
+  const closed10 = enc10.conversationFinished || enc10.stepId === 'm010_silencio_livre';
+  // Explicitly does NOT require writing or confessing on the optional napkin
   return (
-    boardPrepared &&
-    medoReturned &&
-    resistanceHappened &&
-    medoSpoken &&
-    labeledAndShelved &&
-    conversationClosed
+    rt.scene010DoorBehindChairNoticed &&
+    enc10.heardEvents.length >= 5 &&
+    enc10.painDistinguishedFromObedience &&
+    closed10
   );
 }
 
@@ -1642,7 +1800,7 @@ export function hasEpisodeLegitimateClosure(world: WorldState, id: EpisodeId): b
   if (!world.dramaturgia.completedEpisodes.includes(id)) {
     return false;
   }
-  if (id === '001' || id === '002' || id === '003') {
+  if (CONSOLIDATED_MORNING_IDS.includes(id)) {
     return (
       isEpisodeLegitimatelyConcludable(world, id, 'realized') ||
       isEpisodeLegitimatelyConcludable(world, id, 'observed')
@@ -1761,32 +1919,61 @@ export function concludeEpisode(
       event: { episodeId: '004', text: 'Seus reflexos alternados revelaram um traço do próprio visitante.' },
     });
   } else if (id === '005') {
-    nextPortal1.sugarCleaned = true;
+    // Sticky spilled sugar spreads & tears napkin — NEVER falsely mark sugarCleaned = true!
+    nextPortal1.sugarCleaned = false;
     nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'pano_bordo', {
       addProperties: ['residuo_acucar'],
-      event: { episodeId: '005', text: 'Guardou a lembrança de que cobrir açúcar só espalha a mancha.' },
+      event: { episodeId: '005', text: 'Guardou a lembrança de que esfregar açúcar só espalha a mancha.' },
     });
   } else if (id === '006') {
     nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_rachada', {
       present: true,
-      status: 'Com fissura fina audível, intacta e ainda quente nas mãos',
+      status: 'Com fissura fina audível, intacta e sem o disco riscando',
       addProperties: ['fissura_estavel'],
-      event: { episodeId: '006', text: 'Estalou em fissura fina sem quebrar, mantendo o calor utilizável.' },
+      event: { episodeId: '006', text: 'Estalou em fissura fina sem quebrar, enquanto o vinil silenciou.' },
     });
   } else if (id === '007') {
-    nextPortal1.cellarKeyTurned = true;
+    const turnedLatch = world.dramaturgia.sceneRuntime.scene007DoorOutcome === 'turned_latch';
+    nextPortal1.cellarKeyTurned = turnedLatch;
     nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
       present: true,
-      status:
-        world.dramaturgia.sceneRuntime.scene007DoorOutcome === 'turned_latch'
-          ? 'Trinco experimentado em silêncio; limiar reconhecido sem descida'
-          : 'Aproximada em silêncio; recuo respeitado sem pressa',
+      status: turnedLatch
+        ? 'Trinco experimentado em silêncio; limiar reconhecido sem descida'
+        : 'Aproximada em silêncio; recuo respeitado sem girar a chave',
       event: {
         episodeId: '007',
-        text:
-          world.dramaturgia.sceneRuntime.scene007DoorOutcome === 'turned_latch'
-            ? 'O trinco cedeu discretamente; o limiar foi reconhecido antes da descida.'
-            : 'Aproximação concluída com recuo sereno antes de abrir.',
+        text: turnedLatch
+          ? 'O trinco cedeu discretamente; o limiar foi reconhecido antes da descida.'
+          : 'Aproximação concluída com recuo sereno sem girar a chave.',
+      },
+    });
+  } else if (id === '008') {
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'xicara_primeira', {
+      status: 'Café amargo conhecido sem pressa antes de qualquer açúcar',
+      event: {
+        episodeId: '008',
+        text: 'Conheceu o café amargo sem explicação apressada na oitava manhã.',
+      },
+    });
+  } else if (id === '009') {
+    nextDramaturgia.adultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_vazia', {
+      present: true,
+      status: 'Cadeira adulta vazia acolhida ao seu lado sem entrega de trono',
+      event: {
+        episodeId: '009',
+        text: 'A cadeira adulta vazia ganhou lugar ao lado do protagonista; a segunda xícara permaneceu intocada.',
+      },
+    });
+  } else if (id === '010') {
+    nextPortal1.heardDoorVoice = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_atras_cadeira', {
+      present: true,
+      status: 'Fechada em seu mistério após a escuta dos cinco sinais',
+      addProperties: ['voz_escutada_010'],
+      event: {
+        episodeId: '010',
+        text: 'Os cinco sinais atrás da porta baixa foram escutados sem obrigar obediência ou confissão.',
       },
     });
   } else if (id === '014') {
@@ -1920,9 +2107,9 @@ export function applyEpisodeAction(
   const rt = d.sceneRuntime;
 
   if (mode === 'observe') {
-    // Consolidated mornings 001–003 MUST NEVER fabricate material/narrative events via a direct observe call.
+    // Consolidated mornings 001–010 MUST NEVER fabricate material/narrative events via a direct observe call.
     // Contemplative observation is valid ONLY after the full contemplative sequence was genuinely presented.
-    if (id === '001' || id === '002' || id === '003') {
+    if (CONSOLIDATED_MORNING_IDS.includes(id)) {
       if (!rt.contemplativeVerifiedEpisodes.includes(id)) {
         return {
           ...world,
@@ -1938,66 +2125,7 @@ export function applyEpisodeAction(
     }
 
     let base: WorldState = world;
-    if (id === '004') {
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          adultChairPlaced: true,
-          sceneRuntime: {
-            ...rt,
-            scene004CatArrived: true,
-            scene004SecondCupInspected: true,
-            scene004ReflectionPhase: 3,
-            scene004CupsCompared: true,
-          },
-        },
-      };
-    } else if (id === '005') {
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            scene005SugarSpilled: false,
-            scene005NapkinTorn: true,
-            scene005ChalkSimsErased: true,
-            scene005SweetenerChoice: 'pure',
-          },
-        },
-      };
-    } else if (id === '006') {
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            scene006ContrastCupRotated: true,
-            scene006MirrorSmudgeAligned: true,
-            scene006CupHeldBothHands: true,
-            scene006HairlineCrackHeard: true,
-            scene006VinylScratchStopped: true,
-          },
-        },
-      };
-    } else if (id === '007') {
-      base = {
-        ...world,
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            scene007BlackLidRemoved: true,
-            scene007DarkSteamObserved: true,
-            scene007RustyKeyTaken: true,
-            scene007DoorApproached: true,
-            scene007DoorOutcome: 'turned_latch',
-          },
-        },
-      };
-    } else if (id === '014') {
+    if (id === '014') {
       base = {
         ...world,
         tableObjects: {
@@ -2075,17 +2203,13 @@ export function applyEpisodeAction(
     return nextReadings >= 3 ? concludeEpisode(next, '036', { variation: 'measured_cold' }) : next;
   }
 
-  // Guard for lived scenes 001–007 and 014: do NOT fabricate unhappened events retroactively!
-  const LIVED_GUARDED_IDS: EpisodeId[] = ['001', '002', '003', '004', '005', '006', '007', '014'];
+  // Guard for lived scenes 001–010 and 014: do NOT fabricate unhappened events retroactively!
+  const LIVED_GUARDED_IDS: EpisodeId[] = [...CONSOLIDATED_MORNING_IDS, '014'];
   if (LIVED_GUARDED_IDS.includes(id)) {
     const prerequisiteMet =
-      id === '001' || id === '002' || id === '003'
+      CONSOLIDATED_MORNING_IDS.includes(id)
         ? isEpisodeLegitimatelyConcludable(world, id, 'realized')
-        : (id === '004' && rt.scene004SecondCupInspected && rt.scene004ReflectionPhase >= 3 && rt.scene004CupsCompared) ||
-          (id === '005' && rt.scene005NapkinTorn && rt.scene005ChalkSimsErased && rt.scene005SweetenerChoice !== 'none') ||
-          (id === '006' && rt.scene006ContrastCupRotated && rt.scene006MirrorSmudgeAligned && rt.scene006CupHeldBothHands && rt.scene006HairlineCrackHeard) ||
-          (id === '007' && rt.scene007BlackLidRemoved && rt.scene007DarkSteamObserved && rt.scene007RustyKeyTaken && rt.scene007DoorApproached && rt.scene007DoorOutcome !== 'none') ||
-          (id === '014' && rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none');
+        : id === '014' && rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none';
 
     if (!prerequisiteMet) {
       return {

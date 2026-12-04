@@ -1,0 +1,728 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PROVISIONAL_ART_ASSETS,
+  resolveArtSlot,
+  resolveBodePoseAsset,
+  resolveJar003Plate,
+  resolveReflection002Asset,
+} from './assets';
+import {
+  getEpisodeImplementationStatus,
+  NIGREDO_CAMPAIGN_SCOPE,
+} from './dramaturgia';
+import {
+  advanceEncounter001,
+  enterCafeIntoEncounter001,
+  getEncounter001Step,
+  inspectCellarDoorInEncounter001,
+  refillCupInEncounter001,
+} from './encounter001';
+import {
+  advanceChalkboardEraseIn003,
+  advanceEncounter002,
+  advanceEncounter003,
+  getEncounter002Step,
+  getEncounter003Step,
+} from './mornings';
+import {
+  advancePortal1Morning,
+  eraseChalkLineIn005,
+  getPortal1MorningStep,
+  holdWarmCupIn006,
+  inspectSecondCupIn004,
+  listenChairCreakIn009,
+  noticeSmallNapkinIn005,
+  orientMirrorIn006,
+  PORTAL1_MORNING_IDS,
+  refillCoffeeInPortal1Morning,
+  rotateContrastCupIn006,
+  sipCoffeeInPortal1Morning,
+  toggleBlackLidIn007,
+  toggleDoorBehindChairFocusIn010,
+  toggleSpatialZoneIn007,
+  touchRustyKeyIn007,
+  wipeStickySugarIn005,
+} from './morningsPortal1';
+import {
+  advanceContemplativeScene,
+  beginContemplativeScene,
+} from './scenes';
+import { createInitialWorldState, hydrateWorldState } from './storage';
+import { WorldState } from './types';
+import {
+  beginNextVisitFromInterval,
+  canDepartCurrentVisit,
+  completeFarewellToInterval,
+  createIsolatedRevisitSession,
+  departCurrentVisit,
+  exitIsolatedRevisitSession,
+} from './visitLifecycle';
+
+function stepToNextVisit(w: WorldState): WorldState {
+  assert.equal(canDepartCurrentVisit(w), true, `Must be able to depart from ${w.dramaturgia.activeEpisodeId}`);
+  const departed = departCurrentVisit(w);
+  assert.equal(departed.visit.phase, 'departed');
+  const interval = completeFarewellToInterval(departed);
+  assert.equal(interval.visit.farewellCompleted, true);
+  return beginNextVisitFromInterval(interval);
+}
+
+function finish001AcceptingCoffee(base = createInitialWorldState()): WorldState {
+  let w = enterCafeIntoEncounter001(base).world;
+  for (let i = 0; i < 30 && !w.dramaturgia.completedEpisodes.includes('001'); i++) {
+    const step = getEncounter001Step(w);
+    if (step.stepId === 'mov7_olhar_porta' && !w.encounter001.doorDiscovered) {
+      w = inspectCellarDoorInEncounter001(w).world;
+      continue;
+    }
+    if (step.choices.length === 0) break;
+    w = advanceEncounter001(w, step.choices[0].id).world;
+  }
+  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
+  return w;
+}
+
+function finish002(w002: WorldState): WorldState {
+  let w = w002;
+  for (let i = 0; i < 20 && !w.dramaturgia.completedEpisodes.includes('002'); i++) {
+    const step = getEncounter002Step(w);
+    if (step.choices.length === 0) break;
+    w = advanceEncounter002(w, step.choices[0].id).world;
+  }
+  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
+  return w;
+}
+
+function finish003(w003: WorldState): WorldState {
+  let w = w003;
+  for (let i = 0; i < 25 && !w.dramaturgia.completedEpisodes.includes('003'); i++) {
+    if (w.encounter003.stepId === 'm003_quadro_palavras' && w.encounter003.chalkBoardStage === 'written') {
+      w = advanceChalkboardEraseIn003(w).world;
+      continue;
+    }
+    const step = getEncounter003Step(w);
+    if (step.choices.length === 0) break;
+    w = advanceEncounter003(w, step.choices[0].id).world;
+  }
+  assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
+  return w;
+}
+
+function finish004(w004: WorldState): WorldState {
+  let w = advancePortal1Morning(w004, '004', 'notar_duas_xicaras_004').world;
+  w = advancePortal1Morning(w, '004', 'olhar_segunda_xicara_004').world;
+  w = advancePortal1Morning(w, '004', 'inclinar_mais_004').world;
+  w = advancePortal1Morning(w, '004', 'olhar_traco_proprio_004').world;
+  w = advancePortal1Morning(w, '004', 'comparar_duas_xicaras_004').world;
+  w = advancePortal1Morning(w, '004', 'encerrar_conversa_004').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), true);
+  return w;
+}
+
+function finish005(w005: WorldState, sweetener: 'pure' | 'sweetened' = 'pure'): WorldState {
+  let w = advancePortal1Morning(w005, '005', 'tentar_limpar_acucar_005').world;
+  w = advancePortal1Morning(w, '005', 'olhar_quadro_sim_005').world;
+  w = advancePortal1Morning(w, '005', 'apagar_linha_menor_005').world;
+  w = advancePortal1Morning(w, '005', 'apagar_sim_005').world;
+  w = advancePortal1Morning(
+    w,
+    '005',
+    sweetener === 'pure' ? 'escolher_puro_005' : 'escolher_adocado_005'
+  ).world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('005'), true);
+  return w;
+}
+
+function finish006(w006: WorldState): WorldState {
+  let w = advancePortal1Morning(w006, '006', 'observar_xicara_espelho_006').world;
+  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'sentir_calor_real_006').world;
+  w = advancePortal1Morning(w, '006', 'encerrar_conversa_006').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('006'), true);
+  return w;
+}
+
+function finish007(
+  w007: WorldState,
+  decision: 'turned_latch' | 'stepped_back' = 'stepped_back'
+): WorldState {
+  let w = advancePortal1Morning(w007, '007', 'destampar_xicara_007').world;
+  w = advancePortal1Morning(w, '007', 'receber_chave_007').world;
+  w = advancePortal1Morning(w, '007', 'caminhar_limiar_007').world;
+  w = advancePortal1Morning(w, '007', 'reconhecer_limiar_007').world;
+  w = advancePortal1Morning(
+    w,
+    '007',
+    decision === 'turned_latch' ? 'testar_trinco_007' : 'recuar_limiar_007'
+  ).world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('007'), true);
+  return w;
+}
+
+function finish008(
+  w008: WorldState,
+  sweetener: 'pure' | 'sweetened' | 'untouched' = 'pure'
+): WorldState {
+  let w = advancePortal1Morning(w008, '008', 'primeiro_gole_008').world;
+  w = advancePortal1Morning(w, '008', 'responder_entender_008').world;
+  w = advancePortal1Morning(w, '008', 'segundo_gole_008').world;
+  w = advancePortal1Morning(w, '008', 'olhar_acucareiro_008').world;
+  const choice =
+    sweetener === 'pure'
+      ? 'manter_puro_008'
+      : sweetener === 'sweetened'
+        ? 'adocar_agora_008'
+        : 'deixar_como_esta_008';
+  w = advancePortal1Morning(w, '008', choice).world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('008'), true);
+  return w;
+}
+
+function finish009(w009: WorldState): WorldState {
+  let w = advancePortal1Morning(w009, '009', 'perguntar_cadeira_009').world;
+  w = advancePortal1Morning(w, '009', 'escutar_silencio_009').world;
+  w = advancePortal1Morning(w, '009', 'respeitar_vazio_009').world;
+  w = advancePortal1Morning(w, '009', 'encerrar_conversa_009').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('009'), true);
+  return w;
+}
+
+function finish010(w010: WorldState, writeNapkin = true): WorldState {
+  let w = advancePortal1Morning(w010, '010', 'escutar_arranhao_010').world;
+  w = advancePortal1Morning(w, '010', 'escutar_nao_010').world;
+  w = advancePortal1Morning(w, '010', 'escutar_chega_010').world;
+  w = advancePortal1Morning(w, '010', 'escutar_eu_avisei_010').world;
+  w = advancePortal1Morning(w, '010', 'escutar_ultima_batida_010').world;
+  w = advancePortal1Morning(w, '010', 'olhar_guardanapo_010').world;
+  w = advancePortal1Morning(
+    w,
+    '010',
+    writeNapkin ? 'marcar_traco_guardanapo_010' : 'apenas_ler_guardanapo_010'
+  ).world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('010'), true);
+  return w;
+}
+
+// ============================================================================
+// BLOCO A: REVISIT RECONSTRUCTION, DROP-IN ART SLOTS & SNAPSHOTS
+// ============================================================================
+
+test('Bloco A (§4): refuse-then-accept 001 coffee preserves coffee truth across 002 revisit and snapshot restore', () => {
+  let w = enterCafeIntoEncounter001(createInitialWorldState()).world;
+  // Advance to mov4_oferta_cafe and refuse initially
+  for (let i = 0; i < 15 && w.encounter001.stepId !== 'mov4_oferta_cafe'; i++) {
+    const step = getEncounter001Step(w);
+    w = advanceEncounter001(w, step.choices[0].id).world;
+  }
+  assert.equal(w.encounter001.stepId, 'mov4_oferta_cafe');
+  const refuseChoice = getEncounter001Step(w).choices.find((c) => c.id !== 'aceitar_cafe' && c.id !== 'perguntar_que_cafe');
+  assert.ok(refuseChoice, '001 must offer a refusal choice at mov4_oferta_cafe');
+  w = advanceEncounter001(w, refuseChoice.id).world;
+  assert.equal(w.preferences.refusedFirstCoffeeInitially, true);
+  assert.equal(w.encounter001.coffeeServedInEncounter, false);
+
+  // Player later accepts/asks for coffee during 001!
+  w = refillCupInEncounter001(w).world;
+  assert.equal(w.encounter001.coffeeServedInEncounter, true);
+  assert.equal(w.dramaturgia.sceneRuntime.scene001FirstCoffeeServed, true);
+
+  // Finish the rest of 001 cleanly
+  for (let i = 0; i < 20 && !w.dramaturgia.completedEpisodes.includes('001'); i++) {
+    const step = getEncounter001Step(w);
+    if (step.stepId === 'mov7_olhar_porta' && !w.encounter001.doorDiscovered) {
+      w = inspectCellarDoorInEncounter001(w).world;
+      continue;
+    }
+    if (step.choices.length === 0) break;
+    w = advanceEncounter001(w, step.choices[0].id).world;
+  }
+  assert.equal(w.dramaturgia.completedEpisodes.includes('001'), true);
+
+  // Transition to 002 captures an authentic visitEntrySnapshot for 002
+  const w002 = stepToNextVisit(w);
+  assert.equal(w002.dramaturgia.activeEpisodeId, '002');
+  assert.ok(w002.visitEntrySnapshots['002'], 'Snapshot for 002 MUST be captured on entry');
+  // Snapshots MUST be non-recursive (never contain nested visitEntrySnapshots)
+  assert.equal('visitEntrySnapshots' in (w002.visitEntrySnapshots['002'] as object), false);
+
+  const w003 = stepToNextVisit(finish002(w002));
+  assert.equal(w003.dramaturgia.activeEpisodeId, '003');
+
+  // Revisit 002 via snapshot -> coffee truth preserved!
+  const snapRevisit = createIsolatedRevisitSession(w003, '002');
+  assert.equal(snapRevisit.revisitWorld.encounter001.coffeeServedInEncounter, true);
+  assert.equal(snapRevisit.revisitWorld.dramaturgia.sceneRuntime.scene001FirstCoffeeServed, true);
+
+  // Even WITHOUT a snapshot (legacy save fallback), refuse-then-accept MUST NOT wrongly wipe coffeeServedInEncounter!
+  const legacyNoSnap: WorldState = { ...w003, visitEntrySnapshots: {} };
+  const fallbackRevisit = createIsolatedRevisitSession(legacyNoSnap, '002');
+  assert.equal(fallbackRevisit.revisitWorld.preferences.refusedFirstCoffeeInitially, true);
+  assert.equal(fallbackRevisit.revisitWorld.encounter001.coffeeServedInEncounter, true);
+  assert.equal(fallbackRevisit.revisitWorld.dramaturgia.sceneRuntime.scene001FirstCoffeeServed, true);
+});
+
+test('Bloco A (§4 & §16): drop-in art slots resolve cleanly without changing narrative logic', () => {
+  // Default fallbacks
+  assert.equal(resolveJar003Plate('closed'), null);
+  assert.equal(resolveJar003Plate('open'), null);
+  assert.equal(resolveJar003Plate('labeled'), null);
+  assert.equal(resolveReflection002Asset('coffee').isApprovedPlate, false);
+  assert.equal(resolveReflection002Asset('spoon').isApprovedPlate, false);
+  assert.equal(resolveArtSlot('gatoPreto004'), null);
+  assert.equal(resolveArtSlot('portaAtrasCadeira010'), null);
+
+  // Drop-in override immediately switches rendered source without touching narrative code
+  assert.equal(
+    resolveJar003Plate('labeled', { frascoMedoRotulado003: '/assets/approved/jar_medo.webp' }),
+    '/assets/approved/jar_medo.webp'
+  );
+  const approvedCoffeeRef = resolveReflection002Asset('coffee', {
+    reflexoCafe002: '/assets/approved/ref_coffee.webp',
+  });
+  assert.equal(approvedCoffeeRef.isApprovedPlate, true);
+  assert.equal(approvedCoffeeRef.src, '/assets/approved/ref_coffee.webp');
+  assert.equal(
+    resolveBodePoseAsset('servir_cafe', { bodeServindo: '/assets/approved/bode_servindo_v2.webp' }),
+    '/assets/approved/bode_servindo_v2.webp'
+  );
+  assert.equal(
+    resolveArtSlot('portaAtrasCadeira010', { portaAtrasCadeira010: '/assets/approved/door_010.webp' }),
+    '/assets/approved/door_010.webp'
+  );
+
+  // All 004–010 art slots are explicitly tracked in PROVISIONAL_ART_ASSETS
+  const keys = new Set(PROVISIONAL_ART_ASSETS.map((e) => e.slotKey));
+  for (const requiredSlot of [
+    'gatoPreto004',
+    'segundaXicara004',
+    'cadeiraAdulta004',
+    'acucarDerramado005',
+    'guardanapoMesa005',
+    'guardanapoPequenoMesaBaixa005',
+    'xicaraContraste006',
+    'espelhoManchado006',
+    'tampaPreta007',
+    'chaveEnferrujada007',
+    'facaAfiada007',
+    'acucareiro008',
+    'portaAtrasCadeira010',
+  ] as const) {
+    assert.ok(keys.has(requiredSlot), `PROVISIONAL_ART_ASSETS must track ${requiredSlot}`);
+  }
+});
+
+// ============================================================================
+// CONTINUOUS TRAVERSAL 001 -> 010 + LEGITIMATE 011 CONTINUITY
+// ============================================================================
+
+test('Continuous campaign traversal from 001 through 010 preserves farewell/interval cycle and leaves 011 legitimately available', () => {
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalCups, 85);
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalPortals, 5);
+  assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalRuptures, 5);
+  for (const id of ['001', '002', '003', ...PORTAL1_MORNING_IDS] as const) {
+    assert.equal(getEpisodeImplementationStatus(id), 'playable');
+  }
+  assert.equal(getEpisodeImplementationStatus('011'), 'reference_only');
+
+  let w = finish001AcceptingCoffee();
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '002');
+  w = finish002(w);
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '003');
+  w = finish003(w);
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '004');
+  w = finish004(w);
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '005');
+  w = finish005(w, 'pure');
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '006');
+  w = finish006(w);
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '007');
+  w = finish007(w, 'stepped_back');
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '008');
+  w = finish008(w, 'pure');
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '009');
+  w = finish009(w);
+
+  w = stepToNextVisit(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '010');
+  w = finish010(w, true);
+
+  // Departing 010 transitions legitimately into 011 (never artificially blocked!)
+  const w011 = stepToNextVisit(w);
+  assert.equal(w011.dramaturgia.activeEpisodeId, '011');
+  for (const id of ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'] as const) {
+    assert.ok(w011.dramaturgia.completedEpisodes.includes(id), `Completed list must contain ${id}`);
+  }
+
+  // Isolated revisit of 006 from 011 restores exact 006 entry state and returns cleanly to 011
+  const revisit006 = createIsolatedRevisitSession(w011, '006');
+  assert.equal(revisit006.revisitWorld.dramaturgia.activeEpisodeId, '006');
+  assert.equal(revisit006.revisitWorld.dramaturgia.completedEpisodes.includes('006'), false);
+  assert.equal(revisit006.revisitWorld.encounter006.vinylScratchActive, true);
+  assert.equal(revisit006.revisitWorld.encounter006.hairlineCrackHeard, false);
+
+  const restored = exitIsolatedRevisitSession(revisit006.campaignBackup);
+  assert.equal(restored.dramaturgia.activeEpisodeId, '011');
+  assert.equal(restored.dramaturgia.completedEpisodes.includes('010'), true);
+});
+
+// ============================================================================
+// PER-CUP LITERARY & MECHANICAL INVARIANTS (004–010)
+// ============================================================================
+
+test('Cup 004: autonomous cat progression, 3-phase reflection, and zero premature closure from direct inspection', () => {
+  let w = stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee())))));
+  assert.equal(w.dramaturgia.activeEpisodeId, '004');
+  assert.equal(w.encounter004.catState, 'absent');
+
+  // Direct tactile inspections cycle reflection phases without closing episode
+  w = inspectSecondCupIn004(w).world;
+  assert.equal(w.encounter004.reflectionPhase, 1);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), false);
+  w = inspectSecondCupIn004(w).world;
+  assert.equal(w.encounter004.reflectionPhase, 2);
+  w = inspectSecondCupIn004(w).world;
+  assert.equal(w.encounter004.reflectionPhase, 3);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), false);
+
+  // Full authored flow advances cat autonomously: absent -> sniffing_saucer -> curled_under_table
+  w = advancePortal1Morning(w, '004', 'notar_duas_xicaras_004').world;
+  assert.equal(w.encounter004.saucerDropsPoured, true);
+  assert.equal(w.encounter004.catState, 'sniffing_saucer');
+  w = advancePortal1Morning(w, '004', 'olhar_segunda_xicara_004').world;
+  assert.equal(w.encounter004.catState, 'sniffing_saucer');
+  w = advancePortal1Morning(w, '004', 'inclinar_mais_004').world;
+  assert.equal(w.encounter004.catState, 'curled_under_table');
+  w = advancePortal1Morning(w, '004', 'olhar_traco_proprio_004').world;
+  w = advancePortal1Morning(w, '004', 'comparar_duas_xicaras_004').world;
+  assert.equal(w.encounter004.cupsCompared, true);
+  w = advancePortal1Morning(w, '004', 'encerrar_conversa_004').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), true);
+});
+
+test('Cup 005: sticky sugar worsens (sugarCleaned stays false), napkin tears, 2-line chalkboard erases cleanly, discreet small napkin, free sweetener pause in contemplative mode', () => {
+  let w = stepToNextVisit(
+    finish004(stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee()))))))
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '005');
+  assert.equal(w.encounter005.chalkStage, 'full_inscription');
+  assert.equal(w.encounter005.sugarBowlPosition, 'withdrawn');
+
+  // Direct tactile actions never close 005 prematurely
+  w = wipeStickySugarIn005(w).world;
+  assert.equal(w.encounter005.sugarMessState, 'spread_sticky');
+  assert.equal(w.encounter005.napkinState, 'torn_sticky');
+  assert.equal(w.portal1.sugarCleaned, false);
+  w = noticeSmallNapkinIn005(w).world;
+  assert.equal(w.encounter005.smallNapkinNoticed, true);
+  w = eraseChalkLineIn005(w).world;
+  assert.equal(w.encounter005.chalkStage, 'minor_erased');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('005'), false);
+
+  // Unified contemplative mode MUST pause at personal sweetener choice!
+  let c = beginContemplativeScene(w, '005').world;
+  let pausedForSweetener = false;
+  for (let i = 0; i < 15 && c.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(c);
+    c = res.world;
+    if (res.awaitingDecision) {
+      pausedForSweetener = true;
+      assert.equal(c.encounter005.stepId, 'm005_acucareiro_volta');
+      assert.equal(c.encounter005.sugarBowlPosition, 'returned');
+      assert.equal(c.encounter005.chalkStage, 'erased');
+      c = advancePortal1Morning(c, '005', 'escolher_adocado_005').world;
+    }
+  }
+  assert.equal(pausedForSweetener, true, '005 contemplative mode MUST pause for personal sweetener choice');
+  assert.equal(c.dramaturgia.completedEpisodes.includes('005'), true);
+  assert.equal(c.encounter005.sweetenerChoice, 'sweetened');
+  assert.equal(c.portal1.sugarCleaned, false, '005 sugarCleaned MUST remain false even after completion');
+});
+
+test('Cup 006: vinyl scratch stops strictly on hairline crack, warmth checks real cup heat, and tactile gestures never prematurely conclude', () => {
+  let w = stepToNextVisit(
+    finish005(
+      stepToNextVisit(
+        finish004(stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee()))))))
+      )
+    )
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '006');
+  assert.equal(w.encounter006.vinylScratchActive, true);
+  assert.equal(w.encounter006.hairlineCrackHeard, false);
+
+  // Standalone tactile interactions never conclude
+  w = rotateContrastCupIn006(w, 30).world;
+  w = orientMirrorIn006(w, 20).world;
+  w = holdWarmCupIn006(w).world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('006'), false);
+
+  // Sequenced progression triggers hairline crack -> stops vinyl -> softens mirror
+  w = advancePortal1Morning(w, '006', 'observar_xicara_espelho_006').world;
+  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
+  const crackRes = advancePortal1Morning(w, '006', 'segurar_duas_maos_006');
+  assert.equal(crackRes.audioCue, 'crack');
+  w = crackRes.world;
+  assert.equal(w.encounter006.hairlineCrackHeard, true);
+  assert.equal(w.encounter006.vinylScratchActive, false);
+  assert.equal(w.encounter006.mirrorExpression, 'softened_honest');
+
+  // If cup is cold, 006 step honestly reflects coldness instead of pretending it's warm
+  const cold006: WorldState = {
+    ...w,
+    tableObjects: { ...w.tableObjects, xicara: { ...w.tableObjects.xicara, heat: 0.1 } },
+  };
+  const coldStep = getPortal1MorningStep(cold006, '006');
+  assert.ok(coldStep.choices.some((ch) => ch.id === 'reconhecer_frio_006'));
+});
+
+test('Cup 007: stepping back keeps cellarKeyTurned/keyUsed strictly FALSE, never descends into cellar, and pauses contemplative mode at threshold', () => {
+  let w = stepToNextVisit(
+    finish006(
+      stepToNextVisit(
+        finish005(
+          stepToNextVisit(
+            finish004(
+              stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee())))))
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '007');
+  assert.equal(w.encounter007.blackLidOnCup, true);
+  assert.equal(w.encounter007.knifeSharpeningActive, true);
+
+  // Tactile gestures never prematurely close
+  w = toggleBlackLidIn007(w).world;
+  assert.equal(w.encounter007.blackLidOnCup, false);
+  assert.equal(w.dramaturgia.completedEpisodes.includes('007'), false);
+
+  // Run contemplative accompaniment — MUST pause at m007_decisao_limiar
+  let c = beginContemplativeScene(w, '007').world;
+  let pausedAtThreshold = false;
+  for (let i = 0; i < 15 && c.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(c);
+    c = res.world;
+    if (res.awaitingDecision) {
+      pausedAtThreshold = true;
+      assert.equal(c.encounter007.stepId, 'm007_decisao_limiar');
+      assert.equal(c.encounter007.spatialZone, 'cellar_threshold');
+      c = advancePortal1Morning(c, '007', 'recuar_limiar_007').world;
+    }
+  }
+  assert.equal(pausedAtThreshold, true, '007 contemplative mode MUST pause at cellar threshold decision');
+  assert.equal(c.dramaturgia.completedEpisodes.includes('007'), true);
+  assert.equal(c.encounter007.outcome, 'stepped_back');
+  assert.equal(c.encounter007.keyUsed, false);
+  assert.equal(c.portal1.cellarKeyTurned, false, 'stepped_back MUST NEVER set cellarKeyTurned to true!');
+  assert.equal(c.perspective, 'sala', '007 stops at threshold and never forces cellar descent');
+
+  // Verify touchRustyKey & toggleSpatialZone helpers (recuar_limiar_007 returns to table, toggle returns to threshold)
+  assert.equal(c.encounter007.spatialZone, 'table');
+  const toggled = toggleSpatialZoneIn007(c).world;
+  assert.equal(toggled.encounter007.spatialZone, 'cellar_threshold');
+  const touchedKey = touchRustyKeyIn007(toggled).world;
+  assert.equal(touchedKey.encounter007.keyTouched, true);
+});
+
+test('Cup 008: clean bitter coffee without early sugar bowl, late sugar arrives only after conversation, and contemplative mode respects non-drinking + pauses at sweetener', () => {
+  let w = stepToNextVisit(
+    finish007(
+      stepToNextVisit(
+        finish006(
+          stepToNextVisit(
+            finish005(
+              stepToNextVisit(
+                finish004(
+                  stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee())))))
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '008');
+  assert.equal(w.encounter008.sugarBowlArrived, false, 'Sugar bowl MUST be absent at start of 008');
+
+  // Standalone sipping never auto-concludes 008
+  const afterSip = sipCoffeeInPortal1Morning(w).world;
+  assert.equal(afterSip.dramaturgia.completedEpisodes.includes('008'), false);
+
+  // Unified contemplative accompaniment follows non-drinking observant path and pauses at sweetener choice
+  let c = beginContemplativeScene(w, '008').world;
+  let pausedAtSugar = false;
+  for (let i = 0; i < 15 && c.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    const res = advanceContemplativeScene(c);
+    c = res.world;
+    if (res.awaitingDecision) {
+      pausedAtSugar = true;
+      assert.equal(c.encounter008.stepId, 'm008_acucareiro_chega');
+      assert.equal(c.encounter008.sugarBowlArrived, true);
+      assert.equal(c.encounter008.observedWithoutDrinking, true);
+      c = advancePortal1Morning(c, '008', 'deixar_como_esta_008').world;
+    }
+  }
+  assert.equal(pausedAtSugar, true, '008 contemplative mode MUST pause for personal sweetener choice');
+  assert.equal(c.dramaturgia.completedEpisodes.includes('008'), true);
+  assert.equal(c.encounter008.sweetenerChoice, 'declined');
+});
+
+test('Cup 009: adult empty chair beside player never turns smallChairOrientation, iron kettle pour is genuinely silent (audioCue: none), and 2nd cup stays untouched', () => {
+  let w = stepToNextVisit(
+    finish008(
+      stepToNextVisit(
+        finish007(
+          stepToNextVisit(
+            finish006(
+              stepToNextVisit(
+                finish005(
+                  stepToNextVisit(
+                    finish004(
+                      stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee())))))
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '009');
+  assert.equal(w.dramaturgia.smallChairOrientation, 'wall');
+
+  // Tactile chair creak does not touch Cadeira Pequena or prematurely conclude
+  w = listenChairCreakIn009(w).world;
+  assert.equal(w.encounter009.chairCreaked, true);
+  assert.equal(w.dramaturgia.smallChairOrientation, 'wall');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('009'), false);
+
+  // Iron kettle pour beat MUST return audioCue: 'none' (true silence!)
+  const pourRes = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
+  assert.equal(pourRes.audioCue, 'none', '009 iron kettle pour MUST be completely silent');
+  w = pourRes.world;
+  assert.equal(w.encounter009.ironKettleUsed, true);
+  assert.equal(w.encounter009.secondCupUntouched, true);
+
+  // Refill in 009 is also silent
+  const lowered: WorldState = {
+    ...w,
+    tableObjects: { ...w.tableObjects, xicara: { ...w.tableObjects.xicara, fill: 0.2 } },
+  };
+  const refillRes = refillCoffeeInPortal1Morning(lowered);
+  assert.equal(refillRes.audioCue, 'none');
+
+  w = advancePortal1Morning(w, '009', 'escutar_silencio_009').world;
+  w = advancePortal1Morning(w, '009', 'respeitar_vazio_009').world;
+  w = advancePortal1Morning(w, '009', 'encerrar_conversa_009').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('009'), true);
+  assert.equal(w.encounter009.secondCupUntouched, true);
+  assert.equal(w.dramaturgia.smallChairOrientation, 'wall', '009 adult chair NEVER rotates Cadeira Pequena!');
+});
+
+test('Cup 010: distinct porta_atras_cadeira, 5 captioned off-stage events, idempotent doorCupFill across save/reload, and optional started phrase without forced confession', () => {
+  let w = stepToNextVisit(
+    finish009(
+      stepToNextVisit(
+        finish008(
+          stepToNextVisit(
+            finish007(
+              stepToNextVisit(
+                finish006(
+                  stepToNextVisit(
+                    finish005(
+                      stepToNextVisit(
+                        finish004(
+                          stepToNextVisit(
+                            finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee()))))
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.equal(w.dramaturgia.activeEpisodeId, '010');
+  assert.equal(w.narrativeObjects.porta_atras_cadeira.present, true);
+
+  // Focus toggle does not conclude
+  w = toggleDoorBehindChairFocusIn010(w).world;
+  assert.equal(w.encounter010.spatialZone, 'behind_chair_door');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('010'), false);
+
+  // Step through all 5 sound/voice events checking captions and idempotent floor cup reductions
+  w = advancePortal1Morning(w, '010', 'escutar_arranhao_010').world;
+  assert.ok(w.encounter010.heardEvents.includes('scratch'));
+  assert.ok(w.encounter010.lastHeardCaption);
+  assert.equal(w.encounter010.doorCupServed, true);
+  assert.equal(w.encounter010.doorCupReductionStage, 0);
+  assert.equal(w.encounter010.doorCupFill, 0.86);
+
+  w = advancePortal1Morning(w, '010', 'escutar_nao_010').world;
+  assert.ok(w.encounter010.heardEvents.includes('nao'));
+  assert.equal(w.encounter010.doorCupReductionStage, 1);
+  assert.equal(w.encounter010.doorCupFill, 0.52);
+
+  // Simulate mid-encounter save + JSON roundtrip + reload hydration!
+  const serialized = JSON.parse(JSON.stringify(w));
+  const reloaded = hydrateWorldState(serialized);
+  assert.equal(reloaded.encounter010.stepId, w.encounter010.stepId);
+  assert.equal(reloaded.encounter010.doorCupReductionStage, 1);
+  assert.equal(reloaded.encounter010.doorCupFill, 0.52);
+
+  w = advancePortal1Morning(reloaded, '010', 'escutar_chega_010').world;
+  assert.ok(w.encounter010.heardEvents.includes('chega'));
+  assert.equal(w.encounter010.doorCupReductionStage, 1);
+  assert.equal(w.encounter010.doorCupFill, 0.52);
+
+  w = advancePortal1Morning(w, '010', 'escutar_eu_avisei_010').world;
+  assert.ok(w.encounter010.heardEvents.includes('eu_avisei'));
+  assert.equal(w.encounter010.doorCupReductionStage, 2);
+  assert.equal(w.encounter010.doorCupFill, 0.22);
+  w = advancePortal1Morning(w, '010', 'escutar_ultima_batida_010').world;
+  assert.ok(w.encounter010.heardEvents.includes('final_knock'));
+  assert.equal(w.encounter010.heardEvents.length, 5);
+  assert.equal(w.encounter010.doorCupReductionStage, 2);
+  assert.equal(w.encounter010.doorCupFill, 0.22);
+
+  // Path A: Leave napkin untouched -> completes legitimately without forcing confession!
+  const untouched = advancePortal1Morning(w, '010', 'deixar_guardanapo_intocado_010').world;
+  assert.equal(untouched.dramaturgia.completedEpisodes.includes('010'), true);
+  assert.equal(untouched.encounter010.napkinOption, 'untouched');
+  assert.equal(untouched.dramaturgia.sceneRuntime.scene010NapkinChoice, 'untouched');
+
+  // Path B: Take napkin and start phrase -> completes with napkinStartedPhrase populated
+  let withNapkin = advancePortal1Morning(w, '010', 'olhar_guardanapo_010').world;
+  withNapkin = advancePortal1Morning(withNapkin, '010', 'marcar_traco_guardanapo_010').world;
+  assert.equal(withNapkin.dramaturgia.completedEpisodes.includes('010'), true);
+  assert.equal(withNapkin.encounter010.napkinOption, 'noted');
+  assert.ok(withNapkin.encounter010.napkinStartedPhrase.length > 0);
+  assert.equal(withNapkin.dramaturgia.sceneRuntime.scene010NapkinChoice, 'noted');
+});

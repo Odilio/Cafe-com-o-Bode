@@ -1,3 +1,5 @@
+import { BodePose } from './types';
+
 /**
  * Organized runtime asset manifest for Café com o Bode — A Cafeteria do Limiar.
  * Master source files are preserved intact in /assets-master (outside public/ and dist/).
@@ -6,7 +8,7 @@
  *
  * Drop-in slots (`null` until creative direction provides/approves dedicated plates)
  * are explicitly tracked in PROVISIONAL_ART_ASSETS below so replacements require
- * changing only a single path here without altering component logic.
+ * changing only a single path here without altering component or narrative logic.
  */
 export const ASSETS = {
   // Allegorical lantern Bode (Title screen / archival emblem)
@@ -41,7 +43,7 @@ export const ASSETS = {
   porao: '/assets/runtime/cenarios/porta_porao.webp',
 
   // Furniture & true RGBA alpha-transparent painterly tabletop objects
-  /** Hidden-narrative Small Chair (Cadeira Pequena) — NEVER used for hospitality/prologue! */
+  /** Hidden-narrative Small Chair (Cadeira Pequena) — NEVER used for hospitality/prologue/009! */
   cadeira: '/assets/runtime/objetos/cadeira_pequena.webp',
   xicara: '/assets/runtime/objetos/xicara.webp',
   xicaraVazia: '/assets/runtime/objetos/xicara_vazia.webp',
@@ -59,12 +61,28 @@ export const ASSETS = {
   frascoEscuroFechado003: null as string | null,
   frascoEscuroAberto003: null as string | null,
   frascoMedoRotulado003: null as string | null,
+
+  // Dedicated 004–010 artistic direction drop-in slots (§16 — provisional visual layers until approved plates arrive)
+  gatoPreto004: null as string | null,
+  segundaXicara004: null as string | null,
+  cadeiraAdulta004: null as string | null,
+  acucarDerramado005: null as string | null,
+  guardanapoMesa005: null as string | null,
+  guardanapoPequenoMesaBaixa005: null as string | null,
+  xicaraContraste006: null as string | null,
+  espelhoManchado006: null as string | null,
+  tampaPreta007: null as string | null,
+  chaveEnferrujada007: null as string | null,
+  facaAfiada007: null as string | null,
+  acucareiro008: null as string | null,
+  portaAtrasCadeira010: null as string | null,
 } as const;
 
-export type ArtDirectionCategory = 'bode' | 'prologo' | 'reflexos' | 'objetos';
+export type ArtAssetKey = keyof typeof ASSETS;
+export type ArtDirectionCategory = 'bode' | 'prologo' | 'reflexos' | 'objetos' | 'espacos';
 
 export interface ProvisionalArtAssetEntry {
-  slotKey: keyof typeof ASSETS;
+  slotKey: ArtAssetKey;
   category: ArtDirectionCategory;
   context: string;
   status: 'provisional_composition' | 'awaiting_plate' | 'ready_for_approved_upgrade';
@@ -72,10 +90,90 @@ export interface ProvisionalArtAssetEntry {
 }
 
 /**
+ * Single authoritative resolver mapping any BodePose to its approved everyday Bode image path.
+ * Used identically across Encounter001View, MorningEncounterView, and SalaView (§4).
+ */
+export function resolveBodePoseAsset(
+  pose: BodePose,
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): string {
+  const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
+  switch (pose) {
+    case 'sorriso_discreto':
+    case 'inclinacao_cabeca':
+      return get('bodeSorriso');
+    case 'beber':
+      return get('bodeBebendo');
+    case 'olhar_janela':
+      return get('bodeJanela');
+    case 'direcionar_porta':
+      return get('bodePorta');
+    case 'servir_cafe':
+      return get('bodeServindo');
+    case 'olhar_xicara':
+    case 'empurrar_xicara':
+    case 'manipular_objeto':
+      return get('bodeManipulando');
+    case 'repouso':
+    case 'escuta':
+    default:
+      return get('bodeRepouso');
+  }
+}
+
+/**
+ * Resolves the active painterly drop-in plate for the 003 apothecary jar (closed / open / labeled),
+ * returning null when falling back to the provisional dark-glass rendering (§4 & §19).
+ */
+export function resolveJar003Plate(
+  state: 'closed' | 'open' | 'labeled',
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): string | null {
+  const pick = (key: ArtAssetKey): string | null =>
+    overrides && key in overrides ? (overrides[key] ?? null) : (ASSETS[key] as string | null);
+  if (state === 'labeled') return pick('frascoMedoRotulado003');
+  if (state === 'open') return pick('frascoEscuroAberto003');
+  return pick('frascoEscuroFechado003');
+}
+
+/**
+ * Resolves the drop-in reflection plate for 002 coffee surface or silver spoon bowl,
+ * falling back cleanly to the protagonist portrait until definitive reflection plates are approved (§4).
+ */
+export function resolveReflection002Asset(
+  surface: 'coffee' | 'spoon',
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): { src: string; isApprovedPlate: boolean; slotKey: ArtAssetKey } {
+  const slotKey: ArtAssetKey = surface === 'coffee' ? 'reflexoCafe002' : 'reflexoColher002';
+  const candidate =
+    overrides && slotKey in overrides
+      ? (overrides[slotKey] ?? null)
+      : (ASSETS[slotKey] as string | null);
+  if (candidate) {
+    return { src: candidate, isApprovedPlate: true, slotKey };
+  }
+  return { src: ASSETS.protagonista, isApprovedPlate: false, slotKey };
+}
+
+/**
+ * Resolves any optional drop-in plate slot (004–010 objects, prologue movements, etc.)
+ * without requiring narrative or component logic changes when plates arrive (§16 & §19).
+ */
+export function resolveArtSlot(
+  slotKey: ArtAssetKey,
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): string | null {
+  if (overrides && slotKey in overrides) {
+    return overrides[slotKey] ?? null;
+  }
+  return ASSETS[slotKey] as string | null;
+}
+
+/**
  * Registry of everyday Bode pose slots ready for approved definitive plates without
  * changing identity or component wiring (drop-in replacement by path in ASSETS).
  */
-export const BODE_ART_INTEGRATION_SLOTS: readonly (keyof typeof ASSETS)[] = [
+export const BODE_ART_INTEGRATION_SLOTS: readonly ArtAssetKey[] = [
   'bodeRepouso',
   'bodeSorriso',
   'bodeBebendo',
@@ -153,5 +251,96 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
     context: 'Xícara 003 — Frasco escuro com etiqueta manuscrita “Medo”',
     status: 'provisional_composition',
     currentFallback: 'Renderização dedicada com tira de papel pardo manuscrita “Medo”',
+  },
+  {
+    slotKey: 'gatoPreto004',
+    category: 'objetos',
+    context: 'Xícara 004 — Gato preto autônomo junto ao pires e à cadeira',
+    status: 'provisional_composition',
+    currentFallback: 'Silhueta pictórica felina em nanquim escuro com olhos âmbar',
+  },
+  {
+    slotKey: 'segundaXicara004',
+    category: 'objetos',
+    context: 'Xícara 004 / 009 — Segunda xícara diante da cadeira adulta vazia',
+    status: 'provisional_composition',
+    currentFallback: 'Reutilização coerente de xicara.webp em escala de profundidade com reflexo autoral',
+  },
+  {
+    slotKey: 'cadeiraAdulta004',
+    category: 'objetos',
+    context: 'Xícara 004 / 009 / 010 — Cadeira vazia adulta de madeira escura (distinta da Cadeira Pequena)',
+    status: 'provisional_composition',
+    currentFallback: 'Silhueta pictórica de cadeira adulta de madeira escura compatível com o salão',
+  },
+  {
+    slotKey: 'acucarDerramado005',
+    category: 'objetos',
+    context: 'Xícara 005 — Açúcar espalhado e mancha pegajosa sobre o carvalho',
+    status: 'provisional_composition',
+    currentFallback: 'Camada pictórica de grãos de açúcar e brilho pegajoso espalhado na mesa',
+  },
+  {
+    slotKey: 'guardanapoMesa005',
+    category: 'objetos',
+    context: 'Xícara 005 — Guardanapo de papel intacto e rasgado pela mancha',
+    status: 'provisional_composition',
+    currentFallback: 'Renderização pictórica de guardanapo dobrado e depois rasgado/encharcado',
+  },
+  {
+    slotKey: 'guardanapoPequenoMesaBaixa005',
+    category: 'objetos',
+    context: 'Xícara 005 — Pequeno guardanapo dobrado e intocado sobre a mesa baixa ao fundo',
+    status: 'provisional_composition',
+    currentFallback: 'Presença discreta em segundo plano sem marcador de missão',
+  },
+  {
+    slotKey: 'xicaraContraste006',
+    category: 'objetos',
+    context: 'Xícara 006 — Xícara branca por fora e escura por dentro com fissura fina',
+    status: 'provisional_composition',
+    currentFallback: 'Composição pictórica de porcelana branca exterior com interior escuro e fissura sem quebra',
+  },
+  {
+    slotKey: 'espelhoManchado006',
+    category: 'objetos',
+    context: 'Xícara 006 — Espelho manchado com reflexo de serenidade aparente e mandíbula tensa',
+    status: 'provisional_composition',
+    currentFallback: 'Reutilização de espelho.webp e protagonista.webp com mancha de vidro fosco',
+  },
+  {
+    slotKey: 'tampaPreta007',
+    category: 'objetos',
+    context: 'Xícara 007 — Tampa de porcelana preta sobre a xícara e ao lado dela',
+    status: 'provisional_composition',
+    currentFallback: 'Renderização pictórica de tampa de porcelana negra fosca com puxador',
+  },
+  {
+    slotKey: 'chaveEnferrujada007',
+    category: 'objetos',
+    context: 'Xícara 007 — Chave enferrujada antiga sobre o carvalho',
+    status: 'provisional_composition',
+    currentFallback: 'Renderização pictórica de chave de ferro oxidado com pátina fria',
+  },
+  {
+    slotKey: 'facaAfiada007',
+    category: 'objetos',
+    context: 'Xícara 007 — Pequena faca afiada calmamente pelo Bode atrás do balcão',
+    status: 'provisional_composition',
+    currentFallback: 'Lâmina discreta e pedra de amolar sobre o balcão em segundo plano',
+  },
+  {
+    slotKey: 'acucareiro008',
+    category: 'objetos',
+    context: 'Xícara 005 / 008 — Açucareiro afastado e devolvido à mesa',
+    status: 'provisional_composition',
+    currentFallback: 'Renderização pictórica de açucareiro antigo de cerâmica e tampa de latão',
+  },
+  {
+    slotKey: 'portaAtrasCadeira010',
+    category: 'espacos',
+    context: 'Xícara 010 — Porta baixa surgindo atrás da cadeira adulta (distinta da porta do porão ao fundo)',
+    status: 'provisional_composition',
+    currentFallback: 'Batente baixo de madeira escura com marcas discretas atrás da cadeira adulta',
   },
 ];

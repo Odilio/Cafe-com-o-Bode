@@ -128,6 +128,15 @@ export function createInitialNarrativeObjects(): Record<NarrativeObjectId, Narra
       properties: ['madeira_umida', 'ferrolho_discreto'],
       history: [],
     },
+    porta_atras_cadeira: {
+      id: 'porta_atras_cadeira',
+      name: 'Porta Baixa Atrás da Cadeira',
+      origin: 'Surgiu na parede logo atrás da cadeira adulta em A Voz Atrás da Porta (010)',
+      present: false,
+      status: 'Ainda não se manifestou atrás da cadeira adulta',
+      properties: ['porta_baixa', 'atras_da_cadeira', 'misteriosa'],
+      history: [],
+    },
   };
 }
 

@@ -6,7 +6,18 @@ export interface AudioVolumes {
   sfx: number;
 }
 
-export type MorningAudioVariation = '001' | '002' | '003' | '014';
+export type MorningAudioVariation =
+  | '001'
+  | '002'
+  | '003'
+  | '004'
+  | '005'
+  | '006'
+  | '007'
+  | '008'
+  | '009'
+  | '010'
+  | '014';
 
 class CafeAudioEngine {
   private ctx: AudioContext | null = null;
@@ -23,6 +34,8 @@ class CafeAudioEngine {
 
   private motifTimer: number | null = null;
   private cellarDropTimer: number | null = null;
+  private vinylLoopTimer: number | null = null;
+  private vinylLoopActive = false;
   private motifPhraseIndex = 0;
 
   private isMuted = false;
@@ -136,6 +149,56 @@ class CafeAudioEngine {
           { freq: 196.0, offset: 0.0, dur: 3.0, amp: 0.034 }, // G3
           { freq: 220.0, offset: 1.5, dur: 2.8, amp: 0.034 }, // A3
           { freq: 293.66, offset: 3.1, dur: 4.3, amp: 0.032 }, // D4
+        ],
+      ],
+      '004': [
+        [
+          { freq: 261.63, offset: 0.0, dur: 2.9, amp: 0.034 },
+          { freq: 329.63, offset: 1.45, dur: 2.6, amp: 0.028 },
+          { freq: 293.66, offset: 3.0, dur: 4.1, amp: 0.032 },
+        ],
+      ],
+      '005': [
+        [
+          { freq: 293.66, offset: 0.0, dur: 2.7, amp: 0.032 },
+          { freq: 349.23, offset: 1.5, dur: 2.5, amp: 0.026 },
+          { freq: 261.63, offset: 3.05, dur: 3.9, amp: 0.03 },
+        ],
+      ],
+      '006': [
+        // 006: restrained upper stillness; pauses naturally while vinyl scratch or silence dominates
+        [
+          { freq: 220.0, offset: 0.0, dur: 3.4, amp: 0.028 },
+          { freq: 293.66, offset: 1.7, dur: 3.8, amp: 0.026 },
+        ],
+      ],
+      '007': [
+        // 007: deeper low threshold cadence
+        [
+          { freq: 196.0, offset: 0.0, dur: 3.4, amp: 0.032 },
+          { freq: 220.0, offset: 1.75, dur: 3.6, amp: 0.03 },
+        ],
+      ],
+      '008': [
+        // 008: warm, unadorned intimate cadence
+        [
+          { freq: 293.66, offset: 0.0, dur: 3.2, amp: 0.036 },
+          { freq: 261.63, offset: 1.65, dur: 3.4, amp: 0.032 },
+          { freq: 220.0, offset: 3.3, dur: 4.4, amp: 0.034 },
+        ],
+      ],
+      '009': [
+        // 009: spacious, quiet intervals honoring the empty adult chair
+        [
+          { freq: 220.0, offset: 0.0, dur: 4.0, amp: 0.026 },
+          { freq: 293.66, offset: 2.2, dur: 4.6, amp: 0.024 },
+        ],
+      ],
+      '010': [
+        // 010: very soft distant low fifth so listening to the door voice remains primary
+        [
+          { freq: 174.61, offset: 0.0, dur: 3.6, amp: 0.022 },
+          { freq: 220.0, offset: 2.0, dur: 4.2, amp: 0.02 },
         ],
       ],
       '014': [
@@ -931,6 +994,164 @@ class CafeAudioEngine {
     src.start(now);
   }
 
+  /** Gentle repeating vinyl record scratch loop for Xícara 006 — stops cleanly when the porcelain cracks */
+  public setVinylScratchLoop(active: boolean): void {
+    if (active === this.vinylLoopActive) return;
+    this.vinylLoopActive = active;
+    if (typeof window === 'undefined') return;
+    if (this.vinylLoopTimer !== null) {
+      window.clearInterval(this.vinylLoopTimer);
+      this.vinylLoopTimer = null;
+    }
+    if (active) {
+      this.playVinylScratchTick();
+      this.vinylLoopTimer = window.setInterval(() => {
+        if (!this.isMuted && this.vinylLoopActive) {
+          this.playVinylScratchTick();
+        }
+      }, 1750);
+    }
+  }
+
+  public isVinylScratchLoopActive(): boolean {
+    return this.vinylLoopActive;
+  }
+
+  /** Subtle whetstone blade glide for Bode sharpening the small knife in Xícara 007 */
+  public playKnifeSharpen(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const len = Math.floor(this.ctx.sampleRate * 0.36);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1680, now);
+    filter.frequency.linearRampToValueAtTime(2420, now + 0.34);
+    filter.Q.value = 6.0;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.036, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Heavy iron cellar latch movement (Xícara 007) */
+  public playDoorLatch(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    [165, 290].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + idx * 0.08 + 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.08 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + idx * 0.08 + 0.14);
+      osc.connect(gain);
+      gain.connect(target);
+      osc.start(now + idx * 0.08);
+      osc.stop(now + idx * 0.08 + 0.16);
+    });
+  }
+
+  /** Dry subtle wood scratch behind the low door in Xícara 010 (non-startling) */
+  public playDoorScratch(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const len = Math.floor(this.ctx.sampleRate * 0.42);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (0.6 + 0.4 * Math.sin(t * 28));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 680;
+    filter.Q.value = 3.2;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.042, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Ancient, weary, muted breath-murmur behind the door in Xícara 010 (never an aggressive jump scare) */
+  public playWearyVoiceMurmur(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    // Low damped formant breath
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.72);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(340, now);
+    filter.Q.value = 4.4;
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(0.036, now + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.85);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.88);
+  }
+
+  /** Single quiet, heavy wooden knock behind the low door in Xícara 010 */
+  public playDoorKnock(): void {
+    if (this.isMuted) return;
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.085, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.22);
+    osc.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
   public playManifestationChime(): void {
     // Soft low atmospheric chord instead of a bright gamey notification chime
     this.playSteamPresence();
@@ -959,6 +1180,21 @@ class CafeAudioEngine {
         return;
       case 'vinyl':
         this.playVinylScratchTick();
+        return;
+      case 'knife_sharpen':
+        this.playKnifeSharpen();
+        return;
+      case 'door_latch':
+        this.playDoorLatch();
+        return;
+      case 'door_scratch':
+        this.playDoorScratch();
+        return;
+      case 'weary_voice':
+        this.playWearyVoiceMurmur();
+        return;
+      case 'door_knock':
+        this.playDoorKnock();
         return;
       case 'ceramic':
       case 'copper':

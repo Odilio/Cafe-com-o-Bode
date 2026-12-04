@@ -30,6 +30,7 @@ import {
   inspectCellarDoorInEncounter001,
 } from './encounter001';
 import { advanceEncounter002, advanceEncounter003 } from './mornings';
+import { advancePortal1Morning } from './morningsPortal1';
 import {
   beginNextVisitFromInterval,
   completeFarewellToInterval,
@@ -200,47 +201,53 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
 
-  // Explicit Farewell + Interval continues campaign past 003 into 004
+  // Explicit Farewell + Interval continues campaign past 003 into 004 (shared seated morning + visit lifecycle)
   w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '004');
   assert.equal(w.narrativeObjects.xicara_segunda.present, true);
-  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
-  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
-  w = executeSceneAction(w, '004', 'inspect_second_cup_004').world;
+  w = advancePortal1Morning(w, '004', 'notar_duas_xicaras_004').world;
+  w = advancePortal1Morning(w, '004', 'olhar_segunda_xicara_004').world;
+  w = advancePortal1Morning(w, '004', 'inclinar_mais_004').world;
+  w = advancePortal1Morning(w, '004', 'olhar_traco_proprio_004').world;
   assert.equal(w.dramaturgia.sceneRuntime.scene004CatArrived, true);
-  w = executeSceneAction(w, '004', 'compare_two_cups_004').world;
+  w = advancePortal1Morning(w, '004', 'comparar_duas_xicaras_004').world;
+  w = advancePortal1Morning(w, '004', 'encerrar_conversa_004').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('004'), true);
 
-  // Same-room continuation 004 -> 005
-  w = advanceCampaignToNextEpisode(w);
+  // Visit departure + return 004 -> 005
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '005');
   assert.equal(w.jardineiraArrived, true, 'Helena enters organically once campaign moves past 004');
-  w = executeSceneAction(w, '005', 'wipe_sugar_005').world;
-  w = executeSceneAction(w, '005', 'erase_sims_005').world;
-  w = executeSceneAction(w, '005', 'choose_sweetener_005', 'pure').world;
+  w = advancePortal1Morning(w, '005', 'tentar_limpar_acucar_005').world;
+  w = advancePortal1Morning(w, '005', 'olhar_quadro_sim_005').world;
+  w = advancePortal1Morning(w, '005', 'apagar_linha_menor_005').world;
+  w = advancePortal1Morning(w, '005', 'apagar_sim_005').world;
+  w = advancePortal1Morning(w, '005', 'escolher_puro_005').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('005'), true);
   assert.equal(w.dramaturgia.sceneRuntime.scene005SweetenerChoice, 'pure');
+  assert.equal(w.portal1.sugarCleaned, false, '005 sugar MUST stay sticky rather than magically clean');
 
-  // Same-room continuation 005 -> 006
-  w = advanceCampaignToNextEpisode(w);
+  // Visit departure + return 005 -> 006
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '006');
-  w = executeSceneAction(w, '006', 'rotate_contrast_cup_006').world;
-  w = executeSceneAction(w, '006', 'align_smudged_mirror_006').world;
-  w = executeSceneAction(w, '006', 'hold_cup_both_hands_006').world;
+  w = advancePortal1Morning(w, '006', 'observar_xicara_espelho_006').world;
+  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'sentir_calor_real_006').world;
+  w = advancePortal1Morning(w, '006', 'encerrar_conversa_006').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('006'), true);
   assert.equal(w.dramaturgia.sceneRuntime.scene006HairlineCrackHeard, true);
   assert.equal(w.narrativeObjects.xicara_rachada.present, true);
 
-  // Continuation 006 -> 007 (Mesa Viva dark steam & key -> Limiar door)
-  w = advanceCampaignToNextEpisode(w);
+  // Visit departure + return 006 -> 007
+  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
   assert.equal(w.dramaturgia.activeEpisodeId, '007');
   assert.equal(w.narrativeObjects.tampa_preta.present, true);
-  w = navigateToPerspective(w, 'mesa');
-  w = executeSceneAction(w, '007', 'toggle_black_lid_007').world;
-  w = executeSceneAction(w, '007', 'pickup_rusty_key_007').world;
-  w = navigateToPerspective(w, 'limiar');
-  w = executeSceneAction(w, '007', 'approach_cellar_door_007').world;
-  w = executeSceneAction(w, '007', 'resolve_cellar_door_007', 'turned_latch').world;
+  w = advancePortal1Morning(w, '007', 'destampar_xicara_007').world;
+  w = advancePortal1Morning(w, '007', 'receber_chave_007').world;
+  w = advancePortal1Morning(w, '007', 'caminhar_limiar_007').world;
+  w = advancePortal1Morning(w, '007', 'reconhecer_limiar_007').world;
+  w = advancePortal1Morning(w, '007', 'testar_trinco_007').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('007'), true);
   assert.equal(w.dramaturgia.sceneRuntime.scene007DoorOutcome, 'turned_latch');
   // Chronological object history must accumulate meaningfully
@@ -264,16 +271,15 @@ test('Unified conclusion transformation: organic and explicit paths produce iden
   assert.ok(wExplicit.narrativeObjects.guardanapo_pequeno.properties.includes('desdobrado'));
 });
 
-test('Unified contemplative participation enforces authorization, steps real 001–003 dramaturgy without summary skips, and preserves 004+ beats', () => {
-  // 001–003 no longer duplicate dramaturgy in separate summary contemplativeBeats
-  assert.equal(getContemplativeBeats('001').length, 0);
-  assert.equal(getContemplativeBeats('002').length, 0);
-  assert.equal(getContemplativeBeats('003').length, 0);
-  // 004+ and ruptures preserve their beat-based contemplative vignettes intact
-  const beats004 = getContemplativeBeats('004');
-  assert.ok(beats004.length >= 3);
-  assert.ok(beats004.every((b) => Boolean(b.actor) && Boolean(b.text)));
-  assert.ok(getContemplativeBeats('005').length >= 3);
+test('Unified contemplative participation enforces authorization, steps real 001–010 dramaturgy without summary skips, and preserves 014 & rupture beats', () => {
+  // 001–010 no longer duplicate dramaturgy in separate summary contemplativeBeats
+  for (const id of ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'] as const) {
+    assert.equal(getContemplativeBeats(id).length, 0, `${id} should use unified encounter instead of summary beats`);
+  }
+  // 014 and ruptures preserve their beat-based contemplative vignettes intact
+  const beats014 = getContemplativeBeats('014');
+  assert.ok(beats014.length >= 3);
+  assert.ok(beats014.every((b) => Boolean(b.actor) && Boolean(b.text)));
   assert.ok(getContemplativeBeats('ruptura_2').length >= 2);
 
   // Unauthorized jump from initial 001 straight to 003 MUST be rejected without mutating activeEpisodeId

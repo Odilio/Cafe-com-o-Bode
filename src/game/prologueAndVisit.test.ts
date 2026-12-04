@@ -659,13 +659,30 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
   assert.equal(routed003.world.visit.phase, 'departed');
   assert.equal(routed003.world.visit.pendingNextEpisodeId, '004');
 
-  // Once in 004 (outside 001–003), companion aid preserves direct episode progression
-  const w004 = beginNextVisitFromInterval(completeFarewellToInterval(routed003.world));
+  // 004 now also participates in the shared visit farewell flow (001–010), while 011+ preserves direct progression
+  let w004 = beginNextVisitFromInterval(completeFarewellToInterval(routed003.world));
   assert.equal(w004.dramaturgia.activeEpisodeId, '004');
-  const direct005 = routeCompanionAdvance(w004, '005');
-  assert.equal(direct005.routedToVisitFlow, false);
-  assert.equal(direct005.enteredDirectly, true);
-  assert.equal(direct005.world.dramaturgia.activeEpisodeId, '005');
+  // Before completing 004, companion advance MUST be rejected
+  assert.equal(routeCompanionAdvance(w004, '005').rejected, true);
+  // Once 004 is completed via unified contemplative accompaniment, companion advance routes through farewell -> interval
+  w004 = beginContemplativeScene(w004, '004').world;
+  for (let i = 0; i < 20 && w004.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    w004 = advanceContemplativeScene(w004).world;
+  }
+  const routed004 = routeCompanionAdvance(w004, '005');
+  assert.equal(routed004.routedToVisitFlow, true);
+  assert.equal(routed004.world.visit.phase, 'departed');
+  assert.equal(routed004.world.visit.pendingNextEpisodeId, '005');
+
+  // Once in 011 (outside 001–010), companion aid preserves direct episode progression
+  const w011: WorldState = {
+    ...w004,
+    dramaturgia: { ...w004.dramaturgia, activeEpisodeId: '011' },
+  };
+  const direct012 = routeCompanionAdvance(w011, '012');
+  assert.equal(direct012.routedToVisitFlow, false);
+  assert.equal(direct012.enteredDirectly, true);
+  assert.equal(direct012.world.dramaturgia.activeEpisodeId, '012');
 });
 
 test('touchCrackIn003 post-naming description (§7): never describes coffee traces when empty cup stayed dry, and recalls trace when cup leaked', () => {
@@ -1101,7 +1118,18 @@ test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidate
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.plannedCups, 85);
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.catalogedCups, 36);
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.productionStatus.catalogedRuptures, 2);
-  assert.deepEqual(NIGREDO_CAMPAIGN_SCOPE.productionStatus.consolidatedFocusEpisodes, ['001', '002', '003']);
+  assert.deepEqual(NIGREDO_CAMPAIGN_SCOPE.productionStatus.consolidatedFocusEpisodes, [
+    '001',
+    '002',
+    '003',
+    '004',
+    '005',
+    '006',
+    '007',
+    '008',
+    '009',
+    '010',
+  ]);
   assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 8);
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'prologo'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));

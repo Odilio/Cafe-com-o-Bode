@@ -17,6 +17,19 @@ import {
   getEncounter003Step,
   isIntactRimOriented,
 } from './mornings';
+import {
+  advancePortal1Morning,
+  createInitialEncounter004State,
+  createInitialEncounter005State,
+  createInitialEncounter006State,
+  createInitialEncounter007State,
+  createInitialEncounter008State,
+  createInitialEncounter009State,
+  createInitialEncounter010State,
+  getObservantChoiceForPortal1Morning,
+  getPortal1MorningStep,
+  isPortal1MorningId,
+} from './morningsPortal1';
 import { updateNarrativeObject } from './narrativeObjects';
 import { createCoffeeDrink, createInitialTableObjects, evaluateTableSimulation } from './simulation';
 import {
@@ -892,7 +905,7 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
               ...world.dramaturgia,
               sceneRuntime: {
                 ...world.dramaturgia.sceneRuntime,
-                scene005SugarSpilled: false,
+                scene005SugarSpilled: true,
                 scene005NapkinTorn: true,
                 clothStained: true,
               },
@@ -958,7 +971,7 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
 
           const staged: WorldState = {
             ...world,
-            portal1: { ...world.portal1, sugarCleaned: true },
+            portal1: { ...world.portal1, sugarCleaned: false },
             dramaturgia: {
               ...world.dramaturgia,
               sugarSweetenedAfter: choice === 'sweetened',
@@ -1423,7 +1436,7 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
 
           const staged: WorldState = {
             ...world,
-            portal1: { ...world.portal1, cellarKeyTurned: true },
+            portal1: { ...world.portal1, cellarKeyTurned: outcome === 'turned_latch' },
             dramaturgia: {
               ...world.dramaturgia,
               sceneRuntime: {
@@ -1688,9 +1701,9 @@ export function executeSceneAction(
   actionId: string,
   payload?: unknown
 ): SceneActionResult {
-  // Event authority: actions belonging to consolidated mornings 001–003 cannot mutate state when another episode is active
+  // Event authority: actions belonging to consolidated mornings 001–010 cannot mutate state when another episode is active
   if (
-    (episodeId === '001' || episodeId === '002' || episodeId === '003') &&
+    isUnifiedContemplativeEpisode(episodeId) &&
     world.dramaturgia.activeEpisodeId !== episodeId
   ) {
     return {
@@ -1838,13 +1851,12 @@ export function prepareMorningVisitState(
     },
   };
 
-  const isSeatedMorning = nextEpId === '001' || nextEpId === '002' || nextEpId === '003' || nextEpId === '014';
+  const isSeatedMorning =
+    isUnifiedContemplativeEpisode(nextEpId) || nextEpId === '014';
   const nextEp = getEpisode(nextEpId);
   const targetPerspective: PerspectiveId = isSeatedMorning
     ? 'sala'
-    : nextEpId === '007'
-      ? 'mesa'
-      : nextEp.perspective;
+    : nextEp.perspective;
   const resolvedFraming: CameraFraming =
     openingFraming ?? (nextEpId === '001' ? 'plano_amplo' : 'plano_encontro');
 
@@ -1856,6 +1868,34 @@ export function prepareMorningVisitState(
     nextEpId === '003'
       ? { ...createInitialEncounter003State(), framing: resolvedFraming }
       : world.encounter003;
+  const nextEnc004 =
+    nextEpId === '004'
+      ? { ...createInitialEncounter004State(), framing: resolvedFraming }
+      : world.encounter004;
+  const nextEnc005 =
+    nextEpId === '005'
+      ? { ...createInitialEncounter005State(), framing: resolvedFraming }
+      : world.encounter005;
+  const nextEnc006 =
+    nextEpId === '006'
+      ? { ...createInitialEncounter006State(), framing: resolvedFraming }
+      : world.encounter006;
+  const nextEnc007 =
+    nextEpId === '007'
+      ? { ...createInitialEncounter007State(), framing: resolvedFraming }
+      : world.encounter007;
+  const nextEnc008 =
+    nextEpId === '008'
+      ? { ...createInitialEncounter008State(), framing: resolvedFraming }
+      : world.encounter008;
+  const nextEnc009 =
+    nextEpId === '009'
+      ? { ...createInitialEncounter009State(), framing: resolvedFraming }
+      : world.encounter009;
+  const nextEnc010 =
+    nextEpId === '010'
+      ? { ...createInitialEncounter010State(), framing: resolvedFraming }
+      : world.encounter010;
   const nextEnc014 =
     nextEpId === '014'
       ? { ...createInitialEncounter014State(), framing: resolvedFraming }
@@ -1877,6 +1917,13 @@ export function prepareMorningVisitState(
     },
     encounter002: nextEnc002,
     encounter003: nextEnc003,
+    encounter004: nextEnc004,
+    encounter005: nextEnc005,
+    encounter006: nextEnc006,
+    encounter007: nextEnc007,
+    encounter008: nextEnc008,
+    encounter009: nextEnc009,
+    encounter010: nextEnc010,
     encounter014: nextEnc014,
   };
 }
@@ -1896,8 +1943,8 @@ export function advanceCampaignToNextEpisode(world: WorldState): WorldState {
   if (nextEpId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
     return world;
   }
-  // Consolidated visits 001, 002, 003 MUST pass through farewell + temporal interval (never bypassed!)
-  if (activeId === '001' || activeId === '002' || activeId === '003') {
+  // Consolidated visits 001–010 MUST pass through farewell + temporal interval (never bypassed!)
+  if (isUnifiedContemplativeEpisode(activeId)) {
     if (
       world.visit.phase !== 'departed' ||
       !world.visit.farewellCompleted ||
@@ -1985,6 +2032,7 @@ export function syncScene014FromTable(world: WorldState): SceneActionResult | nu
  * Ruptura I/II bespoke, and dignified character-enacted beats for 008-036).
  */
 export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[] {
+  if (isUnifiedContemplativeEpisode(episodeId)) return [];
   const def = SCENE_DEFINITIONS[episodeId];
   if (def) return def.contemplativeBeats;
 
@@ -2056,12 +2104,37 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
   ];
 }
 
-export type UnifiedContemplativeEpisodeId = '001' | '002' | '003';
+export type UnifiedContemplativeEpisodeId =
+  | '001'
+  | '002'
+  | '003'
+  | '004'
+  | '005'
+  | '006'
+  | '007'
+  | '008'
+  | '009'
+  | '010';
+
+const UNIFIED_CONTEMPLATIVE_IDS: readonly UnifiedContemplativeEpisodeId[] = [
+  '001',
+  '002',
+  '003',
+  '004',
+  '005',
+  '006',
+  '007',
+  '008',
+  '009',
+  '010',
+];
 
 export function isUnifiedContemplativeEpisode(
   episodeId: EpisodeId | null | undefined
 ): episodeId is UnifiedContemplativeEpisodeId {
-  return episodeId === '001' || episodeId === '002' || episodeId === '003';
+  return Boolean(
+    episodeId && (UNIFIED_CONTEMPLATIVE_IDS as readonly string[]).includes(episodeId)
+  );
 }
 
 export interface UnifiedObservantStepChoice {
@@ -2070,7 +2143,8 @@ export interface UnifiedObservantStepChoice {
   delegatesToBode: boolean;
   /**
    * True when the current narrative beat is a meaningful personal decision of the
-   * protagonist (e.g., accepting or declining the first cup of coffee in 001).
+   * protagonist (e.g., accepting or declining coffee in 001, sweetening in 005/008,
+   * approaching or stepping back at the cellar door in 007).
    * Contemplative accompaniment pauses cleanly so the player decides directly.
    */
   requiresPlayerDecision?: boolean;
@@ -2079,13 +2153,11 @@ export interface UnifiedObservantStepChoice {
 
 /**
  * Selects the canonical observant / Bode-delegated choice on the LIVE main encounter
- * for 001, 002, or 003 without creating a separate summary adaptation:
+ * for 001–010 without creating a separate summary adaptation:
  * - Never skips arrival (`mov1_rua` -> `entrar_porta` -> `mov2_limiar`).
- * - Never silently authorizes a personal coffee acceptance/refusal (`mov4_oferta_cafe` / `mov4_que_cafe`
- *   pauses cleanly for the player's own decision; once decided, follows the chosen branch faithfully).
- * - Preserves 003's full staged chalkboard (`blank` -> `written` -> `erased` -> `reappeared`).
- * - Delegates tabletop manipulations to O Bode (`pedir_bode_pano_002`, `pedir_bode_abrir_003`,
- *   `acompanhar_rotulo_003`, `observar_bode_guardar_003`) using the exact same material operations.
+ * - Pauses cleanly on meaningful personal decisions (001 coffee offer, 005 & 008 sweetener,
+ *   007 cellar latch vs step back) so the player decides directly.
+ * - Delegates material manipulations to O Bode using the exact same main encounter logic.
  */
 export function getObservantChoiceForUnifiedEncounter(
   world: WorldState,
@@ -2099,8 +2171,6 @@ export function getObservantChoiceForUnifiedEncounter(
       world.preferences.refusedFirstCoffeeInitially ||
       world.encounter001.coffeeOfferStatus === 'waiting';
 
-    // Personal protagonist decision: accepting or declining coffee MUST remain the player's own choice,
-    // never silently authorized by contemplative accompaniment!
     if (
       (step.stepId === 'mov4_oferta_cafe' || step.stepId === 'mov4_que_cafe') &&
       !refusedCoffee &&
@@ -2187,49 +2257,85 @@ export function getObservantChoiceForUnifiedEncounter(
     };
   }
 
-  // episodeId === '003'
-  const step = getEncounter003Step(world);
-  if (step.isFreeLingering || step.choices.length === 0) return null;
+  if (episodeId === '003') {
+    const step = getEncounter003Step(world);
+    if (step.isFreeLingering || step.choices.length === 0) return null;
 
-  const preferredByStep: Partial<Record<string, string[]>> = {
-    m003_chegada: ['notar_quadro_003', 'olhar_frascos_003'],
-    m003_quadro_palavras:
-      world.encounter003.chalkBoardStage === 'written' && !world.encounter003.chalkWordsErased
-        ? ['apagar_quadro_003']
-        : ['olhar_lousa_limpa_003', 'perguntar_apagar_003'],
-    m003_volta_sozinha: ['perguntar_humano_003', 'perguntar_rachadura_003'],
-    m003_frascos_prateleira: [
-      'observar_medo_quadro_003',
-      'pedir_bode_abrir_003',
-      'abrir_frasco_escuro_003',
-    ],
-    m003_medo_reaparece: ['resistir_nome_003'],
-    m003_resistencia_xicara: ['dizer_medo_003'],
-    m003_nome_dito: ['acompanhar_rotulo_003', 'oferecer_papel_003'],
-    m003_rotulo_medo: ['observar_bode_guardar_003', 'fixar_frasco_prateleira_003'],
-  };
+    const preferredByStep: Partial<Record<string, string[]>> = {
+      m003_chegada: ['notar_quadro_003', 'olhar_frascos_003'],
+      m003_quadro_palavras:
+        world.encounter003.chalkBoardStage === 'written' && !world.encounter003.chalkWordsErased
+          ? ['apagar_quadro_003']
+          : ['olhar_lousa_limpa_003', 'perguntar_apagar_003'],
+      m003_volta_sozinha: ['perguntar_humano_003', 'perguntar_rachadura_003'],
+      m003_frascos_prateleira: [
+        'observar_medo_quadro_003',
+        'pedir_bode_abrir_003',
+        'abrir_frasco_escuro_003',
+      ],
+      m003_medo_reaparece: ['resistir_nome_003'],
+      m003_resistencia_xicara: ['dizer_medo_003'],
+      m003_nome_dito: ['acompanhar_rotulo_003', 'oferecer_papel_003'],
+      m003_rotulo_medo: ['observar_bode_guardar_003', 'fixar_frasco_prateleira_003'],
+    };
 
-  const preferredIds = preferredByStep[step.stepId] ?? [];
-  const chosen =
-    preferredIds
-      .map((id) => step.choices.find((c) => c.id === id))
-      .find((c): c is (typeof step.choices)[number] => Boolean(c)) ?? step.choices[0];
+    const preferredIds = preferredByStep[step.stepId] ?? [];
+    const chosen =
+      preferredIds
+        .map((id) => step.choices.find((c) => c.id === id))
+        .find((c): c is (typeof step.choices)[number] => Boolean(c)) ?? step.choices[0];
 
-  return {
-    choiceId: chosen.id,
-    label: chosen.label,
-    delegatesToBode:
-      chosen.id === 'apagar_quadro_003' ||
-      chosen.id === 'pedir_bode_abrir_003' ||
-      chosen.id === 'acompanhar_rotulo_003' ||
-      chosen.id === 'observar_bode_guardar_003',
-  };
+    return {
+      choiceId: chosen.id,
+      label: chosen.label,
+      delegatesToBode:
+        chosen.id === 'apagar_quadro_003' ||
+        chosen.id === 'pedir_bode_abrir_003' ||
+        chosen.id === 'acompanhar_rotulo_003' ||
+        chosen.id === 'observar_bode_guardar_003',
+    };
+  }
+
+  // Unified contemplative accompaniment for 004–010
+  if (isPortal1MorningId(episodeId)) {
+    const step = getPortal1MorningStep(world, episodeId);
+    if (step.isFreeLingering || step.choices.length === 0) return null;
+
+    const choiceId = getObservantChoiceForPortal1Morning(world, episodeId);
+    if (!choiceId) {
+      const promptByEpisode: Partial<Record<UnifiedContemplativeEpisodeId, string>> = {
+        '005': 'Escolher entre o café puro ou adoçado depois da verdade pertence a você — decida diretamente acima.',
+        '007': 'Testar o trinco do porão ou recuar em paz é uma decisão pessoal — escolha diretamente acima.',
+        '008': 'Adoçar, manter puro ou deixar a xícara descansar é uma escolha livre sua — decida diretamente acima.',
+      };
+      return {
+        choiceId: null,
+        label: 'Decisão pessoal à mesa',
+        delegatesToBode: false,
+        requiresPlayerDecision: true,
+        decisionPrompt:
+          promptByEpisode[episodeId] ??
+          'Esta escolha pertence ao protagonista — decida diretamente acima para continuar.',
+      };
+    }
+
+    const found = step.choices.find((c) => c.id === choiceId) ?? step.choices[0];
+    return {
+      choiceId: found.id,
+      label: found.label,
+      delegatesToBode: /pedir_bode|acompanhar_bule|perguntar_tampa/.test(found.id),
+    };
+  }
+
+  return null;
 }
 
 function mapEncounterAudioToSensory(
   cue: string
-): NonNullable<SceneActionResult['sensory']>['audio'] {
+): NonNullable<SceneActionResult['sensory']>['audio'] | undefined {
   switch (cue) {
+    case 'none':
+      return undefined;
     case 'pour':
       return 'pour';
     case 'cloth':
@@ -2244,6 +2350,18 @@ function mapEncounterAudioToSensory(
       return 'wood_creak';
     case 'crack':
       return 'crack';
+    case 'vinyl':
+      return 'vinyl';
+    case 'knife_sharpen':
+      return 'knife_sharpen';
+    case 'door_latch':
+      return 'door_latch';
+    case 'door_scratch':
+      return 'door_scratch';
+    case 'weary_voice':
+      return 'weary_voice';
+    case 'door_knock':
+      return 'door_knock';
     case 'steam_presence':
     case 'lamp_flicker':
     case 'jar_open':
@@ -2251,6 +2369,31 @@ function mapEncounterAudioToSensory(
     default:
       return 'ceramic';
   }
+}
+
+function wakeMorningFromDwellingSilence(
+  world: WorldState,
+  episodeId: UnifiedContemplativeEpisodeId
+): WorldState {
+  const key = `encounter${episodeId}` as
+    | 'encounter001'
+    | 'encounter002'
+    | 'encounter003'
+    | 'encounter004'
+    | 'encounter005'
+    | 'encounter006'
+    | 'encounter007'
+    | 'encounter008'
+    | 'encounter009'
+    | 'encounter010';
+  if (!world[key].isDwellingInSilence) return world;
+  return {
+    ...world,
+    [key]: {
+      ...world[key],
+      isDwellingInSilence: false,
+    },
+  };
 }
 
 export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId): SceneActionResult {
@@ -2266,10 +2409,8 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
-  // STRICT REVISIT ISOLATION (§5):
-  // Never switch activeEpisodeId to another already-completed episode inside the live campaign
-  // (which would desync activeEpisodeId from visit.episodeId). Revisits MUST run in an isolated
-  // revisit context (`createIsolatedRevisitSession`).
+  // STRICT REVISIT ISOLATION:
+  // Never switch activeEpisodeId to another already-completed episode inside the live campaign.
   if (!isCurrentActive && alreadyCompleted) {
     return {
       world,
@@ -2279,8 +2420,6 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
-  // Strictly guard episode authorization: NEVER jump out of an active morning (001/002/003)
-  // or jump into an unreached episode outside authorized context.
   const isAuthorizedNextAfterNonMorning =
     !isUnifiedContemplativeEpisode(activeId) &&
     getNextEpisodeId(activeId) === episodeId &&
@@ -2295,9 +2434,7 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
-  // UNIFIED IN-SCENE CONTEMPLATIVE PARTICIPATION FOR 001, 002, 003 (§4 & §5):
-  // Stay on the exact current step of the real encounter without skipping arrival,
-  // forcing coffee against refusal, or collapsing multi-stage visuals (e.g. 003 chalkboard).
+  // UNIFIED IN-SCENE CONTEMPLATIVE PARTICIPATION FOR 001–010:
   if (isUnifiedContemplativeEpisode(episodeId)) {
     const nextChoice = getObservantChoiceForUnifiedEncounter(world, episodeId);
     if (!nextChoice) {
@@ -2308,24 +2445,13 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
       };
     }
 
+    const awake = wakeMorningFromDwellingSilence(world, episodeId);
     const nextWorld: WorldState = {
-      ...world,
-      encounter001:
-        episodeId === '001'
-          ? { ...world.encounter001, isDwellingInSilence: false }
-          : world.encounter001,
-      encounter002:
-        episodeId === '002'
-          ? { ...world.encounter002, isDwellingInSilence: false }
-          : world.encounter002,
-      encounter003:
-        episodeId === '003'
-          ? { ...world.encounter003, isDwellingInSilence: false }
-          : world.encounter003,
+      ...awake,
       dramaturgia: {
-        ...world.dramaturgia,
+        ...awake.dramaturgia,
         sceneRuntime: {
-          ...world.dramaturgia.sceneRuntime,
+          ...awake.dramaturgia.sceneRuntime,
           contemplativeActive: true,
           contemplativeEpisodeId: episodeId,
           contemplativeBeatIndex: 0,
@@ -2345,7 +2471,7 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
-  // Preserved beat-based contemplative flow for 004–036 and Ruptura I/II
+  // Preserved beat-based contemplative flow for 011–036 and Ruptura I/II
   const beats = getContemplativeBeats(episodeId);
   const firstBeat = beats[0];
   let nextWorld = isCurrentActive ? world : enterEpisode(world, episodeId);
@@ -2389,9 +2515,7 @@ export function advanceContemplativeScene(
   }
   const epId = rt.contemplativeEpisodeId;
 
-  // UNIFIED IN-SCENE STEPPING FOR 001, 002, 003:
-  // Executes the exact real encounter step transition using the observant / Bode-delegated choice,
-  // while pausing cleanly at meaningful personal decisions (never silently authorizing coffee).
+  // UNIFIED IN-SCENE STEPPING FOR 001–010:
   if (isUnifiedContemplativeEpisode(epId)) {
     const nextChoice = getObservantChoiceForUnifiedEncounter(world, epId);
     if (!nextChoice) {
@@ -2438,22 +2562,16 @@ export function advanceContemplativeScene(
       };
     }
 
-    const awakeWorld: WorldState = {
-      ...world,
-      encounter001:
-        epId === '001' ? { ...world.encounter001, isDwellingInSilence: false } : world.encounter001,
-      encounter002:
-        epId === '002' ? { ...world.encounter002, isDwellingInSilence: false } : world.encounter002,
-      encounter003:
-        epId === '003' ? { ...world.encounter003, isDwellingInSilence: false } : world.encounter003,
-    };
+    const awakeWorld = wakeMorningFromDwellingSilence(world, epId);
 
     const transition =
       epId === '001'
         ? advanceEncounter001(awakeWorld, nextChoice.choiceId)
         : epId === '002'
           ? advanceEncounter002(awakeWorld, nextChoice.choiceId)
-          : advanceEncounter003(awakeWorld, nextChoice.choiceId);
+          : epId === '003'
+            ? advanceEncounter003(awakeWorld, nextChoice.choiceId)
+            : advancePortal1Morning(awakeWorld, epId, nextChoice.choiceId);
 
     const stepped = transition.world;
     const isNowFinished =
