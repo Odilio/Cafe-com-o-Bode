@@ -264,10 +264,17 @@ test('Unified conclusion transformation: organic and explicit paths produce iden
   assert.ok(wExplicit.narrativeObjects.guardanapo_pequeno.properties.includes('desdobrado'));
 });
 
-test('Character-enacted contemplative mode enforces authorization, mutates world state per beat, and preserves indispensable facts', () => {
-  const beats003 = getContemplativeBeats('003');
-  assert.ok(beats003.length >= 4);
-  assert.ok(beats003.every((b) => Boolean(b.actor) && Boolean(b.text)));
+test('Unified contemplative participation enforces authorization, steps real 001–003 dramaturgy without summary skips, and preserves 004+ beats', () => {
+  // 001–003 no longer duplicate dramaturgy in separate summary contemplativeBeats
+  assert.equal(getContemplativeBeats('001').length, 0);
+  assert.equal(getContemplativeBeats('002').length, 0);
+  assert.equal(getContemplativeBeats('003').length, 0);
+  // 004+ and ruptures preserve their beat-based contemplative vignettes intact
+  const beats004 = getContemplativeBeats('004');
+  assert.ok(beats004.length >= 3);
+  assert.ok(beats004.every((b) => Boolean(b.actor) && Boolean(b.text)));
+  assert.ok(getContemplativeBeats('005').length >= 3);
+  assert.ok(getContemplativeBeats('ruptura_2').length >= 2);
 
   // Unauthorized jump from initial 001 straight to 003 MUST be rejected without mutating activeEpisodeId
   const blocked003 = beginContemplativeScene(createInitialWorldState(), '003');
@@ -275,27 +282,33 @@ test('Character-enacted contemplative mode enforces authorization, mutates world
   assert.equal(blocked003.world.dramaturgia.activeEpisodeId, '001');
   assert.equal(blocked003.world.dramaturgia.sceneRuntime.contemplativeActive, false);
 
-  // Verify contemplative 001 fills the empty cup, manifests steam stairs, and discovers cellar door
-  const beats001 = getContemplativeBeats('001');
+  // Verify unified contemplative 001 starts at mov1_rua (never skipping arrival), steps through arrival & table, manifests steam stairs, and discovers cellar door
   let w1 = beginContemplativeScene(createInitialWorldState(), '001').world;
-  for (let i = 0; i < beats001.length; i++) {
+  assert.equal(w1.encounter001.stepId, 'mov1_rua');
+  assert.equal(w1.dramaturgia.sceneRuntime.arrivedFromRain, false);
+  w1 = advanceContemplativeScene(w1).world;
+  assert.equal(w1.encounter001.stepId, 'mov2_limiar');
+  assert.equal(w1.dramaturgia.sceneRuntime.arrivedFromRain, true);
+  for (let i = 0; i < 25 && w1.dramaturgia.sceneRuntime.contemplativeActive; i++) {
     w1 = advanceContemplativeScene(w1).world;
   }
-  assert.ok(w1.tableObjects.xicara.fill > 0.8);
+  assert.equal(w1.dramaturgia.sceneRuntime.contemplativeActive, false);
+  assert.ok(w1.tableObjects.xicara.fill > 0.2);
   assert.equal(w1.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
   assert.equal(w1.encounter001.steamStaircaseActive, true);
   assert.equal(w1.encounter001.doorDiscovered, true);
   assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
 
-  // Legitimately progress via Farewell -> Interval -> 002 (contemplative) -> Farewell -> Interval -> 003 (contemplative)
+  // Legitimately progress via Farewell -> Interval -> 002 (unified contemplative) -> Farewell -> Interval -> 003 (unified contemplative)
   let w2 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w1)));
   assert.equal(w2.dramaturgia.activeEpisodeId, '002');
-  const beats002 = getContemplativeBeats('002');
   w2 = beginContemplativeScene(w2, '002').world;
-  for (let i = 0; i < beats002.length; i++) {
+  for (let i = 0; i < 25 && w2.dramaturgia.sceneRuntime.contemplativeActive; i++) {
     w2 = advanceContemplativeScene(w2).world;
   }
+  assert.equal(w2.dramaturgia.sceneRuntime.contemplativeActive, false);
   assert.equal(w2.dramaturgia.completedEpisodes.includes('002'), true);
+  assert.equal(w2.encounter002.bodeAdjustedCloth, true);
   assert.equal(w2.encounter002.lampFlickered, true);
   assert.equal(w2.encounter002.reflectionSmileState, 'settled_true');
 
@@ -305,9 +318,14 @@ test('Character-enacted contemplative mode enforces authorization, mutates world
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
 
-  for (let i = 0; i < beats003.length; i++) {
+  const observedBoardStages: string[] = [w.encounter003.chalkBoardStage];
+  for (let i = 0; i < 25 && w.dramaturgia.sceneRuntime.contemplativeActive; i++) {
     w = advanceContemplativeScene(w).world;
+    observedBoardStages.push(w.encounter003.chalkBoardStage);
   }
+  assert.ok(observedBoardStages.includes('written'), '003 contemplative MUST pass through written chalkboard');
+  assert.ok(observedBoardStages.includes('erased'), '003 contemplative MUST erase chalkboard in a separate step');
+  assert.ok(observedBoardStages.includes('reappeared'), '003 contemplative MUST manifest Medo on chalkboard');
 
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, false);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);

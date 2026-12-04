@@ -62,6 +62,10 @@ interface MorningEncounterViewProps {
   onExploreCafe: () => void;
   onDepartVisit?: () => void;
   onStartNextMorning: () => void;
+  contemplativeActive?: boolean;
+  onStartContemplative?: () => void;
+  onAdvanceContemplative?: () => void;
+  onCancelContemplative?: () => void;
 }
 
 export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
@@ -90,6 +94,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onExploreCafe,
   onDepartVisit,
   onStartNextMorning,
+  contemplativeActive = false,
+  onStartContemplative,
+  onAdvanceContemplative,
+  onCancelContemplative,
 }) => {
   const step = useMemo(() => {
     if (episodeId === '002') return getEncounter002Step(world);
@@ -1769,6 +1777,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   {everydayMenuOpen ? 'Fechar assunto' : 'Conversa cotidiana'}
                 </button>
               )}
+              {episodeId !== '014' &&
+                !contemplativeActive &&
+                !step.isFreeLingering &&
+                onStartContemplative && (
+                  <button
+                    type="button"
+                    data-testid="start-unified-contemplative-btn"
+                    onClick={onStartContemplative}
+                    className="px-2.5 py-1 text-[11px] text-[#CBBBA0] hover:text-[#D8B579] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                  >
+                    Observar
+                  </button>
+                )}
               {step.allowDwellingSilence && (
                 <button
                   type="button"
@@ -1850,6 +1871,47 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               ))}
             </div>
           )}
+
+          {/* Unified In-Scene Contemplative Accompaniment Bar for 002 & 003 (same encounter, Bode handles gestures) */}
+          {episodeId !== '014' &&
+            contemplativeActive &&
+            !step.isFreeLingering &&
+            onAdvanceContemplative && (
+              <div
+                data-testid="unified-contemplative-bar"
+                className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="text-[11px] font-serif-editorial italic text-[#D8B579]">
+                  Observação ativa · o Bode realiza os gestos quando necessário
+                </span>
+                <div className="flex items-center gap-2">
+                  {onCancelContemplative && (
+                    <button
+                      type="button"
+                      data-testid="unified-contemplative-stop-btn"
+                      onClick={onCancelContemplative}
+                      className="px-2.5 py-1 text-xs text-[#B9A991] hover:text-[#F0E2C8] cursor-pointer"
+                    >
+                      Retomar controle
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="unified-contemplative-step-btn"
+                    onClick={() => {
+                      if (!textFullyRevealed) {
+                        setRevealedChars(fullText.length);
+                        return;
+                      }
+                      onAdvanceContemplative();
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                  >
+                    Seguir observando
+                  </button>
+                </div>
+              </div>
+            )}
 
           {/* Post-Conclusion Visit Lingering Bar: Free stay, free tabletop look, OR voluntary departure */}
           {step.isFreeLingering && (

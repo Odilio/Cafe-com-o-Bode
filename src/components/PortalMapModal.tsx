@@ -59,7 +59,7 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
         <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-4 bg-[#1b120c] border-b border-[#c8964e]/30">
           <div>
             <p className="text-xs tracking-[0.2em] text-[#bfa888]">
-              Sandbox de Revisita e Testes · Livro I — Nigredo (001–036 · 2 Rupturas)
+              Sandbox de Revisita e Testes · Livro I — Nigredo (85 xícaras · 5 portais · 5 rupturas)
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f5e8d0] mt-0.5">
               Revisitar Xícara / Mapa de Testes
@@ -242,8 +242,11 @@ export const PortalMapModal: React.FC<PortalMapModalProps> = ({
 
           {currentPortal.partial && (
             <p className="text-xs italic text-[#a89477] pt-2 border-t border-[#c8964e]/18">
-              Nota da obra: o Portal III (Razão e Intuição) é parcial nesta versão (Xícaras 035–036);
-              as xícaras 037–365 e a Ruptura III ainda não constam nos textos disponíveis.
+              Horizonte definitivo do jogo (Livro I — Nigredo · 85 xícaras, 5 portais e 5 rupturas):
+              esta versão inclui as xícaras 001–036 e as Rupturas I–II. O restante do Portal III
+              (037–051 · Ruptura III — A Xícara que Soube Antes), o Portal IV (052–068 · Ruptura IV —
+              O Espelho Partido em Dois) e o Portal V (069–085 · Ruptura V — A Chave Devolvida,
+              encerramento próprio da Nigredo) serão produzidos nas etapas seguintes.
             </p>
           )}
         </div>

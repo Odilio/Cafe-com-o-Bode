@@ -6,10 +6,15 @@ import {
   hasEpisodeLegitimateClosure,
   isEpisodeLegitimatelyConcludable,
 } from './dramaturgia';
+import { advanceEncounter001, getEncounter001Step } from './encounter001';
 import {
+  advanceEncounter002,
+  advanceEncounter003,
   createInitialEncounter002State,
   createInitialEncounter003State,
   createInitialEncounter014State,
+  getEncounter002Step,
+  getEncounter003Step,
   isIntactRimOriented,
 } from './mornings';
 import { updateNarrativeObject } from './narrativeObjects';
@@ -312,93 +317,9 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         },
       },
     },
-    contemplativeBeats: [
-      {
-        actor: 'O Bode',
-        text: 'A chuva continua lá fora. Você senta-se diante do Bode; ele prepara e serve a primeira xícara com calma: “Sou aquilo que você aprendeu a temer antes de conhecer.”',
-        audio: 'pour',
-        apply: (world) => {
-          const served = applyServeFirstCoffee(world);
-          return {
-            ...served,
-            hasMetBode: true,
-            encounter001: {
-              ...served.encounter001,
-              stepId: 'mov5_pergunta_humana_1',
-              framing: 'plano_encontro',
-              bodePose: 'servir_cafe',
-              coffeeOffered: true,
-              coffeeServedInEncounter: true,
-            },
-          };
-        },
-      },
-      {
-        actor: 'O Bode',
-        text: 'Você escuta em silêncio a resposta sobre a sombra: “Sua sombra não é lixo. É o cão que você trancou. Escutar não é obedecer. Dar cadeira não é entregar o trono.”',
-        audio: 'ceramic',
-        apply: (world) => ({
-          ...world,
-          encounter001: {
-            ...world.encounter001,
-            stepId: 'mov6_escutar_trono',
-            framing: 'plano_encontro',
-            bodePose: 'escuta',
-          },
-        }),
-      },
-      {
-        actor: 'A Cafeteria',
-        text: 'O vapor denso ergue-se da porcelana quente e desenha no ar parado o contorno nítido de uma escada voltada para os fundos da sala.',
-        audio: 'manifestation',
-        apply: (world) => ({
-          ...world,
-          portal1: { ...world.portal1, observedSteamStairs: true },
-          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
-            event: {
-              episodeId: '001',
-              text: 'Seu vapor desenhou uma escada diante do olhar silencioso.',
-            },
-          }),
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene001SteamStairsObserved: true,
-            },
-          },
-          encounter001: {
-            ...world.encounter001,
-            stepId: 'mov7_vapor_escada',
-            steamStaircaseActive: true,
-            bodePose: 'olhar_xicara',
-          },
-        }),
-      },
-      {
-        actor: 'O Bode',
-        text: 'O Bode indica com o queixo a parede dos fundos: ali uma porta estreita entreaberta torna-se visível. “A luz de verdade não posa de santa lá em cima. Desce. Sem plateia. Sem nojo. Sem pressa de sair limpa.”',
-        audio: 'wood_creak',
-        apply: (world) => ({
-          ...world,
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              cellarDoorDiscovered: true,
-            },
-          },
-          encounter001: {
-            ...world.encounter001,
-            stepId: 'mov8_silencio_livre',
-            framing: 'plano_encontro',
-            doorDiscovered: true,
-            conversationFinished: true,
-            bodePose: 'repouso',
-          },
-        }),
-      },
-    ],
+    // 001 runs unified in-scene contemplative participation directly on Encounter001
+    // (never a separate summary overlay or state-skipping adaptation).
+    contemplativeBeats: [],
     consequenceSummary: 'Porta do porão reconhecida ao fundo; primeira xícara servida.',
   },
 
@@ -561,103 +482,9 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         },
       },
     },
-    contemplativeBeats: [
-      {
-        actor: 'A Cafeteria',
-        text: 'Uma claridade branca e fria cai sobre a mesa. O Bode inclina a colher de prata sob o facho; o metal polido devolve um sorriso rígido demais ao lado do café escuro.',
-        audio: 'silver',
-        apply: (world) => ({
-          ...world,
-          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
-            status: 'Exibiu sorriso tenso sob claridade dura',
-            event: { episodeId: '002', text: 'Mostrou reflexo tenso sob a lâmpada clara.' },
-          }),
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene002GlareActive: true,
-              scene002SpoonInspected: true,
-            },
-          },
-          encounter002: {
-            ...world.encounter002,
-            stepId: 'm002_explorar_colher',
-            framing: 'plano_encontro',
-            bodePose: 'manipular_objeto',
-            spoonObserved: true,
-            reflectionSmileState: 'harsh_tense',
-          },
-        }),
-      },
-      {
-        actor: 'O Bode',
-        text: 'Sem esperar gesto seu, o Bode ergue o pano bordô sob a cúpula da luminária. “Máscara também brilha quando está bem polida.” A claridade abranda e o tecido guarda uma mancha escura.',
-        audio: 'cloth',
-        apply: (world) => ({
-          ...world,
-          tableObjects: {
-            ...world.tableObjects,
-            pano: { ...world.tableObjects.pano, active: true },
-          },
-          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
-            status: 'Erguido sob a luminária e manchado pelo calor',
-            addProperties: ['manchado'],
-            event: {
-              episodeId: '002',
-              text: 'Ergueu-se pelas mãos do Bode para filtrar a luz branca excessiva.',
-            },
-          }),
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene002GlareActive: false,
-              scene002GlareFiltered: true,
-              clothStained: true,
-            },
-          },
-          encounter002: {
-            ...world.encounter002,
-            stepId: 'm002_filtrar_luz',
-            clothOnLamp: true,
-            hadFilteredLamp: true,
-            clothStained: true,
-            lampHarshness: 0.34,
-            reflectionSmileState: 'softened',
-            bodePose: 'manipular_objeto',
-          },
-        }),
-      },
-      {
-        actor: 'A Cafeteria',
-        text: 'O Bode devolve o pano manchado à madeira. A lâmpada oscila uma vez e assenta-se mais branda; o sorriso rígido dissolve-se da prata e o rosto no café torna-se quieto. “A luz verdadeira deixa você mais inteiro. A falsa deixa você mais aceitável.”',
-        audio: 'manifestation',
-        apply: (world) => ({
-          ...world,
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene002GlareActive: false,
-              scene002ReflectionsCompared: true,
-            },
-          },
-          encounter002: {
-            ...world.encounter002,
-            stepId: 'm002_silencio_livre',
-            framing: 'plano_encontro',
-            clothOnLamp: false,
-            lampFlickered: true,
-            lampHarshness: 0.56,
-            reflectionsCompared: true,
-            reflectionSmileState: 'settled_true',
-            conversationFinished: true,
-            bodePose: 'repouso',
-          },
-        }),
-      },
-    ],
+    // 002 runs unified in-scene contemplative participation directly on Encounter002
+    // (Bode manipulates the burgundy cloth via the exact same material path).
+    contemplativeBeats: [],
     consequenceSummary: 'Pano escuro manchado; distinção entre luz direta e filtrada preservada.',
   },
 
@@ -836,146 +663,9 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         },
       },
     },
-    contemplativeBeats: [
-      {
-        actor: 'O Bode',
-        text: 'O Bode escreve seis palavras em giz no quadro negro — Raiva, Inveja, Medo, Desejo, Vergonha, Luto — e as apaga devagar com o feltro. “Para ver qual delas volta sozinha.”',
-        audio: 'chalk',
-        apply: (world) => ({
-          ...world,
-          encounter003: {
-            ...world.encounter003,
-            stepId: 'm003_quadro_palavras',
-            bodePose: 'manipular_objeto',
-            chalkWordsWritten: ['Raiva', 'Inveja', 'Medo', 'Desejo', 'Vergonha', 'Luto'],
-            chalkWordsErased: true,
-            chalkErasedWords: ['Raiva', 'Inveja', 'Desejo', 'Vergonha', 'Luto'],
-            chalkBoardStage: 'erased',
-          },
-        }),
-      },
-      {
-        actor: 'A Cafeteria',
-        text: 'O Bode pousa um frasco de vidro escuro sem rótulo sobre a mesa e retira a rolha por você. Um sopro frio atravessa a madeira e, entre a poeira clara do quadro, apenas “Medo” reaparece sozinha.',
-        audio: 'chalk',
-        apply: (world) => ({
-          ...world,
-          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
-            present: true,
-            status: 'Destampado pelo Bode sobre a mesa; “Medo” reapareceu no quadro',
-            event: {
-              episodeId: '003',
-              text: 'Destampado pelo Bode enquanto você observava; o giz devolveu “Medo”.',
-            },
-          }),
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene003OpenedJars: world.dramaturgia.sceneRuntime.scene003OpenedJars.includes('medo_escuro')
-                ? world.dramaturgia.sceneRuntime.scene003OpenedJars
-                : [...world.dramaturgia.sceneRuntime.scene003OpenedJars, 'medo_escuro'],
-              scene003ChalkMedoVisible: true,
-            },
-          },
-          encounter003: {
-            ...world.encounter003,
-            stepId: 'm003_medo_reaparece',
-            jarOfferedOnTable: true,
-            openedJars: world.encounter003.openedJars.includes('medo_escuro')
-              ? world.encounter003.openedJars
-              : [...world.encounter003.openedJars, 'medo_escuro'],
-            medoReappeared: true,
-            chalkWord: 'Medo',
-            chalkBoardStage: 'reappeared',
-          },
-        }),
-      },
-      {
-        actor: 'A Cafeteria',
-        text: '— É só cansaço, nada demais… Enquanto você hesita em dar nome ao que está no frasco, a fissura fina na xícara aquece sob o silêncio da mesa. “Quando a gente chama uma coisa pelo nome errado, ela só procura uma rachadura para sair.”',
-        audio: 'ceramic',
-        apply: (world) => {
-          const enc = world.encounter003;
-          if (enc.resistanceSpoken) {
-            return world;
-          }
-          const currentFill = Math.max(0, world.tableObjects.xicara.fill);
-          const lost = currentFill > 0 ? Math.min(currentFill, 0.08) : 0;
-          const nextFill = Math.max(0, Number((currentFill - lost).toFixed(6)));
-          const didLeak = lost > 0;
-          return {
-            ...world,
-            tableObjects: {
-              ...world.tableObjects,
-              xicara: {
-                ...world.tableObjects.xicara,
-                fill: nextFill,
-              },
-            },
-            narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
-              present: true,
-              status: didLeak
-                ? 'Fissura fina vazou um fio escuro de café durante a recusa do nome'
-                : 'Fissura fina permaneceu seca na porcelana vazia durante a recusa do nome',
-              addProperties: ['fissura_fina'],
-              event: {
-                episodeId: '003',
-                text: didLeak
-                  ? 'Deixou escapar um fio escuro de café no pires quando o nome foi evitado.'
-                  : 'Permaneceu seca na porcelana vazia enquanto o nome era evitado.',
-              },
-            }),
-            encounter003: {
-              ...enc,
-              stepId: 'm003_resistencia_xicara',
-              resistanceSpoken: true,
-              cupLeaking: didLeak,
-              leakDropCreated: didLeak,
-              leakAmountLost: lost,
-              bodePose: 'olhar_xicara',
-            },
-          };
-        },
-      },
-      {
-        actor: 'O Bode',
-        text: '— Medo. Ao pronunciar a palavra sem disfarce, o ar da cafeteria alarga-se um pouco. O Bode escreve “Medo” na etiqueta de papel pardo, cola no vidro escuro e devolve o frasco à prateleira.',
-        audio: 'paper',
-        apply: (world) => ({
-          ...world,
-          narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'frasco_medo', {
-            present: true,
-            status: 'Rotulado “Medo” à mão pelo Bode e pousado na prateleira',
-            addProperties: ['rotulado_medo'],
-            event: {
-              episodeId: '003',
-              text: 'Recebeu o rótulo “Medo” após a palavra ser pronunciada e voltou à prateleira.',
-            },
-          }),
-          dramaturgia: {
-            ...world.dramaturgia,
-            medoLabeled: true,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene003MedoNamed: true,
-            },
-          },
-          encounter003: {
-            ...world.encounter003,
-            stepId: 'm003_silencio_livre',
-            framing: 'plano_encontro',
-            medoSpokenByProtagonist: true,
-            cupLeaking: false,
-            cafeBreathed: true,
-            labelWrittenByBode: true,
-            jarPlacedOnShelf: true,
-            conversationFinished: true,
-            bodePose: 'repouso',
-          },
-        }),
-      },
-    ],
+    // 003 runs unified in-scene contemplative participation directly on Encounter003
+    // (preserving blank -> written -> erased -> reappeared, resistance/conservation, and Medo naming).
+    contemplativeBeats: [],
     consequenceSummary: 'Frasco “Medo” rotulado à mão e conservado na prateleira.',
   },
 
@@ -2366,6 +2056,178 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
   ];
 }
 
+export type UnifiedContemplativeEpisodeId = '001' | '002' | '003';
+
+export function isUnifiedContemplativeEpisode(
+  episodeId: EpisodeId | null | undefined
+): episodeId is UnifiedContemplativeEpisodeId {
+  return episodeId === '001' || episodeId === '002' || episodeId === '003';
+}
+
+export interface UnifiedObservantStepChoice {
+  choiceId: string;
+  label: string;
+  delegatesToBode: boolean;
+}
+
+/**
+ * Selects the canonical observant / Bode-delegated choice on the LIVE main encounter
+ * for 001, 002, or 003 without creating a separate summary adaptation:
+ * - Never skips arrival (`mov1_rua` -> `entrar_porta` -> `mov2_limiar`).
+ * - Never overrides a legitimate coffee refusal (`mov4_espera_cafe` -> `seguir_sem_cafe`).
+ * - Preserves 003's full staged chalkboard (`blank` -> `written` -> `erased` -> `reappeared`).
+ * - Delegates tabletop manipulations to O Bode (`pedir_bode_pano_002`, `pedir_bode_abrir_003`,
+ *   `acompanhar_rotulo_003`, `observar_bode_guardar_003`) using the exact same material operations.
+ */
+export function getObservantChoiceForUnifiedEncounter(
+  world: WorldState,
+  episodeId: UnifiedContemplativeEpisodeId
+): UnifiedObservantStepChoice | null {
+  if (episodeId === '001') {
+    const step = getEncounter001Step(world);
+    if (step.isFreeLingering || step.choices.length === 0) return null;
+
+    const refusedCoffee =
+      world.preferences.refusedFirstCoffeeInitially ||
+      world.encounter001.coffeeOfferStatus === 'waiting';
+
+    const preferredByStep: Partial<Record<string, string[]>> = {
+      mov1_rua: ['entrar_porta'],
+      mov2_limiar: ['aproximar_mesa'],
+      mov3_contato_preparo: ['sentar_diante'],
+      mov3_pergunta_diabo: ['perguntar_diabo'],
+      mov3_resposta_bode: ['perguntar_lugar', 'retrucar_enigma'],
+      mov3_retruca_enigma: ['seguir_para_mesa'],
+      mov3_pergunta_lugar: ['seguir_para_mesa'],
+      mov4_oferta_cafe: refusedCoffee ? ['esperar_cafe'] : ['aceitar_cafe'],
+      mov4_que_cafe: refusedCoffee ? ['esperar_cafe'] : ['aceitar_cafe'],
+      mov4_espera_cafe: ['seguir_sem_cafe'],
+      mov5_pergunta_humana_1: ['falar_esforco'],
+      mov5_pergunta_humana_2: ['perguntar_arrancar'],
+      mov6_resposta_raizes: ['esperar_resposta_raizes'],
+      mov6_resposta_sombra: ['continuar_cao'],
+      mov6_cao_trancado: world.encounter001.coffeeServedInEncounter
+        ? ['pausa_calor', 'resistir_sombra']
+        : ['perguntar_aceitar_direto', 'resistir_sombra'],
+      mov6_resistencia_sombra: world.encounter001.coffeeServedInEncounter
+        ? ['pousar_dedos_xicara', 'perguntar_aceitar_apos_resistir']
+        : ['perguntar_aceitar_apos_resistir'],
+      mov6_toque_xicara: ['tocar_xicara'],
+      mov6_aceitar_pergunta: ['ouvir_riso'],
+      mov6_riso_trono: ['ouvir_trono'],
+      mov6_escutar_trono: ['olhar_xicara_vapor'],
+      mov7_vapor_escada: ['seguir_olhar_bode'],
+      mov7_olhar_porta: ['olhar_porta_fundo'],
+      mov7_luz_desce: ['continuar_final'],
+      mov8_empurra_xicara: ['ficar_a_mesa'],
+    };
+
+    const preferredIds = preferredByStep[step.stepId] ?? [];
+    const chosen =
+      preferredIds
+        .map((id) => step.choices.find((c) => c.id === id))
+        .find((c): c is (typeof step.choices)[number] => Boolean(c)) ?? step.choices[0];
+
+    return {
+      choiceId: chosen.id,
+      label: chosen.label,
+      delegatesToBode: chosen.id === 'aceitar_cafe' || chosen.id === 'olhar_porta_fundo',
+    };
+  }
+
+  if (episodeId === '002') {
+    const step = getEncounter002Step(world);
+    if (step.isFreeLingering || step.choices.length === 0) return null;
+
+    const preferredByStep: Partial<Record<string, string[]>> = {
+      m002_chegada: ['olhar_mesa_002', 'olhar_cafe_002'],
+      m002_luz_excessiva: ['perguntar_mascara_luz_002', 'girar_colher_002'],
+      m002_explorar_colher: ['observar_luz_filtrada_002', 'pedir_bode_pano_002', 'erguer_pano_002'],
+      m002_filtrar_luz: ['comentar_desapareceu_002', 'retirar_pano_002'],
+      m002_pano_retirado: ['perguntar_inteiro_002', 'observar_contraste_002'],
+      m002_comparacao: ['permanecer_manha_002', 'devolver_pano_mesa_002'],
+    };
+
+    const preferredIds = preferredByStep[step.stepId] ?? [];
+    const chosen =
+      preferredIds
+        .map((id) => step.choices.find((c) => c.id === id))
+        .find((c): c is (typeof step.choices)[number] => Boolean(c)) ?? step.choices[0];
+
+    return {
+      choiceId: chosen.id,
+      label: chosen.label,
+      delegatesToBode:
+        chosen.id === 'pedir_bode_pano_002' || chosen.id === 'comentar_desapareceu_002',
+    };
+  }
+
+  // episodeId === '003'
+  const step = getEncounter003Step(world);
+  if (step.isFreeLingering || step.choices.length === 0) return null;
+
+  const preferredByStep: Partial<Record<string, string[]>> = {
+    m003_chegada: ['notar_quadro_003', 'olhar_frascos_003'],
+    m003_quadro_palavras:
+      world.encounter003.chalkBoardStage === 'written' && !world.encounter003.chalkWordsErased
+        ? ['apagar_quadro_003']
+        : ['olhar_lousa_limpa_003', 'perguntar_apagar_003'],
+    m003_volta_sozinha: ['perguntar_humano_003', 'perguntar_rachadura_003'],
+    m003_frascos_prateleira: [
+      'observar_medo_quadro_003',
+      'pedir_bode_abrir_003',
+      'abrir_frasco_escuro_003',
+    ],
+    m003_medo_reaparece: ['resistir_nome_003'],
+    m003_resistencia_xicara: ['dizer_medo_003'],
+    m003_nome_dito: ['acompanhar_rotulo_003', 'oferecer_papel_003'],
+    m003_rotulo_medo: ['observar_bode_guardar_003', 'fixar_frasco_prateleira_003'],
+  };
+
+  const preferredIds = preferredByStep[step.stepId] ?? [];
+  const chosen =
+    preferredIds
+      .map((id) => step.choices.find((c) => c.id === id))
+      .find((c): c is (typeof step.choices)[number] => Boolean(c)) ?? step.choices[0];
+
+  return {
+    choiceId: chosen.id,
+    label: chosen.label,
+    delegatesToBode:
+      chosen.id === 'apagar_quadro_003' ||
+      chosen.id === 'pedir_bode_abrir_003' ||
+      chosen.id === 'acompanhar_rotulo_003' ||
+      chosen.id === 'observar_bode_guardar_003',
+  };
+}
+
+function mapEncounterAudioToSensory(
+  cue: string
+): NonNullable<SceneActionResult['sensory']>['audio'] {
+  switch (cue) {
+    case 'pour':
+      return 'pour';
+    case 'cloth':
+      return 'cloth';
+    case 'silver':
+      return 'silver';
+    case 'chalk':
+      return 'chalk';
+    case 'paper':
+      return 'paper';
+    case 'wood_creak':
+      return 'wood_creak';
+    case 'crack':
+      return 'crack';
+    case 'steam_presence':
+    case 'lamp_flicker':
+    case 'jar_open':
+      return 'manifestation';
+    default:
+      return 'ceramic';
+  }
+}
+
 export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId): SceneActionResult {
   const activeId = world.dramaturgia.activeEpisodeId;
   const alreadyCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
@@ -2379,16 +2241,27 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
-  // Strictly guard episode authorization: NEVER change activeEpisodeId out of an active morning (001/002/003)
+  // STRICT REVISIT ISOLATION (§5):
+  // Never switch activeEpisodeId to another already-completed episode inside the live campaign
+  // (which would desync activeEpisodeId from visit.episodeId). Revisits MUST run in an isolated
+  // revisit context (`createIsolatedRevisitSession`).
+  if (!isCurrentActive && alreadyCompleted) {
+    return {
+      world,
+      applied: false,
+      reason:
+        'Para revisitar uma xícara já concluída sem alterar a visita atual, abra uma revisita isolada.',
+    };
+  }
+
+  // Strictly guard episode authorization: NEVER jump out of an active morning (001/002/003)
   // or jump into an unreached episode outside authorized context.
   const isAuthorizedNextAfterNonMorning =
-    activeId !== '001' &&
-    activeId !== '002' &&
-    activeId !== '003' &&
+    !isUnifiedContemplativeEpisode(activeId) &&
     getNextEpisodeId(activeId) === episodeId &&
     hasEpisodeLegitimateClosure(world, activeId);
 
-  if (!isCurrentActive && !alreadyCompleted && !isAuthorizedNextAfterNonMorning) {
+  if (!isCurrentActive && !isAuthorizedNextAfterNonMorning) {
     return {
       world,
       applied: false,
@@ -2397,9 +2270,59 @@ export function beginContemplativeScene(world: WorldState, episodeId: EpisodeId)
     };
   }
 
+  // UNIFIED IN-SCENE CONTEMPLATIVE PARTICIPATION FOR 001, 002, 003 (§4 & §5):
+  // Stay on the exact current step of the real encounter without skipping arrival,
+  // forcing coffee against refusal, or collapsing multi-stage visuals (e.g. 003 chalkboard).
+  if (isUnifiedContemplativeEpisode(episodeId)) {
+    const nextChoice = getObservantChoiceForUnifiedEncounter(world, episodeId);
+    if (!nextChoice) {
+      return {
+        world,
+        applied: false,
+        reason: 'Esta manhã já alcançou seu encerramento à mesa.',
+      };
+    }
+
+    const nextWorld: WorldState = {
+      ...world,
+      encounter001:
+        episodeId === '001'
+          ? { ...world.encounter001, isDwellingInSilence: false }
+          : world.encounter001,
+      encounter002:
+        episodeId === '002'
+          ? { ...world.encounter002, isDwellingInSilence: false }
+          : world.encounter002,
+      encounter003:
+        episodeId === '003'
+          ? { ...world.encounter003, isDwellingInSilence: false }
+          : world.encounter003,
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          contemplativeActive: true,
+          contemplativeEpisodeId: episodeId,
+          contemplativeBeatIndex: 0,
+        },
+      },
+      lastObservation:
+        'Acompanhamento contemplativo ativo na própria cena — siga no seu ritmo ou aja diretamente à mesa.',
+    };
+
+    return {
+      world: nextWorld,
+      applied: true,
+      sensory: {
+        audio: 'paper',
+        observation: nextWorld.lastObservation,
+      },
+    };
+  }
+
+  // Preserved beat-based contemplative flow for 004–036 and Ruptura I/II
   const beats = getContemplativeBeats(episodeId);
   const firstBeat = beats[0];
-  // Never clobber an already active episode's live state via enterEpisode
   let nextWorld = isCurrentActive ? world : enterEpisode(world, episodeId);
   if (firstBeat?.apply) {
     nextWorld = firstBeat.apply(nextWorld);
@@ -2435,6 +2358,121 @@ export function advanceContemplativeScene(
     return { world, finished: false };
   }
   const epId = rt.contemplativeEpisodeId;
+
+  // UNIFIED IN-SCENE STEPPING FOR 001, 002, 003:
+  // Executes the exact real encounter step transition using the observant / Bode-delegated choice.
+  if (isUnifiedContemplativeEpisode(epId)) {
+    const nextChoice = getObservantChoiceForUnifiedEncounter(world, epId);
+    if (!nextChoice) {
+      const prevVerified = world.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes;
+      const nextVerified = prevVerified.includes(epId) ? prevVerified : [...prevVerified, epId];
+      const settled: WorldState = {
+        ...world,
+        visit: {
+          ...world.visit,
+          episodeId: epId,
+          phase: 'lingering',
+          lingeredAfterConclusion: true,
+        },
+        dramaturgia: {
+          ...world.dramaturgia,
+          sceneRuntime: {
+            ...world.dramaturgia.sceneRuntime,
+            contemplativeActive: false,
+            contemplativeEpisodeId: null,
+            contemplativeBeatIndex: 0,
+            contemplativeVerifiedEpisodes: nextVerified,
+          },
+        },
+      };
+      return {
+        world: settled,
+        finished: true,
+        sensory: { audio: 'manifestation', observation: settled.lastObservation },
+      };
+    }
+
+    const awakeWorld: WorldState = {
+      ...world,
+      encounter001:
+        epId === '001' ? { ...world.encounter001, isDwellingInSilence: false } : world.encounter001,
+      encounter002:
+        epId === '002' ? { ...world.encounter002, isDwellingInSilence: false } : world.encounter002,
+      encounter003:
+        epId === '003' ? { ...world.encounter003, isDwellingInSilence: false } : world.encounter003,
+    };
+
+    const transition =
+      epId === '001'
+        ? advanceEncounter001(awakeWorld, nextChoice.choiceId)
+        : epId === '002'
+          ? advanceEncounter002(awakeWorld, nextChoice.choiceId)
+          : advanceEncounter003(awakeWorld, nextChoice.choiceId);
+
+    const stepped = transition.world;
+    const isNowFinished =
+      stepped.dramaturgia.completedEpisodes.includes(epId) &&
+      getObservantChoiceForUnifiedEncounter(stepped, epId) === null;
+
+    if (isNowFinished) {
+      const prevVerified = stepped.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes;
+      const nextVerified = prevVerified.includes(epId) ? prevVerified : [...prevVerified, epId];
+      const finalized: WorldState = {
+        ...stepped,
+        visit: {
+          ...stepped.visit,
+          episodeId: epId,
+          phase: 'lingering',
+          lingeredAfterConclusion: true,
+        },
+        dramaturgia: {
+          ...stepped.dramaturgia,
+          sceneRuntime: {
+            ...stepped.dramaturgia.sceneRuntime,
+            contemplativeActive: false,
+            contemplativeEpisodeId: null,
+            contemplativeBeatIndex: 0,
+            contemplativeVerifiedEpisodes: nextVerified,
+            episodeOutcomes: {
+              ...stepped.dramaturgia.sceneRuntime.episodeOutcomes,
+              [epId]: 'observed',
+            },
+          },
+        },
+      };
+      return {
+        world: finalized,
+        finished: true,
+        sensory: {
+          audio: 'manifestation',
+          observation: finalized.lastObservation,
+        },
+      };
+    }
+
+    const continued: WorldState = {
+      ...stepped,
+      dramaturgia: {
+        ...stepped.dramaturgia,
+        sceneRuntime: {
+          ...stepped.dramaturgia.sceneRuntime,
+          contemplativeActive: true,
+          contemplativeEpisodeId: epId,
+          contemplativeBeatIndex: rt.contemplativeBeatIndex + 1,
+        },
+      },
+    };
+    return {
+      world: continued,
+      finished: false,
+      sensory: {
+        audio: mapEncounterAudioToSensory(transition.audioCue),
+        observation: continued.lastObservation,
+      },
+    };
+  }
+
+  // Preserved beat-based contemplative advancement for 004–036 and Ruptura I/II
   const beats = getContemplativeBeats(epId);
   const nextIdx = rt.contemplativeBeatIndex + 1;
 
@@ -2461,22 +2499,11 @@ export function advanceContemplativeScene(
     };
   }
 
-  // Final confirmation: mark this episode's contemplative walkthrough as genuinely verified
-  // BEFORE calling unified concludeEpisode with outcomeMode: 'observed'
   const ep = getEpisode(epId);
   const prevVerified = world.dramaturgia.sceneRuntime.contemplativeVerifiedEpisodes;
   const nextVerified = prevVerified.includes(epId) ? prevVerified : [...prevVerified, epId];
-  const isMorningVisit = epId === '001' || epId === '002' || epId === '003';
   const closed: WorldState = {
     ...world,
-    visit: isMorningVisit
-      ? {
-          ...world.visit,
-          episodeId: epId,
-          phase: 'lingering',
-          lingeredAfterConclusion: true,
-        }
-      : world.visit,
     dramaturgia: {
       ...world.dramaturgia,
       sceneRuntime: {

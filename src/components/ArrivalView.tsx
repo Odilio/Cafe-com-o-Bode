@@ -4,12 +4,20 @@ import { cafeAudio } from '../game/audio';
 
 interface ArrivalViewProps {
   reducedMotion?: boolean;
+  contemplativeActive?: boolean;
   onEnterDoor: () => void;
+  onStartContemplative?: () => void;
+  onAdvanceContemplative?: () => void;
+  onCancelContemplative?: () => void;
 }
 
 export const ArrivalView: React.FC<ArrivalViewProps> = ({
   reducedMotion = false,
+  contemplativeActive = false,
   onEnterDoor,
+  onStartContemplative,
+  onAdvanceContemplative,
+  onCancelContemplative,
 }) => {
   const rainRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -162,7 +170,7 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
           É uma manhã escura demais lá fora. Não há placa na fachada — apenas o cheiro de café escuro escapando pela fresta morna da madeira.
         </p>
 
-        <div className="mt-6 flex justify-center">
+        <div className="mt-6 flex flex-col items-center gap-3">
           <button
             type="button"
             data-testid="enter-unmarked-door"
@@ -171,6 +179,49 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
           >
             Empurrar a porta sem placa
           </button>
+
+          {contemplativeActive && onAdvanceContemplative ? (
+            <div
+              data-testid="unified-contemplative-bar"
+              className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-2 bg-[#15171D]/88 border border-[#B17D43]/40 rounded-sm"
+            >
+              <span className="text-xs italic text-[#D8B579]">
+                Modo de observação ativo desde a chegada
+              </span>
+              <button
+                type="button"
+                data-testid="unified-contemplative-step-btn"
+                onClick={() => {
+                  cafeAudio.playThresholdEntry();
+                  onAdvanceContemplative();
+                }}
+                className="px-3 py-1 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
+              >
+                Seguir observando
+              </button>
+              {onCancelContemplative && (
+                <button
+                  type="button"
+                  data-testid="unified-contemplative-stop-btn"
+                  onClick={onCancelContemplative}
+                  className="px-2.5 py-1 text-xs text-[#C4B59D] hover:text-[#F0E2C8] cursor-pointer"
+                >
+                  Retomar controle
+                </button>
+              )}
+            </div>
+          ) : (
+            onStartContemplative && (
+              <button
+                type="button"
+                data-testid="start-unified-contemplative-btn"
+                onClick={onStartContemplative}
+                className="text-xs italic text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
+              >
+                Acompanhar em observação
+              </button>
+            )
+          )}
         </div>
       </div>
     </main>

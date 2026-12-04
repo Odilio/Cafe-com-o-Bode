@@ -143,9 +143,18 @@ export function resetEncounter001ForSandbox(world: WorldState): WorldState {
     tableObjects: freshObjects,
     lastObservation:
       'A chuva escura da manhã bate nos vidros altos. Sob a lâmpada baixa, o bule de cobre aquece devagar.',
+    visit: {
+      ...world.visit,
+      episodeId: '001',
+      phase: 'active',
+      lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
+    },
     dramaturgia: {
       ...world.dramaturgia,
       activeEpisodeId: '001',
+      completedEpisodes: world.dramaturgia.completedEpisodes.filter((id) => id !== '001'),
       sceneRuntime: {
         ...world.dramaturgia.sceneRuntime,
         arrivedFromRain: true,

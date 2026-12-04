@@ -108,8 +108,8 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
           <button
             type="button"
             onClick={onOpenPortalMap}
-            aria-label="Abrir Mapa de Testes (001–036)"
-            title="Mapa de Testes"
+            aria-label="Abrir Mapa de Revisita da Nigredo"
+            title="Mapa de Revisita"
             className="flex items-center justify-center w-7 h-7 text-[#d49b4b] hover:bg-[#2b1c12] rounded-sm cursor-pointer"
           >
             <Compass className="w-4 h-4" />

@@ -131,6 +131,93 @@ export const RUPTURA1_OBJECTS: readonly Ruptura1ObjectOption[] = [
   },
 ];
 
+export type NigredoArcId = 'portal_1' | 'portal_2' | 'portal_3' | 'portal_4' | 'portal_5';
+export type NigredoRuptureId =
+  | 'ruptura_1'
+  | 'ruptura_2'
+  | 'ruptura_3'
+  | 'ruptura_4'
+  | 'ruptura_5';
+
+export interface NigredoArcDefinition {
+  id: NigredoArcId;
+  roman: 'I' | 'II' | 'III' | 'IV' | 'V';
+  title: string;
+  cupRangeLabel: string;
+  startCup: number;
+  endCup: number;
+  ruptureId: NigredoRuptureId;
+  ruptureTitle: string;
+  isCampaignEnding?: boolean;
+}
+
+/**
+ * Definitive playable scope of Café com o Bode — Livro I: Nigredo (A Descida ao Porão).
+ * Complete game horizon: Prologue + 85 cups + 5 portals + 5 ruptures + Nigredo's own ending.
+ * (The broader 365-cup literary cycle belongs to the reference universe, not this game's campaign.)
+ */
+export const NIGREDO_CAMPAIGN_SCOPE = {
+  bookTitle: 'Livro I — Nigredo: A Descida ao Porão',
+  totalCups: 85,
+  totalPortals: 5,
+  totalRuptures: 5,
+  hasPrologue: true,
+  hasNigredoEnding: true,
+  arcs: [
+    {
+      id: 'portal_1',
+      roman: 'I',
+      title: 'Luz e Sombra',
+      cupRangeLabel: '001–017',
+      startCup: 1,
+      endCup: 17,
+      ruptureId: 'ruptura_1',
+      ruptureTitle: 'O Espelho do Porão',
+    },
+    {
+      id: 'portal_2',
+      roman: 'II',
+      title: 'Ordem e Caos',
+      cupRangeLabel: '018–034',
+      startCup: 18,
+      endCup: 34,
+      ruptureId: 'ruptura_2',
+      ruptureTitle: 'A Cafeteria Fora do Lugar',
+    },
+    {
+      id: 'portal_3',
+      roman: 'III',
+      title: 'Razão e Intuição',
+      cupRangeLabel: '035–051',
+      startCup: 35,
+      endCup: 51,
+      ruptureId: 'ruptura_3',
+      ruptureTitle: 'A Xícara que Soube Antes',
+    },
+    {
+      id: 'portal_4',
+      roman: 'IV',
+      title: 'Masculino e Feminino',
+      cupRangeLabel: '052–068',
+      startCup: 52,
+      endCup: 68,
+      ruptureId: 'ruptura_4',
+      ruptureTitle: 'O Espelho Partido em Dois',
+    },
+    {
+      id: 'portal_5',
+      roman: 'V',
+      title: 'Apego e Desapego',
+      cupRangeLabel: '069–085',
+      startCup: 69,
+      endCup: 85,
+      ruptureId: 'ruptura_5',
+      ruptureTitle: 'A Chave Devolvida',
+      isCampaignEnding: true,
+    },
+  ] as readonly NigredoArcDefinition[],
+} as const;
+
 export const PORTALS: readonly PortalDefinition[] = [
   {
     id: 'portal_1',

@@ -16,7 +16,6 @@ import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
   concludeEpisode,
-  enterEpisode,
   getEpisode,
   isEpisodeSatisfiedByWorld,
   recordReferenceReading,
@@ -32,7 +31,6 @@ import {
   inspectCellarDoorInEncounter001,
   moveCupInEncounter001,
   refillCupInEncounter001,
-  resetEncounter001ForSandbox,
   setEncounter001Framing,
   setGoleDeSilencioNote,
   sipCupInEncounter001,
@@ -65,8 +63,8 @@ import {
   cancelContemplativeScene,
   executeSceneAction,
   getContemplativeBeats,
+  isUnifiedContemplativeEpisode,
   navigateToPerspective,
-  prepareMorningVisitState,
   syncScene002FromTable,
   syncScene014FromTable,
 } from './game/scenes';
@@ -115,7 +113,9 @@ import {
   beginNextVisitFromInterval,
   canDepartCurrentVisit,
   completeFarewellToInterval,
+  createIsolatedRevisitSession,
   departCurrentVisit,
+  exitIsolatedRevisitSession,
   returnToSameVisitFromFarewell,
   routeCompanionAdvance,
 } from './game/visitLifecycle';
@@ -270,23 +270,26 @@ export default function App() {
     activeMorningId === '002' ||
     activeMorningId === '003' ||
     activeMorningId === '014';
+  const isLegacyContemplativeOverlayActive =
+    world.dramaturgia.sceneRuntime.contemplativeActive &&
+    !isUnifiedContemplativeEpisode(world.dramaturgia.sceneRuntime.contemplativeEpisodeId);
   const isEncounter001Active =
     activeMorningId === '001' &&
     world.perspective === 'sala' &&
     !freeCafeExplore &&
-    !world.dramaturgia.sceneRuntime.contemplativeActive;
+    !isLegacyContemplativeOverlayActive;
   const isSharedMorningActive =
     (activeMorningId === '002' || activeMorningId === '003' || activeMorningId === '014') &&
     world.perspective === 'sala' &&
     !freeCafeExplore &&
-    !world.dramaturgia.sceneRuntime.contemplativeActive;
+    !isLegacyContemplativeOverlayActive;
   const isAnySeatedEncounterActive = isEncounter001Active || isSharedMorningActive;
   const isContextualTabletopLook =
     isSeatedMorningId &&
     !isAnySeatedEncounterActive &&
     world.perspective === 'mesa' &&
     !freeCafeExplore &&
-    !world.dramaturgia.sceneRuntime.contemplativeActive;
+    !isLegacyContemplativeOverlayActive;
 
   // Centralized navigation used by TopNav, Views, Dialogue Effects, and keyboard shortcuts 1–4
   // STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
@@ -1017,59 +1020,13 @@ export default function App() {
       setPortalMapOpen(false);
       setFreeCafeExplore(!isSeated);
       setWorld((prev) => {
+        const session = createIsolatedRevisitSession(sandboxCampaignBackup ?? prev, episodeId);
         if (!sandboxCampaignBackup) {
-          setSandboxCampaignBackup(cloneWorldState(prev));
+          setSandboxCampaignBackup(session.campaignBackup);
         }
-        if (episodeId === '001') {
-          const fresh001 = resetEncounter001ForSandbox(cloneWorldState(prev));
-          sceneEntrySnapshotRef.current = cloneWorldState(fresh001);
-          lastTrackedEpisodeRef.current = '001';
-          return fresh001;
-        }
-        if (episodeId === '002' || episodeId === '003' || episodeId === '014') {
-          let freshMorning = prepareMorningVisitState(cloneWorldState(prev), episodeId);
-          freshMorning = {
-            ...freshMorning,
-            dramaturgia: {
-              ...freshMorning.dramaturgia,
-              completedEpisodes: freshMorning.dramaturgia.completedEpisodes.filter(
-                (id) => id !== episodeId
-              ),
-              sceneRuntime: {
-                ...freshMorning.dramaturgia.sceneRuntime,
-                scene014MarkExamined:
-                  episodeId === '014' ? false : freshMorning.dramaturgia.sceneRuntime.scene014MarkExamined,
-                scene014FacingChoice:
-                  episodeId === '014' ? 'none' : freshMorning.dramaturgia.sceneRuntime.scene014FacingChoice,
-              },
-            },
-          };
-          sceneEntrySnapshotRef.current = cloneWorldState(freshMorning);
-          lastTrackedEpisodeRef.current = episodeId;
-          return freshMorning;
-        }
-        let entered = enterEpisode(prev, episodeId);
-        if (episodeId === 'ruptura_1') {
-          entered = {
-            ...entered,
-            dramaturgia: {
-              ...entered.dramaturgia,
-              completedEpisodes: entered.dramaturgia.completedEpisodes.filter(
-                (id) => id !== 'ruptura_1'
-              ),
-              ruptura1Uncovered: false,
-              ruptura1ChosenObject: null,
-            },
-          };
-        }
-        const next: WorldState = {
-          ...entered,
-          perspective: ep.perspective,
-          lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
-        };
-        sceneEntrySnapshotRef.current = cloneWorldState(next);
-        lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
-        return next;
+        sceneEntrySnapshotRef.current = cloneWorldState(session.revisitWorld);
+        lastTrackedEpisodeRef.current = session.revisitWorld.dramaturgia.activeEpisodeId;
+        return session.revisitWorld;
       });
     },
     [sandboxCampaignBackup]
@@ -1099,7 +1056,7 @@ export default function App() {
   const handleExitSandbox = useCallback(() => {
     if (!sandboxCampaignBackup) return;
     cafeAudio.playMaterialTouch('paper');
-    const restored = cloneWorldState(sandboxCampaignBackup);
+    const restored = exitIsolatedRevisitSession(sandboxCampaignBackup);
     setWorld(restored);
     sceneEntrySnapshotRef.current = cloneWorldState(restored);
     lastTrackedEpisodeRef.current = restored.dramaturgia.activeEpisodeId;
@@ -1168,12 +1125,25 @@ export default function App() {
   }, []);
 
   const handleAdvanceContemplative = useCallback(() => {
+    const leavingArrival =
+      screen === 'arrival' &&
+      world.dramaturgia.activeEpisodeId === '001' &&
+      world.encounter001.stepId === 'mov1_rua';
     setWorld((prev) => {
       const res = advanceContemplativeScene(prev);
       cafeAudio.playSceneCue(res.sensory?.audio ?? (res.finished ? 'manifestation' : 'ceramic'));
+      if (prev.encounter001.stepId === 'mov1_rua' && res.world.encounter001.stepId !== 'mov1_rua') {
+        sceneEntrySnapshotRef.current = cloneWorldState(res.world);
+        lastTrackedEpisodeRef.current = res.world.dramaturgia.activeEpisodeId;
+      }
       return res.world;
     });
-  }, []);
+    if (leavingArrival) {
+      cafeAudio.setAcousticEnvironment('table');
+      document.body.dataset.state = 'playing';
+      setScreen('playing');
+    }
+  }, [screen, world.dramaturgia.activeEpisodeId, world.encounter001.stepId]);
 
   const handleCancelContemplative = useCallback(() => {
     cafeAudio.playMaterialTouch('paper');
@@ -1336,10 +1306,17 @@ export default function App() {
   }
 
   if (screen === 'arrival') {
+    const rtArrival = world.dramaturgia.sceneRuntime;
     return (
       <ArrivalView
         reducedMotion={world.reducedMotion}
+        contemplativeActive={
+          rtArrival.contemplativeActive && rtArrival.contemplativeEpisodeId === '001'
+        }
         onEnterDoor={handleEnterFromRain}
+        onStartContemplative={() => handleStartContemplative('001')}
+        onAdvanceContemplative={handleAdvanceContemplative}
+        onCancelContemplative={handleCancelContemplative}
       />
     );
   }
@@ -1547,6 +1524,10 @@ export default function App() {
             }}
             onDepartVisit={isSandbox ? undefined : handleDepartVisit}
             onStartNextMorning={isSandbox ? undefined : handleAdvanceCampaignEpisode}
+            contemplativeActive={rt.contemplativeActive && rt.contemplativeEpisodeId === '001'}
+            onStartContemplative={() => handleStartContemplative('001')}
+            onAdvanceContemplative={handleAdvanceContemplative}
+            onCancelContemplative={handleCancelContemplative}
           />
         ) : isSharedMorningActive &&
           (activeMorningId === '002' || activeMorningId === '003' || activeMorningId === '014') ? (
@@ -1584,6 +1565,16 @@ export default function App() {
             }}
             onDepartVisit={isSandbox ? undefined : handleDepartVisit}
             onStartNextMorning={handleAdvanceCampaignEpisode}
+            contemplativeActive={
+              rt.contemplativeActive && rt.contemplativeEpisodeId === activeMorningId
+            }
+            onStartContemplative={
+              activeMorningId === '002' || activeMorningId === '003'
+                ? () => handleStartContemplative(activeMorningId)
+                : undefined
+            }
+            onAdvanceContemplative={handleAdvanceContemplative}
+            onCancelContemplative={handleCancelContemplative}
           />
         ) : (
           <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
@@ -1672,8 +1663,11 @@ export default function App() {
         )}
       </main>
 
-      {/* Character-Enacted Contemplative Vignette Overlay ("Observar em silêncio") */}
-      {rt.contemplativeActive && contemplativeEp && currentBeat && (
+      {/* Character-Enacted Contemplative Vignette Overlay for 004+ & Rupturas (001–003 run inline on main encounters) */}
+      {rt.contemplativeActive &&
+        !isUnifiedContemplativeEpisode(rt.contemplativeEpisodeId) &&
+        contemplativeEp &&
+        currentBeat && (
         <div
           data-testid="contemplative-vignette"
           role="dialog"

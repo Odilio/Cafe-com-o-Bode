@@ -38,6 +38,10 @@ interface Encounter001ViewProps {
   onExploreCafe?: () => void;
   onDepartVisit?: () => void;
   onStartNextMorning?: () => void;
+  contemplativeActive?: boolean;
+  onStartContemplative?: () => void;
+  onAdvanceContemplative?: () => void;
+  onCancelContemplative?: () => void;
 }
 
 export const Encounter001View: React.FC<Encounter001ViewProps> = ({
@@ -61,6 +65,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onExploreCafe,
   onDepartVisit,
   onStartNextMorning,
+  contemplativeActive = false,
+  onStartContemplative,
+  onAdvanceContemplative,
+  onCancelContemplative,
 }) => {
   const enc = world.encounter001;
   const step = useMemo(() => getEncounter001Step(world), [world]);
@@ -1296,8 +1304,52 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               ))}
             </div>
 
-            {/* True Non-Advancing Silence Toggle + Optional Late Coffee Request */}
-            {(step.allowDwellingSilence || step.canAskForCoffee) && (
+            {/* Unified In-Scene Contemplative Accompaniment Bar (same encounter, zero overlay summary) */}
+            {contemplativeActive && !step.isFreeLingering && onAdvanceContemplative && (
+              <div
+                data-testid="unified-contemplative-bar"
+                className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="text-[11px] italic text-[#D8B579]">
+                  Observação ativa na mesma cena
+                </span>
+                <div className="flex items-center gap-2">
+                  {onCancelContemplative && (
+                    <button
+                      type="button"
+                      data-testid="unified-contemplative-stop-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCancelContemplative();
+                      }}
+                      className="px-2.5 py-1 text-xs text-[#a99b88] hover:text-[#E0CCAC] cursor-pointer"
+                    >
+                      Retomar controle
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="unified-contemplative-step-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!textFullyRevealed) {
+                        setRevealedChars(fullText.length);
+                        return;
+                      }
+                      onAdvanceContemplative();
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
+                  >
+                    Seguir observando
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* True Non-Advancing Silence Toggle + Unified Observation Toggle + Optional Late Coffee Request */}
+            {(step.allowDwellingSilence ||
+              step.canAskForCoffee ||
+              (!contemplativeActive && !step.isFreeLingering && Boolean(onStartContemplative))) && (
               <div className="mt-3 pt-2 border-t border-[#E0CCAC]/10 flex flex-wrap items-center gap-4">
                 {step.allowDwellingSilence && (
                   <button
@@ -1310,6 +1362,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     className="text-xs italic text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
                   >
                     Permanecer em silêncio
+                  </button>
+                )}
+
+                {!contemplativeActive && !step.isFreeLingering && onStartContemplative && (
+                  <button
+                    type="button"
+                    data-testid="start-unified-contemplative-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onStartContemplative();
+                    }}
+                    className="text-xs italic text-[#a99b88] hover:text-[#D8B579] transition-colors cursor-pointer"
+                  >
+                    Acompanhar em observação
                   </button>
                 )}
 

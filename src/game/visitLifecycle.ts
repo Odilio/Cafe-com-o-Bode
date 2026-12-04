@@ -3,36 +3,55 @@ import {
   getEpisode,
   getNextEpisodeId,
   hasEpisodeLegitimateClosure,
+  NigredoRuptureId,
 } from './dramaturgia';
+import { resetEncounter001ForSandbox } from './encounter001';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
 import { CameraFraming, EpisodeId, WorldState } from './types';
 
 export type EpisodeStagingRegime = 'xicara_cotidiana' | 'ruptura_transformacao';
 
 export interface EpisodeStagingProfile {
-  episodeId: EpisodeId;
+  episodeId: EpisodeId | NigredoRuptureId;
   regime: EpisodeStagingRegime;
   requiresVisitDepartureCycle: boolean;
   allowsCustomFraming: boolean;
+  allowsEnvironmentProtagonism: boolean;
   allowsAbsentBode: boolean;
   allowsRepurposedObjects: boolean;
+  allowsUnconventionalEnding: boolean;
+  isCampaignFinale: boolean;
 }
+
+const ALL_NIGREDO_RUPTURES: readonly NigredoRuptureId[] = [
+  'ruptura_1',
+  'ruptura_2',
+  'ruptura_3',
+  'ruptura_4',
+  'ruptura_5',
+];
 
 /**
  * Structural distinction between everyday hospitality visits (xícaras) and
- * transformative threshold scenes (rupturas). Never forces the arrival -> shared table ->
- * conversation -> farewell loop onto ruptures or scenes with alternate framing / absent Bode.
+ * transformative threshold scenes (all 5 Nigredo rupturas). Never forces the
+ * arrival -> shared table -> conversation -> farewell loop onto ruptures, and
+ * supports alternate framing, environment protagonism, absent Bode, repurposed
+ * objects, and unconventional endings (with Ruptura V as Nigredo's campaign finale).
  */
-export function getEpisodeStagingProfile(episodeId: EpisodeId): EpisodeStagingProfile {
-  const ep = getEpisode(episodeId);
-  if (ep.kind === 'ruptura') {
+export function getEpisodeStagingProfile(
+  episodeId: EpisodeId | NigredoRuptureId
+): EpisodeStagingProfile {
+  if (ALL_NIGREDO_RUPTURES.includes(episodeId as NigredoRuptureId)) {
     return {
       episodeId,
       regime: 'ruptura_transformacao',
       requiresVisitDepartureCycle: false,
       allowsCustomFraming: true,
+      allowsEnvironmentProtagonism: true,
       allowsAbsentBode: true,
       allowsRepurposedObjects: true,
+      allowsUnconventionalEnding: true,
+      isCampaignFinale: episodeId === 'ruptura_5',
     };
   }
   return {
@@ -41,9 +60,122 @@ export function getEpisodeStagingProfile(episodeId: EpisodeId): EpisodeStagingPr
     requiresVisitDepartureCycle:
       episodeId === '001' || episodeId === '002' || episodeId === '003',
     allowsCustomFraming: true,
+    allowsEnvironmentProtagonism: false,
     allowsAbsentBode: false,
     allowsRepurposedObjects: true,
+    allowsUnconventionalEnding: false,
+    isCampaignFinale: false,
   };
+}
+
+export interface IsolatedRevisitSession {
+  campaignBackup: WorldState;
+  revisitWorld: WorldState;
+}
+
+function deepCloneWorld(world: WorldState): WorldState {
+  return JSON.parse(JSON.stringify(world)) as WorldState;
+}
+
+/**
+ * Launches a strictly isolated revisit of any episode (including an already-completed cup
+ * during another active morning visit) without modifying the main campaign state or
+ * desynchronizing activeEpisodeId and visit.episodeId.
+ */
+export function createIsolatedRevisitSession(
+  campaignWorld: WorldState,
+  targetEpisodeId: EpisodeId
+): IsolatedRevisitSession {
+  const campaignBackup = deepCloneWorld(campaignWorld);
+  const working = deepCloneWorld(campaignWorld);
+
+  if (targetEpisodeId === '001') {
+    const revisitWorld = resetEncounter001ForSandbox(working);
+    return { campaignBackup, revisitWorld };
+  }
+
+  if (targetEpisodeId === '002' || targetEpisodeId === '003' || targetEpisodeId === '014') {
+    const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
+    const prepared = prepareMorningVisitState(working, targetEpisodeId, authoredOpening.initialFraming);
+    const revisitWorld: WorldState = {
+      ...prepared,
+      visit: {
+        ...prepared.visit,
+        episodeId: targetEpisodeId,
+        phase: 'active',
+        lingeredAfterConclusion: false,
+        pendingNextEpisodeId: null,
+        farewellCompleted: false,
+      },
+      dramaturgia: {
+        ...prepared.dramaturgia,
+        completedEpisodes: prepared.dramaturgia.completedEpisodes.filter(
+          (id) => id !== targetEpisodeId
+        ),
+        sceneRuntime: {
+          ...prepared.dramaturgia.sceneRuntime,
+          contemplativeActive: false,
+          contemplativeEpisodeId: null,
+          contemplativeBeatIndex: 0,
+          scene014MarkExamined:
+            targetEpisodeId === '014'
+              ? false
+              : prepared.dramaturgia.sceneRuntime.scene014MarkExamined,
+          scene014FacingChoice:
+            targetEpisodeId === '014'
+              ? 'none'
+              : prepared.dramaturgia.sceneRuntime.scene014FacingChoice,
+        },
+      },
+    };
+    return { campaignBackup, revisitWorld };
+  }
+
+  const ep = getEpisode(targetEpisodeId);
+  let entered = enterEpisode(working, targetEpisodeId);
+  if (targetEpisodeId === 'ruptura_1') {
+    entered = {
+      ...entered,
+      dramaturgia: {
+        ...entered.dramaturgia,
+        completedEpisodes: entered.dramaturgia.completedEpisodes.filter(
+          (id) => id !== 'ruptura_1'
+        ),
+        ruptura1Uncovered: false,
+        ruptura1ChosenObject: null,
+      },
+    };
+  }
+  const revisitWorld: WorldState = {
+    ...entered,
+    perspective: ep.perspective,
+    visit: {
+      ...entered.visit,
+      episodeId: targetEpisodeId,
+      phase: 'active',
+      lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
+    },
+    dramaturgia: {
+      ...entered.dramaturgia,
+      sceneRuntime: {
+        ...entered.dramaturgia.sceneRuntime,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+      },
+    },
+    lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
+  };
+  return { campaignBackup, revisitWorld };
+}
+
+/**
+ * Restores the exact main campaign state after exiting an isolated revisit session.
+ */
+export function exitIsolatedRevisitSession(campaignBackup: WorldState): WorldState {
+  return deepCloneWorld(campaignBackup);
 }
 
 export interface CompanionAdvanceRouteResult {
