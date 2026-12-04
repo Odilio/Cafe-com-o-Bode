@@ -264,12 +264,44 @@ test('Unified conclusion transformation: organic and explicit paths produce iden
   assert.ok(wExplicit.narrativeObjects.guardanapo_pequeno.properties.includes('desdobrado'));
 });
 
-test('Character-enacted contemplative mode mutates world state per beat and preserves indispensable facts', () => {
+test('Character-enacted contemplative mode enforces authorization, mutates world state per beat, and preserves indispensable facts', () => {
   const beats003 = getContemplativeBeats('003');
-  assert.ok(beats003.length >= 3);
+  assert.ok(beats003.length >= 4);
   assert.ok(beats003.every((b) => Boolean(b.actor) && Boolean(b.text)));
 
-  let w = beginContemplativeScene(createInitialWorldState(), '003').world;
+  // Unauthorized jump from initial 001 straight to 003 MUST be rejected without mutating activeEpisodeId
+  const blocked003 = beginContemplativeScene(createInitialWorldState(), '003');
+  assert.equal(blocked003.applied, false);
+  assert.equal(blocked003.world.dramaturgia.activeEpisodeId, '001');
+  assert.equal(blocked003.world.dramaturgia.sceneRuntime.contemplativeActive, false);
+
+  // Verify contemplative 001 fills the empty cup, manifests steam stairs, and discovers cellar door
+  const beats001 = getContemplativeBeats('001');
+  let w1 = beginContemplativeScene(createInitialWorldState(), '001').world;
+  for (let i = 0; i < beats001.length; i++) {
+    w1 = advanceContemplativeScene(w1).world;
+  }
+  assert.ok(w1.tableObjects.xicara.fill > 0.8);
+  assert.equal(w1.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
+  assert.equal(w1.encounter001.steamStaircaseActive, true);
+  assert.equal(w1.encounter001.doorDiscovered, true);
+  assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
+
+  // Legitimately progress via Farewell -> Interval -> 002 (contemplative) -> Farewell -> Interval -> 003 (contemplative)
+  let w2 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w1)));
+  assert.equal(w2.dramaturgia.activeEpisodeId, '002');
+  const beats002 = getContemplativeBeats('002');
+  w2 = beginContemplativeScene(w2, '002').world;
+  for (let i = 0; i < beats002.length; i++) {
+    w2 = advanceContemplativeScene(w2).world;
+  }
+  assert.equal(w2.dramaturgia.completedEpisodes.includes('002'), true);
+  assert.equal(w2.encounter002.lampFlickered, true);
+  assert.equal(w2.encounter002.reflectionSmileState, 'settled_true');
+
+  let w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w2)));
+  assert.equal(w.dramaturgia.activeEpisodeId, '003');
+  w = beginContemplativeScene(w, '003').world;
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), false);
 
@@ -280,19 +312,13 @@ test('Character-enacted contemplative mode mutates world state per beat and pres
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, false);
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.equal(w.dramaturgia.sceneRuntime.episodeOutcomes['003'], 'observed');
-  // Bode genuinely uncapped and labeled the Medo jar during the beats
+  // Unified contemplative 003 MUST have lived resistance, pronouncing "Medo", labeling, and shelving
+  assert.equal(w.encounter003.resistanceSpoken, true);
+  assert.equal(w.encounter003.medoSpokenByProtagonist, true);
+  assert.equal(w.encounter003.labelWrittenByBode, true);
+  assert.equal(w.encounter003.jarPlacedOnShelf, true);
   assert.equal(w.dramaturgia.medoLabeled, true);
   assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
-
-  // Verify contemplative 001 fills the empty cup and discovers cellar door
-  const beats001 = getContemplativeBeats('001');
-  let w1 = beginContemplativeScene(createInitialWorldState(), '001').world;
-  for (let i = 0; i < beats001.length; i++) {
-    w1 = advanceContemplativeScene(w1).world;
-  }
-  assert.ok(w1.tableObjects.xicara.fill > 0.8);
-  assert.equal(w1.dramaturgia.sceneRuntime.cellarDoorDiscovered, true);
-  assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
 });
 
 test('Episodes 003, 018, 020 and 022 NEVER auto-complete from prior state or unrelated actions', () => {

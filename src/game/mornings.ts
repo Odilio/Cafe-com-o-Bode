@@ -1507,13 +1507,19 @@ export function touchCrackIn003(world: WorldState): EncounterTransitionResult {
   }
   const enc = world.encounter003;
   const isLeakingNow = enc.cupLeaking;
+  const hadLeak = enc.leakDropCreated || enc.leakAmountLost > 0;
+  const hasLiquidNow = world.tableObjects.xicara.fill > 0.001;
   const isBeforeResistance = !enc.resistanceSpoken && !enc.medoSpokenByProtagonist;
 
   const obs = isLeakingNow
     ? 'A fissura na porcelana está morna e úmida sob os dedos; o fio fino de café pinga devagar no pires enquanto a palavra ainda não foi dita.'
     : enc.medoSpokenByProtagonist
-      ? 'A fissura voltou a secar. Apenas o rastro escuro no pires guarda a lembrança do que vazou.'
-      : 'Você percorre com o dedo a fissura fina na porcelana. Ela está morna pelo café, mas completamente seca — nenhuma gota escapa.';
+      ? hadLeak
+        ? 'A fissura voltou a secar. Apenas o rastro escuro no pires guarda a lembrança do que vazou.'
+        : 'A fissura fina segue completamente seca na porcelana vazia. Nenhum líquido vazou durante a recusa, mas o traço permanece visível sob os dedos.'
+      : hasLiquidNow
+        ? 'Você percorre com o dedo a fissura fina na porcelana. Ela está morna pelo café, mas completamente seca — nenhuma gota escapa.'
+        : 'Você percorre com o dedo a fissura fina na porcelana vazia. Está fria e completamente seca sob o toque.';
 
   const next: WorldState = {
     ...world,
@@ -1522,13 +1528,17 @@ export function touchCrackIn003(world: WorldState): EncounterTransitionResult {
       present: true,
       status: isLeakingNow
         ? 'Com fissura fina aquecida e gota escura de café no pires'
-        : 'Com fissura fina seca e morna na porcelana',
+        : enc.medoSpokenByProtagonist && hadLeak
+          ? 'Com fissura seca novamente e marca discreta de café no pires'
+          : 'Com fissura fina seca na porcelana',
       addProperties: ['fissura_fina'],
       event: {
         episodeId: '003',
         text: isLeakingNow
           ? 'Fissura tocada enquanto o café vazava durante a recusa do nome.'
-          : 'Fissura fina examinada ainda seca na terceira manhã.',
+          : enc.medoSpokenByProtagonist && !hadLeak
+            ? 'Fissura fina tocada após a nomeação; a porcelana vazia permaneceu seca sem rastros de líquido.'
+            : 'Fissura fina examinada seca na terceira manhã.',
       },
     }),
     dramaturgia: {

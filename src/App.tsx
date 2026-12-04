@@ -117,6 +117,7 @@ import {
   completeFarewellToInterval,
   departCurrentVisit,
   returnToSameVisitFromFarewell,
+  routeCompanionAdvance,
 } from './game/visitLifecycle';
 import {
   CameraFraming,
@@ -1074,21 +1075,24 @@ export default function App() {
     [sandboxCampaignBackup]
   );
 
-  // Campaign progression jump from Optional Companion Aid
+  // Campaign progression jump from Optional Companion Aid:
+  // On 001, 002, 003 this routes strictly into the shared farewell -> interval -> return visit lifecycle.
+  // On 004+ and rupturas, preserves direct progression cleanly.
   const handleAdvanceFromAid = useCallback((episodeId: EpisodeId) => {
-    const ep = getEpisode(episodeId);
-    cafeAudio.playMaterialTouch('paper');
-    setFreeCafeExplore(episodeId !== '001');
     setWorld((prev) => {
-      const entered = enterEpisode(prev, episodeId);
-      const next: WorldState = {
-        ...entered,
-        perspective: episodeId === '001' ? 'sala' : ep.perspective,
-        lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
-      };
-      sceneEntrySnapshotRef.current = cloneWorldState(next);
-      lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
-      return next;
+      const routed = routeCompanionAdvance(prev, episodeId);
+      if (routed.rejected) {
+        return prev;
+      }
+      cafeAudio.playMaterialTouch('paper');
+      if (routed.routedToVisitFlow) {
+        setFreeCafeExplore(false);
+        return routed.world;
+      }
+      setFreeCafeExplore(episodeId !== '001');
+      sceneEntrySnapshotRef.current = cloneWorldState(routed.world);
+      lastTrackedEpisodeRef.current = routed.world.dramaturgia.activeEpisodeId;
+      return routed.world;
     });
   }, []);
 
@@ -1156,7 +1160,9 @@ export default function App() {
   const handleStartContemplative = useCallback((episodeId: EpisodeId) => {
     setWorld((prev) => {
       const result = beginContemplativeScene(prev, episodeId);
-      cafeAudio.playSceneCue(result.sensory?.audio ?? 'paper');
+      if (result.applied) {
+        cafeAudio.playSceneCue(result.sensory?.audio ?? 'paper');
+      }
       return result.world;
     });
   }, []);

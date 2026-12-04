@@ -338,10 +338,13 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
               {nextId ? (
                 <button
                   type="button"
+                  data-testid="companion-advance-btn"
                   onClick={() => onAdvanceToEpisode(nextId)}
                   className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
                 >
-                  Seguir para {getEpisode(nextId).codeLabel}
+                  {activeId === '001' || activeId === '002' || activeId === '003'
+                    ? 'Partir da cafeteria'
+                    : `Seguir para ${getEpisode(nextId).codeLabel}`}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               ) : (

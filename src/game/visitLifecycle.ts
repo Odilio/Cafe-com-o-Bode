@@ -1,6 +1,58 @@
-import { getEpisode, getNextEpisodeId, hasEpisodeLegitimateClosure } from './dramaturgia';
+import {
+  enterEpisode,
+  getEpisode,
+  getNextEpisodeId,
+  hasEpisodeLegitimateClosure,
+} from './dramaturgia';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
 import { CameraFraming, EpisodeId, WorldState } from './types';
+
+export type EpisodeStagingRegime = 'xicara_cotidiana' | 'ruptura_transformacao';
+
+export interface EpisodeStagingProfile {
+  episodeId: EpisodeId;
+  regime: EpisodeStagingRegime;
+  requiresVisitDepartureCycle: boolean;
+  allowsCustomFraming: boolean;
+  allowsAbsentBode: boolean;
+  allowsRepurposedObjects: boolean;
+}
+
+/**
+ * Structural distinction between everyday hospitality visits (xícaras) and
+ * transformative threshold scenes (rupturas). Never forces the arrival -> shared table ->
+ * conversation -> farewell loop onto ruptures or scenes with alternate framing / absent Bode.
+ */
+export function getEpisodeStagingProfile(episodeId: EpisodeId): EpisodeStagingProfile {
+  const ep = getEpisode(episodeId);
+  if (ep.kind === 'ruptura') {
+    return {
+      episodeId,
+      regime: 'ruptura_transformacao',
+      requiresVisitDepartureCycle: false,
+      allowsCustomFraming: true,
+      allowsAbsentBode: true,
+      allowsRepurposedObjects: true,
+    };
+  }
+  return {
+    episodeId,
+    regime: 'xicara_cotidiana',
+    requiresVisitDepartureCycle:
+      episodeId === '001' || episodeId === '002' || episodeId === '003',
+    allowsCustomFraming: true,
+    allowsAbsentBode: false,
+    allowsRepurposedObjects: true,
+  };
+}
+
+export interface CompanionAdvanceRouteResult {
+  world: WorldState;
+  routedToVisitFlow: boolean;
+  enteredDirectly: boolean;
+  rejected?: boolean;
+  reason?: string;
+}
 
 export interface AuthoredReturnOpening {
   episodeId: EpisodeId;
@@ -177,6 +229,60 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
       pendingNextEpisodeId: null,
       farewellCompleted: false,
     },
+  };
+}
+
+/**
+ * Unified advance router for the optional PortalCupCompanion panel.
+ * - For the first three mornings (001, 002, 003), closes the alternative jump shortcut
+ *   by routing into the shared farewell -> interval -> return visit lifecycle.
+ * - For all other episodes (004–036, Ruptura I/II), preserves direct episode progression.
+ */
+export function routeCompanionAdvance(
+  world: WorldState,
+  targetEpisodeId: EpisodeId
+): CompanionAdvanceRouteResult {
+  const activeId = world.dramaturgia.activeEpisodeId;
+  const profile = getEpisodeStagingProfile(activeId);
+
+  if (profile.requiresVisitDepartureCycle) {
+    if (!canDepartCurrentVisit(world)) {
+      return {
+        world,
+        routedToVisitFlow: false,
+        enteredDirectly: false,
+        rejected: true,
+        reason: 'Conclua legitimamente esta manhã à mesa antes de partir da cafeteria.',
+      };
+    }
+    const departed = departCurrentVisit(world);
+    return {
+      world: departed,
+      routedToVisitFlow: true,
+      enteredDirectly: false,
+    };
+  }
+
+  if (targetEpisodeId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
+    return {
+      world,
+      routedToVisitFlow: false,
+      enteredDirectly: false,
+      rejected: true,
+      reason: 'A câmara da Ruptura I ainda não foi destravada na campanha.',
+    };
+  }
+
+  const ep = getEpisode(targetEpisodeId);
+  const entered = enterEpisode(world, targetEpisodeId);
+  return {
+    world: {
+      ...entered,
+      perspective: targetEpisodeId === '001' ? 'sala' : ep.perspective,
+      lastObservation: `${ep.codeLabel} — ${ep.title}: ${ep.situation}`,
+    },
+    routedToVisitFlow: false,
+    enteredDirectly: true,
   };
 }
 

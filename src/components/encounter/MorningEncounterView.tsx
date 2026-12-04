@@ -222,7 +222,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
 
   // Persisted 3-stage chalkboard progression in Morning 003:
-  // 1) 'written' (6 words in chalk) -> 2) 'erased' (felt sweep, auto after 1.75s when motion enabled OR manual choice in reducedMotion/fast play) -> 3) 'reappeared' ("Medo" alone)
+  // 1) 'written' (6 words in chalk) -> 2) 'erased' (felt sweep, auto after 3.2s so all 6 words are comfortably readable when motion enabled OR manual choice in reducedMotion/fast play) -> 3) 'reappeared' ("Medo" alone)
   const chalkPhase003 = episodeId === '003' ? world.encounter003.chalkBoardStage : 'blank';
 
   useEffect(() => {
@@ -234,7 +234,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     ) {
       const timer = window.setTimeout(() => {
         onAdvanceChalkboardErase003();
-      }, 1750);
+      }, 3200);
       return () => window.clearTimeout(timer);
     }
   }, [
@@ -1687,8 +1687,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </button>
       </div>
 
-      {/* Bottom Literary Dialogue Band OR True Dwelling Silence Strip */}
-      {encState.isDwellingInSilence ? (
+      {/* Bottom Literary Dialogue Band OR True Dwelling Silence Strip (rests completely during full wide-hall salon contemplation) */}
+      {!isHallContemplation &&
+        (encState.isDwellingInSilence ? (
         <div
           data-testid="dwelling-silence-strip"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-4 px-5 py-2.5 bg-[#121419]/82 border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.75)]"
@@ -1895,7 +1896,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
         </div>
-      )}
+      ))}
     </section>
   );
 };

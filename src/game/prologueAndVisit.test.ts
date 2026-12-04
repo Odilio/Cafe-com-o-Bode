@@ -16,9 +16,11 @@ import {
   completeFarewellToInterval,
   departCurrentVisit,
   getAuthoredReturnOpening,
+  getEpisodeStagingProfile,
   getVisitDepartureScript,
   resolveNextAvailableMorning,
   returnToSameVisitFromFarewell,
+  routeCompanionAdvance,
 } from './visitLifecycle';
 import { createInitialWorldState, hydrateWorldState } from './storage';
 import {
@@ -37,6 +39,7 @@ import {
   openJarIn003,
   setActiveMorningFraming,
   toggleClothFilterIn002,
+  touchCrackIn003,
 } from './mornings';
 import {
   advanceContemplativeScene,
@@ -563,3 +566,164 @@ test('003 chalkboard persistence, save/reload mid-scene, fast progression, reduc
   // Cannot reopen same visit after farewellCompleted === true
   assert.equal(returnToSameVisitFromFarewell(reloadInterval), reloadInterval);
 });
+
+test('Unified contemplative participation (§1): blocks unauthorized episode jump, enforces core 003 events, and conserves empty cup', () => {
+  const fresh = createInitialWorldState();
+  // Cannot jump from 001 straight to 002 or 003 via beginContemplativeScene
+  const jump002 = beginContemplativeScene(fresh, '002');
+  assert.equal(jump002.applied, false);
+  assert.equal(jump002.world.dramaturgia.activeEpisodeId, '001');
+  const jump003 = beginContemplativeScene(fresh, '003');
+  assert.equal(jump003.applied, false);
+  assert.equal(jump003.world.dramaturgia.activeEpisodeId, '001');
+
+  // Reach 003 legitimately, drain cup to empty (0), and confirm forged contemplativeVerifiedEpisodes CANNOT bypass resistance / Medo
+  const done002 = completeMorning002(completeMorning001());
+  const m003Empty: WorldState = {
+    ...beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002))),
+    tableObjects: {
+      ...done002.tableObjects,
+      xicara: { ...done002.tableObjects.xicara, fill: 0 },
+    },
+  };
+  const forgedObserved: WorldState = {
+    ...m003Empty,
+    dramaturgia: {
+      ...m003Empty.dramaturgia,
+      sceneRuntime: {
+        ...m003Empty.dramaturgia.sceneRuntime,
+        contemplativeVerifiedEpisodes: ['003'],
+      },
+    },
+  };
+  assert.equal(
+    concludeEpisode(forgedObserved, '003', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('003'),
+    false,
+    'Observed conclusion of 003 MUST fail without resistance and pronouncing Medo'
+  );
+
+  // Genuine contemplative walkthrough of 003 with empty cup executes all core events and creates zero liquid
+  let c003 = beginContemplativeScene(m003Empty, '003').world;
+  const beats003 = getContemplativeBeats('003');
+  for (let i = 0; i < beats003.length; i++) {
+    c003 = advanceContemplativeScene(c003).world;
+  }
+  assert.equal(c003.dramaturgia.completedEpisodes.includes('003'), true);
+  assert.equal(c003.dramaturgia.sceneRuntime.episodeOutcomes['003'], 'observed');
+  assert.equal(c003.encounter003.resistanceSpoken, true);
+  assert.equal(c003.encounter003.medoSpokenByProtagonist, true);
+  assert.equal(c003.encounter003.leakDropCreated, false);
+  assert.equal(c003.encounter003.leakAmountLost, 0);
+  assert.equal(c003.tableObjects.xicara.fill, 0);
+  assert.equal(c003.visit.phase, 'lingering');
+  assert.equal(canDepartCurrentVisit(c003), true);
+});
+
+test('Companion aid advance routing (§2): routes 001/002/003 through shared visit farewell flow while preserving 004+ direct advance', () => {
+  const fresh = createInitialWorldState();
+  // Before legitimate completion, companion aid advance MUST be rejected
+  const blocked = routeCompanionAdvance(fresh, '002');
+  assert.equal(blocked.rejected, true);
+  assert.equal(blocked.world.dramaturgia.activeEpisodeId, '001');
+
+  // After legitimate 001 completion, companion aid routes into farewell (visit.phase='departed'), NOT direct 002 jump
+  const done001 = completeMorning001();
+  const routed001 = routeCompanionAdvance(done001, '002');
+  assert.equal(routed001.routedToVisitFlow, true);
+  assert.equal(routed001.enteredDirectly, false);
+  assert.equal(routed001.world.dramaturgia.activeEpisodeId, '001');
+  assert.equal(routed001.world.visit.phase, 'departed');
+  assert.equal(routed001.world.visit.farewellCompleted, false);
+  assert.equal(routed001.world.visit.pendingNextEpisodeId, '002');
+
+  // Same for 002 -> 003 and 003 -> 004
+  const done002 = completeMorning002(done001);
+  const routed002 = routeCompanionAdvance(done002, '003');
+  assert.equal(routed002.routedToVisitFlow, true);
+  assert.equal(routed002.world.dramaturgia.activeEpisodeId, '002');
+  assert.equal(routed002.world.visit.phase, 'departed');
+  assert.equal(routed002.world.visit.pendingNextEpisodeId, '003');
+
+  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(routed002.world));
+  w003 = beginContemplativeScene(w003, '003').world;
+  for (let i = 0; i < getContemplativeBeats('003').length; i++) {
+    w003 = advanceContemplativeScene(w003).world;
+  }
+  const routed003 = routeCompanionAdvance(w003, '004');
+  assert.equal(routed003.routedToVisitFlow, true);
+  assert.equal(routed003.world.dramaturgia.activeEpisodeId, '003');
+  assert.equal(routed003.world.visit.phase, 'departed');
+  assert.equal(routed003.world.visit.pendingNextEpisodeId, '004');
+
+  // Once in 004 (outside 001–003), companion aid preserves direct episode progression
+  const w004 = beginNextVisitFromInterval(completeFarewellToInterval(routed003.world));
+  assert.equal(w004.dramaturgia.activeEpisodeId, '004');
+  const direct005 = routeCompanionAdvance(w004, '005');
+  assert.equal(direct005.routedToVisitFlow, false);
+  assert.equal(direct005.enteredDirectly, true);
+  assert.equal(direct005.world.dramaturgia.activeEpisodeId, '005');
+});
+
+test('touchCrackIn003 post-naming description (§7): never describes coffee traces when empty cup stayed dry, and recalls trace when cup leaked', () => {
+  const done002 = completeMorning002(completeMorning001());
+  const base003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+
+  // Case A: Empty cup (fill = 0) -> no leak -> post-naming touchCrackIn003 MUST stay completely dry
+  let dry003: WorldState = {
+    ...base003,
+    tableObjects: {
+      ...base003.tableObjects,
+      xicara: { ...base003.tableObjects.xicara, fill: 0 },
+    },
+  };
+  dry003 = advanceEncounter003(dry003, 'notar_quadro_003').world;
+  dry003 = advanceChalkboardEraseIn003(dry003).world;
+  dry003 = advanceEncounter003(dry003, 'olhar_lousa_limpa_003').world;
+  dry003 = advanceEncounter003(dry003, 'perguntar_rachadura_003').world;
+  dry003 = advanceEncounter003(dry003, 'abrir_frasco_escuro_003').world;
+  dry003 = advanceEncounter003(dry003, 'resistir_nome_003').world;
+  assert.equal(dry003.encounter003.leakDropCreated, false);
+  assert.equal(dry003.encounter003.leakAmountLost, 0);
+  dry003 = advanceEncounter003(dry003, 'dizer_medo_003').world;
+  const touchedDry = touchCrackIn003(dry003).world;
+  assert.match(touchedDry.lastObservation, /seca|vazia/i);
+  assert.match(touchedDry.lastObservation, /Nenhum líquido vazou/i);
+  assert.doesNotMatch(touchedDry.lastObservation, /rastro escuro|lembrança do que vazou/i);
+
+  // Case B: Full cup (fill = 1.0) -> leaked -> post-naming touchCrackIn003 accurately recalls the dark saucer trace
+  let wet003: WorldState = {
+    ...base003,
+    tableObjects: {
+      ...base003.tableObjects,
+      xicara: { ...base003.tableObjects.xicara, fill: 1 },
+    },
+  };
+  wet003 = advanceEncounter003(wet003, 'notar_quadro_003').world;
+  wet003 = advanceChalkboardEraseIn003(wet003).world;
+  wet003 = advanceEncounter003(wet003, 'olhar_lousa_limpa_003').world;
+  wet003 = advanceEncounter003(wet003, 'perguntar_rachadura_003').world;
+  wet003 = advanceEncounter003(wet003, 'abrir_frasco_escuro_003').world;
+  wet003 = advanceEncounter003(wet003, 'resistir_nome_003').world;
+  assert.equal(wet003.encounter003.leakDropCreated, true);
+  assert.ok(wet003.encounter003.leakAmountLost > 0);
+  wet003 = advanceEncounter003(wet003, 'dizer_medo_003').world;
+  const touchedWet = touchCrackIn003(wet003).world;
+  assert.match(touchedWet.lastObservation, /rastro escuro/i);
+});
+
+test('Rupture staging regime readiness (§8): separates daily xícara visit cycle from transformative ruptures', () => {
+  for (const id of ['001', '002', '003'] as const) {
+    const profile = getEpisodeStagingProfile(id);
+    assert.equal(profile.regime, 'xicara_cotidiana');
+    assert.equal(profile.requiresVisitDepartureCycle, true);
+  }
+  for (const id of ['ruptura_1', 'ruptura_2'] as const) {
+    const profile = getEpisodeStagingProfile(id);
+    assert.equal(profile.regime, 'ruptura_transformacao');
+    assert.equal(profile.requiresVisitDepartureCycle, false);
+    assert.equal(profile.allowsAbsentBode, true);
+    assert.equal(profile.allowsCustomFraming, true);
+    assert.equal(profile.allowsRepurposedObjects, true);
+  }
+});
+

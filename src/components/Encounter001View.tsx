@@ -534,8 +534,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const isDoorFocus =
     enc.stepId === 'mov7_olhar_porta' && (enc.doorAttentionDirected || enc.doorDiscovered);
   const isSalonContemplation =
-    enc.framing === 'plano_amplo' && !isEstablishingArrival && !isDoorFocus;
-  const showWideHallScene = isEstablishingArrival || isSalonContemplation;
+    enc.framing === 'plano_amplo' &&
+    !isEstablishingArrival &&
+    !isDoorFocus &&
+    (enc.isDwellingInSilence || step.isFreeLingering);
+  const showWideHallScene =
+    isEstablishingArrival || isSalonContemplation || (enc.framing === 'plano_amplo' && !isDoorFocus);
   const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
@@ -1066,8 +1070,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
       {/* CONTEXTUAL TOP-LEFT STACK — Focus / Wide-Hall Return + quiet sensory whisper (zero overlap) */}
       <div className="fixed top-3 left-3 sm:top-4 sm:left-5 z-30 flex flex-col items-start gap-2 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none">
-        {(showContextualFramingReturn ||
-          (enc.framing === 'plano_amplo' && enc.stepId !== 'mov2_limiar')) && (
+        {(showContextualFramingReturn || isSalonContemplation) && (
           <button
             type="button"
             data-testid="return-framing-btn"
@@ -1075,14 +1078,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               e.stopPropagation();
               onChangeFraming('plano_encontro');
             }}
-            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 border border-[#B17D43]/28 rounded-sm transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Voltar à mesa
           </button>
         )}
 
-        {world.lastObservation &&
+        {!isSalonContemplation &&
+          world.lastObservation &&
           (step.isFreeLingering ||
             enc.cupTouched ||
             enc.isDwellingInSilence ||
@@ -1132,8 +1136,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         </button>
       </div>
 
-      {/* DIMENSION 1: HABITAÇÃO — True Contemplative Silence (does NOT advance dialogue or invent lines) */}
-      {!step.isFreeLingering && enc.isDwellingInSilence && (
+      {/* DIMENSION 1: HABITAÇÃO — True Contemplative Silence (rests during wide-hall contemplation) */}
+      {!isSalonContemplation && !step.isFreeLingering && enc.isDwellingInSilence && (
         <div
           data-testid="dwelling-silence-bar"
           className="fixed left-0 bottom-0 z-30 w-full max-w-[640px] pointer-events-none"
@@ -1215,8 +1219,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         </div>
       )}
 
-      {/* DIMENSION 2: CONVERSA — Clean bottom-left literary surface with strict voice distinction */}
-      {!step.isFreeLingering && !enc.isDwellingInSilence && (
+      {/* DIMENSION 2: CONVERSA — Clean bottom-left literary surface (rests during wide-hall contemplation) */}
+      {!isSalonContemplation && !step.isFreeLingering && !enc.isDwellingInSilence && (
         <div
           data-testid="encounter-dialogue-area"
           data-voice-kind={step.voiceKind ?? 'none'}
@@ -1329,8 +1333,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         </div>
       )}
 
-      {/* POST-ENCOUNTER FREE CONTEMPLATIVE LINGERING BAR (Movimento VIII — serene, never forces Xícara 002) */}
-      {step.isFreeLingering && (
+      {/* POST-ENCOUNTER FREE CONTEMPLATIVE LINGERING BAR (rests during wide-hall contemplation) */}
+      {!isSalonContemplation && step.isFreeLingering && (
         <div
           data-testid="encounter-contemplative-bar"
           className="fixed inset-x-0 bottom-0 z-30 pointer-events-none"

@@ -1477,9 +1477,10 @@ export function isEpisodeLegitimatelyConcludable(
 
   const rt = world.dramaturgia.sceneRuntime;
 
-  // Contemplative observation requires the genuine contemplative sequence to have been presented end-to-end
-  if (outcomeMode === 'observed') {
-    return rt.contemplativeVerifiedEpisodes.includes(id);
+  // Contemplative observation requires BOTH the verified contemplative sequence
+  // AND the exact same indispensable narrative events as lived participation.
+  if (outcomeMode === 'observed' && !rt.contemplativeVerifiedEpisodes.includes(id)) {
+    return false;
   }
 
   if (id === '001') {
