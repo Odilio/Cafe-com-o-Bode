@@ -1482,23 +1482,22 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'Nona Manhã · A Cadeira ao Seu Lado',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'A mesma cadeira adulta vazia que surgira na quarta manhã está agora puxada diretamente ao seu lado, voltada para a mesa. Sobre o carvalho descansam duas xícaras e, junto ao Bode, um bule pesado de ferro escuro.',
+        sensoryProse: 'A cadeira adulta está puxada ao seu lado. Na mesa, duas xícaras e um bule de ferro escuro.',
         lines: [
-          '— Bom dia. Puxei a cadeira para o seu lado hoje.',
-          '— Não precisa olhar para a porta. Ninguém vai aparecer para ocupá-la.',
+          '— Bom dia. Puxei a cadeira para perto hoje.',
+          '— Ninguém vai entrar pela porta para ocupá-la.',
         ],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'acompanhar_bule_ferro_009',
-            label: 'Observar o Bode erguer o bule de ferro sobre a segunda xícara',
+            label: 'Acompanhar o gesto do bule de ferro',
             kind: 'action',
           },
           {
             id: 'perguntar_cadeira_009',
-            label: '— Se ninguém vem sentar, por que serviu outra xícara?',
+            label: '— Por que outra xícara, se ninguém vem?',
             kind: 'speech',
           },
         ],
@@ -1518,22 +1517,21 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'O Café Servido Sem Som',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          'O Bode inclina o bule de ferro escuro. Um fio contínuo de café enche a segunda xícara diante da cadeira vazia — completamente sem ruído de líquido. Apenas o vapor sobe, quieto, diante do lugar desocupado.',
+        sensoryProse: 'O fio escuro cai na porcelana sem um único ruído de líquido.',
         lines: withLead(enc.contextualLeadLine, [
-          'Nenhum som acompanha o jorro escuro. A segunda xícara fica cheia e intocada ao lado da sua, como um lugar guardado sem alarde.',
+          'Só o vapor sobe diante do lugar vazio.',
         ]),
         bodePose: 'servir_cafe',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
             id: 'escutar_silencio_009',
-            label: 'Permanecer em silêncio ao lado da cadeira vazia',
+            label: 'Ficar em silêncio ao lado da cadeira',
             kind: 'action',
           },
           {
             id: 'comentar_sem_som_009',
-            label: '— Não fez barulho nenhum quando o café caiu.',
+            label: '— Não fez som nenhum.',
             kind: 'speech',
           },
         ],
@@ -1553,22 +1551,21 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'O Rangido da Madeira',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          'O silêncio estende-se sem pressa. A madeira da cadeira adulta ao seu lado dá um rangido baixo e breve, como se o peso do que não tem nome apenas se acomodasse. Nenhuma figura surge; a segunda xícara permanece intocada.',
+        sensoryProse: 'A madeira ao seu lado range uma vez, seca e baixa. Ninguém aparece.',
         lines: withLead(enc.contextualLeadLine, [
-          'Você sente a tentação antiga de preencher o silêncio ou de afastar a cadeira — como se reconhecer o lugar significasse perder o controle da mesa.',
+          'A segunda xícara esfria intocada. O impulso de preencher o vazio passa devagar.',
         ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'perguntar_controle_009',
-            label: '— Se eu deixar esse lugar aqui, não estou cedendo espaço demais ao que me assusta?',
+            label: '— Deixar esse lugar aberto não é perder o controle da mesa?',
             kind: 'speech',
           },
           {
             id: 'respeitar_vazio_009',
-            label: 'Deixar a segunda xícara intocada e apenas olhar o vapor subir',
+            label: 'Deixar a xícara intocada e observar o vapor',
             kind: 'action',
           },
         ],
@@ -1588,23 +1585,22 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'Cadeira e Trono',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'O Bode pousa o bule de ferro sobre o apoio escuro e olha para o assento vazio ao seu lado sem mistério nem solenidade excessiva.',
+        sensoryProse: 'O bule de ferro descansa sobre a madeira.',
         lines: withLead(enc.contextualLeadLine, [
           '— Dar cadeira não é entregar o trono.',
-          '— O que fica de pé atrás de você costuma fazer mais barulho do que aquilo que ganha lugar à mesa.',
+          '— O que fica de pé atrás de você faz bem mais barulho do que aquilo que ganha assento à mesa.',
         ]),
         bodePose: 'inclinacao_cabeca',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'encerrar_conversa_009',
-            label: 'Permanecer sentado ao lado da cadeira vazia em silêncio',
+            label: 'Permanecer ao lado do assento vazio',
             kind: 'action',
           },
           {
             id: 'falar_fecho_009',
-            label: '— Ela pode ficar aí. A xícara também.',
+            label: '— Ela pode ficar aí.',
             kind: 'speech',
           },
         ],
@@ -1625,10 +1621,9 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'Permanência · Nona Manhã',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          'A segunda xícara permanece intocada diante da cadeira adulta vazia ao seu lado. O bule de ferro descansa em silêncio sobre o carvalho.',
+        sensoryProse: 'A segunda xícara segue intocada ao seu lado.',
         lines: [
-          '“Dar cadeira não é entregar o trono.” Não há nada para preencher nem apressar.',
+          '“Dar cadeira não é entregar o trono.” O tempo corre sem pressa.',
         ],
         bodePose: enc.bodeIdleBehavior ?? 'repouso',
         recommendedFraming: 'plano_encontro',
@@ -1645,7 +1640,7 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
 }
 
 // ============================================================================
-// 010 — A VOZ ATRÁS DA PORTA (NEW REALIZED EXPERIENCE)
+// 010 — A VOZ ATRÁS DA PORTA (LISTENING & EXTRAORDINARY MANIFESTATION)
 // ============================================================================
 
 function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010StepId> {
@@ -1658,23 +1653,22 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'Décima Manhã · A Porta Baixa Atrás da Cadeira',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'Logo atrás da cadeira adulta vazia — distinta da porta do porão nos fundos da sala — delineia-se uma porta baixa na parede escura. No assoalho diante dela, uma xícara de café recém-servida solta um fio tênue de vapor.',
+        sensoryProse: 'Atrás da cadeira adulta surgiu uma porta baixa — não a do porão. Uma xícara solta vapor diante da soleira.',
         lines: [
           '— Bom dia. Hoje não vamos falar alto.',
-          '— Atrás da cadeira apareceu uma porta baixa. Deixei café diante dela; agora escute.',
+          '— Deixei café na soleira. Agora escute.',
         ],
         bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'escutar_arranhao_010',
-            label: 'Inclinar o ouvido na direção da porta baixa atrás da cadeira',
+            label: 'Inclinar o ouvido para a porta baixa',
             kind: 'action',
           },
           {
             id: 'perguntar_porta_baixa_010',
-            label: '— Essa não é a mesma porta do porão lá nos fundos.',
+            label: '— Essa não é a porta do porão.',
             kind: 'speech',
           },
         ],
@@ -1694,17 +1688,16 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'O Arranhão na Madeira',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          '[Som atrás da porta baixa: um arranhão lento e seco percorre a madeira por dentro.] Não há fúria nem sobressalto — apenas a insistência cansada de algo antigo que encosta os dedos do outro lado.',
+        sensoryProse: 'Um arranhão lento e seco percorre a madeira pelo lado de dentro — sem fúria, apenas cansaço antigo.',
         lines: withLead(enc.contextualLeadLine, [
-          'A xícara pousada diante da porta baixa continua intacta no assoalho. O Bode faz um gesto mínimo com a cabeça para continuar ouvindo.',
+          'O Bode inclina de leve a cabeça, pedindo que você continue ouvindo.',
         ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
             id: 'escutar_nao_010',
-            label: 'Continuar escutando em silêncio',
+            label: 'Continuar escutando',
             kind: 'action',
           },
         ],
@@ -1724,22 +1717,21 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: '“Não.”',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          '[Voz cansada atrás da porta baixa: “Não.”] A palavra atravessa a madeira abafada, antiga, sem grito. Ao olhar de volta para o assoalho, o café na xícara diante da porta baixou sensivelmente, sem que ninguém tenha tocado a porcelana.',
+        sensoryProse: 'A palavra atravessa a madeira abafada. Na soleira, o café baixou sem que ninguém tocasse a xícara.',
         lines: [
-          'Nenhum respingo, nenhum movimento visível — apenas o nível escuro mais baixo dentro da xícara diante da soleira.',
+          'Nenhum movimento visível — só o nível escuro mais baixo dentro da porcelana.',
         ],
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
             id: 'escutar_chega_010',
-            label: 'Aguardar a próxima palavra atrás da madeira',
+            label: 'Permanecer atento à porta',
             kind: 'action',
           },
           {
             id: 'reagir_nao_010',
-            label: '— Parece alguém exausto tentando impedir alguma coisa.',
+            label: '— Parece alguém exausto tentando impedir algo.',
             kind: 'speech',
           },
         ],
@@ -1759,8 +1751,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: '“Chega.”',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          '[Voz baixa e fatigada atrás da porta: “Chega.”] A sílaba pousa pesada no ar da cafeteria, sem ameaça teatral — apenas limite gasto.',
+        sensoryProse: 'A sílaba pousa fatigada na sala, sem ameaça nem teatro.',
         lines: withLead(enc.contextualLeadLine, [
           '— Não responda com pressa. Uma voz assim não está dando ordens ao mundo; está tentando proteger o que já doeu antes.',
         ]),
@@ -1769,7 +1760,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         choices: [
           {
             id: 'escutar_eu_avisei_010',
-            label: 'Ficar quieto e ouvir o que mais vem de trás da porta',
+            label: 'Ouvir o que ainda vem de trás da madeira',
             kind: 'action',
           },
         ],
@@ -1789,8 +1780,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: '“Eu avisei.”',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          '[Voz antiga atrás da porta: “Eu avisei.”] Na xícara diante da porta baixa, o café desceu ainda mais, restando apenas um fundo escuro e silencioso sem qualquer contato visível.',
+        sensoryProse: 'Na xícara da soleira resta agora apenas um fundo escuro.',
         lines: [
           '— Ouça direito. Ela não está dizendo para onde você deve ir.',
           '— Está dizendo onde dói.',
@@ -1800,12 +1790,12 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         choices: [
           {
             id: 'escutar_ultima_batida_010',
-            label: 'Aguardar o som que fecha a escuta atrás da porta',
+            label: 'Aguardar o último som atrás da porta',
             kind: 'action',
           },
           {
             id: 'perguntar_obedecer_010',
-            label: '— Então ouvir não significa obedecer ao que essa voz manda?',
+            label: '— Ouvir não obriga a obedecer?',
             kind: 'speech',
           },
         ],
@@ -1825,23 +1815,22 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'A Batida Final',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          '[Som atrás da porta baixa: uma única batida surda e cansada na madeira.] Depois dela, a porta permanece fechada e silenciosa — sem revelar quem ou o que falou do outro lado.',
+        sensoryProse: 'Uma única batida surda percorre a madeira. Depois dela, a porta fecha-se em silêncio.',
         lines: withLead(enc.contextualLeadLine, [
-          '— Ouvir a dor não obriga você a entregá-la o leme. Só impede que ela grite no escuro para ser levada a sério.',
-          '— Há um guardanapo com uma frase começada perto do pires. Pode apenas lê-la, anotar um traço ou deixá-lo exatamente como está.',
+          '— Ouvir a dor não entrega o leme a ela. Só impede que precise gritar no escuro.',
+          '— Deixei um guardanapo perto do pires. Pode ler, marcar um traço ou deixá-lo como está.',
         ]),
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'olhar_guardanapo_010',
-            label: 'Olhar o guardanapo com a frase começada sobre a mesa',
+            label: 'Olhar o guardanapo sobre a mesa',
             kind: 'action',
           },
           {
             id: 'deixar_guardanapo_intocado_010',
-            label: 'Deixar o guardanapo intocado e respeitar o silêncio da porta',
+            label: 'Deixar o guardanapo intocado',
             kind: 'action',
           },
         ],
@@ -1861,27 +1850,26 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'O Guardanapo Opcional',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          `Sobre o guardanapo de papel lê-se apenas uma linha inacabada: “${enc.napkinStartedPhrase}”. Não há pedido de confissão nem linha obrigatória a preencher.`,
+        sensoryProse: `No papel dobrado há apenas uma linha inacabada: “${enc.napkinStartedPhrase}”`,
         lines: [
-          'A porta baixa atrás da cadeira segue fechada em seu mistério. Você pode apenas dobrar o guardanapo depois de ler, acrescentar um sinal silencioso ou deixá-lo aberto sobre a mesa.',
+          'A porta baixa conserva seu mistério. Nenhum gesto aqui é exigido.',
         ],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'apenas_ler_guardanapo_010',
-            label: 'Dobrar o guardanapo após ler, sem escrever nada',
+            label: 'Dobrar o guardanapo sem escrever',
             kind: 'action',
           },
           {
             id: 'marcar_traco_guardanapo_010',
-            label: 'Anotar um traço breve de escuta no guardanapo',
+            label: 'Deixar um traço breve de escuta',
             kind: 'action',
           },
           {
             id: 'deixar_sem_tocar_guardanapo_010',
-            label: 'Deixar o guardanapo como encontrou',
+            label: 'Deixar como encontrou',
             kind: 'action',
           },
         ],
@@ -1902,10 +1890,9 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'Permanência · Décima Manhã',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse:
-          'A porta baixa atrás da cadeira adulta conserva seu silêncio fechado. No assoalho diante dela, a xícara guarda apenas o resto escuro de café; a décima manhã repousa sem pressa.',
+        sensoryProse: 'A porta baixa segue quieta atrás da cadeira. A xícara na soleira guarda apenas o resto escuro.',
         lines: [
-          '“Está dizendo onde dói.” Você pode permanecer na cafeteria o tempo que desejar ou sair para o intervalo.',
+          '“Está dizendo onde dói.” A cafeteria permanece aberta no seu ritmo.',
         ],
         bodePose: enc.bodeIdleBehavior ?? 'repouso',
         recommendedFraming: 'plano_encontro',

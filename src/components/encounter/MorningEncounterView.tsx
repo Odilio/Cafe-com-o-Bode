@@ -37,6 +37,14 @@ import {
   isUnifiedContemplativeEpisode,
 } from '../../game/scenes';
 import { evaluateTableSimulation } from '../../game/simulation';
+import {
+  BodeLivingActivitySpec,
+  evaluateTabletopMaterialGesture,
+  getDirectDoorListenChoiceFor010,
+  selectNextAutonomousBodeActivity,
+  shouldTriggerAutonomousChairCreakIn009,
+  TabletopMaterialGesture,
+} from '../../game/livingWorld';
 import { CameraFraming, JarId, WorldState } from '../../game/types';
 import {
   BODE_CUP_STAGE_POS,
@@ -184,6 +192,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
+  const [bodeLivingActivity, setBodeLivingActivity] = useState<BodeLivingActivitySpec | null>(null);
+  const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
+  const [cupNudgePx, setCupNudgePx] = useState(0);
+  const [localCupRing, setLocalCupRing] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -192,6 +204,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
+  const whisperNonceRef = useRef<number>(0);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -341,6 +354,94 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setCoffeeRippleNonce((n) => n + 1);
   };
 
+  // Clear fleeting living-world state cleanly on morning/beat changes
+  useEffect(() => {
+    setBodeLivingActivity(null);
+  }, [episodeId, step.stepId]);
+
+  useEffect(() => {
+    setMaterialWhisper(null);
+    setCupNudgePx(0);
+    setLocalCupRing(false);
+  }, [episodeId]);
+
+  // Auto-fade quiet tabletop sensory whisper after 4.4s
+  useEffect(() => {
+    if (!materialWhisper) return;
+    const t = window.setTimeout(() => {
+      setMaterialWhisper((cur) => (cur && cur.id === materialWhisper.id ? null : cur));
+    }, 4400);
+    return () => window.clearTimeout(t);
+  }, [materialWhisper]);
+
+  // Direct Mesa Viva tabletop tactile feedback (zero narrative reward, zero scoring)
+  const handleMaterialGesture = (gesture: TabletopMaterialGesture) => {
+    const feedback = evaluateTabletopMaterialGesture(world, episodeId, gesture);
+    if (feedback.audioCue === 'ceramic' && !world.muted) {
+      cafeAudio.playMaterialTouch('ceramic');
+    }
+    if (feedback.rippleCoffee) {
+      setCoffeeRippleNonce((n) => n + 1);
+    }
+    if (gesture === 'nudge_cup_on_oak') {
+      setCupNudgePx((prev) => (prev === 0 ? -8 : 0));
+      if (feedback.leavesSubtleRing) {
+        setLocalCupRing(true);
+      }
+    }
+    whisperNonceRef.current += 1;
+    setMaterialWhisper({ id: whisperNonceRef.current, text: feedback.impression });
+  };
+
+  // Direct diegetic click on Cup 010 low door advances off-stage listening naturally
+  const handleDirectListenDoor010 = () => {
+    const directChoice = getDirectDoorListenChoiceFor010(world);
+    if (directChoice) {
+      onAdvance(directChoice);
+      return;
+    }
+    onToggleDoorBehindChairFocus010?.();
+  };
+
+  const handleDirectTapNapkin010 = () => {
+    if (episodeId === '010' && world.encounter010.stepId === 'm010_ultima_batida') {
+      onAdvance('olhar_guardanapo_010');
+    }
+  };
+
+  // Deterministic autonomous Bode micro-activities so O Bode genuinely inhabits the café
+  useEffect(() => {
+    if (paused || world.reducedMotion || isPouringAnim) return;
+    const handle = window.setInterval(() => {
+      setBodeLivingActivity((prev) => {
+        const next = selectNextAutonomousBodeActivity(episodeId, step.bodePose, prev?.id ?? null);
+        if (next && next.softAudio === 'ceramic' && episodeId !== '009' && !world.muted) {
+          cafeAudio.playMaterialTouch('ceramic');
+        }
+        return next;
+      });
+    }, 9200);
+    return () => window.clearInterval(handle);
+  }, [paused, world.reducedMotion, isPouringAnim, episodeId, step.bodePose, world.muted]);
+
+  // Autonomous subtle wooden chair creak in Cup 009 during calm silence/stillness
+  useEffect(() => {
+    if (paused || !onListenChairCreak009) return;
+    if (!shouldTriggerAutonomousChairCreakIn009(world)) return;
+    const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5400;
+    const timer = window.setTimeout(() => {
+      onListenChairCreak009();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    paused,
+    world,
+    world.encounter009.stepId,
+    world.encounter009.chairCreaked,
+    world.encounter009.isDwellingInSilence,
+    onListenChairCreak009,
+  ]);
+
   useEffect(() => {
     if (paused) return;
     if (!encState.isDwellingInSilence && !step.isFreeLingering) return;
@@ -436,10 +537,25 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         if (wideHallNow) {
           drawWisps(1210, 420, 0.46);
           drawWisps(392, 610, 0.3);
-        } else if (cup.fill > 0.08 && cup.heat > 0.22) {
-          drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
-          if (episodeId !== '014') {
-            drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
+        } else {
+          if (cup.fill > 0.08 && cup.heat > 0.22) {
+            drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
+            if (episodeId !== '014') {
+              drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
+            }
+          }
+          // Second cup steam in 004 and untouched second cup steam in 009
+          if (episodeId === '004') {
+            drawWisps(832, 554, 0.52);
+          } else if (episodeId === '009') {
+            const pourBoost = world.encounter009.stepId === 'm009_bule_ferro_silencioso' ? 0.85 : 0.62;
+            drawWisps(875, 556, pourBoost);
+          } else if (
+            episodeId === '010' &&
+            world.encounter010.doorCupServed &&
+            world.encounter010.doorCupFill > 0.25
+          ) {
+            drawWisps(1306, 412, 0.42);
           }
         }
       }
@@ -447,13 +563,25 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     };
     rafId = window.requestAnimationFrame(render);
     return () => window.cancelAnimationFrame(rafId);
-  }, [paused, world.reducedMotion, cup.fill, cup.heat, episodeId, encState.framing]);
+  }, [
+    paused,
+    world.reducedMotion,
+    cup.fill,
+    cup.heat,
+    episodeId,
+    encState.framing,
+    world.encounter009.stepId,
+    world.encounter010.doorCupServed,
+    world.encounter010.doorCupFill,
+  ]);
 
-  const activePose = isPouringAnim
+  const baseActivePose = isPouringAnim
     ? 'servir_cafe'
     : encState.isDwellingInSilence || step.isFreeLingering
       ? encState.bodeIdleBehavior ?? step.bodePose
       : encState.bodePose ?? step.bodePose;
+  const activePose =
+    !isPouringAnim && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
 
   const enc002 = world.encounter002;
@@ -829,11 +957,28 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           {/* Animated rain over left arched window */}
           <canvas ref={rainCanvasRef} className="absolute inset-0 pointer-events-none" />
 
+          {/* Quiet tactile hotspot over the rainy arched window */}
+          {!isHallContemplation && !isCellarThreshold007 && episodeId !== '014' && (
+            <button
+              type="button"
+              data-testid="rain-window-gaze"
+              onClick={() => handleMaterialGesture('gaze_rain_window')}
+              title="Observar a chuva nos vidros altos"
+              aria-label="Observar a chuva nos vidros altos"
+              className="group absolute left-[64px] top-[76px] w-[268px] h-[360px] z-[11] cursor-pointer focus-visible:outline-2 rounded-sm"
+            >
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-300 absolute bottom-4 left-1/2 -translate-x-1/2 px-2.5 py-0.5 bg-[#14161C]/86 text-[11px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
+                Chuva nos vidros altos
+              </span>
+            </button>
+          )}
+
           {/* Everyday Dark-Apron Bode — integrated inside wide hall during salon contemplation, or seated across oak table */}
           {!isCellarThreshold007 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
+              data-living-activity={bodeLivingActivity?.id ?? 'base'}
               className="absolute flex items-end justify-center pointer-events-none z-[12]"
               style={{
                 left: isHallContemplation ? '1188px' : '530px',
@@ -850,7 +995,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 alt={`O Bode ${poseMeta.altPose}`}
                 className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
                 style={{
-                  transform: poseMeta.transformStyle,
+                  transform: bodeLivingActivity && !isHallContemplation
+                    ? `${poseMeta.transformStyle} translateX(${bodeLivingActivity.subtleShiftX}px) rotate(${bodeLivingActivity.subtleTiltDeg}deg)`
+                    : poseMeta.transformStyle,
                   filter: isHallContemplation
                     ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
                     : episodeId === '002' && !enc002.clothOnLamp
@@ -1347,6 +1494,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onToggleSpatialZone007={() => onToggleSpatialZone007?.()}
               onListenChairCreak009={() => onListenChairCreak009?.()}
               onToggleDoorBehindChairFocus010={() => onToggleDoorBehindChairFocus010?.()}
+              onMaterialGesture={handleMaterialGesture}
+              onDirectListenDoor010={handleDirectListenDoor010}
+              onDirectTapNapkin010={handleDirectTapNapkin010}
             />
           )}
 
@@ -1438,8 +1588,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) */
             <div
               data-testid={`player-cup-${episodeId}`}
-              className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
+              className="group/cup absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22] transition-transform duration-500"
+              style={{ transform: `translateX(${cupNudgePx}px)` }}
             >
+              {localCupRing && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[84px] top-[102px] -translate-x-1/2 -translate-y-1/2 w-[92px] h-[28px] rounded-full border border-[#3a2315]/70"
+                />
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1569,7 +1726,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   </svg>
                 )}
               </button>
-              <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 opacity-0 group-hover/cup:opacity-100 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                 <button
                   type="button"
                   data-testid={`sip-btn-${episodeId}`}
@@ -1577,6 +1734,22 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#E5D5BA] rounded-sm cursor-pointer"
                 >
                   Gole
+                </button>
+                <button
+                  type="button"
+                  data-testid={`warm-hands-btn-${episodeId}`}
+                  onClick={() => handleMaterialGesture('warm_hands_on_cup')}
+                  className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D2C1A6] rounded-sm cursor-pointer"
+                >
+                  Aquecer mãos
+                </button>
+                <button
+                  type="button"
+                  data-testid={`nudge-cup-btn-${episodeId}`}
+                  onClick={() => handleMaterialGesture('nudge_cup_on_oak')}
+                  className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D2C1A6] rounded-sm cursor-pointer"
+                >
+                  Deslizar pires
                 </button>
                 {episodeId === '003' && (
                   <button
@@ -1810,20 +1983,34 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* Accessible Text Caption for Off-Stage Sound/Voice Events in Cup 010 (100% readable without audio) */}
+      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 (100% readable without audio) */}
       {episodeId === '010' && !isHallContemplation && world.encounter010.lastHeardCaption && (
         <div
           role="status"
           aria-live="polite"
           data-testid="voice-caption-010"
           data-events-heard={world.encounter010.heardEvents.length}
-          className="fixed top-16 right-5 z-[28] max-w-[min(88vw,340px)] px-4 py-2.5 bg-[#13151B]/92 border-l-2 border-[#D8B579] rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.85)]"
+          className="fixed top-18 right-6 z-[28] max-w-[min(86vw,320px)] px-4 py-2.5 bg-[#12141A]/86 border border-[#B17D43]/28 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]"
         >
-          <p className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
+          <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">
             Atrás da porta baixa
           </p>
-          <p className="mt-1 font-serif-editorial italic text-[13px] leading-snug text-[#EFE2CC]">
+          <p className="mt-1 font-serif-editorial italic text-[13.5px] leading-snug text-[#F0E3CD]">
             {world.encounter010.lastHeardCaption}
+          </p>
+        </div>
+      )}
+
+      {/* Fleeting Non-Blocking Tabletop Material Sensory Whisper (Mesa Viva tactile impression) */}
+      {materialWhisper && !isHallContemplation && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="material-sensory-whisper"
+          className="pointer-events-none fixed bottom-6 right-6 z-[29] max-w-[min(84vw,340px)] px-3.5 py-2 bg-[#121419]/84 border border-[#B17D43]/24 rounded-sm shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
+        >
+          <p className="font-serif-editorial italic text-[12.5px] leading-relaxed text-[#E4D5BC]">
+            {materialWhisper.text}
           </p>
         </div>
       )}
@@ -1910,15 +2097,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] text-[#BEB098]">
               {canContemplateHallNow && !step.isFreeLingering && (
                 <button
                   type="button"
                   data-testid="contemplate-hall-btn"
                   onClick={() => onChangeFraming('plano_amplo')}
-                  className="px-2 py-1 text-[11px] text-[#CBBBA0] hover:text-[#F0E2C8] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                  className="py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
                 >
-                  Contemplar o salão
+                  Salão
                 </button>
               )}
               {canToggleOpticalAid002 && (
@@ -1926,9 +2113,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   type="button"
                   data-testid="toggle-optical-aid-002"
                   onClick={() => setShowOpticalAid002((v) => !v)}
-                  className="px-2 py-1 text-[11px] text-[#B9A991] hover:text-[#F0E2C8] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                  className="py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
                 >
-                  {showOpticalAid002 ? 'Ocultar detalhe' : 'Ver reflexo de perto'}
+                  {showOpticalAid002 ? 'Ocultar detalhe' : 'Reflexo'}
                 </button>
               )}
               {everydayTopics.length > 0 && (
@@ -1936,9 +2123,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   type="button"
                   data-testid={`everyday-toggle-${episodeId}`}
                   onClick={() => setEverydayMenuOpen((v) => !v)}
-                  className="px-2.5 py-1 text-[11px] text-[#CBBBA0] hover:text-[#F0E2C8] border border-[#B17D43]/30 rounded-sm cursor-pointer"
+                  className={`py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer ${
+                    everydayMenuOpen ? 'text-[#D8B579]' : ''
+                  }`}
                 >
-                  {everydayMenuOpen ? 'Fechar assunto' : 'Conversa cotidiana'}
+                  {everydayMenuOpen ? 'Fechar assunto' : 'Conversa'}
                 </button>
               )}
               {episodeId !== '014' &&
@@ -1949,7 +2138,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     type="button"
                     data-testid="start-unified-contemplative-btn"
                     onClick={onStartContemplative}
-                    className="px-2.5 py-1 text-[11px] text-[#CBBBA0] hover:text-[#D8B579] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                    className="py-0.5 hover:text-[#D8B579] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
                   >
                     Observar
                   </button>
@@ -1959,10 +2148,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   type="button"
                   data-testid="enter-silence-btn"
                   onClick={onEnterSilence}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#CBBBA0] hover:text-[#F0E2C8] border border-[#B17D43]/25 rounded-sm cursor-pointer"
+                  className="inline-flex items-center gap-1 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
                 >
-                  <Eye className="w-3 h-3" />
-                  Ficar em silêncio
+                  <Eye className="w-3 h-3 opacity-80" />
+                  Silêncio
                 </button>
               )}
             </div>

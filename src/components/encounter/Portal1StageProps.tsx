@@ -1,5 +1,6 @@
 import React from 'react';
 import { ASSETS, resolveArtSlot } from '../../game/assets';
+import { TabletopMaterialGesture } from '../../game/livingWorld';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 
@@ -22,6 +23,9 @@ interface Portal1StagePropsProps {
   onToggleSpatialZone007: () => void;
   onListenChairCreak009: () => void;
   onToggleDoorBehindChairFocus010: () => void;
+  onMaterialGesture?: (gesture: TabletopMaterialGesture) => void;
+  onDirectListenDoor010?: () => void;
+  onDirectTapNapkin010?: () => void;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -122,6 +126,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onToggleSpatialZone007,
   onListenChairCreak009,
   onToggleDoorBehindChairFocus010,
+  onMaterialGesture,
+  onDirectListenDoor010,
+  onDirectTapNapkin010,
 }) => {
   if (isHallContemplation) return null;
 
@@ -862,6 +869,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc009 = world.encounter009;
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
+    const isSilentPouring009 = enc009.stepId === 'm009_bule_ferro_silencioso';
 
     return (
       <>
@@ -873,44 +881,92 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-creaked={enc009.chairCreaked ? 'true' : 'false'}
           onClick={onListenChairCreak009}
           title="Escutar a cadeira adulta vazia ao seu lado"
-          className="group absolute left-[1214px] top-[324px] w-[178px] h-[272px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14]"
+          className={`group absolute left-[1214px] top-[324px] w-[178px] h-[272px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700 ${
+            enc009.chairCreaked ? 'translate-y-[2px] rotate-[0.8deg]' : ''
+          }`}
         >
           <AdultChairIllustration
             slotSrc={chairPlate}
             alt="Cadeira adulta vazia encostada à mesa ao seu lado"
           />
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            Cadeira vazia ao lado
+            {enc009.chairCreaked ? 'A madeira assentou devagar' : 'Cadeira vazia ao lado'}
           </span>
         </button>
 
+        {/* Quiet visual dark coffee stream from the iron kettle spout into the untouched cup (strictly zero audio!) */}
+        {isSilentPouring009 && (
+          <svg
+            data-testid="silent-pour-stream-009"
+            viewBox="0 0 96 104"
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[808px] top-[484px] w-[96px] h-[104px] z-[22]"
+          >
+            <path
+              d="M10 12 C42 18, 60 44, 66 94"
+              fill="none"
+              stroke="#1E0E07"
+              strokeWidth="4"
+              strokeLinecap="round"
+              opacity="0.92"
+            />
+            <path
+              d="M10 12 C42 18, 60 44, 66 94"
+              fill="none"
+              stroke="#7A4C2B"
+              strokeWidth="1.15"
+              strokeLinecap="round"
+              opacity="0.45"
+            />
+          </svg>
+        )}
+
         {/* Untouched second cup served in complete silence before the adult chair */}
-        <div
+        <button
+          type="button"
           data-testid="untouched-second-cup-009"
           data-art-slot="segundaXicara004"
           data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
-          className="pointer-events-none absolute left-[804px] top-[542px] w-[142px] h-[116px] z-[21]"
+          onClick={() => onMaterialGesture?.('touch_untouched_cup_009')}
+          title="Sentir o calor à distância da segunda xícara intocada"
+          className="group absolute left-[804px] top-[542px] w-[142px] h-[116px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
           <img
             src={secondCupPlate ?? ASSETS.xicara}
             alt="Segunda xícara servida e intocada diante da cadeira vazia"
-            className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86]"
+            className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86] transition-transform duration-300 group-hover:scale-[1.02]"
           />
-        </div>
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
+            Xícara intocada
+          </span>
+        </button>
 
-        {/* Matte dark cast-iron kettle once used */}
+        {/* Matte dark cast-iron kettle once used (horizontally mirrored so spout faces right toward the untouched cup) */}
         {enc009.ironKettleUsed && (
-          <div
+          <button
+            type="button"
             data-testid="iron-kettle-009"
-            className="pointer-events-none absolute left-[636px] top-[488px] w-[116px] h-[104px] z-[19]"
+            onClick={() => onMaterialGesture?.('touch_iron_kettle_009')}
+            title="Sentir o ferro fosco do bule"
+            className={`group absolute w-[116px] h-[104px] z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700 ${
+              isSilentPouring009
+                ? 'left-[724px] top-[446px] rotate-[18deg]'
+                : 'left-[654px] top-[488px] rotate-0'
+            }`}
           >
             <img
               src={ASSETS.buleSprite}
               alt="Bule de ferro escuro pousado em silêncio"
-              className="w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.9)]"
-              style={{ filter: 'grayscale(0.92) brightness(0.52) contrast(1.25)' }}
+              className="w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.9)] transition-transform duration-300 group-hover:scale-[1.03]"
+              style={{
+                transform: 'scaleX(-1)',
+                filter: 'grayscale(0.92) brightness(0.52) contrast(1.25)',
+              }}
             />
-          </div>
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
+              Bule de ferro fosco
+            </span>
+          </button>
         )}
       </>
     );
@@ -923,50 +979,106 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const lowDoorPlate = resolveArtSlot('portaAtrasCadeira010');
   const chairPlate = resolveArtSlot('cadeiraAdulta004');
   const meniscusDepth = Math.round(enc010.doorCupFill * 100);
+  const hasHeardDoorEvents = enc010.heardEvents.length > 0;
+  const canDirectListen010 =
+    enc010.stepId === 'm010_chegada_porta_atras' ||
+    enc010.stepId === 'm010_arranhao' ||
+    enc010.stepId === 'm010_nao' ||
+    enc010.stepId === 'm010_chega' ||
+    enc010.stepId === 'm010_eu_avisei';
+  const showNapkinOnTable010 =
+    enc010.stepId === 'm010_ultima_batida' ||
+    enc010.stepId === 'm010_guardanapo_escuta' ||
+    enc010.stepId === 'm010_silencio_livre' ||
+    enc010.napkinOption !== 'untouched';
+
+  // Meniscus geometry for the threshold floor cup so liquid drop is plainly legible
+  const floorMeniscusY =
+    enc010.doorCupReductionStage >= 2 ? 32 : enc010.doorCupReductionStage === 1 ? 26 : 20;
+  const floorMeniscusRx =
+    enc010.doorCupReductionStage >= 2 ? 12 : enc010.doorCupReductionStage === 1 ? 16 : 20;
+  const floorMeniscusRy =
+    enc010.doorCupReductionStage >= 2 ? 3.5 : enc010.doorCupReductionStage === 1 ? 5 : 6.4;
 
   return (
     <>
-      {/* Low door behind the adult chair — spatially & visually distinct from the central back-wall cellar door */}
+      {/* Low door behind the adult chair — positioned cleanly above oak table horizon */}
       <button
         type="button"
         data-testid="low-door-behind-chair-010"
         data-art-slot="portaAtrasCadeira010"
         data-spatial-zone={enc010.spatialZone}
-        onClick={onToggleDoorBehindChairFocus010}
-        title="Observar a porta baixa atrás da cadeira"
-        className="group absolute left-[1222px] top-[236px] w-[178px] h-[296px] cursor-pointer focus-visible:outline-2 rounded-sm z-[11]"
+        data-direct-listen-ready={canDirectListen010 ? 'true' : 'false'}
+        onClick={() => {
+          if (onDirectListenDoor010) {
+            onDirectListenDoor010();
+          } else {
+            onToggleDoorBehindChairFocus010();
+          }
+        }}
+        title={
+          canDirectListen010
+            ? 'Escutar junto à porta baixa atrás da cadeira'
+            : 'Observar a porta baixa atrás da cadeira'
+        }
+        className="group absolute left-[1216px] top-[196px] w-[178px] h-[278px] cursor-pointer focus-visible:outline-2 rounded-sm z-[11]"
       >
         {lowDoorPlate ? (
-          <img src={lowDoorPlate} alt="Porta baixa de madeira escura atrás da cadeira" className="w-full h-full object-contain" />
+          <img
+            src={lowDoorPlate}
+            alt="Porta baixa de madeira escura atrás da cadeira"
+            className="w-full h-full object-contain"
+          />
         ) : (
-          <svg viewBox="0 0 178 296" className="w-full h-full drop-shadow-[0_16px_26px_rgba(0,0,0,0.88)]">
+          <svg
+            viewBox="0 0 178 278"
+            className="w-full h-full drop-shadow-[0_16px_26px_rgba(0,0,0,0.88)]"
+          >
+            {/* Subtle warm threshold spill beneath closed low door */}
+            <ellipse
+              cx="89"
+              cy="266"
+              rx="68"
+              ry="10"
+              fill={hasHeardDoorEvents ? 'rgba(216,181,121,0.22)' : 'rgba(216,181,121,0.1)'}
+            />
             {/* Dark low doorframe recessed behind the chair */}
-            <rect x="18" y="28" width="142" height="258" rx="3" fill="#14110F" stroke="#4A382B" strokeWidth="4" />
-            <rect x="28" y="38" width="122" height="238" fill="#1D1714" stroke="#36281E" strokeWidth="1.5" />
+            <rect x="18" y="18" width="142" height="248" rx="3" fill="#14110F" stroke="#533E2F" strokeWidth="4" />
+            <rect x="28" y="28" width="122" height="228" fill="#1D1714" stroke="#3B2C21" strokeWidth="1.5" />
             {/* Recessed wooden panels */}
-            <rect x="42" y="54" width="94" height="84" fill="#171210" stroke="#3A2B20" strokeWidth="1" />
-            <rect x="42" y="152" width="94" height="106" fill="#171210" stroke="#3A2B20" strokeWidth="1" />
+            <rect x="42" y="44" width="94" height="80" fill="#171210" stroke="#3E2E22" strokeWidth="1" />
+            <rect x="42" y="138" width="94" height="102" fill="#171210" stroke="#3E2E22" strokeWidth="1" />
             {/* Subtle iron knob */}
-            <circle cx="132" cy="166" r="5.5" fill="#5D4C3E" stroke="#9A8268" strokeWidth="0.9" />
+            <circle cx="132" cy="152" r="5.5" fill="#635142" stroke="#A68C70" strokeWidth="0.9" />
             {/* Faint horizontal scratch marks near lower panel once scratch is heard */}
             {enc010.heardEvents.includes('scratch') && (
-              <g stroke="#7A6552" strokeWidth="1" opacity="0.55">
-                <line x1="62" y1="204" x2="88" y2="210" />
-                <line x1="65" y1="212" x2="92" y2="217" />
+              <g stroke="#8F7660" strokeWidth="1.15" opacity="0.68">
+                <line x1="60" y1="190" x2="88" y2="196" />
+                <line x1="64" y1="198" x2="93" y2="203" />
+                <line x1="68" y1="205" x2="86" y2="209" />
+              </g>
+            )}
+            {/* Diegetic subtle acoustic resonance arcs around the lower panel once sound/voice is heard */}
+            {hasHeardDoorEvents && (
+              <g fill="none" stroke="#D8B579" strokeLinecap="round" opacity="0.34">
+                <path d="M52 174 Q89 156 126 174" strokeWidth="1" />
+                {enc010.heardEvents.length >= 3 && (
+                  <path d="M44 162 Q89 140 134 162" strokeWidth="0.85" opacity="0.7" />
+                )}
               </g>
             )}
           </svg>
         )}
         <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute top-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-          Porta baixa atrás da cadeira
+          {canDirectListen010 ? 'Escutar na porta baixa' : 'Porta baixa atrás da cadeira'}
         </span>
       </button>
 
-      {/* Adult chair placed slightly ahead of the low door */}
+      {/* Adult chair placed slightly left & ahead of the low door so the sill cup stays unobstructed */}
       <div
         data-testid="adult-chair-010"
         data-art-slot="cadeiraAdulta004"
-        className="pointer-events-none absolute left-[1182px] top-[350px] w-[166px] h-[252px] z-[13] opacity-90"
+        className="pointer-events-none absolute left-[1136px] top-[314px] w-[158px] h-[242px] z-[13] opacity-90"
       >
         <AdultChairIllustration
           slotSrc={chairPlate}
@@ -974,45 +1086,109 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         />
       </div>
 
-      {/* Cup placed on the floor before the low door — visibly empties in idempotent stages (0.86 -> 0.52 -> 0.22) */}
+      {/* Cup placed on the illuminated floor sill before the low door — 100% visible ABOVE the frontal oak table horizon */}
       {enc010.doorCupServed && (
-        <div
+        <button
+          type="button"
           data-testid="floor-door-cup-010"
           data-fill={enc010.doorCupFill.toFixed(2)}
           data-stage={enc010.doorCupReductionStage}
-          className="pointer-events-none absolute left-[1292px] top-[452px] w-[78px] h-[64px] z-[14]"
+          onClick={() => onMaterialGesture?.('touch_floor_cup_010')}
+          title="Observar a xícara pousada na soleira da porta baixa"
+          className="group absolute left-[1264px] top-[404px] w-[84px] h-[64px] z-[14] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
-          <img
-            src={enc010.doorCupFill <= 0.25 ? ASSETS.xicaraVazia : ASSETS.xicara}
-            alt={`Xícara pousada no chão diante da porta baixa (${meniscusDepth}% de café)`}
-            className="w-full h-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.95)] brightness-[0.8]"
-          />
-          <div className="mt-0.5 text-center text-[10px] font-serif-editorial italic text-[#D5C3A8]/80 bg-[#13151B]/84 px-2 py-0.5 rounded-sm whitespace-nowrap">
+          <svg
+            viewBox="0 0 84 64"
+            aria-label={`Xícara pousada no chão diante da porta baixa (${meniscusDepth}% de café)`}
+            className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.95)] transition-transform duration-300 group-hover:scale-105"
+          >
+            <defs>
+              <linearGradient id="stonewareCup010" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#B89F80" />
+                <stop offset="55%" stopColor="#8E7458" />
+                <stop offset="100%" stopColor="#5D4834" />
+              </linearGradient>
+              <linearGradient id="stonewareSaucer010" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#8A7156" />
+                <stop offset="50%" stopColor="#AA9071" />
+                <stop offset="100%" stopColor="#614B36" />
+              </linearGradient>
+            </defs>
+            {/* Warm threshold floor shadow */}
+            <ellipse cx="42" cy="54" rx="34" ry="8" fill="rgba(0,0,0,0.78)" />
+            {/* Aged stoneware saucer */}
+            <ellipse cx="42" cy="48" rx="31" ry="8.5" fill="url(#stonewareSaucer010)" stroke="#4C3826" strokeWidth="1" />
+            <ellipse cx="42" cy="47.5" rx="20" ry="5" fill="#775E45" />
+            {/* Aged stoneware cup body */}
+            <path
+              d="M21 20 L25 43 Q42 51 59 43 L63 20 Z"
+              fill="url(#stonewareCup010)"
+              stroke="#523D2B"
+              strokeWidth="1"
+            />
+            {/* Cup handle */}
+            <path
+              d="M61 24 C70 24, 70 37, 59 38"
+              fill="none"
+              stroke="#977D60"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+            {/* Interior rim */}
+            <ellipse cx="42" cy="20" rx="21" ry="7.2" fill="#9E8466" stroke="#5D4631" strokeWidth="1" />
+            {/* Visible dark coffee meniscus that drops in 3 clear physical stages */}
+            <ellipse
+              cx="42"
+              cy={floorMeniscusY}
+              rx={floorMeniscusRx}
+              ry={floorMeniscusRy}
+              fill={enc010.doorCupReductionStage >= 2 ? '#2A150B' : '#180B05'}
+              opacity={enc010.doorCupReductionStage >= 2 ? 0.8 : 0.96}
+            />
+            {/* Subtle warm glint on liquid */}
+            <path
+              d={`M${42 - floorMeniscusRx * 0.55} ${floorMeniscusY - 1} Q42 ${floorMeniscusY - floorMeniscusRy * 0.65} ${42 + floorMeniscusRx * 0.4} ${floorMeniscusY - 1}`}
+              fill="none"
+              stroke="#D8B579"
+              strokeWidth="0.9"
+              opacity={enc010.doorCupReductionStage >= 2 ? 0.25 : 0.52}
+            />
+          </svg>
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 text-[10px] font-serif-editorial italic text-[#D5C3A8] bg-[#13151B]/90 px-2 py-0.5 rounded-sm whitespace-nowrap pointer-events-none">
             {enc010.doorCupReductionStage >= 2
               ? 'Soleira · quase vazia'
               : enc010.doorCupReductionStage === 1
                 ? 'Soleira · café baixou'
                 : 'Soleira · café servido'}
-          </div>
-        </div>
+          </span>
+        </button>
       )}
 
-      {/* Optional napkin with started phrase ("Acho que o que eu não disse foi...") */}
-      {(enc010.stepId === 'm010_guardanapo_escuta' ||
-        enc010.stepId === 'm010_silencio_livre' ||
-        enc010.napkinOption !== 'untouched') && (
-        <div
+      {/* Optional napkin on the table — clickable at the end of the knocks to open writing directly */}
+      {showNapkinOnTable010 && (
+        <button
+          type="button"
           data-testid="napkin-note-010"
           data-napkin-option={enc010.napkinOption}
           data-started-phrase={enc010.napkinStartedPhrase ? 'true' : 'false'}
-          className="pointer-events-none absolute left-[760px] top-[562px] w-[168px] px-3.5 py-2.5 bg-[#DDD2BD]/94 border border-[#9B8B71] rounded-[2px] shadow-[0_12px_20px_rgba(0,0,0,0.82)] -rotate-2 z-[22]"
+          onClick={() => onDirectTapNapkin010?.()}
+          title={
+            enc010.stepId === 'm010_ultima_batida'
+              ? 'Olhar o guardanapo ao lado da sua mão'
+              : 'Guardanapo sobre a mesa'
+          }
+          className={`text-left absolute left-[760px] top-[562px] w-[172px] px-3.5 py-2.5 bg-[#DDD2BD]/94 border border-[#9B8B71] rounded-[2px] shadow-[0_12px_20px_rgba(0,0,0,0.82)] -rotate-2 z-[22] transition-transform duration-300 ${
+            enc010.stepId === 'm010_ultima_batida'
+              ? 'cursor-pointer hover:scale-[1.03] hover:border-[#D8B579]'
+              : 'cursor-default'
+          }`}
         >
           <p className="font-serif-editorial italic text-[12px] leading-snug text-[#271F19]">
             {enc010.napkinStartedPhrase
               ? `“${enc010.napkinStartedPhrase}”`
               : 'Guardanapo dobrado ao lado da sua mão.'}
           </p>
-        </div>
+        </button>
       )}
     </>
   );
