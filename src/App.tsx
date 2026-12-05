@@ -48,6 +48,7 @@ import {
   askEverydayTopicIn002,
   askEverydayTopicIn003,
   askEverydayTopicIn014,
+  demonstrateLightRelationIn002,
   openJarIn003,
   refillCoffeeInActiveMorning,
   rotateCupIn014,
@@ -75,6 +76,7 @@ import {
   toggleDoorBehindChairFocusIn010,
   toggleSpatialZoneIn007,
   touchRustyKeyIn007,
+  triggerAutonomousSilentPourIn009,
   wipeStickySugarIn005,
 } from './game/morningsPortal1';
 import { nudgeCupOnOakTable } from './game/livingWorld';
@@ -801,6 +803,22 @@ export default function App() {
   const handleToggleClothFilter002 = useCallback(() => {
     setWorld((prev) => {
       const res = toggleClothFilterIn002(prev, false);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleDemonstrateLight002 = useCallback(() => {
+    setWorld((prev) => {
+      const res = demonstrateLightRelationIn002(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleAutonomousSilentPour009 = useCallback(() => {
+    setWorld((prev) => {
+      const res = triggerAutonomousSilentPourIn009(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1748,6 +1766,7 @@ export default function App() {
             onToggleCandle={() => handleToggleActive('vela')}
             onRotateSpoon002={handleRotateSpoon002}
             onToggleClothFilter002={handleToggleClothFilter002}
+            onDemonstrateLight002={handleDemonstrateLight002}
             onOpenJar003={handleOpenJarInMorning003}
             onTouchCrack003={handleTouchCrackInMorning003}
             onAdvanceChalkboardErase003={handleAdvanceChalkboardErase003}
@@ -1763,6 +1782,7 @@ export default function App() {
             onTouchRustyKey007={handleTouchRustyKey007}
             onToggleSpatialZone007={handleToggleSpatialZone007}
             onListenChairCreak009={handleListenChairCreak009}
+            onAutonomousSilentPour009={handleAutonomousSilentPour009}
             onToggleDoorBehindChairFocus010={handleToggleDoorBehindChairFocus010}
             onNudgeCupOnTable={handleNudgeCupOnTable}
             onAskEverydayTopic={handleMorningEverydayTopic}

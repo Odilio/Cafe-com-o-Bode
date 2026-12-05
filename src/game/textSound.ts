@@ -73,6 +73,52 @@ export function resolveTextVoiceProfile(
 }
 
 /**
+ * Resolves the organic text sound profile for an individual line INSIDE a multi-line beat (§2),
+ * distinguishing spoken Bode lines, protagonist lines, manifestation quotes, and prose narration
+ * even when they coexist in the same narrative stage.
+ */
+export function resolveLineVoiceProfile(
+  line: string,
+  fallbackProfile: TextVoiceProfile,
+  speakerHint?: string | null
+): TextVoiceProfile {
+  const trimmed = line.trim();
+  if (!trimmed) return fallbackProfile;
+  // Quoted off-stage or epigraphic manifestations
+  if (/^[“"].+[”"]$/.test(trimmed) && (trimmed.length <= 42 || /porta|avisei|chega|não/i.test(trimmed))) {
+    return 'manifestation';
+  }
+  // Em-dash spoken dialogue inside a beat
+  if (trimmed.startsWith('—')) {
+    const normalizedHint = (speakerHint ?? '').trim().toLowerCase();
+    if (normalizedHint.includes('você') || normalizedHint.includes('protagonista')) {
+      return 'protagonist';
+    }
+    return 'bode';
+  }
+  // Pure descriptive third-person prose inside a Bode beat shifts naturally to narrator
+  if (/^(O Bode|A sala|A mesa|Um fio|Uma voz|No papel|Sobre o|Atrás da|A porta)/i.test(trimmed)) {
+    return 'narrator';
+  }
+  return fallbackProfile;
+}
+
+/**
+ * Returns expressive literary pacing delay (ms) for a revealed character (§2),
+ * giving commas, dashes, periods, and ellipses natural breathing pauses without stiffness.
+ */
+export function getCharacterRevealDelayMs(char: string, baseIntervalMs: number): number {
+  if (baseIntervalMs <= 0) return 0;
+  if (char === '…') return Math.round(baseIntervalMs * 5.2);
+  if (char === '.' || char === '?' || char === '!') return Math.round(baseIntervalMs * 4.6);
+  if (char === ';' || char === ':') return Math.round(baseIntervalMs * 3.1);
+  if (char === '—') return Math.round(baseIntervalMs * 2.8);
+  if (char === ',') return Math.round(baseIntervalMs * 2.4);
+  if (char === '\n') return Math.round(baseIntervalMs * 3.8);
+  return baseIntervalMs;
+}
+
+/**
  * Returns character reveal cadence (milliseconds per tick & chars per tick) for a given
  * TextSpeedMode and accessibility setting.
  */
@@ -86,12 +132,12 @@ export function getTextRevealCadence(
   }
   switch (speed) {
     case 'slow':
-      return { immediate: false, intervalMs: 36, stepChars: 1 };
+      return { immediate: false, intervalMs: 38, stepChars: 1 };
     case 'fast':
       return { immediate: false, intervalMs: 14, stepChars: 2 };
     case 'normal':
     default:
-      return { immediate: false, intervalMs: 24, stepChars: 1 };
+      return { immediate: false, intervalMs: 25, stepChars: 1 };
   }
 }
 
@@ -109,8 +155,9 @@ export function isAudibleTextCharacter(ch: string): boolean {
  * Pure, testable scheduler governing when an organic text sound blip may fire.
  * Guarantees:
  * - Zero audio when paused, muted, textSfxMuted, textSfxVolume <= 0, or during instant reveal
+ * - Yields cleanly when spoken narration or vocal manifestations are active (acoustic coexistence)
  * - Zero audio on spaces/punctuation
- * - Strict rate-limiting per profile so blips never overlap into harsh buzzing
+ * - Anti-repetition rhythmic breathing per profile so blips never feel mechanical
  */
 export interface TextSoundGateParams {
   char: string;
@@ -122,6 +169,10 @@ export interface TextSoundGateParams {
   textSfxMuted: boolean;
   textSfxVolume: number;
   immediateReveal: boolean;
+  /** True while spoken narration or Cup 010 door voice is active — yields text SFX cleanly */
+  voiceDuckingActive?: boolean;
+  /** Optional character index for gentle anti-repetition syllable pacing */
+  charIndex?: number;
 }
 
 export function shouldEmitTextSoundBlip(params: TextSoundGateParams): boolean {
@@ -130,10 +181,14 @@ export function shouldEmitTextSoundBlip(params: TextSoundGateParams): boolean {
   if (params.textSfxMuted) return false;
   if (params.textSfxVolume <= 0.001) return false;
   if (params.immediateReveal) return false;
+  if (params.voiceDuckingActive) return false;
   if (!isAudibleTextCharacter(params.char)) return false;
 
   const spec = TEXT_VOICE_PROFILES[params.profile];
-  if (params.nowMs - params.lastPlayedMs < spec.minIntervalMs) {
+  // Gentle syllable breathing variation (+0% to +26% cadence stretch) avoids metronomic repetition
+  const breathStretch =
+    typeof params.charIndex === 'number' ? 1 + ((params.charIndex * 7 + params.char.charCodeAt(0)) % 4) * 0.08 : 1;
+  if (params.nowMs - params.lastPlayedMs < spec.minIntervalMs * breathStretch) {
     return false;
   }
   return true;
@@ -155,7 +210,7 @@ export function computeOrganicBlipParameters(
   const wave = Math.sin(charIndex * 1.37 + (code % 17) * 0.63);
   const ratio = 1 + wave * spec.pitchSpread + vowelBias;
   const clampedVol = Math.max(0, Math.min(1, textSfxVolume));
-  const gainJitter = 0.88 + ((code + charIndex * 3) % 7) * 0.035;
+  const gainJitter = 0.86 + ((code + charIndex * 3) % 7) * 0.036;
 
   return {
     frequencyHz: Math.max(65, spec.baseHz * ratio),

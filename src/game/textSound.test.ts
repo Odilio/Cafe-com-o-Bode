@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ASSETS } from './assets';
-import { cafeAudio, PROVISIONAL_AUDIO_ASSETS } from './audio';
+import { AUDIO_ASSET_SLOTS, cafeAudio, PROVISIONAL_AUDIO_ASSETS } from './audio';
 import { PROLOGUE_MOVEMENTS } from './prologue';
 import { createInitialWorldState, hydrateWorldState } from './storage';
 import {
   computeOrganicBlipParameters,
+  getCharacterRevealDelayMs,
   getTextRevealCadence,
   getWorldTextSettings,
   isAudibleTextCharacter,
+  resolveLineVoiceProfile,
   resolveTextVoiceProfile,
   shouldEmitTextSoundBlip,
   TEXT_VOICE_PROFILES,
@@ -65,6 +67,16 @@ test('Organic text sound gate skips whitespace/punctuation, rate-limits blips, a
   // Punctuation/whitespace never trigger blips
   assert.equal(shouldEmitTextSoundBlip({ ...baseParams, char: ' ' }), false);
   assert.equal(shouldEmitTextSoundBlip({ ...baseParams, char: ',' }), false);
+  // Acoustic coexistence: yields cleanly while spoken narration or Cup 010 vocal manifestations are active
+  assert.equal(shouldEmitTextSoundBlip({ ...baseParams, voiceDuckingActive: true }), false);
+
+  // Line-level distinction within a single multi-line beat & expressive literary punctuation pauses
+  assert.equal(resolveLineVoiceProfile('— Senta.', 'narrator', 'O Bode'), 'bode');
+  assert.equal(resolveLineVoiceProfile('— Eu tentei avisar.', 'narrator', 'Você'), 'protagonist');
+  assert.equal(resolveLineVoiceProfile('O Bode pousa a colher sobre o carvalho.', 'bode', 'O Bode'), 'narrator');
+  assert.equal(resolveLineVoiceProfile('“Eu avisei.”', 'narrator', null), 'manifestation');
+  assert.ok(getCharacterRevealDelayMs('…', 25) > getCharacterRevealDelayMs(',', 25));
+  assert.ok(getCharacterRevealDelayMs('.', 25) > getCharacterRevealDelayMs('a', 25));
 });
 
 test('Text reveal cadence respects slow/normal/fast/instant speeds, animation toggle, and reduced motion', () => {
@@ -108,28 +120,41 @@ test('5-channel audio & text settings persist across serialization and cafeAudio
   assert.equal(settings.textSfxMuted, true);
   assert.equal(settings.textSfxVolume, 0.38);
 
-  // Headless Node safety for cafeAudio setters
+  // Headless Node safety for cafeAudio setters & voice ducking coexistence
   cafeAudio.setVolumes({ ambience: 0.5, music: 0.3, sfx: 0.6, voice: 0.7, textSfx: 0.4 });
   cafeAudio.setTextSfxMuted(true);
+  cafeAudio.setVoiceDucking(true);
+  assert.equal(cafeAudio.isVoiceDuckingActive(), true);
+  cafeAudio.setVoiceDucking(false);
+  assert.equal(cafeAudio.isVoiceDuckingActive(), false);
   cafeAudio.setPaused(true);
   cafeAudio.setMusicalMood('permanencia');
   cafeAudio.setRuptureMusicLayer(0);
   cafeAudio.setPaused(false);
   assert.ok(PROVISIONAL_AUDIO_ASSETS.some((entry) => entry.key === 'nigredo_main_theme'));
   assert.ok(PROVISIONAL_AUDIO_ASSETS.some((entry) => entry.key === 'voice_010_nao'));
+  assert.ok('nao' in AUDIO_ASSET_SLOTS);
+  assert.ok('chega' in AUDIO_ASSET_SLOTS);
+  assert.ok('eu_avisei' in AUDIO_ASSET_SLOTS);
 });
 
-test('Prologue Movements I, II, IV, V use bespoke gothic paintings and NEVER reuse cadeira_pequena.webp', () => {
+test('Prologue Movements I–V use harmonized gothic paintings (including black-furred desert goat) and dark gothic Nigredo Bode sprites', () => {
   assert.equal(PROLOGUE_MOVEMENTS.length, 6);
   const mov1 = PROLOGUE_MOVEMENTS[0];
   const mov2 = PROLOGUE_MOVEMENTS[1];
+  const mov3 = PROLOGUE_MOVEMENTS[2];
   const mov4 = PROLOGUE_MOVEMENTS[3];
   const mov5 = PROLOGUE_MOVEMENTS[4];
 
   assert.equal(mov1.plateAssetSrc, ASSETS.prologoDoisBodes);
   assert.equal(mov2.plateAssetSrc, ASSETS.prologoMaosFaltas);
+  assert.equal(mov3.plateAssetSrc, ASSETS.prologoDeserto);
   assert.equal(mov4.plateAssetSrc, ASSETS.prologoRetorno);
   assert.equal(mov5.plateAssetSrc, ASSETS.prologoMesaCadeiraAdulta);
+  assert.match(ASSETS.prologoDeserto, /prologue_exile_desert_/);
+  assert.match(ASSETS.bodeRepouso, /bode_nigredo_repouso\.png$/);
+  assert.match(ASSETS.bodeServindo, /bode_nigredo_servindo\.png$/);
+  assert.match(ASSETS.bodeBebendo, /bode_nigredo_beber\.png$/);
 
   for (const mov of PROLOGUE_MOVEMENTS) {
     assert.ok(mov.plateAssetSrc, `Prologue movement ${mov.id} must define plateAssetSrc`);

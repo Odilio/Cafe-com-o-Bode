@@ -622,6 +622,64 @@ export function toggleClothFilterIn002(
   return { world: next, audioCue: 'cloth', changed: true };
 }
 
+/**
+ * Allows the player to invite O Bode to demonstrate the optical relation between
+ * the harsh white lamp, the burgundy cloth, and the silver spoon directly on the table.
+ * Improves contour visibility (`filtered_legible` / `softened`) without prematurely
+ * forcing the post-flicker `settled_true` expression or skipping narrative steps.
+ */
+export function demonstrateLightRelationIn002(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter002;
+  const nextAngle = normalizeAngle(world.tableObjects.colher.angle + 26);
+
+  if (!enc.clothOnLamp) {
+    const filtered = toggleClothFilterIn002(world, true, false);
+    const next: WorldState = {
+      ...filtered.world,
+      lastObservation:
+        'O Bode ergue o pano bordô sob a luminária branca e inclina de leve a colher de prata: a mesa fica menos clara, mas cada contorno torna-se nítido.',
+      tableObjects: {
+        ...filtered.world.tableObjects,
+        colher: { ...filtered.world.tableObjects.colher, angle: nextAngle },
+      },
+      dramaturgia: {
+        ...filtered.world.dramaturgia,
+        sceneRuntime: {
+          ...filtered.world.dramaturgia.sceneRuntime,
+          scene002SpoonInspected: true,
+        },
+      },
+      encounter002: {
+        ...filtered.world.encounter002,
+        spoonObserved: true,
+        spoonRotationCount: filtered.world.encounter002.spoonRotationCount + 1,
+        bodeAdjustedCloth: true,
+        bodePose: 'manipular_objeto',
+      },
+    };
+    return { world: next, audioCue: 'cloth', changed: true };
+  }
+
+  const spun = rotateSpoonIn002(world, 26);
+  return {
+    world: {
+      ...spun.world,
+      lastObservation:
+        'Com o pano bordô já amortecendo a luminária, o Bode inclina a colher devagar: sem o clarão duro, o metal devolve o contorno real sem exagerar o sorriso.',
+      encounter002: {
+        ...spun.world.encounter002,
+        bodeAdjustedCloth: true,
+        bodePose: 'olhar_xicara',
+      },
+    },
+    audioCue: 'silver',
+    changed: true,
+  };
+}
+
 export function advanceEncounter002(
   world: WorldState,
   choiceId: string

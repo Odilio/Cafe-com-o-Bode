@@ -1,6 +1,6 @@
 import React from 'react';
 import { ASSETS, resolveArtSlot } from '../../game/assets';
-import { TabletopMaterialGesture } from '../../game/livingWorld';
+import { evaluatePerspectiveStudy006, TabletopMaterialGesture } from '../../game/livingWorld';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 
@@ -547,9 +547,18 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   // =========================================================================
   if (episodeId === '006') {
     const enc006 = world.encounter006;
+    const study006 = evaluatePerspectiveStudy006(world);
     const contrastCupPlate = resolveArtSlot('xicaraContraste006');
     const mirrorPlate = resolveArtSlot('espelhoManchado006');
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
+    const mirrorRad = (enc006.mirrorAngle * Math.PI) / 180;
+    const mirrorSmudgeShiftX = Number((Math.sin(mirrorRad) * 14).toFixed(1));
+    const mirrorSmudgeOpacity = enc006.mirrorExpression === 'softened_honest'
+      ? 0.14
+      : Number((0.28 - Math.abs(Math.sin(mirrorRad)) * 0.12).toFixed(2));
+    const cupRad = (enc006.cupAngle * Math.PI) / 180;
+    const cupRimShiftX = Number((Math.sin(cupRad) * 9).toFixed(1));
+    const cupHandleFlipped = Math.cos(cupRad) < 0;
 
     return (
       <>
@@ -557,10 +566,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         <div
           data-testid="vinyl-scratch-indicator-006"
           data-active={enc006.vinylScratchActive ? 'true' : 'false'}
+          data-perspective-release={study006.releaseReached ? 'true' : 'false'}
           aria-label={
             enc006.vinylScratchActive
-              ? 'Agulha repetindo em disco riscado ao fundo'
-              : 'Silêncio calmo após a agulha parar'
+              ? 'Vitrola presa no mesmo sulco ao fundo'
+              : 'Silêncio da sala após o estalo'
           }
           className="pointer-events-none absolute left-[352px] top-[312px] px-2.5 py-1 bg-[#14161B]/82 border border-[#B17D43]/28 rounded-sm z-[13] flex items-center gap-2"
         >
@@ -575,7 +585,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             }}
           />
           <span className="font-serif-editorial italic text-[11px] text-[#CBBBA0]/85">
-            {enc006.vinylScratchActive ? 'disco preso no mesmo sulco' : 'silêncio sem arranhão'}
+            {enc006.vinylScratchActive ? 'vitrola presa no mesmo sulco' : 'silêncio da sala'}
           </span>
         </div>
 
@@ -585,6 +595,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-testid="smudged-mirror-006"
           data-art-slot="espelhoManchado006"
           data-expression={enc006.mirrorExpression}
+          data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           onClick={() => onOrientMirror006(24)}
           title="Inclinar o espelho manchado sobre a mesa"
           className="group absolute left-[758px] top-[520px] w-[144px] h-[132px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
@@ -605,10 +616,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="72" cy="60" rx="34" ry="42" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.62 : 0.72}>
+              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.64 : 0.72}>
                 <image
                   href={ASSETS.protagonista}
-                  x="34"
+                  x={34 + mirrorSmudgeShiftX * 0.25}
                   y="14"
                   width="76"
                   height="88"
@@ -617,18 +628,27 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     filter:
                       enc006.mirrorExpression === 'softened_honest'
                         ? 'sepia(0.28) brightness(0.86) contrast(1.02)'
-                        : 'brightness(1.24) contrast(1.28) saturate(0.62)',
+                        : study006.mirrorObserved
+                          ? 'brightness(1.12) contrast(1.18) saturate(0.74)'
+                          : 'brightness(1.24) contrast(1.28) saturate(0.62)',
                   }}
                 />
-                {/* Frosted smudge band across glass */}
-                <ellipse cx="62" cy="54" rx="26" ry="11" fill="rgba(210,214,220,0.22)" transform="rotate(-14 62 54)" />
+                {/* Frosted smudge band shifts subtly with mirror angle */}
+                <ellipse
+                  cx={62 + mirrorSmudgeShiftX}
+                  cy="54"
+                  rx="26"
+                  ry="11"
+                  fill={`rgba(210,214,220,${mirrorSmudgeOpacity})`}
+                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} 54)`}
+                />
               </g>
             </svg>
           </div>
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
             {enc006.mirrorExpression === 'softened_honest'
               ? 'Espelho: rosto mais solto'
-              : 'Espelho: serenidade tensa'}
+              : `Espelho: serenidade tensa (${Math.round(enc006.mirrorAngle)}°)`}
           </span>
         </button>
 
@@ -638,6 +658,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-art-slot="xicaraContraste006"
           data-cracked={enc006.hairlineCrackHeard ? 'true' : 'false'}
           data-heat={warmthRatio.toFixed(2)}
+          data-perspective-contrast={study006.contrastObserved ? 'true' : 'false'}
+          data-perspective-release={study006.releaseReached ? 'true' : 'false'}
           className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
         >
           <button
@@ -649,7 +671,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             }`}
           >
             {/* Subtle real warmth halo proportional to world.tableObjects.xicara.heat */}
-            {warmthRatio > 0.25 && cup.fill > 0.05 && (
+            {study006.cupWarmNow && (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-1 rounded-full blur-md"
@@ -662,16 +684,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               <img
                 src={contrastCupPlate}
                 alt="Xícara branca por fora e escura por dentro"
-                className="relative w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
+                className="relative w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-transform duration-500"
+                style={{ transform: cupHandleFlipped ? 'scaleX(-1)' : 'scaleX(1)' }}
               />
             ) : (
               <svg viewBox="0 0 166 136" className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]">
                 {/* Saucer */}
                 <ellipse cx="83" cy="108" rx="64" ry="18" fill="#DCD6CA" stroke="#9F9788" strokeWidth="1.2" />
                 <ellipse cx="83" cy="106" rx="34" ry="9" fill="#BEB6A6" />
-                {/* Handle */}
+                {/* Handle shifts side as the player rotates the porcelain */}
                 <path
-                  d="M120 56 C142 56, 144 82, 118 88"
+                  d={cupHandleFlipped ? 'M46 56 C24 56, 22 82, 48 88' : 'M120 56 C142 56, 144 82, 118 88'}
                   fill="none"
                   stroke="#E5DFD2"
                   strokeWidth="7"
@@ -683,6 +706,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   fill="#ECE7DC"
                   stroke="#A8A092"
                   strokeWidth="1.1"
+                />
+                {/* Subtle porcelain sheen following cup rotation */}
+                <path
+                  d={`M${62 + cupRimShiftX} 54 C${59 + cupRimShiftX} 72, ${62 + cupRimShiftX} 88, ${68 + cupRimShiftX} 98`}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.48)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
                 />
                 {/* Deep dark interior & coffee */}
                 <ellipse cx="83" cy="46" rx="41" ry="13" fill="#171210" stroke="#DDD6C8" strokeWidth="2.4" />
@@ -697,7 +728,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 {enc006.hairlineCrackHeard && (
                   <path
                     data-testid="hairline-crack-006"
-                    d="M98 56 L95 69 L99 81 L96 92"
+                    d={`M${96 + cupRimShiftX * 0.65} 56 L${93 + cupRimShiftX * 0.65} 69 L${97 + cupRimShiftX * 0.65} 81 L${94 + cupRimShiftX * 0.65} 92`}
                     fill="none"
                     stroke="#483B30"
                     strokeWidth="1.35"

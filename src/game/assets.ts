@@ -3,8 +3,9 @@ import { BodePose } from './types';
 /**
  * Organized runtime asset manifest for Café com o Bode — A Cafeteria do Limiar.
  * Master source files are preserved intact in /assets-master (outside public/ and dist/).
- * Everyday Bode poses share a single dark-apron + coarse-shirt visual identity;
- * the allegorical lantern portrait is kept separately for title/symbolic framing.
+ * Everyday café host Bode poses share a single dark Nigredo gothic identity
+ * (tailored obsidian wool frock coat, charcoal waistcoat, antique brass buttons —
+ * harmonized with Prologue Movement IV's ancestral elegance, never farmer overalls).
  *
  * Drop-in slots (`null` until creative direction provides/approves dedicated plates)
  * are explicitly tracked in PROVISIONAL_ART_ASSETS below so replacements require
@@ -13,21 +14,21 @@ import { BodePose } from './types';
 export const ASSETS = {
   // Allegorical lantern Bode (Title screen / archival emblem)
   bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
-  // Everyday café host Bode (coarse charcoal-brown shirt + dark apron — 7 distinct poses)
-  bode: '/assets/runtime/bode/bode_repouso.webp',
-  bodeRepouso: '/assets/runtime/bode/bode_repouso.webp',
-  bodeSorriso: '/assets/runtime/bode/bode_sorriso.webp',
-  bodeBebendo: '/assets/runtime/bode/bode_bebendo.webp',
-  bodeJanela: '/assets/runtime/bode/bode_janela.webp',
-  bodePorta: '/assets/runtime/bode/bode_porta.webp',
-  bodeServindo: '/assets/runtime/bode/bode_servindo.webp',
-  bodeManipulando: '/assets/runtime/bode/bode_manipulando.webp',
+  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — harmonized with Prologue IV)
+  bode: '/assets/runtime/bode/bode_nigredo_repouso.png',
+  bodeRepouso: '/assets/runtime/bode/bode_nigredo_repouso.png',
+  bodeSorriso: '/assets/runtime/bode/bode_nigredo_sorriso.png',
+  bodeBebendo: '/assets/runtime/bode/bode_nigredo_beber.png',
+  bodeJanela: '/assets/runtime/bode/bode_nigredo_janela.png',
+  bodePorta: '/assets/runtime/bode/bode_nigredo_janela.png',
+  bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.png',
+  bodeManipulando: '/assets/runtime/bode/bode_nigredo_servindo.png',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
   prologoDoisBodes: '/assets/runtime/prologo/prologue_sacred_two_goats_1796452572626.jpg' as string | null,
   prologoMaosFaltas: '/assets/runtime/prologo/prologue_hands_burden_1796452573402.jpg' as string | null,
-  prologoDeserto: '/assets/aistudio/Captura_de_tela_2026-12-03_162747_290d80ec.png',
+  prologoDeserto: '/assets/runtime/prologo/prologue_exile_desert_1796478526440.jpg',
   prologoRetorno: '/assets/runtime/prologo/prologue_bode_return_1796452576925.jpg' as string | null,
   prologoMesaCadeiraAdulta: '/assets/runtime/prologo/prologue_adult_chair_table_1796452576380.jpg' as string | null,
 
@@ -202,6 +203,13 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
     context: 'Prólogo — Movimento II (As mãos depositando faltas sobre o animal vivo)',
     status: 'ready_for_approved_upgrade',
     currentFallback: 'Pintura gótica Nigredo dedicada (mãos humanas sobre a cabeça do bode vivo)',
+  },
+  {
+    slotKey: 'prologoDeserto',
+    category: 'prologo',
+    context: 'Prólogo — Movimento III (O Exílio no deserto, harmonizado com o bode negro ancestral)',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Pintura gótica Nigredo dedicada (bode negro atravessando o deserto rumo ao horizonte)',
   },
   {
     slotKey: 'prologoRetorno',

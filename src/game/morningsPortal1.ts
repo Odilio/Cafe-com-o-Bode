@@ -1,6 +1,6 @@
 import { concludeEpisode } from './dramaturgia';
 import {
-  consumeCupLiquid,
+  consumeCupLiquidWithReport,
   EncounterBeatView,
   EncounterTransitionResult,
   replenishKettleFreshBrew,
@@ -1306,7 +1306,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
           : 'O primeiro gole bate agudo na língua — um amargor fechado, quase áspero, que faz os ombros recolherem por reflexo antes que o pensamento encontre explicação.',
         lines: withLead(enc.contextualLeadLine, [
           '— O primeiro gole quase sempre parece agressivo. A boca procura alguma doçura de memória e encontra só a torra inteira.',
-          '— O que você faz quando algo é amargo sem pedir desculpa?',
+          '— Você quer colher antes de admitir que perdeu.',
         ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
@@ -1376,10 +1376,16 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         speaker: null,
         sensoryProse: enc.observedWithoutDrinking
           ? 'Sem obrigação de provar nada, o cheiro escuro da xícara permanece seco e honesto — sem promessa de alívio fácil, apenas presente sobre a madeira.'
-          : 'O segundo gole continua amargo, inteiro e sem promessa de conforto. Não fica doce nem curado — mas já não pede que você finja entendê-lo depressa.',
-        lines: [
-          'O Bode levanta-se sem pressa até o balcão e volta trazendo o açucareiro simples de cerâmica, pousando-o ao lado da xícara — não como prêmio, mas porque a conversa já aconteceu.',
-        ],
+          : 'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.',
+        lines: enc.observedWithoutDrinking
+          ? [
+              '“O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.” Mesmo à distância, o amargo já não pede disfarce.',
+              'O Bode levanta-se sem pressa até o balcão e volta trazendo o açucareiro simples de cerâmica, pousando-o ao lado da xícara.',
+            ]
+          : [
+              'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.',
+              'Só então o Bode levanta-se sem pressa até o balcão e pousa o açucareiro simples de cerâmica ao lado da xícara.',
+            ],
         bodePose: 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -1413,7 +1419,8 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         sensoryProse:
           'O açucareiro repousa disponível sobre o carvalho, sem exigir nada. A manhã inteira cabe no gesto simples de adoçar, manter puro ou deixar a xícara repousar.',
         lines: withLead(enc.contextualLeadLine, [
-          '— Agora o açúcar está aqui se você quiser. Não é prova de fraqueza usar, nem virtude recusar.',
+          '— Não faça do amargo uma casa.',
+          '— Agora você sabe o que está adoçando.',
         ]),
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
@@ -1452,9 +1459,13 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         voiceKind: 'narration',
         speaker: null,
         sensoryProse:
-          'Não houve fenômeno algum na sala — apenas o peso honesto da bebida e o ritmo quieto da conversa. O açucareiro permanece ao alcance sobre a madeira.',
+          enc.sweetenerChoice === 'sweetened'
+            ? 'Uma colher de açúcar dissolveu-se devagar na xícara escura. O açucareiro permanece ao lado sobre o carvalho.'
+            : 'Não houve fenômeno algum na sala — apenas o peso honesto da bebida e o ritmo quieto da conversa. O açucareiro permanece ao alcance sobre a madeira.',
         lines: [
-          '“Então não beba como quem entendeu.” A oitava manhã repousa sem pressa.',
+          enc.sweetenerChoice === 'sweetened'
+            ? '“Agora você sabe o que está adoçando.” A oitava manhã repousa sem pressa.'
+            : '“Não faça do amargo uma casa.” A oitava manhã repousa sem pressa.',
         ],
         bodePose: enc.bodeIdleBehavior ?? 'beber',
         recommendedFraming: 'plano_encontro',
@@ -2802,13 +2813,24 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
 
   switch (choiceId) {
     case 'primeiro_gole_008': {
-      const nextCup = consumeCupLiquid(world.tableObjects.xicara, 0.18);
+      const consumption = consumeCupLiquidWithReport(world.tableObjects.xicara, 0.18);
+      if (!consumption.hadLiquid) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'A xícara está vazia — não há café suficiente para o primeiro gole agora. Peça ao Bode para servir mais café ou acompanhe pelo aroma.',
+          },
+          audioCue: 'none',
+          changed: false,
+        };
+      }
       return {
         world: {
           ...world,
           tableObjects: {
             ...world.tableObjects,
-            xicara: nextCup,
+            xicara: consumption.cup,
           },
           lastObservation:
             'O primeiro gole chega seco e agudo — o amargor inteiro da torra sem qualquer adorno.',
@@ -2882,16 +2904,27 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
       };
 
     case 'segundo_gole_008': {
-      const nextCup = consumeCupLiquid(world.tableObjects.xicara, 0.18);
+      const consumption = consumeCupLiquidWithReport(world.tableObjects.xicara, 0.18);
+      if (!consumption.hadLiquid) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'A xícara está vazia — não há café suficiente para o segundo gole. Peça mais café ao Bode ou permaneça sem beber.',
+          },
+          audioCue: 'none',
+          changed: false,
+        };
+      }
       return {
         world: {
           ...world,
           tableObjects: {
             ...world.tableObjects,
-            xicara: nextCup,
+            xicara: consumption.cup,
           },
           lastObservation:
-            'No segundo gole o café continua amargo e sem promessa fácil — mas já não pede que você finja entendê-lo. O Bode traz o açucareiro à mesa.',
+            'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.',
           portal1: {
             ...world.portal1,
             tastedBitterCoffee: true,
@@ -2984,8 +3017,38 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
       const secondSipReallyHappened =
         world.dramaturgia.sceneRuntime.scene008SecondSipOccurred ||
         enc.protagonistSipStage === 'second_sip';
+      const cupHasCoffee = world.tableObjects.xicara.fill > 0.004;
+      const baseDrink =
+        world.currentDrink ??
+        createCoffeeDrink({
+          grain: 'meia_noite',
+          aroma: 'cedro_fumaca',
+          method: 'bule_cobre',
+          customName: 'Café Amargo da Oitava Manhã',
+          prepMode: 'artesanal',
+        });
+      const nextDrink =
+        choice === 'sweetened' && cupHasCoffee
+          ? {
+              ...baseDrink,
+              name: 'Café da Oitava Manhã (adoçado com calma)',
+              bodyNote: 'Amargo provado primeiro; adoçado depois, sabendo o que se adoça.',
+            }
+          : world.currentDrink;
+      const nextTableObjects =
+        choice === 'sweetened' && cupHasCoffee
+          ? {
+              ...world.tableObjects,
+              xicara: {
+                ...world.tableObjects.xicara,
+                active: true,
+              },
+            }
+          : world.tableObjects;
       const staged: WorldState = {
         ...world,
+        currentDrink: nextDrink,
+        tableObjects: nextTableObjects,
         visit: {
           ...world.visit,
           episodeId: '008',
@@ -3020,10 +3083,18 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
               ? 'kept_pure_bitter'
               : 'left_untouched_008',
         customObservation:
-          '“Então não beba como quem entendeu.” A oitava manhã assenta-se sem sobressaltos.',
+          choice === 'sweetened'
+            ? cupHasCoffee
+              ? 'Uma colher de açúcar dissolve-se devagar na xícara escura. “Agora você sabe o que está adoçando.”'
+              : 'O açucareiro fica aberto junto à xícara já seca. “Agora você sabe o que está adoçando.”'
+            : '“Não faça do amargo uma casa.” A oitava manhã assenta-se sem sobressaltos.',
         outcomeMode: 'realized',
       });
-      return { world: concluded, audioCue: choice === 'sweetened' ? 'silver' : 'none', changed: true };
+      return {
+        world: concluded,
+        audioCue: choice === 'sweetened' && cupHasCoffee ? 'silver' : 'none',
+        changed: true,
+      };
     }
 
     default:
@@ -3914,6 +3985,22 @@ export function toggleSpatialZoneIn007(world: WorldState): EncounterTransitionRe
 }
 
 /**
+ * Autonomous silent iron-kettle service in Cup 009:
+ * Allows O Bode to naturally pour coffee into the empty second cup beside the empty
+ * adult chair without requiring explicit textual permission first. Strictly emits NO liquid sound.
+ */
+export function triggerAutonomousSilentPourIn009(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '009') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter009;
+  if (enc.isDwellingInSilence || enc.secondCupServed || enc.stepId !== 'm009_chegada_cadeira_lado') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return advanceEncounter009(world, 'acompanhar_bule_ferro_009');
+}
+
+/**
  * Extraordinary wooden chair creak in Cup 009 (§11):
  * - Strictly blocked before the silent iron-kettle service (`secondCupServed === false`)
  * - Strictly idempotent once `chairCreaked === true` (never repeats!)
@@ -4034,19 +4121,18 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
   if (!isPortal1MorningId(active)) {
     return { world, audioCue: 'none', changed: false };
   }
-  const cup = world.tableObjects.xicara;
-  if (cup.fill <= 0.06) {
+  const consumption = consumeCupLiquidWithReport(world.tableObjects.xicara, 0.2);
+  if (!consumption.hadLiquid) {
     return {
       world: {
         ...world,
         lastObservation:
-          'A xícara guarda apenas um último rastro escuro. Pode pedir mais ao Bode quando quiser.',
+          'A xícara está vazia — não há café suficiente para beber agora. Pode pedir mais ao Bode quando quiser.',
       },
-      audioCue: 'ceramic',
+      audioCue: 'none',
       changed: false,
     };
   }
-  const nextCup = consumeCupLiquid(cup, 0.2);
   const key = `encounter${active}` as
     | 'encounter004'
     | 'encounter005'
@@ -4069,7 +4155,7 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
       lastObservation: obs,
       tableObjects: {
         ...world.tableObjects,
-        xicara: nextCup,
+        xicara: consumption.cup,
       },
       portal1:
         active === '008'

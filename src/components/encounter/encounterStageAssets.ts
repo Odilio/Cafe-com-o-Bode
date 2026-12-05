@@ -31,47 +31,47 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   olhar_xicara: {
     src: resolveBodePoseAsset('olhar_xicara'),
-    transformStyle: 'translate3d(2px, 6px, 0) scale(1.018)',
+    transformStyle: 'translate3d(2px, 16px, 0) scale(0.94)',
     altPose: 'baixando o olhar com calma para a xícara sobre a madeira',
   },
   olhar_janela: {
     src: resolveBodePoseAsset('olhar_janela'),
-    transformStyle: 'translate3d(-10px, 2px, 0) scale(1.006) rotate(-1.2deg)',
+    transformStyle: 'translate3d(-8px, 10px, 0) scale(0.96) rotate(-1.0deg)',
     altPose: 'olhando calmamente pela janela alta sob a chuva da manhã',
   },
   sorriso_discreto: {
     src: resolveBodePoseAsset('sorriso_discreto'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1.012)',
+    transformStyle: 'translate3d(0px, 4px, 0) scale(0.99)',
     altPose: 'com um sorriso discreto e sem pressa',
   },
   inclinacao_cabeca: {
     src: resolveBodePoseAsset('inclinacao_cabeca'),
-    transformStyle: 'translate3d(0px, 6px, 0) scale(1.028) rotate(-1.0deg)',
+    transformStyle: 'translate3d(0px, 6px, 0) scale(1.0) rotate(-1.0deg)',
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
     src: resolveBodePoseAsset('servir_cafe'),
-    transformStyle: 'translate3d(0px, 4px, 0) scale(1.014)',
-    altPose: 'servindo café escuro com o bule de cobre martelado',
+    transformStyle: 'translate3d(0px, 18px, 0) scale(0.92)',
+    altPose: 'servindo café escuro com o bule',
   },
   empurrar_xicara: {
     src: resolveBodePoseAsset('empurrar_xicara'),
-    transformStyle: 'translate3d(6px, 10px, 0) scale(1.032)',
+    transformStyle: 'translate3d(6px, 18px, 0) scale(0.94)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
     src: resolveBodePoseAsset('beber'),
-    transformStyle: 'translate3d(-4px, 5px, 0) scale(1.018) rotate(0.8deg)',
+    transformStyle: 'translate3d(-4px, 12px, 0) scale(0.96) rotate(0.6deg)',
     altPose: 'segurando a própria xícara de café com calma',
   },
   direcionar_porta: {
     src: resolveBodePoseAsset('direcionar_porta'),
-    transformStyle: 'translate3d(5px, 2px, 0) scale(1.01)',
-    altPose: 'voltando o olhar e a mão aberta em direção à porta entreaberta ao fundo',
+    transformStyle: 'translate3d(5px, 10px, 0) scale(0.96)',
+    altPose: 'voltando o olhar em direção à porta entreaberta ao fundo',
   },
   manipular_objeto: {
     src: resolveBodePoseAsset('manipular_objeto'),
-    transformStyle: 'translate3d(0px, 6px, 0) scale(1.022)',
+    transformStyle: 'translate3d(0px, 18px, 0) scale(0.92)',
     altPose: 'inclinando-se de leve para ajustar um objeto sobre a mesa com calma',
   },
 };

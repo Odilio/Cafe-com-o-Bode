@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInitialWorldState } from './storage';
 import {
+  BODE_LIVING_ACTIVITIES,
   evaluateLightReflectionStudy002,
   evaluatePerspectiveStudy006,
   evaluateTabletopMaterialGesture,
+  getBodeActingPhaseTransform,
   getBodeActivitySequenceForEpisode,
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
@@ -14,7 +16,9 @@ import {
   selectNextAutonomousBodeActivity,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
+  shouldTriggerAutonomousSilentPourIn009,
 } from './livingWorld';
+import { demonstrateLightRelationIn002 } from './mornings';
 import {
   advancePortal1Morning,
   getPortal1MorningStep,
@@ -101,6 +105,15 @@ test('unified Bode acting coordinator respects dramatic poses, text reveal, pour
   const second = selectNextAutonomousBodeActivity('009', 'repouso', first.id);
   assert.ok(second !== null);
   assert.notEqual(second.id, first.id);
+
+  // Three-phase acting arc unfolds continuously (inicio -> desenvolvimento -> retorno) and lifts Bode's cup cleanly
+  const drinkInit = getBodeActingPhaseTransform(BODE_LIVING_ACTIVITIES.beber_cafe, 'inicio');
+  const drinkDev = getBodeActingPhaseTransform(BODE_LIVING_ACTIVITIES.beber_cafe, 'desenvolvimento');
+  const drinkRet = getBodeActingPhaseTransform(BODE_LIVING_ACTIVITIES.beber_cafe, 'retorno');
+  assert.equal(drinkInit.cupLifted, true);
+  assert.equal(drinkDev.cupLifted, true);
+  assert.equal(drinkRet.cupLifted, false);
+  assert.ok(drinkDev.shiftY < drinkInit.shiftY, 'Desenvolvimento phase rises gently while Bode sips');
 });
 
 test('Mesa Viva tabletop tactile feedback & cup nudging persist real coordinates, coffee rings, heat, and Cup 009/010 honesty', () => {
@@ -201,12 +214,20 @@ test('Cup 010 direct door listening, autonomous listening pause/resume, and repl
     const replay = getReplayEventFor010(world);
     assert.ok(replay !== null && replay.caption.length > 0);
 
-    if (i < expectedSequence.length - 1) {
-      // Autonomous listening yields next choice when unpaused, and halts cleanly when paused or dwelling in silence
+    // Autonomous listening auto-advances strictly on pure waiting beats (`m010_arranhao`, `m010_chega`)
+    // and pauses respectfully whenever the beat offers personal spoken reactions/questions (`m010_nao`, `m010_eu_avisei`)!
+    const stepId = world.encounter010.stepId;
+    if (stepId === 'm010_arranhao' || stepId === 'm010_chega') {
       assert.equal(getNextAutonomousListeningChoice010(world, false), expectedSequence[i + 1]);
       assert.equal(getNextAutonomousListeningChoice010(world, true), null);
       const silent010 = { ...world, encounter010: { ...world.encounter010, isDwellingInSilence: true } };
       assert.equal(getNextAutonomousListeningChoice010(silent010, false), null);
+    } else if (stepId === 'm010_nao' || stepId === 'm010_eu_avisei') {
+      assert.equal(
+        getNextAutonomousListeningChoice010(world, false),
+        null,
+        `Autonomous listening MUST pause respectfully on personal choice beat ${stepId}`
+      );
     }
   }
 
@@ -218,17 +239,21 @@ test('Cup 010 direct door listening, autonomous listening pause/resume, and repl
   assert.equal(getReplayEventFor010(world)?.audioCue, 'door_knock');
 });
 
-test('Cup 009 autonomous chair creak triggers only after silent pour before creak and preserves canonical sentence', () => {
+test('Cup 009 autonomous silent pour on arrival & chair creak after pour preserve canonical sentence', () => {
   let world = createInitialWorldState();
   world.dramaturgia.activeEpisodeId = '009';
 
+  // On arrival before silent pour, Bode may naturally serve autonomously (respecting pause & silence)
+  assert.equal(shouldTriggerAutonomousSilentPourIn009(world, false), true);
+  assert.equal(shouldTriggerAutonomousSilentPourIn009(world, true), false);
   // At initial arrival before silent pour, autonomous creak waits
   assert.equal(shouldTriggerAutonomousChairCreakIn009(world), false);
 
-  // During silent iron-kettle pour and silence beat, autonomous creak is eligible
+  // During silent iron-kettle pour and silence beat, autonomous creak is eligible & autonomous pour stops
   world = advancePortal1Morning(world, '009', 'acompanhar_bule_ferro_009').world;
   assert.equal(world.encounter009.stepId, 'm009_bule_ferro_silencioso');
   assert.equal(world.encounter009.secondCupServed, true);
+  assert.equal(shouldTriggerAutonomousSilentPourIn009(world, false), false);
   assert.equal(shouldTriggerAutonomousChairCreakIn009(world), true);
 
   // Advance to the wooden chair creak beat
@@ -246,12 +271,16 @@ test('Cup 009 autonomous chair creak triggers only after silent pour before crea
 
 test('Demonstrative optical/perspective studies (002 & 006) and gothic musical mood mapping stay forgiving and clear', () => {
   const w002 = createInitialWorldState();
+  w002.dramaturgia.activeEpisodeId = '002';
   assert.equal(evaluateLightReflectionStudy002(w002).contourClarity, 'obscured_by_glare');
-  const filtered002 = { ...w002, encounter002: { ...w002.encounter002, clothOnLamp: true } };
-  assert.equal(evaluateLightReflectionStudy002(filtered002).contourClarity, 'filtered_legible');
+  const demo002 = demonstrateLightRelationIn002(w002);
+  assert.equal(demo002.changed, true);
+  assert.equal(demo002.world.encounter002.clothOnLamp, true);
+  assert.equal(demo002.world.encounter002.reflectionSmileState, 'softened');
+  assert.equal(evaluateLightReflectionStudy002(demo002.world).contourClarity, 'filtered_legible');
   const settled002 = {
-    ...filtered002,
-    encounter002: { ...filtered002.encounter002, reflectionSmileState: 'settled_true' as const },
+    ...demo002.world,
+    encounter002: { ...demo002.world.encounter002, reflectionSmileState: 'settled_true' as const },
   };
   assert.equal(evaluateLightReflectionStudy002(settled002).contourClarity, 'settled_honest');
 

@@ -298,20 +298,55 @@ export function transferCoffeeFromKettleToCup(
   };
 }
 
+export interface LiquidConsumptionResult {
+  cup: TableObjectState;
+  consumed: number;
+  hadLiquid: boolean;
+}
+
 /**
- * Conservation-strict cup liquid consumption helper (§13).
- * Subtracts up to `amount` from `cup.fill` and clamps strictly to [0, currentFill].
- * NEVER fabricates or raises liquid when cup.fill is already lower than an artificial floor!
+ * Conservation-strict cup liquid consumption helper (§7).
+ * Uses exact unrounded physical volume (never rounds upward!) and reports whether
+ * real liquid was actually consumed (`hadLiquid: consumed > 0.004`).
+ * Display rounding should happen strictly in presentation layers.
+ */
+export function consumeCupLiquidWithReport(
+  cup: TableObjectState,
+  amount: number
+): LiquidConsumptionResult {
+  const safeCurrent = Math.max(0, Math.min(1, Number.isFinite(cup.fill) ? cup.fill : 0));
+  if (safeCurrent <= 0.004 || amount <= 0) {
+    return {
+      cup: {
+        ...cup,
+        fill: safeCurrent <= 0.004 ? 0 : safeCurrent,
+        active: safeCurrent > 0.02,
+      },
+      consumed: 0,
+      hadLiquid: false,
+    };
+  }
+  const safeAmount = Math.max(0, amount);
+  const actualConsumed = Math.min(safeCurrent, safeAmount);
+  const rawNext = Math.max(0, safeCurrent - actualConsumed);
+  const nextFill = rawNext <= 0.004 ? 0 : Math.min(safeCurrent, rawNext);
+  const effectiveConsumed = Math.max(0, safeCurrent - nextFill);
+  return {
+    cup: {
+      ...cup,
+      fill: nextFill,
+      active: nextFill > 0.02,
+    },
+    consumed: effectiveConsumed,
+    hadLiquid: effectiveConsumed > 0.004,
+  };
+}
+
+/**
+ * Convenience wrapper returning the updated cup state with strict liquid conservation.
  */
 export function consumeCupLiquid(cup: TableObjectState, amount: number): TableObjectState {
-  const safeCurrent = Math.max(0, Math.min(1, Number(cup.fill.toFixed(2))));
-  const safeAmount = Math.max(0, amount);
-  const nextFill = Math.max(0, Number((safeCurrent - safeAmount).toFixed(2)));
-  return {
-    ...cup,
-    fill: Math.min(safeCurrent, nextFill),
-    active: nextFill > 0.02,
-  };
+  return consumeCupLiquidWithReport(cup, amount).cup;
 }
 
 /**

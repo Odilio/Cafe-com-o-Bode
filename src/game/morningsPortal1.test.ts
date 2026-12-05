@@ -42,6 +42,7 @@ import {
   toggleDoorBehindChairFocusIn010,
   toggleSpatialZoneIn007,
   touchRustyKeyIn007,
+  triggerAutonomousSilentPourIn009,
   wipeStickySugarIn005,
 } from './morningsPortal1';
 import {
@@ -602,6 +603,53 @@ test('Cup 008: strict liquid conservation without fabrication, clean bitter coff
     'Second sip must never fabricate liquid above previous fill'
   );
 
+  // Empty cup MUST refuse fake sipping cleanly (zero volume created, audioCue: 'none')
+  const emptyCup008: WorldState = {
+    ...w,
+    tableObjects: { ...w.tableObjects, xicara: { ...w.tableObjects.xicara, fill: 0 } },
+  };
+  const emptyStandaloneSip = sipCoffeeInPortal1Morning(emptyCup008);
+  assert.equal(emptyStandaloneSip.changed, false);
+  assert.equal(emptyStandaloneSip.audioCue, 'none');
+  assert.equal(emptyStandaloneSip.world.tableObjects.xicara.fill, 0);
+
+  // Strict liquid conservation & exact verbatim literary passages across 008 beats
+  const firstSipRes = advancePortal1Morning(w, '008', 'primeiro_gole_008');
+  assert.equal(firstSipRes.audioCue, 'sip');
+  const step1 = getPortal1MorningStep(firstSipRes.world, '008');
+  assert.ok(
+    step1.lines.some((l) => l.includes('— Você quer colher antes de admitir que perdeu.')),
+    'Cup 008 must preserve verbatim passage 1'
+  );
+  const midRes = advancePortal1Morning(firstSipRes.world, '008', 'responder_entender_008');
+  const secondSipRes = advancePortal1Morning(midRes.world, '008', 'segundo_gole_008');
+  assert.equal(secondSipRes.audioCue, 'sip');
+  const step2 = getPortal1MorningStep(secondSipRes.world, '008');
+  assert.ok(
+    step2.lines.some((l) =>
+      l.includes(
+        'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.'
+      )
+    ),
+    'Cup 008 must preserve verbatim passage 2'
+  );
+  const sugarRes = advancePortal1Morning(secondSipRes.world, '008', 'olhar_acucareiro_008');
+  const step3 = getPortal1MorningStep(sugarRes.world, '008');
+  assert.ok(
+    step3.lines.some((l) => l.includes('— Não faça do amargo uma casa.')),
+    'Cup 008 must preserve verbatim passage 3'
+  );
+  assert.ok(
+    step3.lines.some((l) => l.includes('— Agora você sabe o que está adoçando.')),
+    'Cup 008 must preserve verbatim passage 4'
+  );
+
+  // Sweetening choice produces coherent material consequence on currentDrink & active cup
+  const sweetenedRes = advancePortal1Morning(sugarRes.world, '008', 'adocar_agora_008');
+  assert.equal(sweetenedRes.world.encounter008.sweetenerChoice, 'sweetened');
+  assert.equal(sweetenedRes.world.tableObjects.xicara.active, true);
+  assert.match(sweetenedRes.world.currentDrink?.name ?? '', /adoçad/i);
+
   // Unified contemplative accompaniment follows non-drinking observant path without recording fake sips!
   let c = beginContemplativeScene(w, '008').world;
   let pausedAtSugar = false;
@@ -658,6 +706,13 @@ test('Cup 009: empty second cup on arrival, silent iron-kettle pour, all 5 chair
   assert.equal(earlyCreak.audioCue, 'none');
   assert.equal(earlyCreak.world.encounter009.chairCreaked, false);
   assert.equal(earlyCreak.world.dramaturgia.smallChairOrientation, 'wall');
+
+  // Autonomous silent iron-kettle pour on arrival works cleanly without audio
+  const autoPour = triggerAutonomousSilentPourIn009(w);
+  assert.equal(autoPour.changed, true);
+  assert.equal(autoPour.audioCue, 'none', 'Autonomous 009 iron kettle pour MUST be completely silent');
+  assert.equal(autoPour.world.encounter009.secondCupServed, true);
+  assert.equal(autoPour.world.encounter009.ironKettleUsed, true);
 
   // Iron kettle pour beat MUST return audioCue: 'none' (true silence!) and serve the second cup
   const pourRes = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');

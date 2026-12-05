@@ -7,8 +7,10 @@ import { resolveMusicalMoodForEncounter } from '../game/livingWorld';
 import { getObservantChoiceForUnifiedEncounter } from '../game/scenes';
 import { evaluateTableSimulation } from '../game/simulation';
 import {
+  getCharacterRevealDelayMs,
   getTextRevealCadence,
   getWorldTextSettings,
+  resolveLineVoiceProfile,
   resolveTextVoiceProfile,
 } from '../game/textSound';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
@@ -181,18 +183,24 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     setRevealedChars(0);
   }, [step.stepId, fullText.length, textCadence.immediate]);
 
-  // Progressive text reveal with organic speaker timbre — halts cleanly when paused/silenced; zero burst on instant reveal
+  // Progressive text reveal with per-line interlocutor timbre & expressive punctuation cadence
   useEffect(() => {
     if (paused || textCadence.immediate || enc.isDwellingInSilence) return;
     if (revealedChars >= fullText.length) return;
+    const prevChar = revealedChars > 0 ? fullText[revealedChars - 1] ?? '' : '';
+    const delayMs = getCharacterRevealDelayMs(prevChar, textCadence.intervalMs);
     const handle = window.setTimeout(() => {
       const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
       const revealedChar = fullText[revealedChars] ?? '';
       if (revealedChar) {
-        cafeAudio.playTextBlip(voiceProfile, revealedChar, revealedChars, false);
+        const lineStart = fullText.lastIndexOf('\n', revealedChars - 1) + 1;
+        const lineEndRaw = fullText.indexOf('\n', revealedChars);
+        const currentLine = fullText.slice(lineStart, lineEndRaw === -1 ? fullText.length : lineEndRaw);
+        const lineProfile = resolveLineVoiceProfile(currentLine, voiceProfile, step.speaker);
+        cafeAudio.playTextBlip(lineProfile, revealedChar, revealedChars, false);
       }
       setRevealedChars(nextCount);
-    }, textCadence.intervalMs);
+    }, delayMs);
     return () => window.clearTimeout(handle);
   }, [
     paused,
@@ -201,6 +209,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     fullText,
     textCadence,
     voiceProfile,
+    step.speaker,
   ]);
 
   // Trigger realistic cup drinking animation when sipAnimationNonce increments

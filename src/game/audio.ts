@@ -40,6 +40,12 @@ export interface ProvisionalAudioAssetEntry {
   currentImplementation: string;
 }
 
+export const AUDIO_ASSET_SLOTS: Record<DoorVoiceLine010, string> = {
+  nao: '/assets/runtime/audio/voice_010_nao.mp3',
+  chega: '/assets/runtime/audio/voice_010_chega.mp3',
+  eu_avisei: '/assets/runtime/audio/voice_010_eu_avisei.mp3',
+};
+
 /**
  * Explicit registry of provisional procedural audio assets awaiting optional studio recordings
  * (kept transparent alongside PROVISIONAL_ART_ASSETS).
@@ -47,27 +53,27 @@ export interface ProvisionalAudioAssetEntry {
 export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
   {
     key: 'nigredo_main_theme',
-    context: 'Tema gótico principal da Cafeteria do Limiar (órgão distante, violoncelo, piano com feltro, celesta)',
+    context: 'Tema gótico principal da Cafeteria do Limiar (piano com feltro, violoncelo melódico, harmônio distante e celesta)',
     status: 'procedural_provisional',
-    currentImplementation: 'Síntese Web Audio contextual com sete estados musicais e silêncios generosos',
+    currentImplementation: 'Motivo original em Ré dórico/menor via Web Audio com sete estados musicais e silêncios generosos',
   },
   {
     key: 'voice_010_nao',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Não.”',
     status: 'awaiting_studio_recording',
-    currentImplementation: 'Formantes graves abafados + camada vocal pt-BR filtrada sincronizada ao volume de Voz',
+    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
   },
   {
     key: 'voice_010_chega',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Chega.”',
     status: 'awaiting_studio_recording',
-    currentImplementation: 'Formantes graves abafados + camada vocal pt-BR filtrada sincronizada ao volume de Voz',
+    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
   },
   {
     key: 'voice_010_eu_avisei',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Eu avisei.”',
     status: 'awaiting_studio_recording',
-    currentImplementation: 'Formantes graves abafados + camada vocal pt-BR filtrada sincronizada ao volume de Voz',
+    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
   },
 ];
 
@@ -96,12 +102,18 @@ class CafeAudioEngine {
   private cellarDropTimer: number | null = null;
   private vinylLoopTimer: number | null = null;
   private vinylLoopActive = false;
+  private vinylStepIndex = 0;
   private motifPhraseIndex = 0;
 
   private isMuted = false;
   private isPaused = false;
   private isTextSfxMuted = false;
   private isStarted = false;
+  private voiceDuckingActive = false;
+  private voiceDuckTimer: number | null = null;
+  private studioVoiceBuffers = new Map<DoorVoiceLine010, AudioBuffer | null>();
+  private studioVoiceChecked = new Set<DoorVoiceLine010>();
+
   private currentEnv: AcousticEnvironment = 'street';
   private morningVariation: MorningAudioVariation = '001';
   private musicalMood: MusicalMood = 'convivencia';
@@ -180,6 +192,9 @@ class CafeAudioEngine {
    */
   public setPaused(paused: boolean): void {
     this.isPaused = paused;
+    if (paused) {
+      this.setVoiceDucking(false);
+    }
     if (paused && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -204,6 +219,33 @@ class CafeAudioEngine {
     return this.isPaused;
   }
 
+  /**
+   * Acoustic coexistence gate (§2–§3): smoothly ducks music and rain whenever spoken
+   * narration or Cup 010 vocal manifestations are active, and yields text-reveal SFX
+   * so voice, text sound, and music never mask one another.
+   */
+  public setVoiceDucking(active: boolean): void {
+    this.voiceDuckingActive = active;
+    if (!active && this.voiceDuckTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.voiceDuckTimer);
+      this.voiceDuckTimer = null;
+    }
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const musicDuck = active ? (this.morningVariation === '010' ? 0.16 : 0.28) : 1.0;
+    const ambDuck = active ? 0.72 : 1.0;
+    if (this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(this.volumes.music * musicDuck, now, 0.14);
+    }
+    if (this.ambienceGain) {
+      this.ambienceGain.gain.setTargetAtTime(this.volumes.ambience * ambDuck, now, 0.14);
+    }
+  }
+
+  public isVoiceDuckingActive(): boolean {
+    return this.voiceDuckingActive;
+  }
+
   public setTextSfxMuted(muted: boolean): void {
     this.isTextSfxMuted = muted;
     if (this.textSfxGain && this.ctx) {
@@ -224,10 +266,10 @@ class CafeAudioEngine {
   }
 
   /**
-   * Original procedural Nigredo Gothic musical motif.
-   * Combines a recognizable D-minor / Dorian café theme across distant reed organ,
-   * bowed cello/low strings, muted felt piano, and delicate celesta bell overtones,
-   * shaped by contextual musical moods with generous silences between phrases.
+   * Recognizable original Nigredo Gothic café theme in D Dorian / D minor (§3).
+   * Alternates a warm, melancholic A/B melodic motif across muted felt piano,
+   * lyrical bowed cello counter-line, subtle distant chapel harmonium, and rare
+   * celesta shimmer — avoiding oppressive sub-bass drones and leaving generous silences.
    */
   private scheduleNextNigredoMotif(): void {
     if (typeof window === 'undefined') return;
@@ -236,13 +278,13 @@ class CafeAudioEngine {
     }
     const baseGapMs =
       this.musicalMood === 'permanencia'
-        ? 10500
+        ? 11200
         : this.musicalMood === 'aproximacao_porao' || this.musicalMood === 'manifestacao'
-          ? 9200
+          ? 9800
           : this.morningVariation === '009' || this.morningVariation === '010'
-            ? 10200
-            : 7600;
-    const pauseMs = baseGapMs + Math.floor(Math.random() * 4800);
+            ? 11600
+            : 8400;
+    const pauseMs = baseGapMs + Math.floor(Math.random() * 4400);
     this.motifTimer = window.setTimeout(() => {
       this.playNigredoMotifPhrase();
       this.scheduleNextNigredoMotif();
@@ -254,112 +296,113 @@ class CafeAudioEngine {
       return;
     }
     if (this.currentEnv === 'street' || this.currentEnv === 'desert') return;
-    // In 006 while the vinyl record scratches actively, keep the music hushed so the needle dominates
+    // In 006 while the diegetic cracked vinyl gramophone plays, yield the ambient score completely
     if (this.morningVariation === '006' && this.vinylLoopActive) return;
+    // While spoken narration or Cup 010 door voice speaks, defer new phrases to protect headroom
+    if (this.voiceDuckingActive) return;
 
     const ctx = this.ctx;
     const now = ctx.currentTime + 0.05;
 
-    // Recognizable main Nigredo café theme (D4 - F4 - E4 - C4 - A3 - D4) + morning/mood variations
-    const phraseBanks: Record<
-      MorningAudioVariation,
-      Array<Array<{ freq: number; offset: number; dur: number; amp: number; bell?: boolean }>>
-    > = {
-      '001': [
-        [
-          { freq: 293.66, offset: 0.0, dur: 3.0, amp: 0.038 }, // D4
-          { freq: 349.23, offset: 1.35, dur: 2.5, amp: 0.031 }, // F4
-          { freq: 329.63, offset: 2.75, dur: 3.4, amp: 0.034 }, // E4
-          { freq: 261.63, offset: 4.35, dur: 3.6, amp: 0.028, bell: true }, // C4
-        ],
-        [
-          { freq: 220.0, offset: 0.0, dur: 3.2, amp: 0.036 }, // A3
-          { freq: 261.63, offset: 1.5, dur: 2.6, amp: 0.029 }, // C4
-          { freq: 293.66, offset: 3.05, dur: 4.2, amp: 0.035, bell: true }, // D4
-        ],
-      ],
+    interface MotifNote {
+      freq: number;
+      offset: number;
+      dur: number;
+      amp: number;
+      bell?: boolean;
+      celloFreq?: number;
+    }
+
+    // Recognizable main Nigredo café theme (A: D4-F4-A4-G4-F4-E4-D4; B: A3-C4-E4-F4-E4-C4-D4)
+    const themeA: MotifNote[] = [
+      { freq: 293.66, offset: 0.0, dur: 2.4, amp: 0.042, celloFreq: 146.83 }, // D4 / D3
+      { freq: 349.23, offset: 1.05, dur: 2.1, amp: 0.036 }, // F4
+      { freq: 440.0, offset: 2.1, dur: 2.8, amp: 0.038, bell: true, celloFreq: 174.61 }, // A4 / F3
+      { freq: 392.0, offset: 3.3, dur: 2.2, amp: 0.033 }, // G4
+      { freq: 349.23, offset: 4.35, dur: 2.3, amp: 0.032, celloFreq: 130.81 }, // F4 / C3
+      { freq: 329.63, offset: 5.45, dur: 2.6, amp: 0.031 }, // E4
+      { freq: 293.66, offset: 6.7, dur: 4.1, amp: 0.037, bell: true, celloFreq: 146.83 }, // D4 / D3
+    ];
+
+    const themeB: MotifNote[] = [
+      { freq: 220.0, offset: 0.0, dur: 2.5, amp: 0.036, celloFreq: 110.0 }, // A3 / A2
+      { freq: 261.63, offset: 1.15, dur: 2.2, amp: 0.032 }, // C4
+      { freq: 329.63, offset: 2.3, dur: 2.6, amp: 0.035, celloFreq: 130.81 }, // E4 / C3
+      { freq: 349.23, offset: 3.55, dur: 2.8, amp: 0.036, bell: true }, // F4
+      { freq: 329.63, offset: 4.8, dur: 2.3, amp: 0.031, celloFreq: 164.81 }, // E4 / E3
+      { freq: 261.63, offset: 5.9, dur: 2.4, amp: 0.029 }, // C4
+      { freq: 293.66, offset: 7.05, dur: 4.3, amp: 0.036, bell: true, celloFreq: 146.83 }, // D4 / D3
+    ];
+
+    const phraseBanks: Record<MorningAudioVariation, MotifNote[][]> = {
+      '001': [themeA, themeB],
       '002': [
         [
-          { freq: 293.66, offset: 0.0, dur: 2.7, amp: 0.033 }, // D4
-          { freq: 440.0, offset: 1.4, dur: 2.4, amp: 0.024, bell: true }, // A4
-          { freq: 392.0, offset: 2.9, dur: 3.9, amp: 0.028 }, // G4
+          { freq: 293.66, offset: 0.0, dur: 2.4, amp: 0.036, celloFreq: 146.83 },
+          { freq: 440.0, offset: 1.15, dur: 2.5, amp: 0.031, bell: true },
+          { freq: 392.0, offset: 2.45, dur: 2.4, amp: 0.032, celloFreq: 196.0 },
+          { freq: 349.23, offset: 3.7, dur: 2.6, amp: 0.031 },
+          { freq: 329.63, offset: 4.9, dur: 3.9, amp: 0.03, bell: true, celloFreq: 146.83 },
         ],
-        [
-          { freq: 329.63, offset: 0.0, dur: 2.8, amp: 0.03 }, // E4
-          { freq: 349.23, offset: 1.55, dur: 2.6, amp: 0.027 }, // F4
-          { freq: 293.66, offset: 3.1, dur: 4.1, amp: 0.031, bell: true }, // D4
-        ],
+        themeB,
       ],
       '003': [
         [
-          { freq: 220.0, offset: 0.0, dur: 3.3, amp: 0.036 }, // A3
-          { freq: 233.08, offset: 1.55, dur: 2.8, amp: 0.03 }, // Bb3
-          { freq: 220.0, offset: 3.15, dur: 4.4, amp: 0.032 }, // A3
+          { freq: 220.0, offset: 0.0, dur: 2.8, amp: 0.035, celloFreq: 110.0 },
+          { freq: 293.66, offset: 1.3, dur: 2.5, amp: 0.033 },
+          { freq: 261.63, offset: 2.6, dur: 2.6, amp: 0.03, celloFreq: 130.81 },
+          { freq: 233.08, offset: 3.95, dur: 2.8, amp: 0.029 },
+          { freq: 220.0, offset: 5.3, dur: 4.2, amp: 0.033, bell: true, celloFreq: 146.83 },
         ],
-        [
-          { freq: 196.0, offset: 0.0, dur: 3.1, amp: 0.032 }, // G3
-          { freq: 220.0, offset: 1.5, dur: 2.9, amp: 0.032 }, // A3
-          { freq: 293.66, offset: 3.1, dur: 4.4, amp: 0.03, bell: true }, // D4
-        ],
+        themeA,
       ],
-      '004': [
-        [
-          { freq: 261.63, offset: 0.0, dur: 3.0, amp: 0.032 },
-          { freq: 329.63, offset: 1.45, dur: 2.7, amp: 0.027, bell: true },
-          { freq: 293.66, offset: 3.0, dur: 4.2, amp: 0.031 },
-        ],
-      ],
-      '005': [
-        [
-          { freq: 293.66, offset: 0.0, dur: 2.8, amp: 0.03 },
-          { freq: 349.23, offset: 1.5, dur: 2.6, amp: 0.025 },
-          { freq: 261.63, offset: 3.05, dur: 4.0, amp: 0.028 },
-        ],
-      ],
+      '004': [themeA, themeB],
+      '005': [themeB, themeA],
       '006': [
         [
-          { freq: 220.0, offset: 0.0, dur: 3.6, amp: 0.026 },
-          { freq: 293.66, offset: 1.75, dur: 4.0, amp: 0.024, bell: true },
+          { freq: 220.0, offset: 0.0, dur: 3.2, amp: 0.027, celloFreq: 146.83 },
+          { freq: 329.63, offset: 1.6, dur: 3.0, amp: 0.025 },
+          { freq: 293.66, offset: 3.2, dur: 4.4, amp: 0.028, bell: true },
         ],
       ],
       '007': [
         [
-          { freq: 196.0, offset: 0.0, dur: 3.5, amp: 0.03 },
-          { freq: 233.08, offset: 1.75, dur: 3.2, amp: 0.026 },
-          { freq: 220.0, offset: 3.5, dur: 4.3, amp: 0.028 },
+          { freq: 196.0, offset: 0.0, dur: 3.0, amp: 0.031, celloFreq: 110.0 },
+          { freq: 261.63, offset: 1.45, dur: 2.7, amp: 0.028 },
+          { freq: 233.08, offset: 2.9, dur: 2.9, amp: 0.027, celloFreq: 116.54 },
+          { freq: 220.0, offset: 4.35, dur: 4.2, amp: 0.03, celloFreq: 146.83 },
         ],
       ],
       '008': [
+        // Intimate warm solo felt piano + gentle cello cadence
         [
-          { freq: 293.66, offset: 0.0, dur: 3.3, amp: 0.033 },
-          { freq: 261.63, offset: 1.65, dur: 3.4, amp: 0.029 },
-          { freq: 220.0, offset: 3.3, dur: 4.5, amp: 0.031 },
+          { freq: 293.66, offset: 0.0, dur: 2.8, amp: 0.036, celloFreq: 146.83 },
+          { freq: 349.23, offset: 1.35, dur: 2.5, amp: 0.032 },
+          { freq: 329.63, offset: 2.7, dur: 2.8, amp: 0.031, celloFreq: 130.81 },
+          { freq: 261.63, offset: 4.15, dur: 2.9, amp: 0.029 },
+          { freq: 220.0, offset: 5.6, dur: 4.4, amp: 0.032, celloFreq: 146.83 },
         ],
+        themeB,
       ],
       '009': [
         // Spacious, hushed intervals honoring the empty adult chair
         [
-          { freq: 220.0, offset: 0.0, dur: 4.2, amp: 0.022 },
-          { freq: 293.66, offset: 2.3, dur: 4.8, amp: 0.02, bell: true },
+          { freq: 220.0, offset: 0.0, dur: 4.0, amp: 0.023, celloFreq: 146.83 },
+          { freq: 293.66, offset: 2.1, dur: 3.8, amp: 0.022, bell: true },
+          { freq: 329.63, offset: 4.2, dur: 4.6, amp: 0.02 },
         ],
       ],
       '010': [
-        // Very quiet low register so the door and voice behind it remain primary
+        // Very quiet open intervals keeping full vocal headroom for the low door
         [
-          { freq: 174.61, offset: 0.0, dur: 3.8, amp: 0.018 },
-          { freq: 220.0, offset: 2.1, dur: 4.4, amp: 0.017 },
+          { freq: 220.0, offset: 0.0, dur: 3.8, amp: 0.016 },
+          { freq: 261.63, offset: 2.2, dur: 4.2, amp: 0.015 },
         ],
       ],
-      '014': [
-        [
-          { freq: 293.66, offset: 0.0, dur: 3.0, amp: 0.034 },
-          { freq: 329.63, offset: 1.45, dur: 2.7, amp: 0.029 },
-          { freq: 293.66, offset: 3.0, dur: 4.4, amp: 0.032, bell: true },
-        ],
-      ],
+      '014': [themeA, themeB],
     };
 
-    const phrases = phraseBanks[this.morningVariation] ?? phraseBanks['001'];
+    const phrases = phraseBanks[this.morningVariation] ?? [themeA, themeB];
     const phrase = phrases[this.motifPhraseIndex % phrases.length];
     this.motifPhraseIndex += 1;
 
@@ -367,90 +410,84 @@ class CafeAudioEngine {
       this.musicalMood === 'permanencia' || this.musicalMood === 'despedida'
         ? 0.78
         : this.musicalMood === 'manifestacao' || this.musicalMood === 'aproximacao_porao'
-          ? 0.92
+          ? 0.86
           : 1.0;
 
-    // 1. Bowed Low Cello / Strings Fifth (warm gothic foundation decaying cleanly into silence)
-    const celloRootHz =
-      this.currentEnv === 'cellar' || this.musicalMood === 'aproximacao_porao'
-        ? 73.42 // D2
-        : this.morningVariation === '003' || this.morningVariation === '007'
-          ? 110.0 // A2
-          : 146.83; // D3
+    // 1. Lyrical Bowed Cello Counter-Line (warm mid-low cello 110–196Hz, never heavy sub-bass drone)
+    for (const note of phrase) {
+      if (!note.celloFreq) continue;
+      const start = now + note.offset + 0.08;
+      const dur = Math.max(2.2, note.dur + 0.6);
+      const celloOsc = ctx.createOscillator();
+      const celloOver = ctx.createOscillator();
+      const celloFilter = ctx.createBiquadFilter();
+      const celloGain = ctx.createGain();
+      const overGain = ctx.createGain();
 
-    const celloOsc = ctx.createOscillator();
-    const celloFifthOsc = ctx.createOscillator();
-    const celloFilter = ctx.createBiquadFilter();
-    const celloGain = ctx.createGain();
-    celloOsc.type = 'sawtooth';
-    celloOsc.frequency.value = celloRootHz;
-    celloFifthOsc.type = 'triangle';
-    // Slight gothic tritone inflection only on rupture layers >= 2; pure fifth otherwise
-    celloFifthOsc.frequency.value =
-      this.ruptureMusicLayer >= 2 ? celloRootHz * 1.414 : celloRootHz * 1.498;
+      celloOsc.type = 'sawtooth';
+      celloOsc.frequency.value = note.celloFreq;
+      celloOver.type = 'triangle';
+      celloOver.frequency.value =
+        this.ruptureMusicLayer >= 2 ? note.celloFreq * 1.414 : note.celloFreq * 1.498;
+      overGain.gain.value = 0.28;
 
-    celloFilter.type = 'lowpass';
-    celloFilter.frequency.value =
-      this.musicalMood === 'aproximacao_porao'
-        ? 170
-        : this.morningVariation === '002'
-          ? 240
-          : 205;
+      celloFilter.type = 'lowpass';
+      celloFilter.frequency.value = this.musicalMood === 'aproximacao_porao' ? 250 : 340;
+      celloFilter.Q.value = 0.8;
 
-    const celloPeak = 0.021 * moodAttenuation;
-    celloGain.gain.setValueAtTime(0.0004, now);
-    celloGain.gain.exponentialRampToValueAtTime(celloPeak, now + 1.5);
-    celloGain.gain.exponentialRampToValueAtTime(0.0004, now + 6.8);
+      const peak = 0.017 * moodAttenuation;
+      celloGain.gain.setValueAtTime(0.0003, start);
+      celloGain.gain.exponentialRampToValueAtTime(peak, start + 0.75);
+      celloGain.gain.exponentialRampToValueAtTime(0.0003, start + dur);
 
-    const fifthGain = ctx.createGain();
-    fifthGain.gain.value = 0.36;
+      celloOsc.connect(celloFilter);
+      celloOver.connect(overGain);
+      overGain.connect(celloFilter);
+      celloFilter.connect(celloGain);
+      celloGain.connect(this.musicGain);
 
-    celloOsc.connect(celloFilter);
-    celloFifthOsc.connect(fifthGain);
-    fifthGain.connect(celloFilter);
-    celloFilter.connect(celloGain);
-    celloGain.connect(this.musicGain);
-    celloOsc.start(now);
-    celloFifthOsc.start(now);
-    celloOsc.stop(now + 7.0);
-    celloFifthOsc.stop(now + 7.0);
+      celloOsc.start(start);
+      celloOver.start(start);
+      celloOsc.stop(start + dur + 0.1);
+      celloOver.stop(start + dur + 0.1);
+    }
 
-    // 2. Distant Chamber Organ Swell (subtle sacred-melancholic breath on arrival, manifestation, cellar, or every 2nd phrase)
+    // 2. Gentle Distant Chapel Harmonium Breath (only on arrival/manifestation or every 2nd phrase, never in 010)
     if (
-      this.musicalMood === 'chegada' ||
-      this.musicalMood === 'manifestacao' ||
-      this.musicalMood === 'aproximacao_porao' ||
-      this.motifPhraseIndex % 2 === 0
+      this.morningVariation !== '010' &&
+      (this.musicalMood === 'chegada' ||
+        this.musicalMood === 'manifestacao' ||
+        this.motifPhraseIndex % 2 === 0)
     ) {
-      const organRoot = celloRootHz * 2;
-      [1, 1.5, 2].forEach((mult, idx) => {
+      const harmoniumChord = [146.83, 220.0, 293.66]; // Warm open D5 voicing
+      harmoniumChord.forEach((hz, idx) => {
         const orgOsc = ctx.createOscillator();
         const orgFilter = ctx.createBiquadFilter();
         const orgGain = ctx.createGain();
         orgOsc.type = 'sine';
-        orgOsc.frequency.value = organRoot * mult;
+        orgOsc.frequency.value = hz;
         orgFilter.type = 'lowpass';
-        orgFilter.frequency.value = 540;
-        const peak = (idx === 0 ? 0.011 : 0.0055) * moodAttenuation;
-        orgGain.gain.setValueAtTime(0.0003, now + 0.3);
-        orgGain.gain.exponentialRampToValueAtTime(peak, now + 2.2);
-        orgGain.gain.exponentialRampToValueAtTime(0.0003, now + 6.6);
+        orgFilter.frequency.value = 480;
+        const peak = (idx === 1 ? 0.009 : 0.0065) * moodAttenuation;
+        orgGain.gain.setValueAtTime(0.0003, now + 0.4);
+        orgGain.gain.exponentialRampToValueAtTime(peak, now + 2.3);
+        orgGain.gain.exponentialRampToValueAtTime(0.0003, now + 7.4);
         orgOsc.connect(orgFilter);
         orgFilter.connect(orgGain);
         orgGain.connect(this.musicGain!);
-        orgOsc.start(now + 0.3);
-        orgOsc.stop(now + 6.8);
+        orgOsc.start(now + 0.4);
+        orgOsc.stop(now + 7.6);
       });
     }
 
     const startCutoff =
       this.morningVariation === '002'
-        ? 1080
+        ? 1120
         : this.musicalMood === 'aproximacao_porao'
-          ? 640
-          : 880;
+          ? 700
+          : 940;
 
-    // 3. Soft Felt Piano + Occasional Delicate Celesta / Small Bell Resonance
+    // 3. Warm Felt Piano Melody + Rare Delicate Celesta Shimmer
     for (const note of phrase) {
       const start = now + note.offset;
       const osc = ctx.createOscillator();
@@ -465,13 +502,13 @@ class CafeAudioEngine {
 
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(startCutoff, start);
-      filter.frequency.exponentialRampToValueAtTime(310, start + note.dur);
+      filter.frequency.exponentialRampToValueAtTime(340, start + note.dur);
 
       const harmGain = ctx.createGain();
-      harmGain.gain.value = this.morningVariation === '002' ? 0.19 : 0.14;
+      harmGain.gain.value = this.morningVariation === '002' ? 0.21 : 0.16;
 
       gain.gain.setValueAtTime(0.0004, start);
-      gain.gain.exponentialRampToValueAtTime(note.amp * moodAttenuation, start + 0.05);
+      gain.gain.exponentialRampToValueAtTime(note.amp * moodAttenuation, start + 0.045);
       gain.gain.exponentialRampToValueAtTime(0.0004, start + note.dur);
 
       osc.connect(filter);
@@ -485,19 +522,18 @@ class CafeAudioEngine {
       osc.stop(start + note.dur + 0.12);
       harmonic.stop(start + note.dur + 0.12);
 
-      // Subtle celesta / muted bell shimmer on selected thematic notes
-      if (note.bell && this.musicalMood !== 'aproximacao_porao') {
+      if (note.bell && this.musicalMood !== 'aproximacao_porao' && this.morningVariation !== '010') {
         const bellOsc = ctx.createOscillator();
         const bellGain = ctx.createGain();
         bellOsc.type = 'sine';
         bellOsc.frequency.value = note.freq * 2;
         bellGain.gain.setValueAtTime(0.0003, start + 0.02);
-        bellGain.gain.exponentialRampToValueAtTime(0.0095 * moodAttenuation, start + 0.055);
-        bellGain.gain.exponentialRampToValueAtTime(0.0003, start + 1.85);
+        bellGain.gain.exponentialRampToValueAtTime(0.009 * moodAttenuation, start + 0.055);
+        bellGain.gain.exponentialRampToValueAtTime(0.0003, start + 1.9);
         bellOsc.connect(bellGain);
         bellGain.connect(this.musicGain);
         bellOsc.start(start + 0.02);
-        bellOsc.stop(start + 1.9);
+        bellOsc.stop(start + 1.95);
       }
     }
   }
@@ -727,11 +763,13 @@ class CafeAudioEngine {
     };
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
+    const musicDuck = this.voiceDuckingActive ? (this.morningVariation === '010' ? 0.16 : 0.28) : 1.0;
+    const ambDuck = this.voiceDuckingActive ? 0.72 : 1.0;
     if (this.ambienceGain) {
-      this.ambienceGain.gain.setTargetAtTime(this.volumes.ambience, now, 0.08);
+      this.ambienceGain.gain.setTargetAtTime(this.volumes.ambience * ambDuck, now, 0.08);
     }
     if (this.musicGain) {
-      this.musicGain.gain.setTargetAtTime(this.volumes.music, now, 0.08);
+      this.musicGain.gain.setTargetAtTime(this.volumes.music * musicDuck, now, 0.08);
     }
     if (this.sfxGain) {
       this.sfxGain.gain.setTargetAtTime(this.volumes.sfx, now, 0.08);
@@ -802,6 +840,8 @@ class CafeAudioEngine {
       textSfxMuted: this.isTextSfxMuted,
       textSfxVolume: this.volumes.textSfx,
       immediateReveal,
+      voiceDuckingActive: this.voiceDuckingActive,
+      charIndex,
     });
     if (!allowed) return false;
 
@@ -1310,6 +1350,70 @@ class CafeAudioEngine {
     src.start(now);
   }
 
+  /**
+   * Diegetic vintage gramophone loop for Cup 006 (§3):
+   * Plays a warm bandpass-filtered 1930s waltz fragment stuck at the end of a vinyl
+   * groove with needle skip ticks — acoustically distinct from the café's ambient score.
+   */
+  private playDiegeticVinylGrooveCycle(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Needle skip click
+    this.playVinylScratchTick();
+
+    // 2. Bandpass-filtered gramophone horn fragment (repeats a stuck 2-note waltz loop)
+    const hornNotes = [
+      { freq: 329.63, offset: 0.14, dur: 0.56 }, // E4
+      { freq: 293.66, offset: 0.72, dur: 0.74 }, // D4 (cut short by groove skip)
+    ];
+    const hornFilter = ctx.createBiquadFilter();
+    hornFilter.type = 'bandpass';
+    hornFilter.frequency.value = 1120;
+    hornFilter.Q.value = 1.9;
+    hornFilter.connect(target);
+
+    for (const n of hornNotes) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      // Subtle vintage turntable pitch wow
+      const wow = 1 + (this.vinylStepIndex % 2 === 0 ? 0.004 : -0.003);
+      osc.frequency.setValueAtTime(n.freq * wow, now + n.offset);
+      g.gain.setValueAtTime(0.0004, now + n.offset);
+      g.gain.exponentialRampToValueAtTime(0.022, now + n.offset + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + n.offset + n.dur);
+      osc.connect(g);
+      g.connect(hornFilter);
+      osc.start(now + n.offset);
+      osc.stop(now + n.offset + n.dur + 0.03);
+    }
+
+    // 3. Soft vinyl surface dust hiss between skips
+    const len = Math.floor(ctx.sampleRate * 1.35);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * (Math.random() > 0.996 ? 0.9 : 0.14);
+    }
+    const dustSrc = ctx.createBufferSource();
+    dustSrc.buffer = buf;
+    const dustFilter = ctx.createBiquadFilter();
+    dustFilter.type = 'bandpass';
+    dustFilter.frequency.value = 2400;
+    dustFilter.Q.value = 1.4;
+    const dustGain = ctx.createGain();
+    dustGain.gain.value = 0.012;
+    dustSrc.connect(dustFilter);
+    dustFilter.connect(dustGain);
+    dustGain.connect(target);
+    dustSrc.start(now + 0.05);
+
+    this.vinylStepIndex += 1;
+  }
+
   public setVinylScratchLoop(active: boolean): void {
     if (active === this.vinylLoopActive) return;
     this.vinylLoopActive = active;
@@ -1320,13 +1424,13 @@ class CafeAudioEngine {
     }
     if (active) {
       if (!this.isAudioOutputBlocked()) {
-        this.playVinylScratchTick();
+        this.playDiegeticVinylGrooveCycle();
       }
       this.vinylLoopTimer = window.setInterval(() => {
         if (!this.isAudioOutputBlocked() && this.vinylLoopActive) {
-          this.playVinylScratchTick();
+          this.playDiegeticVinylGrooveCycle();
         }
-      }, 1750);
+      }, 1850);
     }
   }
 
@@ -1416,58 +1520,155 @@ class CafeAudioEngine {
   }
 
   /**
-   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§12).
-   * Shares one consistent ancient tired vocal identity (damped wood-filtered formant cadence
-   * + optional gentle pt-BR muffled speech synthesis scaled by independent `voice` volume).
+   * Builds a shared wooden-door acoustic chain (muffled oak lowpass + warm cabinet
+   * resonance + subtle early wood reflection) used for both drop-in studio recordings
+   * and provisional vocal synthesis in Cup 010 (§9).
+   */
+  private createWoodenDoorAcousticBus(target: GainNode): AudioNode {
+    const ctx = this.ctx!;
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 480;
+    lowpass.Q.value = 0.85;
+
+    const cabinet = ctx.createBiquadFilter();
+    cabinet.type = 'peaking';
+    cabinet.frequency.value = 165;
+    cabinet.Q.value = 1.6;
+    cabinet.gain.value = 5.2;
+
+    const reflectionDelay = ctx.createDelay(0.1);
+    reflectionDelay.delayTime.value = 0.024;
+    const reflectionGain = ctx.createGain();
+    reflectionGain.gain.value = 0.24;
+
+    lowpass.connect(cabinet);
+    cabinet.connect(target);
+    cabinet.connect(reflectionDelay);
+    reflectionDelay.connect(reflectionGain);
+    reflectionGain.connect(target);
+    return lowpass;
+  }
+
+  /**
+   * Non-blocking check for optional drop-in studio voice recordings in `/assets/runtime/audio/`.
+   * If a studio file is present, it is decoded and cached for playback through the wooden door bus.
+   */
+  private async tryLoadStudioDoorVoice(line: DoorVoiceLine010): Promise<AudioBuffer | null> {
+    if (this.studioVoiceBuffers.has(line)) {
+      return this.studioVoiceBuffers.get(line) ?? null;
+    }
+    if (this.studioVoiceChecked.has(line) || typeof fetch === 'undefined' || !this.ctx) {
+      return null;
+    }
+    this.studioVoiceChecked.add(line);
+    try {
+      const res = await fetch(AUDIO_ASSET_SLOTS[line]);
+      if (!res.ok) {
+        this.studioVoiceBuffers.set(line, null);
+        return null;
+      }
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
+        this.studioVoiceBuffers.set(line, null);
+        return null;
+      }
+      const arrayBuf = await res.arrayBuffer();
+      const decoded = await this.ctx.decodeAudioData(arrayBuf);
+      this.studioVoiceBuffers.set(line, decoded);
+      return decoded;
+    } catch {
+      this.studioVoiceBuffers.set(line, null);
+      return null;
+    }
+  }
+
+  /**
+   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§9).
+   * Opens acoustic headroom via `setVoiceDucking(true)`, plays an optional drop-in studio
+   * recording through the wooden-door acoustic bus when available, and otherwise falls back
+   * transparently to dual-formant wooden-door synthesis + gentle pt-BR muffled voice.
    */
   public playDoorVoice010(line: DoorVoiceLine010): void {
     const target = this.getVoiceTarget();
     if (!this.ctx || !target || this.volumes.voice <= 0.01) return;
-    const now = this.ctx.currentTime;
 
-    // Distinct prosodic syllable contours sharing one weary low timbre behind oak wood
+    const releaseMs = line === 'nao' ? 1450 : line === 'chega' ? 1750 : 2150;
+    this.setVoiceDucking(true);
+    if (typeof window !== 'undefined') {
+      if (this.voiceDuckTimer !== null) {
+        window.clearTimeout(this.voiceDuckTimer);
+      }
+      this.voiceDuckTimer = window.setTimeout(() => {
+        this.setVoiceDucking(false);
+      }, releaseMs);
+    }
+
+    const doorBus = this.createWoodenDoorAcousticBus(target);
+    const cachedStudio = this.studioVoiceBuffers.get(line);
+    if (cachedStudio) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = cachedStudio;
+      src.connect(doorBus);
+      src.start(this.ctx.currentTime + 0.02);
+      return;
+    }
+
+    // Opportunistically warm-check optional drop-in studio file for future replays
+    void this.tryLoadStudioDoorVoice(line);
+
+    const now = this.ctx.currentTime + 0.02;
     const contours: Record<
       DoorVoiceLine010,
-      Array<{ offset: number; dur: number; f0Start: number; f0End: number; formantHz: number }>
+      Array<{ offset: number; dur: number; f0Start: number; f0End: number; f1: number; f2: number }>
     > = {
-      nao: [{ offset: 0.0, dur: 0.62, f0Start: 112, f0End: 88, formantHz: 330 }],
+      nao: [{ offset: 0.0, dur: 0.68, f0Start: 112, f0End: 86, f1: 320, f2: 760 }],
       chega: [
-        { offset: 0.0, dur: 0.34, f0Start: 118, f0End: 102, formantHz: 420 },
-        { offset: 0.32, dur: 0.44, f0Start: 98, f0End: 84, formantHz: 310 },
+        { offset: 0.0, dur: 0.36, f0Start: 118, f0End: 102, f1: 420, f2: 1120 },
+        { offset: 0.34, dur: 0.48, f0Start: 98, f0End: 82, f1: 310, f2: 740 },
       ],
       eu_avisei: [
-        { offset: 0.0, dur: 0.24, f0Start: 108, f0End: 102, formantHz: 370 },
-        { offset: 0.24, dur: 0.28, f0Start: 114, f0End: 105, formantHz: 410 },
-        { offset: 0.52, dur: 0.48, f0Start: 102, f0End: 82, formantHz: 300 },
+        { offset: 0.0, dur: 0.25, f0Start: 108, f0End: 100, f1: 360, f2: 1080 },
+        { offset: 0.25, dur: 0.3, f0Start: 114, f0End: 104, f1: 410, f2: 960 },
+        { offset: 0.55, dur: 0.54, f0Start: 102, f0End: 80, f1: 295, f2: 880 },
       ],
     };
 
     for (const syl of contours[line]) {
       const start = now + syl.offset;
       const osc = this.ctx.createOscillator();
-      const formant = this.ctx.createBiquadFilter();
-      const woodMuffle = this.ctx.createBiquadFilter();
-      const gain = this.ctx.createGain();
+      const formant1 = this.ctx.createBiquadFilter();
+      const formant2 = this.ctx.createBiquadFilter();
+      const gain1 = this.ctx.createGain();
+      const gain2 = this.ctx.createGain();
 
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(syl.f0Start, start);
       osc.frequency.exponentialRampToValueAtTime(syl.f0End, start + syl.dur);
 
-      formant.type = 'bandpass';
-      formant.frequency.setValueAtTime(syl.formantHz, start);
-      formant.Q.value = 4.2;
+      formant1.type = 'bandpass';
+      formant1.frequency.setValueAtTime(syl.f1, start);
+      formant1.Q.value = 4.4;
 
-      woodMuffle.type = 'lowpass';
-      woodMuffle.frequency.value = 540;
+      formant2.type = 'bandpass';
+      formant2.frequency.setValueAtTime(syl.f2, start);
+      formant2.Q.value = 5.2;
 
-      gain.gain.setValueAtTime(0.0005, start);
-      gain.gain.exponentialRampToValueAtTime(0.036, start + Math.min(0.11, syl.dur * 0.35));
-      gain.gain.exponentialRampToValueAtTime(0.0005, start + syl.dur);
+      gain1.gain.setValueAtTime(0.0004, start);
+      gain1.gain.exponentialRampToValueAtTime(0.04, start + Math.min(0.11, syl.dur * 0.32));
+      gain1.gain.exponentialRampToValueAtTime(0.0004, start + syl.dur);
 
-      osc.connect(formant);
-      formant.connect(woodMuffle);
-      woodMuffle.connect(gain);
-      gain.connect(target);
+      gain2.gain.setValueAtTime(0.0003, start);
+      gain2.gain.exponentialRampToValueAtTime(0.018, start + Math.min(0.11, syl.dur * 0.32));
+      gain2.gain.exponentialRampToValueAtTime(0.0003, start + syl.dur);
+
+      osc.connect(formant1);
+      osc.connect(formant2);
+      formant1.connect(gain1);
+      formant2.connect(gain2);
+      gain1.connect(doorBus);
+      gain2.connect(doorBus);
+
       osc.start(start);
       osc.stop(start + syl.dur + 0.04);
     }
@@ -1481,6 +1682,8 @@ class CafeAudioEngine {
         utter.rate = line === 'nao' ? 0.72 : line === 'chega' ? 0.74 : 0.78;
         utter.pitch = 0.62;
         utter.volume = Math.max(0.08, Math.min(0.68, this.volumes.voice * 0.58));
+        utter.onend = () => this.setVoiceDucking(false);
+        utter.onerror = () => this.setVoiceDucking(false);
         window.speechSynthesis.speak(utter);
       } catch {
         // Fallback silently to formant cadence if speechSynthesis is unavailable

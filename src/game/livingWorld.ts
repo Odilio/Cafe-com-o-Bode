@@ -165,6 +165,48 @@ export function selectUnifiedBodeActing(
   return BODE_LIVING_ACTIVITIES[nextId];
 }
 
+export type BodeActingPhase = 'inicio' | 'desenvolvimento' | 'retorno';
+
+export interface BodeActingPhaseTransform {
+  shiftX: number;
+  shiftY: number;
+  tiltDeg: number;
+  scale: number;
+  cupLifted: boolean;
+}
+
+/**
+ * Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno`) so
+ * Bode's gestures (especially lifting and sipping his own cup) unfold continuously
+ * instead of snapping abruptly between static poses.
+ */
+export function getBodeActingPhaseTransform(
+  activity: BodeLivingActivitySpec | null,
+  phase: BodeActingPhase
+): BodeActingPhaseTransform {
+  if (!activity) {
+    return { shiftX: 0, shiftY: 0, tiltDeg: 0, scale: 1, cupLifted: false };
+  }
+  if (activity.id === 'beber_cafe') {
+    if (phase === 'inicio') {
+      return { shiftX: -1, shiftY: 2.5, tiltDeg: 0.35, scale: 1.004, cupLifted: true };
+    }
+    if (phase === 'desenvolvimento') {
+      return { shiftX: -2.5, shiftY: -2, tiltDeg: 0.75, scale: 1.01, cupLifted: true };
+    }
+    return { shiftX: -0.5, shiftY: 1, tiltDeg: 0.15, scale: 1.002, cupLifted: false };
+  }
+
+  const factor = phase === 'inicio' ? 0.48 : phase === 'desenvolvimento' ? 1 : 0.28;
+  return {
+    shiftX: Number((activity.subtleShiftX * factor).toFixed(2)),
+    shiftY: phase === 'desenvolvimento' ? -1 : 0,
+    tiltDeg: Number((activity.subtleTiltDeg * factor).toFixed(2)),
+    scale: phase === 'desenvolvimento' ? 1.005 : 1,
+    cupLifted: false,
+  };
+}
+
 /**
  * Backward-compatible wrapper preserved for existing callers and unit tests.
  */
@@ -403,11 +445,10 @@ export function getDirectDoorListenChoiceFor010(world: WorldState): string | nul
 }
 
 /**
- * Autonomous listening-session progression for Cup 010 (§12).
- * Once the player enters listening at the low door (`listeningSessionActive === true`),
- * the remaining off-stage signals unfold at a calm, unhurried pace without requiring
- * 5 separate manual clicks — and halt cleanly before the optional napkin choice.
- * Returns null if paused, dwelling in silence, or outside the listening session.
+ * Autonomous listening-session progression for Cup 010.
+ * Advances only on pure single-continuation listening pauses (`m010_arranhao`, `m010_chega`)
+ * and pauses respectfully whenever the beat offers personal spoken reactions or decisions
+ * (`m010_nao`, `m010_eu_avisei`, `m010_ultima_batida`, `m010_guardanapo_escuta`).
  */
 export function getNextAutonomousListeningChoice010(
   world: WorldState,
@@ -422,12 +463,13 @@ export function getNextAutonomousListeningChoice010(
   switch (enc.stepId) {
     case 'm010_arranhao':
       return 'escutar_nao_010';
-    case 'm010_nao':
-      return 'escutar_chega_010';
     case 'm010_chega':
       return 'escutar_eu_avisei_010';
+    // Pause respectfully whenever personal spoken choices/questions or napkin options are present:
+    case 'm010_nao':
     case 'm010_eu_avisei':
-      return 'escutar_ultima_batida_010';
+    case 'm010_ultima_batida':
+    case 'm010_guardanapo_escuta':
     default:
       return null;
   }
@@ -470,6 +512,22 @@ export function getReplayEventFor010(
         caption: 'Som atrás da porta baixa: uma única batida cansada na madeira.',
       };
   }
+}
+
+/**
+ * In Cup 009 (A Cadeira Vazia), O Bode may naturally initiate the silent iron-kettle pour
+ * on arrival without waiting for explicit textual permission, unless paused or dwelling in silence.
+ */
+export function shouldTriggerAutonomousSilentPourIn009(
+  world: WorldState,
+  paused = false
+): boolean {
+  if (paused) return false;
+  if (world.dramaturgia.activeEpisodeId !== '009') return false;
+  const enc = world.encounter009;
+  if (enc.isDwellingInSilence) return false;
+  if (enc.secondCupServed) return false;
+  return enc.stepId === 'm009_chegada_cadeira_lado';
 }
 
 /**

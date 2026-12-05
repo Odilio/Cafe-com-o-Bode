@@ -38,19 +38,25 @@ import {
 } from '../../game/scenes';
 import { evaluateTableSimulation } from '../../game/simulation';
 import {
+  BodeActingPhase,
   BodeLivingActivitySpec,
+  evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
+  getBodeActingPhaseTransform,
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
   resolveMusicalMoodForEncounter,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
+  shouldTriggerAutonomousSilentPourIn009,
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import {
+  getCharacterRevealDelayMs,
   getTextRevealCadence,
   getWorldTextSettings,
+  resolveLineVoiceProfile,
   resolveTextVoiceProfile,
 } from '../../game/textSound';
 import { CameraFraming, JarId, WorldState } from '../../game/types';
@@ -84,6 +90,7 @@ interface MorningEncounterViewProps {
   onToggleCandle?: () => void;
   onRotateSpoon002: (delta?: number) => void;
   onToggleClothFilter002: () => void;
+  onDemonstrateLight002?: () => void;
   onOpenJar003: (jarId: JarId) => void;
   onTouchCrack003: () => void;
   onAdvanceChalkboardErase003?: () => void;
@@ -99,6 +106,7 @@ interface MorningEncounterViewProps {
   onTouchRustyKey007?: () => void;
   onToggleSpatialZone007?: () => void;
   onListenChairCreak009?: () => void;
+  onAutonomousSilentPour009?: () => void;
   onToggleDoorBehindChairFocus010?: () => void;
   onNudgeCupOnTable?: () => void;
   onAskEverydayTopic: (topicId: string) => void;
@@ -128,6 +136,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onToggleCandle,
   onRotateSpoon002,
   onToggleClothFilter002,
+  onDemonstrateLight002,
   onOpenJar003,
   onTouchCrack003,
   onAdvanceChalkboardErase003,
@@ -143,6 +152,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onTouchRustyKey007,
   onToggleSpatialZone007,
   onListenChairCreak009,
+  onAutonomousSilentPour009,
   onToggleDoorBehindChairFocus010,
   onNudgeCupOnTable,
   onAskEverydayTopic,
@@ -203,6 +213,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isPouringAnim, setIsPouringAnim] = useState(false);
   const [isSilentPourAnimating009, setIsSilentPourAnimating009] = useState(false);
   const [bodeLivingActivity, setBodeLivingActivity] = useState<BodeLivingActivitySpec | null>(null);
+  const [bodeActingPhase, setBodeActingPhase] = useState<BodeActingPhase>('inicio');
   const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
 
   const rootRef = useRef<HTMLElement | null>(null);
@@ -304,18 +315,24 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setRevealedChars(0);
   }, [step.stepId, fullText.length, textCadence.immediate]);
 
-  // Progressive text reveal with organic speaker timbre — zero sound bursts on instant click/Space reveal
+  // Progressive text reveal with per-line interlocutor timbre & expressive punctuation pauses
   useEffect(() => {
     if (paused || textCadence.immediate || encState.isDwellingInSilence) return;
     if (revealedChars >= fullText.length) return;
+    const prevChar = revealedChars > 0 ? fullText[revealedChars - 1] ?? '' : '';
+    const delayMs = getCharacterRevealDelayMs(prevChar, textCadence.intervalMs);
     const handle = window.setTimeout(() => {
       const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
       const revealedChar = fullText[revealedChars] ?? '';
       if (revealedChar) {
-        cafeAudio.playTextBlip(voiceProfile, revealedChar, revealedChars, false);
+        const lineStart = fullText.lastIndexOf('\n', revealedChars - 1) + 1;
+        const lineEndRaw = fullText.indexOf('\n', revealedChars);
+        const currentLine = fullText.slice(lineStart, lineEndRaw === -1 ? fullText.length : lineEndRaw);
+        const lineProfile = resolveLineVoiceProfile(currentLine, voiceProfile, step.speaker);
+        cafeAudio.playTextBlip(lineProfile, revealedChar, revealedChars, false);
       }
       setRevealedChars(nextCount);
-    }, textCadence.intervalMs);
+    }, delayMs);
     return () => window.clearTimeout(handle);
   }, [
     paused,
@@ -324,6 +341,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     fullText,
     textCadence,
     voiceProfile,
+    step.speaker,
   ]);
 
   // Keyboard instant-reveal (Space/Enter) — strictly reveals text without emitting sound bursts
@@ -471,12 +489,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     return () => window.clearTimeout(t);
   }, [materialWhisper]);
 
-  // Direct Mesa Viva tabletop tactile feedback (zero narrative reward, zero scoring)
+  // Direct Mesa Viva tabletop tactile feedback (zero narrative reward, zero scoring;
+  // cup sliding speaks directly through saucer physics, coffee ripple, oak ring & ceramic sound)
   const handleMaterialGesture = (gesture: TabletopMaterialGesture) => {
     const feedback = evaluateTabletopMaterialGesture(world, episodeId, gesture);
     if (gesture === 'nudge_cup_on_oak' && onNudgeCupOnTable) {
       onNudgeCupOnTable();
-    } else if (feedback.audioCue === 'ceramic' && !world.muted) {
+      if (feedback.rippleCoffee) {
+        setCoffeeRippleNonce((n) => n + 1);
+      }
+      return;
+    }
+    if (feedback.audioCue === 'ceramic' && !world.muted) {
       cafeAudio.playMaterialTouch('ceramic');
     }
     if (feedback.rippleCoffee) {
@@ -559,6 +583,40 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     step.isFreeLingering,
     encState.framing,
     world.muted,
+  ]);
+
+  // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno`) for Bode's living gesture
+  useEffect(() => {
+    if (!bodeLivingActivity || world.reducedMotion) {
+      setBodeActingPhase('inicio');
+      return;
+    }
+    setBodeActingPhase('inicio');
+    const devTimer = window.setTimeout(() => setBodeActingPhase('desenvolvimento'), 750);
+    const retTimer = window.setTimeout(() => setBodeActingPhase('retorno'), 5200);
+    return () => {
+      window.clearTimeout(devTimer);
+      window.clearTimeout(retTimer);
+    };
+  }, [bodeLivingActivity, world.reducedMotion]);
+
+  // Cup 009 autonomous iron-kettle silent pour on arrival (Bode naturally serves without awaiting verbal permission)
+  const eligibleForAutonomousPour009 = shouldTriggerAutonomousSilentPourIn009(world, paused);
+  useEffect(() => {
+    if (!eligibleForAutonomousPour009 || !textFullyRevealed || !onAutonomousSilentPour009) return;
+    const timer = window.setTimeout(() => {
+      onAutonomousSilentPour009();
+    }, 4200);
+    return () => window.clearTimeout(timer);
+  }, [
+    eligibleForAutonomousPour009,
+    textFullyRevealed,
+    paused,
+    episodeId,
+    world.encounter009.stepId,
+    world.encounter009.secondCupServed,
+    world.encounter009.isDwellingInSilence,
+    onAutonomousSilentPour009,
   ]);
 
   // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY so 1s cooling ticks never reset timer (§11)
@@ -834,19 +892,26 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       : jarState003 === 'open'
         ? 'frascoEscuroAberto003'
         : 'frascoEscuroFechado003';
-  const spoonSkewDeg002 = (((world.tableObjects.colher.angle % 360) + 360) % 360) - 180;
-  const spoonReflectShiftX = Math.max(-14, Math.min(14, Math.sin((spoonSkewDeg002 * Math.PI) / 180) * 12));
+  const lightStudy002 = useMemo(() => evaluateLightReflectionStudy002(world), [world]);
+  const actingTransform = useMemo(
+    () => getBodeActingPhaseTransform(bodeLivingActivity, bodeActingPhase),
+    [bodeLivingActivity, bodeActingPhase]
+  );
+  const spoonSkewDeg002 = lightStudy002.spoonAngleNormalized - 180;
+  const spoonReflectShiftX = lightStudy002.spoonReflectShiftPx;
   const spoonReflectSkew = Math.max(-9, Math.min(9, Math.cos((spoonSkewDeg002 * Math.PI) / 180) * 6));
-  const reflectionPortraitFilter002 = enc002.clothOnLamp
-    ? 'sepia(0.32) brightness(0.86) contrast(1.08) saturate(0.84)'
-    : enc002.reflectionSmileState === 'settled_true'
-      ? 'sepia(0.24) brightness(0.82) contrast(1.04) saturate(0.76)'
-      : 'brightness(1.36) contrast(1.34) saturate(0.46)';
-  const reflectionStateSummary002 = enc002.clothOnLamp
-    ? 'Luz filtrada · contornos reais'
-    : enc002.reflectionSmileState === 'settled_true'
-      ? 'Após oscilação · rosto quieto'
-      : 'Clarão branco · sorriso tenso';
+  const reflectionPortraitFilter002 =
+    lightStudy002.contourClarity === 'filtered_legible'
+      ? 'sepia(0.32) brightness(0.86) contrast(1.08) saturate(0.84)'
+      : lightStudy002.contourClarity === 'settled_honest'
+        ? 'sepia(0.24) brightness(0.82) contrast(1.04) saturate(0.76)'
+        : 'brightness(1.36) contrast(1.34) saturate(0.46)';
+  const reflectionStateSummary002 =
+    lightStudy002.contourClarity === 'filtered_legible'
+      ? 'Luz filtrada · contornos legíveis'
+      : lightStudy002.contourClarity === 'settled_honest'
+        ? 'Após oscilação · expressão assentada'
+        : 'Clarão branco · contornos ofuscados';
   const doorSharpened003 =
     episodeId === '003' &&
     (enc003.cafeBreathed ||
@@ -878,6 +943,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-bode-pose={activePose}
       data-cloth-pos={episodeId === '002' ? enc002.clothPosition : undefined}
       data-smile-state={episodeId === '002' ? enc002.reflectionSmileState : undefined}
+      data-contour-clarity={episodeId === '002' ? lightStudy002.contourClarity : undefined}
       data-cafe-breathed={episodeId === '003' ? (enc003.cafeBreathed ? 'true' : 'false') : undefined}
       data-chalk-stage={episodeId === '003' ? enc003.chalkBoardStage : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
@@ -934,11 +1000,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             <div className="absolute inset-0 pointer-events-none">
               <div
                 data-testid="lamp-glare-002"
-                data-harshness={enc002.lampHarshness.toFixed(2)}
+                data-harshness={lightStudy002.glareLevel.toFixed(2)}
+                data-contour-clarity={lightStudy002.contourClarity}
                 data-lamp-flickered={enc002.lampFlickered ? 'true' : 'false'}
                 className="absolute inset-0 transition-opacity duration-500"
                 style={{
-                  opacity: isLampFlickering ? 0.14 : enc002.lampHarshness,
+                  opacity: isLampFlickering ? 0.14 : lightStudy002.glareLevel,
                   background:
                     'radial-gradient(ellipse 46% 58% at 52% 16%, rgba(242,248,255,0.48) 0%, rgba(226,238,252,0.22) 38%, rgba(210,224,242,0.04) 68%, transparent 100%)',
                 }}
@@ -1129,12 +1196,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Everyday Dark-Apron Bode — integrated inside wide hall, behind counter in 007 arrival, or seated across oak table */}
+          {/* Dark Gothic Nigredo Bode — 3-phase organic acting arc synced across seated table, counter, and wide hall */}
           {!isCellarThreshold007 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
+              data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
               data-behind-counter={isBodeBehindCounter007 && !isHallContemplation ? 'true' : 'false'}
               className="absolute flex items-end justify-center pointer-events-none z-[12]"
               style={{
@@ -1153,7 +1221,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
                 style={{
                   transform: bodeLivingActivity && !isHallContemplation
-                    ? `${poseMeta.transformStyle} translateX(${bodeLivingActivity.subtleShiftX}px) rotate(${bodeLivingActivity.subtleTiltDeg}deg)`
+                    ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
                     : poseMeta.transformStyle,
                   filter: isHallContemplation
                     ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
@@ -1279,13 +1347,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           {episodeId !== '014' && !isHallContemplation && !isCellarThreshold007 && (
             <div
               data-testid="bode-tabletop-cup"
-              className="absolute pointer-events-none z-[18] transition-opacity duration-500"
+              data-lifted={activePose === 'beber' || actingTransform.cupLifted ? 'true' : 'false'}
+              className="absolute pointer-events-none z-[18] transition-all duration-500 ease-out"
               style={{
                 left: `${BODE_CUP_STAGE_POS.x - 54}px`,
                 top: `${BODE_CUP_STAGE_POS.y - 44}px`,
                 width: '108px',
                 height: '88px',
-                opacity: activePose === 'beber' || bodeLivingActivity?.syncsBodeCup ? 0.16 : 1,
+                opacity: activePose === 'beber' || actingTransform.cupLifted ? 0.14 : 1,
+                transform:
+                  activePose === 'beber' || actingTransform.cupLifted
+                    ? 'translateY(-10px) scale(0.96)'
+                    : 'translateY(0) scale(1)',
               }}
             >
               <div className="absolute left-1/2 bottom-1 w-24 h-6 -translate-x-1/2 rounded-full bg-black/62 blur-md" />
@@ -1752,10 +1825,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-testid={`player-cup-${episodeId}`}
               data-cup-x={Math.round(cup.x)}
               data-cup-y={Math.round(cup.y)}
-              className="group/cup absolute w-[166px] h-[136px] z-[22] transition-all duration-500"
+              className="group/cup absolute w-[166px] h-[136px] z-[22]"
               style={{
                 left: `${seatedCupStagePos.x - 83}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
+                transition: world.reducedMotion
+                  ? 'none'
+                  : 'left 620ms cubic-bezier(0.22, 1, 0.36, 1), top 620ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               <button
@@ -1973,8 +2049,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           data-testid="optical-reflection-study-002"
           data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
           data-smile-state={enc002.reflectionSmileState}
+          data-contour-clarity={lightStudy002.contourClarity}
           data-ripple-nonce={coffeeRippleNonce}
-          className="fixed top-16 right-4 sm:right-5 z-[28] w-[min(92vw,312px)] p-3.5 sm:p-4 bg-[#14161C]/92 border border-[#B17D43]/38 rounded-sm shadow-[0_22px_48px_rgba(0,0,0,0.88)]"
+          className={`fixed ${isSandbox ? 'top-28' : 'top-16'} right-4 sm:right-5 z-[28] w-[min(92vw,312px)] p-3.5 sm:p-4 bg-[#14161C]/92 border border-[#B17D43]/38 rounded-sm shadow-[0_22px_48px_rgba(0,0,0,0.88)]`}
         >
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
@@ -2140,18 +2217,30 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             >
               {enc002.clothOnLamp ? 'Recolher pano' : 'Filtrar luz'}
             </button>
+            {onDemonstrateLight002 &&
+              !enc002.clothOnLamp &&
+              lightStudy002.contourClarity === 'obscured_by_glare' && (
+                <button
+                  type="button"
+                  data-testid="demonstrate-light-002"
+                  onClick={onDemonstrateLight002}
+                  className="w-full mt-1 px-2.5 py-1 text-[11px] font-serif-editorial italic text-[#D8C5A4] hover:text-[#F4E6CE] bg-[#191C23] hover:bg-[#232732] border border-[#B17D43]/28 rounded-sm cursor-pointer transition-colors"
+                >
+                  Pedir ao Bode que mostre a relação com a luz
+                </button>
+              )}
           </div>
         </div>
       )}
 
-      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 (100% readable without audio + subtle replay) */}
+      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 — anchored right above the low door, clear of Bode's horns */}
       {episodeId === '010' && !isHallContemplation && world.encounter010.lastHeardCaption && (
         <div
           role="status"
           aria-live="polite"
           data-testid="voice-caption-010"
           data-events-heard={world.encounter010.heardEvents.length}
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[31] max-w-[min(86vw,380px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]"
+          className={`fixed ${isSandbox ? 'top-28' : 'top-16'} right-4 sm:right-6 z-[31] w-[min(86vw,340px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]`}
         >
           <div className="flex items-center justify-between gap-3">
             <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">

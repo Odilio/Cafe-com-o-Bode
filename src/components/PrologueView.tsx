@@ -10,7 +10,7 @@ import {
   PrologueCursor,
   retreatPrologueCursor,
 } from '../game/prologue';
-import { getTextRevealCadence } from '../game/textSound';
+import { getCharacterRevealDelayMs, getTextRevealCadence } from '../game/textSound';
 import { TextSpeedMode } from '../game/types';
 
 interface PrologueViewProps {
@@ -75,9 +75,11 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setRevealedChars(0);
   }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
 
-  // Progressive fragment reveal with subtle organic narrator text sound (never fires during instant reveal)
+  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
   useEffect(() => {
     if (cadence.immediate || revealedChars >= fullFragmentText.length) return;
+    const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
+    const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
     const handle = window.setTimeout(() => {
       const nextCount = Math.min(fullFragmentText.length, revealedChars + cadence.stepChars);
       const revealedChar = fullFragmentText[revealedChars] ?? '';
@@ -85,15 +87,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         cafeAudio.playTextBlip('narrator', revealedChar, revealedChars, false);
       }
       setRevealedChars(nextCount);
-    }, cadence.intervalMs);
+    }, delayMs);
     return () => window.clearTimeout(handle);
   }, [cadence, revealedChars, fullFragmentText]);
 
   // Optional browser speech narration synced strictly to the CURRENT fragment only,
-  // scaled to voiceVolume and cancelling cleanly on fragment change, mute, skip, or unmount.
+  // scaled to voiceVolume, ducking background music & text SFX cleanly while speaking.
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
+    cafeAudio.setVoiceDucking(false);
     if (!narrationEnabled || muted || voiceVolume <= 0.01) return;
 
     const spoken =
@@ -105,10 +108,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     utterance.rate = 0.88;
     utterance.pitch = 0.86;
     utterance.volume = Math.max(0, Math.min(1, voiceVolume));
+    utterance.onstart = () => cafeAudio.setVoiceDucking(true);
+    utterance.onend = () => cafeAudio.setVoiceDucking(false);
+    utterance.onerror = () => cafeAudio.setVoiceDucking(false);
     window.speechSynthesis.speak(utterance);
 
     return () => {
       window.speechSynthesis.cancel();
+      cafeAudio.setVoiceDucking(false);
     };
   }, [
     narrationEnabled,
@@ -228,6 +235,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+      cafeAudio.setVoiceDucking(false);
       onComplete();
       return;
     }
@@ -243,6 +251,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    cafeAudio.setVoiceDucking(false);
     onSkip();
   }, [onSkip]);
 
