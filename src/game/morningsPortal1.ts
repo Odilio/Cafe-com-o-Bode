@@ -3,6 +3,7 @@ import {
   consumeCupLiquidWithReport,
   EncounterBeatView,
   EncounterTransitionResult,
+  MIN_DRINKABLE_VOLUME,
   replenishKettleFreshBrew,
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
@@ -854,19 +855,30 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
         isFreeLingering: false,
       };
 
-    case 'm006_porcelana_espelho':
+    case 'm006_porcelana_espelho': {
+      const inspectedAny006 = enc.cupInspected || enc.mirrorInspected;
       return {
         stepId: 'm006_porcelana_espelho',
         movement: 2,
         movementTitle: 'Serenidade Aparente',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'No espelho de latão manchado, seu rosto parece composto e calmo à primeira vista — mas a linha da mandíbula entrega a força exata que você faz para sustentar essa paz.',
-        lines: withLead(enc.contextualLeadLine, [
-          '— Olhe para o espelho sem procurar defeito nem milagre. A testa parece tranquila; o maxilar está travado como quem segura uma porta.',
-          '— Há quem confunda silenciar o fogo com iluminação.',
-        ]),
+        sensoryProse: inspectedAny006
+          ? 'No espelho de latão manchado, seu rosto parece composto e calmo à primeira vista — mas a linha da mandíbula entrega a força exata que você faz para sustentar essa paz.'
+          : 'A vitrola insiste no último sulco ao fundo. Sobre a mesa, a xícara branca por fora e escura por dentro e o espelho de latão aguardam o seu olhar mais de perto.',
+        lines: withLead(
+          enc.contextualLeadLine,
+          inspectedAny006
+            ? [
+                '— Olhe para o espelho sem procurar defeito nem milagre. A testa parece tranquila; o maxilar está travado como quem segura uma porta.',
+                '— Há quem confunda silenciar o fogo com iluminação.',
+              ]
+            : [
+                '— Gire a porcelana e incline o espelho antes de responder. Veja o que o exterior esconde e o que o vidro devolve.',
+                '— Há quem confunda silenciar o fogo com iluminação.',
+              ]
+        ),
+        lineSpeakers: enc.contextualLeadLine ? ['bode', 'bode', 'bode'] : ['bode', 'bode'],
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_detalhe',
         choices: [
@@ -889,6 +901,7 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm006_rosto_mandibula':
       return {
@@ -1376,7 +1389,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         speaker: null,
         sensoryProse: enc.observedWithoutDrinking
           ? 'Sem obrigação de provar nada, o cheiro escuro da xícara permanece seco e honesto — sem promessa de alívio fácil, apenas presente sobre a madeira.'
-          : 'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.',
+          : 'A borda da xícara volta devagar ao pires; o gosto inteiro permanece na sala sem pedir disfarce.',
         lines: enc.observedWithoutDrinking
           ? [
               '“O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.” Mesmo à distância, o amargo já não pede disfarce.',
@@ -1386,6 +1399,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
               'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.',
               'Só então o Bode levanta-se sem pressa até o balcão e pousa o açucareiro simples de cerâmica ao lado da xícara.',
             ],
+        lineSpeakers: ['protagonist', 'narrator'],
         bodePose: 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -1409,19 +1423,22 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         isFreeLingering: false,
       };
 
-    case 'm008_acucareiro_chega':
+    case 'm008_acucareiro_chega': {
+      const cupHasCoffeeNow = world.tableObjects.xicara.fill >= MIN_DRINKABLE_VOLUME;
       return {
         stepId: 'm008_acucareiro_chega',
         movement: 5,
         movementTitle: 'O Açucareiro Depois da Conversa',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'O açucareiro repousa disponível sobre o carvalho, sem exigir nada. A manhã inteira cabe no gesto simples de adoçar, manter puro ou deixar a xícara repousar.',
+        sensoryProse: cupHasCoffeeNow
+          ? 'O açucareiro repousa disponível sobre o carvalho, sem exigir nada. A manhã inteira cabe no gesto simples de adoçar, manter puro ou deixar a xícara repousar.'
+          : 'O açucareiro repousa sobre o carvalho diante da xícara já vazia. Sem café na porcelana, o açúcar não tem onde dissolver — você pode pedir mais café ou encerrar a conversa como está.',
         lines: withLead(enc.contextualLeadLine, [
           '— Não faça do amargo uma casa.',
           '— Agora você sabe o que está adoçando.',
         ]),
+        lineSpeakers: enc.contextualLeadLine ? ['bode', 'bode', 'bode'] : ['bode', 'bode'],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -1432,7 +1449,9 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
           },
           {
             id: 'adocar_agora_008',
-            label: 'Adoçar o café com calma',
+            label: cupHasCoffeeNow
+              ? 'Adoçar o café com calma'
+              : 'Adoçar agora (xícara vazia — peça mais café antes)',
             kind: 'action',
           },
           {
@@ -1449,6 +1468,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm008_silencio_livre':
     default:
@@ -1495,18 +1515,22 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'Nona Manhã · A Cadeira ao Seu Lado',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'A cadeira adulta está puxada ao seu lado. Sobre o carvalho repousam a sua xícara, uma segunda xícara ainda vazia e um bule de ferro escuro.',
+        sensoryProse: enc.secondCupServed
+          ? 'Em silêncio absoluto, o Bode inclinou o bule de ferro e serviu café na segunda xícara diante da cadeira adulta ao seu lado — sem um único ruído de líquido.'
+          : 'A cadeira adulta está puxada ao seu lado. Sobre o carvalho repousam a sua xícara, uma segunda xícara ainda vazia e um bule de ferro escuro.',
         lines: [
           '— Bom dia. Puxei a cadeira para perto hoje.',
           '— Ninguém vai entrar pela porta para ocupá-la.',
         ],
-        bodePose: 'repouso',
+        lineSpeakers: ['bode', 'bode'],
+        bodePose: enc.secondCupServed ? 'servir_cafe' : 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
             id: 'acompanhar_bule_ferro_009',
-            label: 'Acompanhar o gesto do bule de ferro',
+            label: enc.secondCupServed
+              ? 'Observar o vapor silencioso diante da cadeira vazia'
+              : 'Acompanhar o gesto do bule de ferro',
             kind: 'action',
           },
           {
@@ -1773,6 +1797,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         lines: withLead(enc.contextualLeadLine, [
           '— Não responda com pressa. Uma voz assim não está dando ordens ao mundo; está tentando proteger o que já doeu antes.',
         ]),
+        lineSpeakers: enc.contextualLeadLine ? ['bode', 'bode'] : ['bode'],
         bodePose: 'inclinacao_cabeca',
         recommendedFraming: 'plano_aproximado',
         choices: [
@@ -1803,6 +1828,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
           '— Ouça direito. Ela não está dizendo para onde você deve ir.',
           '— Está dizendo onde dói.',
         ],
+        lineSpeakers: ['bode', 'bode'],
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
@@ -1838,6 +1864,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
           '— Ouvir a dor não entrega o leme a ela. Só impede que precise gritar no escuro.',
           '— Deixei um guardanapo perto do pires. Pode ler, marcar um traço ou deixá-lo como está.',
         ]),
+        lineSpeakers: enc.contextualLeadLine ? ['bode', 'bode', 'bode'] : ['bode', 'bode'],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
@@ -2370,25 +2397,29 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
 
   switch (choiceId) {
     case 'observar_xicara_espelho_006':
-    case 'comentar_disco_006':
+    case 'comentar_disco_006': {
+      const inspectedObjectsNow = choiceId === 'observar_xicara_espelho_006';
       return {
         world: {
           ...world,
-          lastObservation:
-            'No espelho manchado, o rosto parece tranquilo — mas a linha da mandíbula está rigidamente tensionada.',
+          lastObservation: inspectedObjectsNow
+            ? 'No espelho manchado, o rosto parece tranquilo — mas a linha da mandíbula está rigidamente tensionada.'
+            : 'A agulha continua riscando o último sulco ao fundo. A xícara bicolor e o espelho manchado ainda aguardam seu olhar de perto.',
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
               ...world.dramaturgia.sceneRuntime,
-              scene006ContrastCupRotated: true,
-              scene006MirrorSmudgeAligned: true,
+              scene006ContrastCupRotated:
+                world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || inspectedObjectsNow,
+              scene006MirrorSmudgeAligned:
+                world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || inspectedObjectsNow,
             },
           },
           encounter006: {
             ...base,
-            cupInspected: true,
-            mirrorInspected: true,
-            cupAngle: normalizeAngle(base.cupAngle + 34),
+            cupInspected: base.cupInspected || inspectedObjectsNow,
+            mirrorInspected: base.mirrorInspected || inspectedObjectsNow,
+            cupAngle: inspectedObjectsNow ? normalizeAngle(base.cupAngle + 34) : base.cupAngle,
             contextualLeadLine:
               choiceId === 'comentar_disco_006'
                 ? '— Repete, porque ninguém ainda soltou a mão para deixá-la terminar.'
@@ -2398,9 +2429,10 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
             framing: 'plano_detalhe',
           },
         },
-        audioCue: 'ceramic',
+        audioCue: inspectedObjectsNow ? 'ceramic' : 'none',
         changed: true,
       };
+    }
 
     case 'notar_mandibula_006':
     case 'aproximar_maos_006':
@@ -3017,7 +3049,19 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
       const secondSipReallyHappened =
         world.dramaturgia.sceneRuntime.scene008SecondSipOccurred ||
         enc.protagonistSipStage === 'second_sip';
-      const cupHasCoffee = world.tableObjects.xicara.fill > 0.004;
+      const cupHasCoffee = world.tableObjects.xicara.fill >= MIN_DRINKABLE_VOLUME;
+      if (choice === 'sweetened' && !cupHasCoffee) {
+        // Never conflate wanting to sweeten with dissolving sugar in an empty cup (§6)!
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'A xícara está vazia — não há café para dissolver o açúcar agora. Peça mais café ao Bode ou escolha manter ou deixar como está.',
+          },
+          audioCue: 'none',
+          changed: false,
+        };
+      }
       const baseDrink =
         world.currentDrink ??
         createCoffeeDrink({
@@ -3028,7 +3072,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           prepMode: 'artesanal',
         });
       const nextDrink =
-        choice === 'sweetened' && cupHasCoffee
+        choice === 'sweetened'
           ? {
               ...baseDrink,
               name: 'Café da Oitava Manhã (adoçado com calma)',
@@ -3036,7 +3080,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             }
           : world.currentDrink;
       const nextTableObjects =
-        choice === 'sweetened' && cupHasCoffee
+        choice === 'sweetened'
           ? {
               ...world.tableObjects,
               xicara: {
@@ -3084,15 +3128,13 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
               : 'left_untouched_008',
         customObservation:
           choice === 'sweetened'
-            ? cupHasCoffee
-              ? 'Uma colher de açúcar dissolve-se devagar na xícara escura. “Agora você sabe o que está adoçando.”'
-              : 'O açucareiro fica aberto junto à xícara já seca. “Agora você sabe o que está adoçando.”'
+            ? 'Uma colher de açúcar dissolve-se devagar na xícara escura. “Agora você sabe o que está adoçando.”'
             : '“Não faça do amargo uma casa.” A oitava manhã assenta-se sem sobressaltos.',
         outcomeMode: 'realized',
       });
       return {
         world: concluded,
-        audioCue: choice === 'sweetened' && cupHasCoffee ? 'silver' : 'none',
+        audioCue: choice === 'sweetened' ? 'silver' : 'none',
         changed: true,
       };
     }
@@ -3985,9 +4027,10 @@ export function toggleSpatialZoneIn007(world: WorldState): EncounterTransitionRe
 }
 
 /**
- * Autonomous silent iron-kettle service in Cup 009:
+ * Autonomous silent iron-kettle service in Cup 009 (§7):
  * Allows O Bode to naturally pour coffee into the empty second cup beside the empty
- * adult chair without requiring explicit textual permission first. Strictly emits NO liquid sound.
+ * adult chair WITHOUT advancing `stepId` or erasing the player's arrival question!
+ * Strictly decouples staging progression from dialogue progression and emits NO liquid sound.
  */
 export function triggerAutonomousSilentPourIn009(world: WorldState): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '009') {
@@ -3997,7 +4040,54 @@ export function triggerAutonomousSilentPourIn009(world: WorldState): EncounterTr
   if (enc.isDwellingInSilence || enc.secondCupServed || enc.stepId !== 'm009_chegada_cadeira_lado') {
     return { world, audioCue: 'none', changed: false };
   }
-  return advanceEncounter009(world, 'acompanhar_bule_ferro_009');
+  return {
+    world: {
+      ...world,
+      lastObservation:
+        'O Bode inclina o bule de ferro e serve café na segunda xícara — completamente sem ruído de líquido.',
+      narrativeObjects: updateNarrativeObject(
+        updateNarrativeObject(world.narrativeObjects, 'cadeira_vazia', {
+          present: true,
+          status: 'Cadeira adulta vazia puxada diretamente ao lado do protagonista',
+          addProperties: ['ao_lado_protagonista_009'],
+          event: {
+            episodeId: '009',
+            text: 'A cadeira adulta vazia foi posta ao lado do protagonista enquanto o bule de ferro servia em silêncio absoluto.',
+          },
+        }),
+        'xicara_segunda',
+        {
+          present: true,
+          status: 'Servida em silêncio absoluto diante da cadeira vazia, permanecendo intocada',
+          addProperties: ['servida_sem_som_009'],
+          event: {
+            episodeId: '009',
+            text: 'Recebeu café do bule de ferro sem som algum de líquido e permaneceu intocada.',
+          },
+        }
+      ),
+      dramaturgia: {
+        ...world.dramaturgia,
+        adultChairPlaced: true,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene009SilentPourDone: true,
+        },
+      },
+      encounter009: {
+        ...enc,
+        ironKettleUsed: true,
+        secondCupServed: true,
+        silentPourOccurred: true,
+        secondCupUntouched: true,
+        bodePose: 'servir_cafe',
+        // CRITICAL §7: Stay on `m009_chegada_cadeira_lado` so arrival choices remain available!
+        stepId: enc.stepId,
+      },
+    },
+    audioCue: 'none',
+    changed: true,
+  };
 }
 
 /**

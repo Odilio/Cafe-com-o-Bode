@@ -73,15 +73,17 @@ export function resolveTextVoiceProfile(
 }
 
 /**
- * Resolves the organic text sound profile for an individual line INSIDE a multi-line beat (§2),
- * distinguishing spoken Bode lines, protagonist lines, manifestation quotes, and prose narration
- * even when they coexist in the same narrative stage.
+ * Resolves the organic text sound profile for an individual line INSIDE a multi-line beat (§5).
+ * Prefers explicit per-line speaker metadata (`explicitProfile`) whenever provided, and falls
+ * back gracefully to literary punctuation/speaker heuristics only for untagged lines.
  */
 export function resolveLineVoiceProfile(
   line: string,
   fallbackProfile: TextVoiceProfile,
-  speakerHint?: string | null
+  speakerHint?: string | null,
+  explicitProfile?: TextVoiceProfile | null
 ): TextVoiceProfile {
+  if (explicitProfile) return explicitProfile;
   const trimmed = line.trim();
   if (!trimmed) return fallbackProfile;
   // Quoted off-stage or epigraphic manifestations

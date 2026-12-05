@@ -164,3 +164,24 @@ test('Prologue Movements I–V use harmonized gothic paintings (including black-
     );
   }
 });
+
+test('§5 Explicit per-line speaker identity overrides punctuation heuristics and §8 Cup 010 vocal preload is safe headlessly', async () => {
+  assert.equal(
+    resolveLineVoiceProfile('“Talvez eu tenha ficado.”', 'bode', 'O Bode', 'protagonist'),
+    'protagonist'
+  );
+  assert.equal(
+    resolveLineVoiceProfile('O silêncio pesa.', 'protagonist', null, 'bode'),
+    'bode'
+  );
+  assert.equal(
+    resolveLineVoiceProfile('— Fica.', 'bode', 'O Bode', 'manifestation'),
+    'manifestation'
+  );
+
+  await cafeAudio.preloadDoorVoices010();
+  const preloadState = cafeAudio.getDoorVoicePreloadState010();
+  assert.ok('nao' in preloadState);
+  assert.ok('chega' in preloadState);
+  assert.ok('eu_avisei' in preloadState);
+});

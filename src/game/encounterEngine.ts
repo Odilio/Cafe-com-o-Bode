@@ -1,4 +1,5 @@
 import { stepTableSimulation } from './simulation';
+import { TextVoiceProfile } from './textSound';
 import { BodePose, CameraFraming, TableObjectId, TableObjectState, WorldState } from './types';
 
 export type EncounterVoiceKind = 'narration' | 'protagonist_speech' | 'bode_speech';
@@ -50,6 +51,8 @@ export interface EncounterBeatView<TStepId extends string = string> {
   /** Internal acting/staging metadata ONLY — never displayed as narrative copy */
   actingCue?: string;
   lines: string[];
+  /** Optional explicit interlocutor voice profile per entry in `lines` (overrides punctuation heuristics) */
+  lineSpeakers?: readonly TextVoiceProfile[];
   bodePose: BodePose;
   recommendedFraming: CameraFraming;
   choices: EncounterChoiceSpec[];
@@ -304,41 +307,45 @@ export interface LiquidConsumptionResult {
   hadLiquid: boolean;
 }
 
+/** Minimum physical liquid volume required to take an actual sip (never erases sub-threshold residue) */
+export const MIN_DRINKABLE_VOLUME = 0.005;
+
+/** Visual presentation threshold used by UI sprites to display an empty vs. filled cup */
+export const CUP_VISUAL_EMPTY_THRESHOLD = 0.02;
+
 /**
- * Conservation-strict cup liquid consumption helper (§7).
- * Uses exact unrounded physical volume (never rounds upward!) and reports whether
- * real liquid was actually consumed (`hadLiquid: consumed > 0.004`).
- * Display rounding should happen strictly in presentation layers.
+ * Conservation-strict cup liquid consumption helper (§6).
+ * Preserves exact unrounded physical volume without ever spontaneously zeroing
+ * minimal remaining liquid when no consumption occurs, and keeps physical presence
+ * (`fill > 0`) cleanly separated from UI display thresholds (`CUP_VISUAL_EMPTY_THRESHOLD`).
  */
 export function consumeCupLiquidWithReport(
   cup: TableObjectState,
   amount: number
 ): LiquidConsumptionResult {
   const safeCurrent = Math.max(0, Math.min(1, Number.isFinite(cup.fill) ? cup.fill : 0));
-  if (safeCurrent <= 0.004 || amount <= 0) {
+  const safeAmount = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  if (safeAmount <= 0 || safeCurrent < MIN_DRINKABLE_VOLUME) {
     return {
       cup: {
         ...cup,
-        fill: safeCurrent <= 0.004 ? 0 : safeCurrent,
-        active: safeCurrent > 0.02,
+        fill: safeCurrent,
+        active: safeCurrent > 0,
       },
       consumed: 0,
       hadLiquid: false,
     };
   }
-  const safeAmount = Math.max(0, amount);
   const actualConsumed = Math.min(safeCurrent, safeAmount);
-  const rawNext = Math.max(0, safeCurrent - actualConsumed);
-  const nextFill = rawNext <= 0.004 ? 0 : Math.min(safeCurrent, rawNext);
-  const effectiveConsumed = Math.max(0, safeCurrent - nextFill);
+  const nextFill = Math.max(0, Math.min(safeCurrent, safeCurrent - actualConsumed));
   return {
     cup: {
       ...cup,
       fill: nextFill,
-      active: nextFill > 0.02,
+      active: nextFill > 0,
     },
-    consumed: effectiveConsumed,
-    hadLiquid: effectiveConsumed > 0.004,
+    consumed: actualConsumed,
+    hadLiquid: actualConsumed > 0,
   };
 }
 

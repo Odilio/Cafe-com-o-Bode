@@ -566,6 +566,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         <div
           data-testid="vinyl-scratch-indicator-006"
           data-active={enc006.vinylScratchActive ? 'true' : 'false'}
+          data-perspective-sound={study006.soundRelationObserved ? 'true' : 'false'}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
           aria-label={
             enc006.vinylScratchActive
@@ -659,6 +660,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-cracked={enc006.hairlineCrackHeard ? 'true' : 'false'}
           data-heat={warmthRatio.toFixed(2)}
           data-perspective-contrast={study006.contrastObserved ? 'true' : 'false'}
+          data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
+          data-discovered-relations={study006.discoveredRelationsCount}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
           className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
         >

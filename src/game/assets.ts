@@ -14,15 +14,15 @@ import { BodePose } from './types';
 export const ASSETS = {
   // Allegorical lantern Bode (Title screen / archival emblem)
   bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
-  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — harmonized with Prologue IV)
+  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — harmonized proportions across all 7 poses)
   bode: '/assets/runtime/bode/bode_nigredo_repouso.png',
   bodeRepouso: '/assets/runtime/bode/bode_nigredo_repouso.png',
   bodeSorriso: '/assets/runtime/bode/bode_nigredo_sorriso.png',
   bodeBebendo: '/assets/runtime/bode/bode_nigredo_beber.png',
   bodeJanela: '/assets/runtime/bode/bode_nigredo_janela.png',
-  bodePorta: '/assets/runtime/bode/bode_nigredo_janela.png',
+  bodePorta: '/assets/runtime/bode/bode_nigredo_porta.png',
   bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.png',
-  bodeManipulando: '/assets/runtime/bode/bode_nigredo_servindo.png',
+  bodeManipulando: '/assets/runtime/bode/bode_nigredo_manipulando.png',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -56,9 +56,10 @@ export const ASSETS = {
   plantaSprite: '/assets/runtime/objetos/planta.webp',
   panoSprite: '/assets/runtime/objetos/pano.webp',
 
-  // Dedicated 002 / 003 painterly material drop-in slots (pending definitive creative-direction plates)
-  reflexoCafe002: null as string | null,
-  reflexoColher002: null as string | null,
+  // Dedicated 002 pictorial reflection plates (apparently serene under glare / tense smile in metal / calm settled final face)
+  reflexoCafe002: '/assets/runtime/objetos/reflexo_002_sereno.jpg' as string | null,
+  reflexoColher002: '/assets/runtime/objetos/reflexo_002_tenso.jpg' as string | null,
+  reflexoAssentado002: '/assets/runtime/objetos/reflexo_002_assentado.jpg' as string | null,
   frascoEscuroFechado003: null as string | null,
   frascoEscuroAberto003: null as string | null,
   frascoMedoRotulado003: null as string | null,
@@ -137,15 +138,32 @@ export function resolveJar003Plate(
   return pick('frascoEscuroFechado003');
 }
 
+export type Reflection002ExpressionPlate =
+  | 'serene_glare'
+  | 'tense_smile_exposed'
+  | 'settled_calm';
+
 /**
- * Resolves the drop-in reflection plate for 002 coffee surface or silver spoon bowl,
- * falling back cleanly to the protagonist portrait until definitive reflection plates are approved (§4).
+ * Resolves the pictorial reflection plate for Cup 002 coffee surface or silver spoon bowl,
+ * distinguishing:
+ * - apparently serene under harsh glare (`reflexoCafe002`)
+ * - tense forced smile caught in metal (`reflexoColher002`)
+ * - calm settled honest expression after lamp flicker (`reflexoAssentado002`)
+ * Falls back cleanly to `ASSETS.protagonista` if a slot override is explicitly nulled.
  */
 export function resolveReflection002Asset(
   surface: 'coffee' | 'spoon',
-  overrides?: Partial<Record<ArtAssetKey, string | null>>
+  overrides?: Partial<Record<ArtAssetKey, string | null>>,
+  expressionState?: Reflection002ExpressionPlate
 ): { src: string; isApprovedPlate: boolean; slotKey: ArtAssetKey } {
-  const slotKey: ArtAssetKey = surface === 'coffee' ? 'reflexoCafe002' : 'reflexoColher002';
+  const slotKey: ArtAssetKey =
+    expressionState === 'settled_calm'
+      ? 'reflexoAssentado002'
+      : expressionState === 'tense_smile_exposed'
+        ? 'reflexoColher002'
+        : surface === 'coffee'
+          ? 'reflexoCafe002'
+          : 'reflexoColher002';
   const candidate =
     overrides && slotKey in overrides
       ? (overrides[slotKey] ?? null)
@@ -228,16 +246,23 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
   {
     slotKey: 'reflexoCafe002',
     category: 'reflexos',
-    context: 'Xícara 002 — Reflexo do protagonista na superfície escura do café',
-    status: 'provisional_composition',
-    currentFallback: 'Composição ótica com protagonista.webp sob filtro de clarão / pano bordô',
+    context: 'Xícara 002 — Reflexo aparentemente sereno sob clarão branco na superfície escura do café',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Prancha pictórica gótica dedicada (rosto lavado sob luz branca fria no café)',
   },
   {
     slotKey: 'reflexoColher002',
     category: 'reflexos',
-    context: 'Xícara 002 — Reflexo distorcido na colher de prata polida',
-    status: 'provisional_composition',
-    currentFallback: 'Composição ótica curva sobre colher.webp com protagonista.webp',
+    context: 'Xícara 002 — Reflexo de sorriso tenso na concha curva da colher de prata polida',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Prancha pictórica gótica dedicada (sorriso rígido e maxilar tenso na prata)',
+  },
+  {
+    slotKey: 'reflexoAssentado002',
+    category: 'reflexos',
+    context: 'Xícara 002 — Reflexo final assentado e calmo após a oscilação da lâmpada',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Prancha pictórica gótica dedicada (rosto sereno e sem pose em âmbar quente)',
   },
   {
     slotKey: 'frascoEscuroFechado003',

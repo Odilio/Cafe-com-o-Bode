@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ASSETS,
   PROVISIONAL_ART_ASSETS,
   resolveArtSlot,
   resolveBodePoseAsset,
   resolveJar003Plate,
   resolveReflection002Asset,
 } from './assets';
+import {
+  consumeCupLiquidWithReport,
+  CUP_VISUAL_EMPTY_THRESHOLD,
+  MIN_DRINKABLE_VOLUME,
+} from './encounterEngine';
+import { evaluatePerspectiveStudy006 } from './livingWorld';
 import {
   getEpisodeImplementationStatus,
   NIGREDO_CAMPAIGN_SCOPE,
@@ -269,8 +276,11 @@ test('Bloco A (§4 & §16): drop-in art slots resolve cleanly without changing n
   assert.equal(resolveJar003Plate('closed'), null);
   assert.equal(resolveJar003Plate('open'), null);
   assert.equal(resolveJar003Plate('labeled'), null);
-  assert.equal(resolveReflection002Asset('coffee').isApprovedPlate, false);
-  assert.equal(resolveReflection002Asset('spoon').isApprovedPlate, false);
+  assert.equal(resolveReflection002Asset('coffee').isApprovedPlate, true);
+  assert.equal(resolveReflection002Asset('spoon').isApprovedPlate, true);
+  assert.equal(resolveReflection002Asset('coffee', undefined, 'settled_calm').src, ASSETS.reflexoAssentado002);
+  assert.equal(resolveReflection002Asset('coffee', { reflexoCafe002: null }).isApprovedPlate, false);
+  assert.equal(resolveReflection002Asset('coffee', { reflexoCafe002: null }).src, ASSETS.protagonista);
   assert.equal(resolveArtSlot('gatoPreto004'), null);
   assert.equal(resolveArtSlot('portaAtrasCadeira010'), null);
 
@@ -866,4 +876,134 @@ test('Cup 010: restored literary sequence (empty sill cup -> scratch -> nao serv
   assert.equal(withNapkin.encounter010.napkinOption, 'noted');
   assert.equal(withNapkin.encounter010.napkinStartedPhrase, 'Eu tentei avisar quando…');
   assert.equal(withNapkin.dramaturgia.sceneRuntime.scene010NapkinChoice, 'noted');
+});
+
+test('§1 Harmonized gothic Bode poses provide dedicated porta and manipulando artwork distinct from janela and servir', () => {
+  const repouso = resolveBodePoseAsset('repouso');
+  const sorriso = resolveBodePoseAsset('sorriso_discreto');
+  const porta = resolveBodePoseAsset('direcionar_porta');
+  const janela = resolveBodePoseAsset('olhar_janela');
+  const manipulando = resolveBodePoseAsset('manipular_objeto');
+  const servindo = resolveBodePoseAsset('servir_cafe');
+
+  assert.match(repouso, /bode_nigredo_repouso\.png$/);
+  assert.match(sorriso, /bode_nigredo_sorriso\.png$/);
+  assert.match(porta, /bode_nigredo_porta\.png$/);
+  assert.match(manipulando, /bode_nigredo_manipulando\.png$/);
+  assert.notEqual(porta, janela, 'direcionar_porta must have its own pose distinct from olhar_janela');
+  assert.notEqual(manipulando, servindo, 'manipular_objeto must have its own pose distinct from servir_cafe');
+});
+
+test('§3 Cup 006 distinguishes object presentation from real observation (contrast & mirror stay false until inspected)', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '006';
+
+  // Merely commenting on the vinyl record advances the dialogue, NOT real observation of cup or mirror
+  w = advancePortal1Morning(w, '006', 'comentar_disco_006').world;
+  assert.equal(w.encounter006.stepId, 'm006_porcelana_espelho');
+  const studyPresentedOnly = evaluatePerspectiveStudy006(w);
+  assert.equal(studyPresentedOnly.contrastObserved, false);
+  assert.equal(studyPresentedOnly.mirrorObserved, false);
+  assert.equal(studyPresentedOnly.discoveredRelationsCount, 0);
+
+  // Rotating the contrast cup marks contrastObserved honestly
+  w = rotateContrastCupIn006(w, 36).world;
+  const studyAfterCup = evaluatePerspectiveStudy006(w);
+  assert.equal(studyAfterCup.contrastObserved, true);
+  assert.equal(studyAfterCup.mirrorObserved, false);
+  assert.equal(studyAfterCup.discoveredRelationsCount, 1);
+
+  // Tilting the smudged mirror marks mirrorObserved honestly
+  w = orientMirrorIn006(w, 24).world;
+  const studyAfterMirror = evaluatePerspectiveStudy006(w);
+  assert.equal(studyAfterMirror.contrastObserved, true);
+  assert.equal(studyAfterMirror.mirrorObserved, true);
+  assert.equal(studyAfterMirror.discoveredRelationsCount, 2);
+});
+
+test('§6 Cup 008 eliminates consecutive repetition, preserves sub-threshold liquid physically, and refuses sweetening an empty cup', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '008';
+
+  // Minimal liquid conservation: sub-threshold fill (e.g. 0.003) never vanishes spontaneously on refused sip
+  const minimalCup = { ...w.tableObjects.xicara, fill: 0.003, active: true };
+  assert.ok(minimalCup.fill < MIN_DRINKABLE_VOLUME);
+  assert.ok(minimalCup.fill < CUP_VISUAL_EMPTY_THRESHOLD);
+  const refusedSip = consumeCupLiquidWithReport(minimalCup, 0.14);
+  assert.equal(refusedSip.hadLiquid, false);
+  assert.equal(refusedSip.consumed, 0);
+  assert.equal(refusedSip.cup.fill, 0.003, 'Minimal liquid residue must be preserved untouched on refused sip');
+
+  // Fill cup as on arrival into Morning 008, advance to second sip beat, and verify ZERO consecutive repetition
+  w = {
+    ...w,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, fill: 0.88, active: true, heat: 0.85 },
+    },
+  };
+  w = advancePortal1Morning(w, '008', 'primeiro_gole_008').world;
+  w = advancePortal1Morning(w, '008', 'responder_entender_008').world;
+  w = advancePortal1Morning(w, '008', 'segundo_gole_008').world;
+  assert.equal(w.encounter008.stepId, 'm008_segundo_gole');
+  const secondSipStep = getPortal1MorningStep(w, '008');
+  const canonicalLine =
+    'O segundo gole foi pior. Não porque estivesse mais amargo. Mas porque eu já não podia fingir surpresa.';
+  const inProse = (secondSipStep.sensoryProse ?? '').includes(canonicalLine);
+  const inLinesCount = secondSipStep.lines.filter((l) => l.includes(canonicalLine)).length;
+  assert.equal(inProse, false, 'sensoryProse must not duplicate the canonical second-sip sentence');
+  assert.equal(inLinesCount, 1, 'Canonical second-sip sentence must appear cleanly once');
+
+  // Empty the cup completely, then advance to choice beat and attempt to sweeten an empty cup
+  w = advancePortal1Morning(w, '008', 'olhar_acucareiro_008').world;
+  assert.equal(w.encounter008.stepId, 'm008_acucareiro_chega');
+  const empty008: WorldState = {
+    ...w,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, fill: 0, active: false },
+    },
+  };
+  const emptySweetenAttempt = advancePortal1Morning(empty008, '008', 'adocar_agora_008');
+  assert.equal(emptySweetenAttempt.changed, false, 'Must refuse dissolving sugar into an empty cup');
+  assert.equal(emptySweetenAttempt.world.encounter008.sweetenerChoice, 'none');
+  assert.equal(emptySweetenAttempt.world.encounter008.stepId, 'm008_acucareiro_chega');
+  assert.match(emptySweetenAttempt.world.lastObservation ?? '', /vazia/i);
+
+  // After refilling, sweetening works normally
+  const refilled = refillCoffeeInPortal1Morning(empty008).world;
+  const sweetenAfterRefill = advancePortal1Morning(refilled, '008', 'adocar_agora_008');
+  assert.equal(sweetenAfterRefill.changed, true);
+  assert.equal(sweetenAfterRefill.world.encounter008.sweetenerChoice, 'sweetened');
+});
+
+test('§7 Cup 009 autonomous silent iron-kettle pour decouples staging from dialogue and preserves arrival question', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '009';
+  assert.equal(w.encounter009.stepId, 'm009_chegada_cadeira_lado');
+  assert.equal(w.encounter009.secondCupServed, false);
+
+  // Autonomous silent pour serves the second cup WITHOUT erasing the player's arrival question!
+  const pourRes = triggerAutonomousSilentPourIn009(w);
+  assert.equal(pourRes.changed, true);
+  assert.equal(pourRes.audioCue, 'none', 'Iron-kettle pour in 009 remains strictly silent');
+  w = pourRes.world;
+  assert.equal(w.encounter009.secondCupServed, true);
+  assert.equal(w.encounter009.ironKettleUsed, true);
+  assert.equal(w.encounter009.silentPourOccurred, true);
+  assert.equal(
+    w.encounter009.stepId,
+    'm009_chegada_cadeira_lado',
+    'Autonomous staging must NOT erase m009_chegada_cadeira_lado'
+  );
+
+  // Arrival question ("Para quem é essa cadeira?") MUST still be visibly offered and selectable!
+  const stepAfterPour = getPortal1MorningStep(w, '009');
+  assert.ok(
+    stepAfterPour.choices.some((c) => c.id === 'perguntar_cadeira_009'),
+    'Player arrival question perguntar_cadeira_009 must stay selectable after autonomous silent pour'
+  );
+  const asked = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
+  assert.equal(asked.changed, true);
+  assert.equal(asked.world.encounter009.stepId, 'm009_bule_ferro_silencioso');
 });

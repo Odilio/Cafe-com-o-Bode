@@ -196,7 +196,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         const lineStart = fullText.lastIndexOf('\n', revealedChars - 1) + 1;
         const lineEndRaw = fullText.indexOf('\n', revealedChars);
         const currentLine = fullText.slice(lineStart, lineEndRaw === -1 ? fullText.length : lineEndRaw);
-        const lineProfile = resolveLineVoiceProfile(currentLine, voiceProfile, step.speaker);
+        let lineIdx = 0;
+        for (let i = 0; i < lineStart; i++) {
+          if (fullText[i] === '\n') lineIdx += 1;
+        }
+        const explicitLineSpeaker = step.lineSpeakers?.[lineIdx] ?? null;
+        const lineProfile = resolveLineVoiceProfile(
+          currentLine,
+          voiceProfile,
+          step.speaker,
+          explicitLineSpeaker
+        );
         cafeAudio.playTextBlip(lineProfile, revealedChar, revealedChars, false);
       }
       setRevealedChars(nextCount);
@@ -210,6 +220,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     textCadence,
     voiceProfile,
     step.speaker,
+    step.lineSpeakers,
   ]);
 
   // Trigger realistic cup drinking animation when sipAnimationNonce increments

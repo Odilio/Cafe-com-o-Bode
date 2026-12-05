@@ -112,7 +112,9 @@ class CafeAudioEngine {
   private voiceDuckingActive = false;
   private voiceDuckTimer: number | null = null;
   private studioVoiceBuffers = new Map<DoorVoiceLine010, AudioBuffer | null>();
+  private studioVoiceRawBytes = new Map<DoorVoiceLine010, ArrayBuffer | null>();
   private studioVoiceChecked = new Set<DoorVoiceLine010>();
+  private studioVoiceInFlight = new Map<DoorVoiceLine010, Promise<AudioBuffer | null>>();
 
   private currentEnv: AcousticEnvironment = 'street';
   private morningVariation: MorningAudioVariation = '001';
@@ -1551,43 +1553,100 @@ class CafeAudioEngine {
   }
 
   /**
-   * Non-blocking check for optional drop-in studio voice recordings in `/assets/runtime/audio/`.
-   * If a studio file is present, it is decoded and cached for playback through the wooden door bus.
+   * Non-blocking loader for optional drop-in studio voice recordings in `/assets/runtime/audio/`.
+   * Can prefetch raw audio bytes even before AudioContext is unlocked, then decode immediately
+   * once AudioContext is available so studio recordings play from the very first manifestation (§8).
    */
   private async tryLoadStudioDoorVoice(line: DoorVoiceLine010): Promise<AudioBuffer | null> {
     if (this.studioVoiceBuffers.has(line)) {
       return this.studioVoiceBuffers.get(line) ?? null;
     }
-    if (this.studioVoiceChecked.has(line) || typeof fetch === 'undefined' || !this.ctx) {
+    const existingFlight = this.studioVoiceInFlight.get(line);
+    if (existingFlight) return existingFlight;
+
+    if (typeof fetch === 'undefined') {
       return null;
     }
-    this.studioVoiceChecked.add(line);
-    try {
-      const res = await fetch(AUDIO_ASSET_SLOTS[line]);
-      if (!res.ok) {
+
+    const work = (async (): Promise<AudioBuffer | null> => {
+      try {
+        let rawBytes = this.studioVoiceRawBytes.get(line);
+        if (!this.studioVoiceChecked.has(line)) {
+          this.studioVoiceChecked.add(line);
+          const res = await fetch(AUDIO_ASSET_SLOTS[line]);
+          if (!res.ok) {
+            this.studioVoiceRawBytes.set(line, null);
+            this.studioVoiceBuffers.set(line, null);
+            return null;
+          }
+          const contentType = res.headers.get('content-type') ?? '';
+          if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
+            this.studioVoiceRawBytes.set(line, null);
+            this.studioVoiceBuffers.set(line, null);
+            return null;
+          }
+          rawBytes = await res.arrayBuffer();
+          this.studioVoiceRawBytes.set(line, rawBytes);
+        }
+
+        if (!rawBytes) {
+          this.studioVoiceBuffers.set(line, null);
+          return null;
+        }
+        const ctx = this.ctx ?? this.ensureContext();
+        if (!ctx) {
+          // Keep raw bytes cached until AudioContext unlocks on first user gesture
+          return null;
+        }
+        const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
+        this.studioVoiceBuffers.set(line, decoded);
+        return decoded;
+      } catch {
         this.studioVoiceBuffers.set(line, null);
         return null;
+      } finally {
+        this.studioVoiceInFlight.delete(line);
       }
-      const contentType = res.headers.get('content-type') ?? '';
-      if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
-        this.studioVoiceBuffers.set(line, null);
-        return null;
-      }
-      const arrayBuf = await res.arrayBuffer();
-      const decoded = await this.ctx.decodeAudioData(arrayBuf);
-      this.studioVoiceBuffers.set(line, decoded);
-      return decoded;
-    } catch {
-      this.studioVoiceBuffers.set(line, null);
-      return null;
-    }
+    })();
+
+    this.studioVoiceInFlight.set(line, work);
+    return work;
   }
 
   /**
-   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§9).
+   * Proactively preloads all three Cup 010 studio vocal recordings (`nao`, `chega`, `eu_avisei`)
+   * ahead of time (e.g., on Cup 010 entry) so real recordings play immediately on the very first
+   * manifestation whenever files exist, keeping filtered synthesis strictly as fallback (§8).
+   */
+  public async preloadDoorVoices010(): Promise<Record<DoorVoiceLine010, boolean>> {
+    const lines: DoorVoiceLine010[] = ['nao', 'chega', 'eu_avisei'];
+    const results = await Promise.all(lines.map((line) => this.tryLoadStudioDoorVoice(line)));
+    return {
+      nao: Boolean(results[0] || this.studioVoiceRawBytes.get('nao')),
+      chega: Boolean(results[1] || this.studioVoiceRawBytes.get('chega')),
+      eu_avisei: Boolean(results[2] || this.studioVoiceRawBytes.get('eu_avisei')),
+    };
+  }
+
+  public getDoorVoicePreloadState010(): Record<DoorVoiceLine010, 'decoded' | 'fetched' | 'fallback' | 'unchecked'> {
+    const inspect = (line: DoorVoiceLine010): 'decoded' | 'fetched' | 'fallback' | 'unchecked' => {
+      if (this.studioVoiceBuffers.get(line)) return 'decoded';
+      if (this.studioVoiceRawBytes.get(line)) return 'fetched';
+      if (this.studioVoiceChecked.has(line)) return 'fallback';
+      return 'unchecked';
+    };
+    return {
+      nao: inspect('nao'),
+      chega: inspect('chega'),
+      eu_avisei: inspect('eu_avisei'),
+    };
+  }
+
+  /**
+   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§8).
    * Opens acoustic headroom via `setVoiceDucking(true)`, plays an optional drop-in studio
-   * recording through the wooden-door acoustic bus when available, and otherwise falls back
-   * transparently to dual-formant wooden-door synthesis + gentle pt-BR muffled voice.
+   * recording through the wooden-door acoustic bus when available (including prefetched bytes),
+   * and otherwise falls back cleanly to dual-formant wooden-door synthesis + gentle pt-BR muffled voice.
    */
   public playDoorVoice010(line: DoorVoiceLine010): void {
     const target = this.getVoiceTarget();
@@ -1614,8 +1673,24 @@ class CafeAudioEngine {
       return;
     }
 
-    // Opportunistically warm-check optional drop-in studio file for future replays
-    void this.tryLoadStudioDoorVoice(line);
+    // If raw studio audio bytes were already prefetched before AudioContext unlocked, decode and play right away!
+    const prefetchedRaw = this.studioVoiceRawBytes.get(line);
+    if (prefetchedRaw) {
+      void this.tryLoadStudioDoorVoice(line).then((decoded) => {
+        if (decoded && this.ctx && !this.isAudioOutputBlocked()) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = decoded;
+          src.connect(doorBus);
+          src.start(this.ctx.currentTime + 0.01);
+        }
+      });
+      return;
+    }
+
+    // Opportunistically warm-check optional drop-in studio file if not yet preloaded
+    if (!this.studioVoiceChecked.has(line)) {
+      void this.tryLoadStudioDoorVoice(line);
+    }
 
     const now = this.ctx.currentTime + 0.02;
     const contours: Record<

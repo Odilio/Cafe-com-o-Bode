@@ -8,6 +8,7 @@ import {
   validateEncounterChoice,
 } from './encounterEngine';
 import { updateNarrativeObject } from './narrativeObjects';
+import { evaluateLightReflectionStudy002 } from './livingWorld';
 import { APOTHECARY_JARS_003 } from './scenes';
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
@@ -436,6 +437,7 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         lines: withLeadLine(enc.contextualLeadLine, [
           'O Bode não diz nada durante a oscilação; apenas acompanha com os olhos a colher perder o exagero e o café assentar seu espelho escuro.',
         ]),
+        lineSpeakers: enc.contextualLeadLine ? ['bode', 'narrator'] : ['narrator'],
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
@@ -494,11 +496,22 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
   const enc = world.encounter002;
   const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
   const filteredNow = enc.clothOnLamp;
-  const obs = enc.reflectionSmileState === 'settled_true'
-    ? 'A colher gira devagar sem devolver o sorriso forçado; a prata apenas acompanha o contorno quieto da mesa.'
-    : filteredNow
-      ? 'A colher gira na luz filtrada pelo pano bordô: o brilho duro recuou e o contorno ficou mais legível.'
-      : 'A colher de prata gira sob a lâmpada branca. O metal polido insiste num sorriso tenso demais para o rosto no café.';
+  const previewWorld: WorldState = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      colher: { ...world.tableObjects.colher, angle: nextAngle },
+    },
+  };
+  const optical = evaluateLightReflectionStudy002(previewWorld);
+  const obs =
+    enc.reflectionSmileState === 'settled_true'
+      ? 'A colher gira devagar sem devolver o sorriso forçado; a prata apenas acompanha o contorno quieto da mesa.'
+      : filteredNow
+        ? 'A colher gira na luz filtrada pelo pano bordô: o brilho duro recuou e o contorno ficou mais legível.'
+        : optical.spoonDeflectsGlare
+          ? 'Ao inclinar a colher fora do eixo direto da lâmpada, o clarão cego recua da prata e expõe o sorriso tenso.'
+          : 'A colher de prata apanha de frente o facho branco: o metal polido insiste num sorriso rígido demais para o rosto no café.';
 
   const next: WorldState = {
     ...world,
@@ -510,7 +523,9 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
     narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
       status: filteredNow
         ? 'Prata sob luz filtrada, livre do brilho ofuscante'
-        : 'Devolvendo um sorriso tenso sob a lâmpada branca',
+        : optical.spoonDeflectsGlare
+          ? 'Inclinada fora do clarão direto, expondo a tensão sob o sorriso'
+          : 'Devolvendo um sorriso tenso sob a lâmpada branca',
       event: {
         episodeId: '002',
         text: 'Girada sob a lâmpada branca, revelando um reflexo tenso distinto da calma do café.',

@@ -11,6 +11,7 @@ import {
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
+  isBodeCupLifted,
   nudgeCupOnOakTable,
   resolveMusicalMoodForEncounter,
   selectNextAutonomousBodeActivity,
@@ -18,7 +19,7 @@ import {
   shouldTriggerAutonomousChairCreakIn009,
   shouldTriggerAutonomousSilentPourIn009,
 } from './livingWorld';
-import { demonstrateLightRelationIn002 } from './mornings';
+import { demonstrateLightRelationIn002, rotateSpoonIn002 } from './mornings';
 import {
   advancePortal1Morning,
   getPortal1MorningStep,
@@ -326,4 +327,59 @@ test('Demonstrative optical/perspective studies (002 & 006) and gothic musical m
     }),
     'manifestacao'
   );
+});
+
+test('§2 Cup 002 multi-factor optical discovery deflects glare across a forgiving spoon arc, responds to ripple, cloth filter, and flicker', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '002';
+
+  // Initial harsh white glare
+  const initial = evaluateLightReflectionStudy002(w, false);
+  assert.equal(initial.contourClarity, 'obscured_by_glare');
+  assert.equal(initial.spoonDeflectsGlare, false);
+  assert.ok(initial.glareOnSpoon > 0.7);
+  assert.equal(initial.coffeeExpressionPlate, 'serene_glare');
+  assert.equal(initial.spoonExpressionPlate, 'tense_smile_exposed');
+  assert.equal(initial.surfaceStillness, 1);
+
+  // Rippling coffee reduces surfaceStillness smoothly
+  const rippled = evaluateLightReflectionStudy002(w, true);
+  assert.ok(rippled.surfaceStillness < 0.6);
+
+  // Tilting spoon into forgiving off-glare arc deflects glare WITHOUT requiring a single pinpoint angle
+  w = rotateSpoonIn002(w, 60).world;
+  const deflected = evaluateLightReflectionStudy002(w, false);
+  assert.equal(deflected.spoonDeflectsGlare, true);
+  assert.equal(deflected.contourClarity, 'glare_deflected');
+  assert.ok(deflected.glareOnSpoon < initial.glareOnSpoon);
+
+  // Burgundy cloth over lamp softens both surfaces into filtered_legible
+  const demo = demonstrateLightRelationIn002(w);
+  const filtered = evaluateLightReflectionStudy002(demo.world, false);
+  assert.equal(filtered.contourClarity, 'filtered_legible');
+  assert.ok(filtered.glareOnCoffee < 0.3);
+
+  // Lamp flicker settles into honest unposed reflection plate
+  const settledWorld = {
+    ...demo.world,
+    encounter002: { ...demo.world.encounter002, reflectionSmileState: 'settled_true' as const },
+  };
+  const settled = evaluateLightReflectionStudy002(settledWorld, false);
+  assert.equal(settled.contourClarity, 'settled_honest');
+  assert.equal(settled.coffeeExpressionPlate, 'settled_calm');
+  assert.equal(settled.spoonExpressionPlate, 'settled_calm');
+});
+
+test('§4 Unified cup-lift authority lifts during beber_cafe inicio/desenvolvimento and returns cleanly to oak table in retorno', () => {
+  const drinkActivity = BODE_LIVING_ACTIVITIES.beber_cafe;
+  assert.equal(isBodeCupLifted('repouso', drinkActivity, 'inicio'), true);
+  assert.equal(isBodeCupLifted('repouso', drinkActivity, 'desenvolvimento'), true);
+  assert.equal(
+    isBodeCupLifted('repouso', drinkActivity, 'retorno'),
+    false,
+    'Cup MUST return cleanly to the oak tabletop during retorno phase'
+  );
+  // Base pose drinking without a living activity keeps cup lifted
+  assert.equal(isBodeCupLifted('beber', null, 'inicio'), true);
+  assert.equal(isBodeCupLifted('repouso', null, 'inicio'), false);
 });

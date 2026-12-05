@@ -344,8 +344,14 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...(parsed.preferences ?? {}),
     },
     tableObjects: {
-      ...base.tableObjects,
-      ...(parsed.tableObjects ?? {}),
+      vela: { ...base.tableObjects.vela, ...(parsed.tableObjects?.vela ?? {}) },
+      xicara: { ...base.tableObjects.xicara, ...(parsed.tableObjects?.xicara ?? {}) },
+      bule: { ...base.tableObjects.bule, ...(parsed.tableObjects?.bule ?? {}) },
+      espelho: { ...base.tableObjects.espelho, ...(parsed.tableObjects?.espelho ?? {}) },
+      colher: { ...base.tableObjects.colher, ...(parsed.tableObjects?.colher ?? {}) },
+      papel: { ...base.tableObjects.papel, ...(parsed.tableObjects?.papel ?? {}) },
+      pano: { ...base.tableObjects.pano, ...(parsed.tableObjects?.pano ?? {}) },
+      planta: { ...base.tableObjects.planta, ...(parsed.tableObjects?.planta ?? {}) },
     },
     narrativeObjects: {
       ...base.narrativeObjects,

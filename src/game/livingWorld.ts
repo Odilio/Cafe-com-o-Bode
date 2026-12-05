@@ -208,6 +208,23 @@ export function getBodeActingPhaseTransform(
 }
 
 /**
+ * Single authoritative source of truth for whether Bode's own tabletop cup is lifted (§4).
+ * When a 3-phase acting activity is active, `beber_cafe` defers strictly to the current
+ * phase transform (`inicio`/`desenvolvimento` = lifted, `retorno` = cleanly set back down),
+ * eliminating the desync where `activePose === 'beber'` kept the cup hidden during `retorno`.
+ */
+export function isBodeCupLifted(
+  basePose: BodePose,
+  activity: BodeLivingActivitySpec | null,
+  phase: BodeActingPhase
+): boolean {
+  if (activity) {
+    return getBodeActingPhaseTransform(activity, phase).cupLifted;
+  }
+  return basePose === 'beber';
+}
+
+/**
  * Backward-compatible wrapper preserved for existing callers and unit tests.
  */
 export function selectNextAutonomousBodeActivity(
@@ -547,60 +564,159 @@ export function shouldTriggerAutonomousChairCreakIn009(world: WorldState): boole
   );
 }
 
+export type OpticalContourClarity002 =
+  | 'obscured_by_glare'
+  | 'glare_deflected'
+  | 'filtered_legible'
+  | 'settled_honest';
+
+export type OpticalExpressionRead002 =
+  | 'serene_glare'
+  | 'tense_smile_exposed'
+  | 'settled_calm';
+
 /**
- * Demonstrative optical-study clarity evaluator for Cup 002 (§5–6).
- * Forgiving (no exact pinpoint angle needed), zero scoring, always legible:
- * filtering the white lamp with the burgundy cloth immediately improves contour clarity
- * across any spoon orientation, while post-flicker `settled_true` remains distinct.
+ * Multi-factor playable optical discovery evaluator for Cup 002 (§2):
+ * Combines light incidence (harsh overhead white vs burgundy cloth filtering vs post-flicker),
+ * forgiving curved-spoon orientation (deflecting specular glare across a generous arc without
+ * arbitrary pinpoint locks), and coffee surface stillness/ripple.
+ * Filtering & angle improve perceptual clarity; the lamp flicker manifestation transforms
+ * the expression itself (`settled_calm`).
  */
-export function evaluateLightReflectionStudy002(world: WorldState): {
+export function evaluateLightReflectionStudy002(
+  world: WorldState,
+  isCoffeeRippling = false
+): {
   glareLevel: number;
-  contourClarity: 'obscured_by_glare' | 'filtered_legible' | 'settled_honest';
+  glareOnCoffee: number;
+  glareOnSpoon: number;
+  surfaceStillness: number;
+  spoonDeflectsGlare: boolean;
+  contourClarity: OpticalContourClarity002;
+  expressionRead: OpticalExpressionRead002;
+  coffeeExpressionPlate: OpticalExpressionRead002;
+  spoonExpressionPlate: OpticalExpressionRead002;
   spoonAngleNormalized: number;
   spoonReflectShiftPx: number;
+  opticalObservation: string;
 } {
   const enc = world.encounter002;
   const angle = ((world.tableObjects.colher.angle % 360) + 360) % 360;
   const shiftPx = Number((Math.sin((angle * Math.PI) / 180) * 12).toFixed(1));
+  const surfaceStillness = isCoffeeRippling ? 0.35 : 1;
+
+  // Forgiving specular incidence curve centered on resting spoon angle (-24°):
+  // tilting either left or right ~60°+ symmetrically deflects the direct overhead beam.
+  const glareIncidence = Math.abs(Math.cos(((angle + 24) * Math.PI) / 180));
+  const spoonDeflectsGlare =
+    !enc.clothOnLamp && enc.reflectionSmileState !== 'settled_true' && glareIncidence < 0.58;
+
   if (enc.reflectionSmileState === 'settled_true') {
+    const glareOnSpoon = Number((0.26 + glareIncidence * 0.14).toFixed(2));
     return {
       glareLevel: 0.42,
+      glareOnCoffee: isCoffeeRippling ? 0.48 : 0.32,
+      glareOnSpoon,
+      surfaceStillness,
+      spoonDeflectsGlare: false,
       contourClarity: 'settled_honest',
+      expressionRead: 'settled_calm',
+      coffeeExpressionPlate: 'settled_calm',
+      spoonExpressionPlate: 'settled_calm',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      opticalObservation: isCoffeeRippling
+        ? 'A superfície escura ondula de leve e volta a assentar o mesmo rosto sem pose.'
+        : 'Após a oscilação da lâmpada, o café e a prata devolvem um rosto calmo e sem esforço.',
     };
   }
+
   if (enc.clothOnLamp) {
+    const glareOnSpoon = Number((0.18 + glareIncidence * 0.14).toFixed(2));
     return {
       glareLevel: 0.24,
+      glareOnCoffee: isCoffeeRippling ? 0.36 : 0.22,
+      glareOnSpoon,
+      surfaceStillness,
+      spoonDeflectsGlare: false,
       contourClarity: 'filtered_legible',
+      expressionRead: 'tense_smile_exposed',
+      coffeeExpressionPlate: 'serene_glare',
+      spoonExpressionPlate: 'tense_smile_exposed',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      opticalObservation: isCoffeeRippling
+        ? 'Na luz filtrada pelo pano bordô, a ondulação quebra a pose na superfície do café.'
+        : 'O pano bordô recolhe o excesso de luz: menos brilho, mais contorno visível no metal e no café.',
     };
   }
+
+  const glareOnSpoon = Number((0.34 + glareIncidence * 0.62).toFixed(2));
+  const glareOnCoffee = Number(Math.min(0.98, Math.max(0.72, enc.lampHarshness)).toFixed(2));
+
+  if (spoonDeflectsGlare) {
+    return {
+      glareLevel: Number(Math.max(0.58, enc.lampHarshness - 0.16).toFixed(2)),
+      glareOnCoffee,
+      glareOnSpoon,
+      surfaceStillness,
+      spoonDeflectsGlare: true,
+      contourClarity: 'glare_deflected',
+      expressionRead: 'tense_smile_exposed',
+      coffeeExpressionPlate: 'serene_glare',
+      spoonExpressionPlate: 'tense_smile_exposed',
+      spoonAngleNormalized: angle,
+      spoonReflectShiftPx: shiftPx,
+      opticalObservation: isCoffeeRippling
+        ? 'O café agitado dissolve o reflexo liso enquanto a colher inclinada denuncia o maxilar preso.'
+        : 'Fora do eixo direto da lâmpada, o metal perde o clarão cego e expõe o sorriso tenso.',
+    };
+  }
+
   return {
     glareLevel: enc.lampHarshness,
+    glareOnCoffee,
+    glareOnSpoon,
+    surfaceStillness,
+    spoonDeflectsGlare: false,
     contourClarity: 'obscured_by_glare',
+    expressionRead: enc.spoonRotationCount > 0 ? 'tense_smile_exposed' : 'serene_glare',
+    coffeeExpressionPlate: 'serene_glare',
+    spoonExpressionPlate: 'tense_smile_exposed',
     spoonAngleNormalized: angle,
     spoonReflectShiftPx: shiftPx,
+    opticalObservation: isCoffeeRippling
+      ? 'O toque agita o café escuro, mas o clarão branco logo volta a achatar a superfície.'
+      : 'A luz branca incide direto: o café parece sereno demais enquanto a prata estica um sorriso rígido.',
   };
 }
 
 /**
- * Demonstrative perspective-study evaluator for Cup 006 (§5–6).
- * Multi-angle exploration without rigid lock angles; always remains solvable and clear.
+ * Playable perspective-study evaluator for Cup 006 (§3).
+ * Strictly distinguishes presenting the objects from actually observing them:
+ * `contrastObserved` and `mirrorObserved` only become true after real inspection/rotation,
+ * never merely because the dialogue moved past `m006_chegada`.
  */
 export function evaluatePerspectiveStudy006(world: WorldState): {
   contrastObserved: boolean;
   mirrorObserved: boolean;
+  soundRelationObserved: boolean;
+  discoveredRelationsCount: number;
   releaseReached: boolean;
   cupWarmNow: boolean;
 } {
   const enc = world.encounter006;
   const cup = world.tableObjects.xicara;
+  const contrastObserved = Boolean(enc.cupInspected || enc.cupAngle !== 20);
+  const mirrorObserved = Boolean(enc.mirrorInspected || enc.mirrorAngle !== 35);
+  const soundRelationObserved = Boolean(enc.hairlineCrackHeard || !enc.vinylScratchActive);
+  const discoveredRelationsCount =
+    (contrastObserved ? 1 : 0) + (mirrorObserved ? 1 : 0) + (soundRelationObserved ? 1 : 0);
   return {
-    contrastObserved: enc.cupInspected || enc.stepId !== 'm006_chegada',
-    mirrorObserved: enc.mirrorInspected || enc.stepId !== 'm006_chegada',
+    contrastObserved,
+    mirrorObserved,
+    soundRelationObserved,
+    discoveredRelationsCount,
     releaseReached: enc.hairlineCrackHeard && !enc.vinylScratchActive,
     cupWarmNow: cup.heat > 0.25 && cup.fill > 0.05,
   };
