@@ -77,6 +77,7 @@ import {
   touchRustyKeyIn007,
   wipeStickySugarIn005,
 } from './game/morningsPortal1';
+import { nudgeCupOnOakTable } from './game/livingWorld';
 import { updateNarrativeObject } from './game/narrativeObjects';
 import {
   advanceCampaignToNextEpisode,
@@ -224,6 +225,15 @@ function playEncounterAudioCue(cue: EncounterAudioCue): void {
     case 'weary_voice':
       cafeAudio.playWearyVoiceMurmur();
       return;
+    case 'voice_nao':
+      cafeAudio.playDoorVoice010('nao');
+      return;
+    case 'voice_chega':
+      cafeAudio.playDoorVoice010('chega');
+      return;
+    case 'voice_eu_avisei':
+      cafeAudio.playDoorVoice010('eu_avisei');
+      return;
     case 'door_knock':
       cafeAudio.playDoorKnock();
       return;
@@ -295,15 +305,28 @@ export default function App() {
     return () => window.clearTimeout(handle);
   }, [world, screen, isSandbox]);
 
-  // Sync mute & separate audio volumes to Web Audio engine
+  // Sync mute, pause state, text-SFX mute & 5 independent audio channels to Web Audio engine
   useEffect(() => {
-    cafeAudio.setMuted(world.muted || screen === 'paused');
+    cafeAudio.setMuted(world.muted);
+    cafeAudio.setPaused(screen === 'paused');
+    cafeAudio.setTextSfxMuted(world.textSfxMuted);
     cafeAudio.setVolumes({
       ambience: world.ambienceVolume,
       music: world.musicVolume,
       sfx: world.sfxVolume,
+      voice: world.voiceVolume,
+      textSfx: world.textSfxVolume,
     });
-  }, [world.muted, world.ambienceVolume, world.musicVolume, world.sfxVolume, screen]);
+  }, [
+    world.muted,
+    world.ambienceVolume,
+    world.musicVolume,
+    world.sfxVolume,
+    world.voiceVolume,
+    world.textSfxVolume,
+    world.textSfxMuted,
+    screen,
+  ]);
 
   // Determine whether we are currently inside one of the seated eye-level morning encounters (001–010, 014)
   const activeMorningId = world.dramaturgia.activeEpisodeId;
@@ -912,6 +935,16 @@ export default function App() {
     });
   }, []);
 
+  const handleNudgeCupOnTable = useCallback(() => {
+    setWorld((prev) => {
+      const res = nudgeCupOnOakTable(prev);
+      if (res.feedback.audioCue === 'ceramic' && !prev.muted) {
+        cafeAudio.playMaterialTouch('ceramic');
+      }
+      return res.world;
+    });
+  }, []);
+
   const handleMorningEverydayTopic = useCallback((topicId: string) => {
     setWorld((prev) => {
       const id = prev.dramaturgia.activeEpisodeId;
@@ -1464,6 +1497,9 @@ export default function App() {
       <PrologueView
         reducedMotion={world.reducedMotion}
         muted={world.muted}
+        voiceVolume={world.voiceVolume}
+        textSpeed={world.textSpeed}
+        textAnimationEnabled={world.textAnimationEnabled}
         isReplay={prologueReturnScreen !== null}
         onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
         onComplete={handleCompletePrologue}
@@ -1728,6 +1764,7 @@ export default function App() {
             onToggleSpatialZone007={handleToggleSpatialZone007}
             onListenChairCreak009={handleListenChairCreak009}
             onToggleDoorBehindChairFocus010={handleToggleDoorBehindChairFocus010}
+            onNudgeCupOnTable={handleNudgeCupOnTable}
             onAskEverydayTopic={handleMorningEverydayTopic}
             onOpenCaderno={() => {
               cafeAudio.playMaterialTouch('paper');
@@ -1927,6 +1964,11 @@ export default function App() {
             ambienceVolume={world.ambienceVolume}
             musicVolume={world.musicVolume}
             sfxVolume={world.sfxVolume}
+            voiceVolume={world.voiceVolume}
+            textSfxVolume={world.textSfxVolume}
+            textSfxMuted={world.textSfxMuted}
+            textSpeed={world.textSpeed}
+            textAnimationEnabled={world.textAnimationEnabled}
             largeText={world.largeText}
             reducedMotion={world.reducedMotion}
             showCompanionAid={world.showCompanionAid}
@@ -1940,6 +1982,20 @@ export default function App() {
                 ambienceVolume: next.ambience ?? prev.ambienceVolume,
                 musicVolume: next.music ?? prev.musicVolume,
                 sfxVolume: next.sfx ?? prev.sfxVolume,
+                voiceVolume: next.voice ?? prev.voiceVolume,
+                textSfxVolume: next.textSfx ?? prev.textSfxVolume,
+              }))
+            }
+            onToggleTextSfxMuted={() =>
+              setWorld((prev) => ({ ...prev, textSfxMuted: !prev.textSfxMuted }))
+            }
+            onChangeTextSpeed={(speed) =>
+              setWorld((prev) => ({ ...prev, textSpeed: speed }))
+            }
+            onToggleTextAnimation={() =>
+              setWorld((prev) => ({
+                ...prev,
+                textAnimationEnabled: !prev.textAnimationEnabled,
               }))
             }
             onToggleLargeText={() => setWorld((prev) => ({ ...prev, largeText: !prev.largeText }))}

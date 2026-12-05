@@ -386,30 +386,44 @@ test('Continuous campaign traversal from 001 through 010 preserves farewell/inte
 // PER-CUP LITERARY & MECHANICAL INVARIANTS (004–010)
 // ============================================================================
 
-test('Cup 004: autonomous cat progression, 3-phase reflection, and zero premature closure from direct inspection', () => {
+test('Cup 004: gated reflection discovery, autonomous cat progression, and zero premature closure from direct inspection', () => {
   let w = stepToNextVisit(finish003(stepToNextVisit(finish002(stepToNextVisit(finish001AcceptingCoffee())))));
   assert.equal(w.dramaturgia.activeEpisodeId, '004');
   assert.equal(w.encounter004.catState, 'absent');
 
-  // Direct tactile inspections cycle reflection phases without closing episode
-  w = inspectSecondCupIn004(w).world;
-  assert.equal(w.encounter004.reflectionPhase, 1);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), false);
-  w = inspectSecondCupIn004(w).world;
-  assert.equal(w.encounter004.reflectionPhase, 2);
-  w = inspectSecondCupIn004(w).world;
-  assert.equal(w.encounter004.reflectionPhase, 3);
-  assert.equal(w.dramaturgia.completedEpisodes.includes('004'), false);
+  // At initial arrival (m004_chegada), direct inspection stays capped at phase 0 so later beats are never spoiled prematurely
+  const earlyInspect = inspectSecondCupIn004(w);
+  assert.equal(earlyInspect.world.encounter004.reflectionPhase, 0);
+  assert.equal(earlyInspect.world.dramaturgia.sceneRuntime.scene004SecondCupInspected, true);
+  assert.equal(earlyInspect.world.dramaturgia.completedEpisodes.includes('004'), false);
 
-  // Full authored flow advances cat autonomously: absent -> sniffing_saucer -> curled_under_table
+  // Full authored flow unlocks reflection phases progressively & advances cat autonomously
   w = advancePortal1Morning(w, '004', 'notar_duas_xicaras_004').world;
   assert.equal(w.encounter004.saucerDropsPoured, true);
   assert.equal(w.encounter004.catState, 'sniffing_saucer');
-  w = advancePortal1Morning(w, '004', 'olhar_segunda_xicara_004').world;
+
+  // Phase 1 now available via direct inspection without closing episode
+  const phase1Inspect = inspectSecondCupIn004(w);
+  assert.equal(phase1Inspect.changed, true);
+  assert.equal(phase1Inspect.world.encounter004.reflectionPhase, 1);
+  assert.equal(phase1Inspect.world.dramaturgia.completedEpisodes.includes('004'), false);
+  // Cannot leap straight to phase 2 yet
+  assert.equal(inspectSecondCupIn004(phase1Inspect.world).world.encounter004.reflectionPhase, 1);
+
+  w = advancePortal1Morning(phase1Inspect.world, '004', 'olhar_segunda_xicara_004').world;
   assert.equal(w.encounter004.catState, 'sniffing_saucer');
-  w = advancePortal1Morning(w, '004', 'inclinar_mais_004').world;
+  const phase2Inspect = inspectSecondCupIn004(w);
+  assert.equal(phase2Inspect.changed, true);
+  assert.equal(phase2Inspect.world.encounter004.reflectionPhase, 2);
+
+  w = advancePortal1Morning(phase2Inspect.world, '004', 'inclinar_mais_004').world;
   assert.equal(w.encounter004.catState, 'curled_under_table');
-  w = advancePortal1Morning(w, '004', 'olhar_traco_proprio_004').world;
+  const phase3Inspect = inspectSecondCupIn004(w);
+  assert.equal(phase3Inspect.changed, true);
+  assert.equal(phase3Inspect.world.encounter004.reflectionPhase, 3);
+  assert.equal(phase3Inspect.world.dramaturgia.completedEpisodes.includes('004'), false);
+
+  w = advancePortal1Morning(phase3Inspect.world, '004', 'olhar_traco_proprio_004').world;
   w = advancePortal1Morning(w, '004', 'comparar_duas_xicaras_004').world;
   assert.equal(w.encounter004.cupsCompared, true);
   w = advancePortal1Morning(w, '004', 'encerrar_conversa_004').world;
@@ -543,7 +557,7 @@ test('Cup 007: stepping back keeps cellarKeyTurned/keyUsed strictly FALSE, never
   assert.equal(touchedKey.encounter007.keyTouched, true);
 });
 
-test('Cup 008: clean bitter coffee without early sugar bowl, late sugar arrives only after conversation, and contemplative mode respects non-drinking + pauses at sweetener', () => {
+test('Cup 008: strict liquid conservation without fabrication, clean bitter coffee without early sugar bowl, and honest non-drinking contemplative path', () => {
   let w = stepToNextVisit(
     finish007(
       stepToNextVisit(
@@ -564,11 +578,31 @@ test('Cup 008: clean bitter coffee without early sugar bowl, late sugar arrives 
   assert.equal(w.dramaturgia.activeEpisodeId, '008');
   assert.equal(w.encounter008.sugarBowlArrived, false, 'Sugar bowl MUST be absent at start of 008');
 
-  // Standalone sipping never auto-concludes 008
+  // Standalone sipping never auto-concludes 008 and strictly reduces liquid
+  const initialFill = w.tableObjects.xicara.fill;
   const afterSip = sipCoffeeInPortal1Morning(w).world;
   assert.equal(afterSip.dramaturgia.completedEpisodes.includes('008'), false);
+  assert.ok(afterSip.tableObjects.xicara.fill < initialFill);
 
-  // Unified contemplative accompaniment follows non-drinking observant path and pauses at sweetener choice
+  // Strict liquid conservation: sipping from low fill (0.15) MUST reduce liquid, never fabricate coffee back up to 0.18!
+  const lowCup008: WorldState = {
+    ...w,
+    tableObjects: { ...w.tableObjects, xicara: { ...w.tableObjects.xicara, fill: 0.15 } },
+  };
+  const afterLowFirstSip = advancePortal1Morning(lowCup008, '008', 'primeiro_gole_008').world;
+  assert.ok(
+    afterLowFirstSip.tableObjects.xicara.fill < 0.15,
+    `First sip from 0.15 must reduce fill strictly, got ${afterLowFirstSip.tableObjects.xicara.fill}`
+  );
+  const afterMid = advancePortal1Morning(afterLowFirstSip, '008', 'responder_entender_008').world;
+  const fillBeforeSecond = afterMid.tableObjects.xicara.fill;
+  const afterLowSecondSip = advancePortal1Morning(afterMid, '008', 'segundo_gole_008').world;
+  assert.ok(
+    afterLowSecondSip.tableObjects.xicara.fill <= fillBeforeSecond,
+    'Second sip must never fabricate liquid above previous fill'
+  );
+
+  // Unified contemplative accompaniment follows non-drinking observant path without recording fake sips!
   let c = beginContemplativeScene(w, '008').world;
   let pausedAtSugar = false;
   for (let i = 0; i < 15 && c.dramaturgia.sceneRuntime.contemplativeActive; i++) {
@@ -579,15 +613,19 @@ test('Cup 008: clean bitter coffee without early sugar bowl, late sugar arrives 
       assert.equal(c.encounter008.stepId, 'm008_acucareiro_chega');
       assert.equal(c.encounter008.sugarBowlArrived, true);
       assert.equal(c.encounter008.observedWithoutDrinking, true);
+      assert.equal(c.dramaturgia.sceneRuntime.scene008FirstSipOccurred, false);
+      assert.equal(c.dramaturgia.sceneRuntime.scene008SecondSipOccurred, false);
       c = advancePortal1Morning(c, '008', 'deixar_como_esta_008').world;
     }
   }
   assert.equal(pausedAtSugar, true, '008 contemplative mode MUST pause for personal sweetener choice');
   assert.equal(c.dramaturgia.completedEpisodes.includes('008'), true);
   assert.equal(c.encounter008.sweetenerChoice, 'declined');
+  assert.equal(c.dramaturgia.sceneRuntime.scene008FirstSipOccurred, false);
+  assert.equal(c.dramaturgia.sceneRuntime.scene008SecondSipOccurred, false);
 });
 
-test('Cup 009: adult empty chair beside player never turns smallChairOrientation, iron kettle pour is genuinely silent (audioCue: none), and 2nd cup stays untouched', () => {
+test('Cup 009: empty second cup on arrival, silent iron-kettle pour, all 5 chair-creak invariants, and adult chair never turns Cadeira Pequena', () => {
   let w = stepToNextVisit(
     finish008(
       stepToNextVisit(
@@ -611,18 +649,22 @@ test('Cup 009: adult empty chair beside player never turns smallChairOrientation
   );
   assert.equal(w.dramaturgia.activeEpisodeId, '009');
   assert.equal(w.dramaturgia.smallChairOrientation, 'wall');
+  assert.equal(w.encounter009.secondCupServed, false, 'Second cup MUST start empty on arrival before the silent iron-kettle pour');
+  assert.equal(w.encounter009.chairCreaked, false);
 
-  // Tactile chair creak does not touch Cadeira Pequena or prematurely conclude
-  w = listenChairCreakIn009(w).world;
-  assert.equal(w.encounter009.chairCreaked, true);
-  assert.equal(w.dramaturgia.smallChairOrientation, 'wall');
-  assert.equal(w.dramaturgia.completedEpisodes.includes('009'), false);
+  // Invariant 1: No premature chair creak before the silent iron-kettle pour
+  const earlyCreak = listenChairCreakIn009(w);
+  assert.equal(earlyCreak.changed, false);
+  assert.equal(earlyCreak.audioCue, 'none');
+  assert.equal(earlyCreak.world.encounter009.chairCreaked, false);
+  assert.equal(earlyCreak.world.dramaturgia.smallChairOrientation, 'wall');
 
-  // Iron kettle pour beat MUST return audioCue: 'none' (true silence!)
+  // Iron kettle pour beat MUST return audioCue: 'none' (true silence!) and serve the second cup
   const pourRes = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
   assert.equal(pourRes.audioCue, 'none', '009 iron kettle pour MUST be completely silent');
   w = pourRes.world;
   assert.equal(w.encounter009.ironKettleUsed, true);
+  assert.equal(w.encounter009.secondCupServed, true);
   assert.equal(w.encounter009.secondCupUntouched, true);
 
   // Refill in 009 is also silent
@@ -633,15 +675,39 @@ test('Cup 009: adult empty chair beside player never turns smallChairOrientation
   const refillRes = refillCoffeeInPortal1Morning(lowered);
   assert.equal(refillRes.audioCue, 'none');
 
-  w = advancePortal1Morning(w, '009', 'escutar_silencio_009').world;
+  // Invariant 2 & 3: Creak works even while dwelling in silence, fires once, and is idempotent
+  const silentState: WorldState = {
+    ...w,
+    encounter009: { ...w.encounter009, isDwellingInSilence: true },
+  };
+  const firstCreak = listenChairCreakIn009(silentState);
+  assert.equal(firstCreak.changed, true);
+  assert.equal(firstCreak.audioCue, 'wood_creak');
+  assert.equal(firstCreak.world.encounter009.chairCreaked, true);
+  assert.equal(firstCreak.world.dramaturgia.smallChairOrientation, 'wall');
+
+  const secondCreak = listenChairCreakIn009(firstCreak.world);
+  assert.equal(secondCreak.changed, false);
+  assert.equal(secondCreak.audioCue, 'none');
+
+  // Invariant 4: Exiting silence and advancing escutar_silencio_009 after the chair already creaked MUST NOT duplicate wood_creak audio!
+  const resumed: WorldState = {
+    ...firstCreak.world,
+    encounter009: { ...firstCreak.world.encounter009, isDwellingInSilence: false },
+  };
+  const stepAfterCreak = advancePortal1Morning(resumed, '009', 'escutar_silencio_009');
+  assert.equal(stepAfterCreak.audioCue, 'none');
+  w = stepAfterCreak.world;
+
   w = advancePortal1Morning(w, '009', 'respeitar_vazio_009').world;
   w = advancePortal1Morning(w, '009', 'encerrar_conversa_009').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('009'), true);
+  assert.equal(w.encounter009.secondCupServed, true);
   assert.equal(w.encounter009.secondCupUntouched, true);
   assert.equal(w.dramaturgia.smallChairOrientation, 'wall', '009 adult chair NEVER rotates Cadeira Pequena!');
 });
 
-test('Cup 010: distinct porta_atras_cadeira, 5 captioned off-stage events, idempotent doorCupFill across save/reload, and optional started phrase without forced confession', () => {
+test('Cup 010: restored literary sequence (empty sill cup -> scratch -> nao serves coffee -> chega drops -> eu_avisei drops -> final knock) and exact napkin phrase', () => {
   let w = stepToNextVisit(
     finish009(
       stepToNextVisit(
@@ -671,22 +737,38 @@ test('Cup 010: distinct porta_atras_cadeira, 5 captioned off-stage events, idemp
   );
   assert.equal(w.dramaturgia.activeEpisodeId, '010');
   assert.equal(w.narrativeObjects.porta_atras_cadeira.present, true);
+  assert.equal(w.encounter010.doorCupServed, false, 'Sill cup MUST begin empty before Bode serves coffee after Não');
+  assert.equal(w.encounter010.doorCupFill, 0);
 
   // Focus toggle does not conclude
   w = toggleDoorBehindChairFocusIn010(w).world;
   assert.equal(w.encounter010.spatialZone, 'behind_chair_door');
   assert.equal(w.dramaturgia.completedEpisodes.includes('010'), false);
 
-  // Step through all 5 sound/voice events checking captions and idempotent floor cup reductions
-  w = advancePortal1Morning(w, '010', 'escutar_arranhao_010').world;
+  // Beat 1: scratch -> sill cup still empty, listeningSessionActive starts
+  const resScratch = advancePortal1Morning(w, '010', 'escutar_arranhao_010');
+  assert.equal(resScratch.audioCue, 'door_scratch');
+  w = resScratch.world;
   assert.ok(w.encounter010.heardEvents.includes('scratch'));
   assert.ok(w.encounter010.lastHeardCaption);
+  assert.equal(w.encounter010.doorCupServed, false);
+  assert.equal(w.encounter010.doorCupFill, 0);
+  assert.equal(w.encounter010.listeningSessionActive, true);
+
+  // Beat 2: "Não." -> voice_nao, Bode serves coffee on sill (0.86, stage 0)
+  const resNao = advancePortal1Morning(w, '010', 'escutar_nao_010');
+  assert.equal(resNao.audioCue, 'voice_nao');
+  w = resNao.world;
+  assert.ok(w.encounter010.heardEvents.includes('nao'));
   assert.equal(w.encounter010.doorCupServed, true);
   assert.equal(w.encounter010.doorCupReductionStage, 0);
   assert.equal(w.encounter010.doorCupFill, 0.86);
 
-  w = advancePortal1Morning(w, '010', 'escutar_nao_010').world;
-  assert.ok(w.encounter010.heardEvents.includes('nao'));
+  // Beat 3: "Chega." -> voice_chega, sill cup drops to 0.52 (stage 1)
+  const resChega = advancePortal1Morning(w, '010', 'escutar_chega_010');
+  assert.equal(resChega.audioCue, 'voice_chega');
+  w = resChega.world;
+  assert.ok(w.encounter010.heardEvents.includes('chega'));
   assert.equal(w.encounter010.doorCupReductionStage, 1);
   assert.equal(w.encounter010.doorCupFill, 0.52);
 
@@ -694,23 +776,27 @@ test('Cup 010: distinct porta_atras_cadeira, 5 captioned off-stage events, idemp
   const serialized = JSON.parse(JSON.stringify(w));
   const reloaded = hydrateWorldState(serialized);
   assert.equal(reloaded.encounter010.stepId, w.encounter010.stepId);
+  assert.equal(reloaded.encounter010.doorCupServed, true);
   assert.equal(reloaded.encounter010.doorCupReductionStage, 1);
   assert.equal(reloaded.encounter010.doorCupFill, 0.52);
 
-  w = advancePortal1Morning(reloaded, '010', 'escutar_chega_010').world;
-  assert.ok(w.encounter010.heardEvents.includes('chega'));
-  assert.equal(w.encounter010.doorCupReductionStage, 1);
-  assert.equal(w.encounter010.doorCupFill, 0.52);
-
-  w = advancePortal1Morning(w, '010', 'escutar_eu_avisei_010').world;
+  // Beat 4: "Eu avisei." -> voice_eu_avisei, sill cup drops to 0.22 (stage 2)
+  const resAvisei = advancePortal1Morning(reloaded, '010', 'escutar_eu_avisei_010');
+  assert.equal(resAvisei.audioCue, 'voice_eu_avisei');
+  w = resAvisei.world;
   assert.ok(w.encounter010.heardEvents.includes('eu_avisei'));
   assert.equal(w.encounter010.doorCupReductionStage, 2);
   assert.equal(w.encounter010.doorCupFill, 0.22);
-  w = advancePortal1Morning(w, '010', 'escutar_ultima_batida_010').world;
+
+  // Beat 5: final knock -> door_knock, stays at 0.22, listening session ends cleanly before napkin choice
+  const resKnock = advancePortal1Morning(w, '010', 'escutar_ultima_batida_010');
+  assert.equal(resKnock.audioCue, 'door_knock');
+  w = resKnock.world;
   assert.ok(w.encounter010.heardEvents.includes('final_knock'));
   assert.equal(w.encounter010.heardEvents.length, 5);
   assert.equal(w.encounter010.doorCupReductionStage, 2);
   assert.equal(w.encounter010.doorCupFill, 0.22);
+  assert.equal(w.encounter010.listeningSessionActive, false);
 
   // Path A: Leave napkin untouched -> completes legitimately without forcing confession!
   const untouched = advancePortal1Morning(w, '010', 'deixar_guardanapo_intocado_010').world;
@@ -718,11 +804,11 @@ test('Cup 010: distinct porta_atras_cadeira, 5 captioned off-stage events, idemp
   assert.equal(untouched.encounter010.napkinOption, 'untouched');
   assert.equal(untouched.dramaturgia.sceneRuntime.scene010NapkinChoice, 'untouched');
 
-  // Path B: Take napkin and start phrase -> completes with napkinStartedPhrase populated
+  // Path B: Take napkin and start phrase -> completes with exact approved phrase
   let withNapkin = advancePortal1Morning(w, '010', 'olhar_guardanapo_010').world;
   withNapkin = advancePortal1Morning(withNapkin, '010', 'marcar_traco_guardanapo_010').world;
   assert.equal(withNapkin.dramaturgia.completedEpisodes.includes('010'), true);
   assert.equal(withNapkin.encounter010.napkinOption, 'noted');
-  assert.ok(withNapkin.encounter010.napkinStartedPhrase.length > 0);
+  assert.equal(withNapkin.encounter010.napkinStartedPhrase, 'Eu tentei avisar quando…');
   assert.equal(withNapkin.dramaturgia.sceneRuntime.scene010NapkinChoice, 'noted');
 });

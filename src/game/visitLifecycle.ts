@@ -626,7 +626,21 @@ export function createIsolatedRevisitSession(
   const working = deepClone(campaignWorld);
 
   if (isConsolidatedMorningId(targetEpisodeId)) {
-    const revisitWorld = buildHistoricallyCoherentMorningRevisit(working, targetEpisodeId);
+    const built = buildHistoricallyCoherentMorningRevisit(working, targetEpisodeId);
+    const revisitWorld: WorldState = {
+      ...built,
+      muted: campaignWorld.muted,
+      ambienceVolume: campaignWorld.ambienceVolume,
+      musicVolume: campaignWorld.musicVolume,
+      sfxVolume: campaignWorld.sfxVolume,
+      voiceVolume: campaignWorld.voiceVolume,
+      textSfxVolume: campaignWorld.textSfxVolume,
+      textSfxMuted: campaignWorld.textSfxMuted,
+      textSpeed: campaignWorld.textSpeed,
+      textAnimationEnabled: campaignWorld.textAnimationEnabled,
+      largeText: campaignWorld.largeText,
+      reducedMotion: campaignWorld.reducedMotion,
+    };
     return { campaignBackup, revisitWorld };
   }
 

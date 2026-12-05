@@ -26,6 +26,7 @@ interface Portal1StagePropsProps {
   onMaterialGesture?: (gesture: TabletopMaterialGesture) => void;
   onDirectListenDoor010?: () => void;
   onDirectTapNapkin010?: () => void;
+  isSilentPourAnimating009?: boolean;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -129,6 +130,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onMaterialGesture,
   onDirectListenDoor010,
   onDirectTapNapkin010,
+  isSilentPourAnimating009 = false,
 }) => {
   if (isHallContemplation) return null;
 
@@ -393,48 +395,76 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Mancha de açúcar espalhada e pegajosa'
               : 'Tentar limpar o açúcar derramado'
           }
-          className="group absolute left-[778px] top-[562px] w-[162px] h-[94px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          className="group absolute left-[768px] top-[556px] w-[184px] h-[102px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
         >
           {sugarPlate ? (
             <img src={sugarPlate} alt="Açúcar derramado sobre a mesa" className="w-full h-full object-contain" />
           ) : (
-            <svg viewBox="0 0 162 94" className="w-full h-full">
+            <svg viewBox="0 0 184 102" className="w-full h-full">
               <defs>
-                <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="50%">
-                  <stop offset="0%" stopColor="rgba(232,216,192,0.28)" />
-                  <stop offset="60%" stopColor="rgba(180,152,116,0.16)" />
-                  <stop offset="100%" stopColor="rgba(180,152,116,0)" />
+                <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="52%">
+                  <stop offset="0%" stopColor="rgba(166,118,66,0.44)" />
+                  <stop offset="58%" stopColor="rgba(132,92,50,0.28)" />
+                  <stop offset="100%" stopColor="rgba(132,92,50,0)" />
+                </radialGradient>
+                <radialGradient id="drySugarMound005" cx="46%" cy="46%" r="52%">
+                  <stop offset="0%" stopColor="rgba(255,248,236,0.92)" />
+                  <stop offset="62%" stopColor="rgba(232,220,200,0.52)" />
+                  <stop offset="100%" stopColor="rgba(218,200,174,0)" />
                 </radialGradient>
               </defs>
               {enc005.sugarMessState === 'spread_sticky' ? (
                 <>
-                  <ellipse cx="82" cy="52" rx="70" ry="25" fill="url(#stickyGlaze005)" />
-                  <ellipse cx="64" cy="48" rx="34" ry="11" fill="rgba(244,235,218,0.12)" />
-                  <ellipse cx="104" cy="56" rx="28" ry="10" fill="rgba(244,235,218,0.10)" />
-                  <circle cx="42" cy="50" r="1.7" fill="#F2E9DB" opacity="0.62" />
-                  <circle cx="56" cy="44" r="1.4" fill="#FFF7EB" opacity="0.58" />
-                  <circle cx="64" cy="59" r="1.8" fill="#F2E9DB" opacity="0.56" />
-                  <circle cx="78" cy="50" r="1.5" fill="#FFF7EB" opacity="0.7" />
-                  <circle cx="96" cy="44" r="2" fill="#F2E9DB" opacity="0.54" />
-                  <circle cx="116" cy="56" r="1.6" fill="#F2E9DB" opacity="0.52" />
-                  <circle cx="88" cy="61" r="1.3" fill="#FFF7EB" opacity="0.48" />
-                  <circle cx="126" cy="49" r="1.2" fill="#F2E9DB" opacity="0.42" />
+                  {/* Visibly wider, glossy amber-brown sticky smear dragged across the oak grain */}
+                  <ellipse cx="92" cy="54" rx="82" ry="32" fill="url(#stickyGlaze005)" />
+                  <path
+                    d="M22 52 C48 34, 126 32, 164 56 C140 76, 56 78, 22 52 Z"
+                    fill="rgba(148,104,58,0.3)"
+                    stroke="rgba(226,196,154,0.28)"
+                    strokeWidth="1"
+                  />
+                  <path
+                    d="M36 47 C72 41, 114 43, 148 55"
+                    fill="none"
+                    stroke="rgba(248,236,214,0.34)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M46 61 C82 65, 118 63, 152 57"
+                    fill="none"
+                    stroke="rgba(112,72,38,0.42)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  {/* Damp smeared grains & clinging shreds */}
+                  <circle cx="38" cy="52" r="1.9" fill="#EFE2CE" opacity="0.68" />
+                  <circle cx="56" cy="43" r="1.6" fill="#FAF0DF" opacity="0.62" />
+                  <circle cx="68" cy="63" r="2.1" fill="#E8D6BC" opacity="0.64" />
+                  <circle cx="88" cy="49" r="1.8" fill="#FFF7E8" opacity="0.72" />
+                  <circle cx="110" cy="44" r="2.2" fill="#EFE2CE" opacity="0.58" />
+                  <circle cx="132" cy="59" r="1.8" fill="#E8D6BC" opacity="0.6" />
+                  <circle cx="102" cy="65" r="1.5" fill="#FAF0DF" opacity="0.54" />
+                  <circle cx="146" cy="50" r="1.4" fill="#EFE2CE" opacity="0.48" />
                 </>
               ) : (
                 <>
-                  <ellipse cx="82" cy="52" rx="44" ry="18" fill="url(#stickyGlaze005)" />
-                  <circle cx="64" cy="52" r="2.1" fill="#F6EFE2" opacity="0.82" />
-                  <circle cx="72" cy="47" r="2.4" fill="#F6EFE2" opacity="0.88" />
-                  <circle cx="80" cy="54" r="2.8" fill="#FFF8EC" opacity="0.85" />
-                  <circle cx="89" cy="49" r="2.2" fill="#F6EFE2" opacity="0.84" />
-                  <circle cx="96" cy="56" r="1.9" fill="#F6EFE2" opacity="0.76" />
-                  <circle cx="76" cy="59" r="1.8" fill="#F6EFE2" opacity="0.78" />
+                  {/* Compact crystalline spilled mound before any wiping attempt */}
+                  <ellipse cx="92" cy="56" rx="44" ry="18" fill="url(#drySugarMound005)" />
+                  <ellipse cx="92" cy="56" rx="28" ry="11" fill="rgba(255,250,240,0.58)" />
+                  <circle cx="72" cy="55" r="2.2" fill="#FFFDF7" opacity="0.92" />
+                  <circle cx="80" cy="50" r="2.6" fill="#FAF3E6" opacity="0.95" />
+                  <circle cx="90" cy="56" r="3.0" fill="#FFFDF8" opacity="0.94" />
+                  <circle cx="100" cy="51" r="2.4" fill="#FAF3E6" opacity="0.92" />
+                  <circle cx="108" cy="58" r="2.1" fill="#F5EBDA" opacity="0.86" />
+                  <circle cx="85" cy="61" r="2.0" fill="#FFFDF7" opacity="0.88" />
+                  <circle cx="96" cy="62" r="1.7" fill="#FAF3E6" opacity="0.82" />
                 </>
               )}
             </svg>
           )}
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc005.sugarMessState === 'spread_sticky' ? 'Mancha pegajosa' : 'Limpar o açúcar'}
+            {enc005.sugarMessState === 'spread_sticky' ? 'Mancha pegajosa espalhada' : 'Limpar o açúcar'}
           </span>
         </button>
 
@@ -450,20 +480,37 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Guardanapo rasgado e encharcado de açúcar'
               : 'Usar o guardanapo para tentar limpar o açúcar'
           }
-          className="group absolute left-[682px] top-[572px] w-[96px] h-[72px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          className="group absolute left-[676px] top-[568px] w-[104px] h-[78px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
         >
           {napkinPlate ? (
             <img src={napkinPlate} alt="Guardanapo de papel sobre a mesa" className="w-full h-full object-contain" />
           ) : enc005.napkinState === 'torn_sticky' ? (
-            <svg viewBox="0 0 96 72" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.75)]">
-              <path d="M14 38 L42 18 L54 32 L38 56 Z" fill="#C9BFA9" stroke="#8E816D" strokeWidth="0.8" />
-              <path d="M52 28 L78 22 L84 48 L56 54 L60 40 Z" fill="#BFB39A" stroke="#857863" strokeWidth="0.8" />
-              <ellipse cx="48" cy="40" rx="16" ry="8" fill="rgba(122,96,64,0.34)" />
+            <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.8)]">
+              {/* Visibly ripped, soggy, amber-stained napkin scraps */}
+              <path
+                d="M10 42 L38 18 L48 27 L43 37 L50 48 L35 61 L16 54 Z"
+                fill="#C4B59A"
+                stroke="#7B6A53"
+                strokeWidth="0.9"
+              />
+              <path
+                d="M55 24 L84 19 L92 47 L67 60 L58 46 L63 35 Z"
+                fill="#B8A88B"
+                stroke="#74634C"
+                strokeWidth="0.9"
+              />
+              {/* Clinging tiny torn scrap */}
+              <path d="M46 56 L57 52 L54 64 L44 63 Z" fill="#C9BA9E" stroke="#7B6A53" strokeWidth="0.7" />
+              {/* Sticky damp amber stain soaking the torn edges */}
+              <ellipse cx="52" cy="40" rx="22" ry="11" fill="rgba(128,84,42,0.46)" />
+              <ellipse cx="44" cy="44" rx="11" ry="6" fill="rgba(96,58,28,0.34)" />
             </svg>
           ) : (
-            <svg viewBox="0 0 96 72" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.8)]">
-              <path d="M14 40 L48 16 L84 36 L50 58 Z" fill="#E3DAC8" stroke="#A89C86" strokeWidth="0.9" />
-              <path d="M31 28 L66 47" stroke="#BDB19B" strokeWidth="0.7" opacity="0.7" />
+            <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.82)]">
+              {/* Clean crisp folded ivory napkin */}
+              <path d="M14 42 L50 15 L90 38 L54 63 Z" fill="#EAE2D2" stroke="#ABA08B" strokeWidth="1" />
+              <path d="M18 42 L52 19 L86 38 L52 59 Z" fill="#F2ECE0" opacity="0.65" />
+              <path d="M32 28 L70 50" stroke="#BEB29C" strokeWidth="0.8" opacity="0.75" />
             </svg>
           )}
         </button>
@@ -741,20 +788,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 
     return (
       <>
-        {/* Small knife & whetstone while Bode calmly sharpens behind counter */}
+        {/* Small knife & whetstone positioned behind counter depth while Bode calmly sharpens */}
         {enc007.knifeSharpeningActive && (
           <div
             data-testid="knife-sharpening-007"
             data-art-slot="facaAfiada007"
-            className="pointer-events-none absolute left-[662px] top-[512px] w-[124px] h-[54px] z-[20]"
+            data-behind-counter="true"
+            className="pointer-events-none absolute left-[722px] top-[448px] w-[114px] h-[50px] z-[13] opacity-95"
           >
             {knifePlate ? (
-              <img src={knifePlate} alt="Pequena faca sendo afiada calmamente" className="w-full h-full object-contain" />
+              <img src={knifePlate} alt="Pequena faca sendo afiada calmamente atrás do balcão" className="w-full h-full object-contain" />
             ) : (
-              <svg viewBox="0 0 124 54" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]">
-                <rect x="22" y="34" width="78" height="12" rx="2" fill="#3B3A3D" stroke="#6B686E" strokeWidth="0.8" />
-                <path d="M18 28 L86 20 L92 26 L22 33 Z" fill="#A9B0B8" stroke="#E0E6EC" strokeWidth="0.7" />
-                <rect x="86" y="19" width="26" height="9" rx="2" fill="#3C2719" stroke="#6E4C35" strokeWidth="0.7" />
+              <svg viewBox="0 0 124 54" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.88)]">
+                <rect x="20" y="34" width="80" height="12" rx="2" fill="#323136" stroke="#6B686E" strokeWidth="0.9" />
+                <path d="M18 28 L86 20 L92 26 L22 33 Z" fill="#B5BDC6" stroke="#E8EEF4" strokeWidth="0.8" />
+                <rect x="86" y="19" width="26" height="9" rx="2" fill="#3C2719" stroke="#76523A" strokeWidth="0.8" />
               </svg>
             )}
           </div>
@@ -869,7 +917,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc009 = world.encounter009;
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
-    const isSilentPouring009 = enc009.stepId === 'm009_bule_ferro_silencioso';
+    const isSilentPouring009 = Boolean(isSilentPourAnimating009);
 
     return (
       <>
@@ -894,13 +942,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Quiet visual dark coffee stream from the iron kettle spout into the untouched cup (strictly zero audio!) */}
+        {/* Finite quiet visual dark coffee stream from the iron kettle spout into the untouched cup (strictly zero audio!) */}
         {isSilentPouring009 && (
           <svg
             data-testid="silent-pour-stream-009"
             viewBox="0 0 96 104"
             aria-hidden="true"
-            className="pointer-events-none absolute left-[808px] top-[484px] w-[96px] h-[104px] z-[22]"
+            className="pointer-events-none absolute left-[808px] top-[484px] w-[96px] h-[104px] z-[22] animate-pour-stream"
           >
             <path
               d="M10 12 C42 18, 60 44, 66 94"
@@ -921,31 +969,51 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </svg>
         )}
 
-        {/* Untouched second cup served in complete silence before the adult chair */}
+        {/* Second cup before the adult chair — visibly EMPTY on arrival, served & untouched after silent iron-kettle pour */}
         <button
           type="button"
           data-testid="untouched-second-cup-009"
           data-art-slot="segundaXicara004"
+          data-served={enc009.secondCupServed ? 'true' : 'false'}
           data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
           onClick={() => onMaterialGesture?.('touch_untouched_cup_009')}
-          title="Sentir o calor à distância da segunda xícara intocada"
+          title={
+            enc009.secondCupServed
+              ? 'Sentir o calor à distância da segunda xícara intocada'
+              : 'Observar a segunda xícara ainda vazia diante da cadeira'
+          }
           className="group absolute left-[804px] top-[542px] w-[142px] h-[116px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
           <img
-            src={secondCupPlate ?? ASSETS.xicara}
-            alt="Segunda xícara servida e intocada diante da cadeira vazia"
+            src={enc009.secondCupServed ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
+            alt={
+              enc009.secondCupServed
+                ? 'Segunda xícara servida e intocada diante da cadeira vazia'
+                : 'Segunda xícara ainda vazia diante da cadeira ao seu lado'
+            }
             className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86] transition-transform duration-300 group-hover:scale-[1.02]"
           />
+          {!enc009.secondCupServed && (
+            <svg
+              viewBox="0 0 120 44"
+              aria-hidden="true"
+              className="pointer-events-none absolute left-[22.5%] top-[19.5%] w-[49%] h-[18%]"
+            >
+              <ellipse cx="60" cy="22" rx="52" ry="16" fill="#5e5043" opacity="0.95" />
+              <ellipse cx="60" cy="24" rx="42" ry="12" fill="#463a30" opacity="0.94" />
+            </svg>
+          )}
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
-            Xícara intocada
+            {enc009.secondCupServed ? 'Xícara intocada' : 'Segunda xícara vazia'}
           </span>
         </button>
 
-        {/* Matte dark cast-iron kettle once used (horizontally mirrored so spout faces right toward the untouched cup) */}
+        {/* Matte dark cast-iron kettle once used (tilts briefly during finite pour, then rests calmly on oak table) */}
         {enc009.ironKettleUsed && (
           <button
             type="button"
             data-testid="iron-kettle-009"
+            data-pouring={isSilentPouring009 ? 'true' : 'false'}
             onClick={() => onMaterialGesture?.('touch_iron_kettle_009')}
             title="Sentir o ferro fosco do bule"
             className={`group absolute w-[116px] h-[104px] z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700 ${
@@ -1086,83 +1154,99 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         />
       </div>
 
-      {/* Cup placed on the illuminated floor sill before the low door — 100% visible ABOVE the frontal oak table horizon */}
-      {enc010.doorCupServed && (
-        <button
-          type="button"
-          data-testid="floor-door-cup-010"
-          data-fill={enc010.doorCupFill.toFixed(2)}
-          data-stage={enc010.doorCupReductionStage}
-          onClick={() => onMaterialGesture?.('touch_floor_cup_010')}
-          title="Observar a xícara pousada na soleira da porta baixa"
-          className="group absolute left-[1264px] top-[404px] w-[84px] h-[64px] z-[14] cursor-pointer focus-visible:outline-2 rounded-sm"
+      {/* Cup placed on the illuminated floor sill before the low door — EMPTY on arrival, served after "Não.", then drops cleanly */}
+      <button
+        type="button"
+        data-testid="floor-door-cup-010"
+        data-served={enc010.doorCupServed ? 'true' : 'false'}
+        data-fill={enc010.doorCupFill.toFixed(2)}
+        data-stage={enc010.doorCupReductionStage}
+        onClick={() => onMaterialGesture?.('touch_floor_cup_010')}
+        title={
+          enc010.doorCupServed
+            ? 'Observar a xícara pousada na soleira da porta baixa'
+            : 'Observar a xícara ainda vazia na soleira da porta baixa'
+        }
+        className="group absolute left-[1264px] top-[404px] w-[84px] h-[64px] z-[14] cursor-pointer focus-visible:outline-2 rounded-sm"
+      >
+        <svg
+          viewBox="0 0 84 64"
+          aria-label={
+            enc010.doorCupServed
+              ? `Xícara pousada no chão diante da porta baixa (${meniscusDepth}% de café)`
+              : 'Xícara ainda vazia pousada na soleira diante da porta baixa'
+          }
+          className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.95)] transition-transform duration-300 group-hover:scale-105"
         >
-          <svg
-            viewBox="0 0 84 64"
-            aria-label={`Xícara pousada no chão diante da porta baixa (${meniscusDepth}% de café)`}
-            className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.95)] transition-transform duration-300 group-hover:scale-105"
-          >
-            <defs>
-              <linearGradient id="stonewareCup010" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#B89F80" />
-                <stop offset="55%" stopColor="#8E7458" />
-                <stop offset="100%" stopColor="#5D4834" />
-              </linearGradient>
-              <linearGradient id="stonewareSaucer010" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#8A7156" />
-                <stop offset="50%" stopColor="#AA9071" />
-                <stop offset="100%" stopColor="#614B36" />
-              </linearGradient>
-            </defs>
-            {/* Warm threshold floor shadow */}
-            <ellipse cx="42" cy="54" rx="34" ry="8" fill="rgba(0,0,0,0.78)" />
-            {/* Aged stoneware saucer */}
-            <ellipse cx="42" cy="48" rx="31" ry="8.5" fill="url(#stonewareSaucer010)" stroke="#4C3826" strokeWidth="1" />
-            <ellipse cx="42" cy="47.5" rx="20" ry="5" fill="#775E45" />
-            {/* Aged stoneware cup body */}
-            <path
-              d="M21 20 L25 43 Q42 51 59 43 L63 20 Z"
-              fill="url(#stonewareCup010)"
-              stroke="#523D2B"
-              strokeWidth="1"
-            />
-            {/* Cup handle */}
-            <path
-              d="M61 24 C70 24, 70 37, 59 38"
-              fill="none"
-              stroke="#977D60"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-            />
-            {/* Interior rim */}
-            <ellipse cx="42" cy="20" rx="21" ry="7.2" fill="#9E8466" stroke="#5D4631" strokeWidth="1" />
-            {/* Visible dark coffee meniscus that drops in 3 clear physical stages */}
-            <ellipse
-              cx="42"
-              cy={floorMeniscusY}
-              rx={floorMeniscusRx}
-              ry={floorMeniscusRy}
-              fill={enc010.doorCupReductionStage >= 2 ? '#2A150B' : '#180B05'}
-              opacity={enc010.doorCupReductionStage >= 2 ? 0.8 : 0.96}
-            />
-            {/* Subtle warm glint on liquid */}
-            <path
-              d={`M${42 - floorMeniscusRx * 0.55} ${floorMeniscusY - 1} Q42 ${floorMeniscusY - floorMeniscusRy * 0.65} ${42 + floorMeniscusRx * 0.4} ${floorMeniscusY - 1}`}
-              fill="none"
-              stroke="#D8B579"
-              strokeWidth="0.9"
-              opacity={enc010.doorCupReductionStage >= 2 ? 0.25 : 0.52}
-            />
-          </svg>
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 text-[10px] font-serif-editorial italic text-[#D5C3A8] bg-[#13151B]/90 px-2 py-0.5 rounded-sm whitespace-nowrap pointer-events-none">
-            {enc010.doorCupReductionStage >= 2
+          <defs>
+            <linearGradient id="stonewareCup010" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#B89F80" />
+              <stop offset="55%" stopColor="#8E7458" />
+              <stop offset="100%" stopColor="#5D4834" />
+            </linearGradient>
+            <linearGradient id="stonewareSaucer010" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#8A7156" />
+              <stop offset="50%" stopColor="#AA9071" />
+              <stop offset="100%" stopColor="#614B36" />
+            </linearGradient>
+          </defs>
+          {/* Warm threshold floor shadow */}
+          <ellipse cx="42" cy="54" rx="34" ry="8" fill="rgba(0,0,0,0.78)" />
+          {/* Aged stoneware saucer */}
+          <ellipse cx="42" cy="48" rx="31" ry="8.5" fill="url(#stonewareSaucer010)" stroke="#4C3826" strokeWidth="1" />
+          <ellipse cx="42" cy="47.5" rx="20" ry="5" fill="#775E45" />
+          {/* Aged stoneware cup body */}
+          <path
+            d="M21 20 L25 43 Q42 51 59 43 L63 20 Z"
+            fill="url(#stonewareCup010)"
+            stroke="#523D2B"
+            strokeWidth="1"
+          />
+          {/* Cup handle */}
+          <path
+            d="M61 24 C70 24, 70 37, 59 38"
+            fill="none"
+            stroke="#977D60"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          {/* Interior rim */}
+          <ellipse cx="42" cy="20" rx="21" ry="7.2" fill="#9E8466" stroke="#5D4631" strokeWidth="1" />
+          {enc010.doorCupServed ? (
+            <>
+              {/* Visible dark coffee meniscus that drops in 3 clear physical stages */}
+              <ellipse
+                cx="42"
+                cy={floorMeniscusY}
+                rx={floorMeniscusRx}
+                ry={floorMeniscusRy}
+                fill={enc010.doorCupReductionStage >= 2 ? '#2A150B' : '#180B05'}
+                opacity={enc010.doorCupReductionStage >= 2 ? 0.8 : 0.96}
+              />
+              {/* Subtle warm glint on liquid */}
+              <path
+                d={`M${42 - floorMeniscusRx * 0.55} ${floorMeniscusY - 1} Q42 ${floorMeniscusY - floorMeniscusRy * 0.65} ${42 + floorMeniscusRx * 0.4} ${floorMeniscusY - 1}`}
+                fill="none"
+                stroke="#D8B579"
+                strokeWidth="0.9"
+                opacity={enc010.doorCupReductionStage >= 2 ? 0.25 : 0.52}
+              />
+            </>
+          ) : (
+            /* Pale empty ceramic interior before Bode serves coffee after "Não." */
+            <ellipse cx="42" cy="22" rx="16" ry="4.8" fill="#7A644E" opacity="0.92" />
+          )}
+        </svg>
+        <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 text-[10px] font-serif-editorial italic text-[#D5C3A8] bg-[#13151B]/90 px-2 py-0.5 rounded-sm whitespace-nowrap pointer-events-none">
+          {!enc010.doorCupServed
+            ? 'Soleira · xícara vazia'
+            : enc010.doorCupReductionStage >= 2
               ? 'Soleira · quase vazia'
               : enc010.doorCupReductionStage === 1
                 ? 'Soleira · café baixou'
                 : 'Soleira · café servido'}
-          </span>
-        </button>
-      )}
+        </span>
+      </button>
 
       {/* Optional napkin on the table — clickable at the end of the knocks to open writing directly */}
       {showNapkinOnTable010 && (

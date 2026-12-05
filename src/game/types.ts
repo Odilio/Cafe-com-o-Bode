@@ -35,7 +35,21 @@ export type SceneAudioCue =
   | 'door_latch'
   | 'door_scratch'
   | 'weary_voice'
+  | 'voice_nao'
+  | 'voice_chega'
+  | 'voice_eu_avisei'
   | 'door_knock';
+
+export type TextSpeedMode = 'slow' | 'normal' | 'fast' | 'instant';
+
+export type MusicalMood =
+  | 'chegada'
+  | 'convivencia'
+  | 'investigacao'
+  | 'manifestacao'
+  | 'permanencia'
+  | 'aproximacao_porao'
+  | 'despedida';
 
 export type CoffeeGrainId = 'meia_noite' | 'cinza_antiga' | 'raiz_funda' | 'orvalho_vidro';
 export type CoffeeAromaId = 'cardamomo' | 'laranja_queimada' | 'musgo_doce' | 'cedro_fumaca';
@@ -888,6 +902,8 @@ export interface Encounter010State {
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
   contextualLeadLine?: string | null;
+  /** True while the player is actively listening at the low door so off-stage events unfold organically */
+  listeningSessionActive?: boolean;
 }
 
 /**
@@ -952,6 +968,11 @@ export interface WorldState {
   ambienceVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  voiceVolume: number;
+  textSfxVolume: number;
+  textSfxMuted: boolean;
+  textSpeed: TextSpeedMode;
+  textAnimationEnabled: boolean;
   largeText: boolean;
   reducedMotion: boolean;
   showCompanionAid: boolean;

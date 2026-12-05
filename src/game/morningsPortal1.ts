@@ -1,5 +1,6 @@
 import { concludeEpisode } from './dramaturgia';
 import {
+  consumeCupLiquid,
   EncounterBeatView,
   EncounterTransitionResult,
   replenishKettleFreshBrew,
@@ -208,20 +209,21 @@ export function createInitialEncounter010State(): Encounter010State {
     isDwellingInSilence: false,
     spatialZone: 'table',
     doorBehindChairPresent: true,
-    doorCupServed: true,
-    doorCupFill: 0.86,
+    doorCupServed: false,
+    doorCupFill: 0,
     doorCupReductionStage: 0,
     heardEvents: [],
     lastHeardCaption: null,
     painDistinguishedFromObedience: false,
     napkinOption: 'untouched',
-    napkinStartedPhrase: 'O que ainda bate atrás da cadeira não pede licença —',
+    napkinStartedPhrase: 'Eu tentei avisar quando…',
     sipsTaken: 0,
     sipAnimationNonce: 0,
     conversationFinished: false,
     exploredEverydayTopics: [],
     activeEverydayReply: null,
     contextualLeadLine: null,
+    listeningSessionActive: false,
   };
 }
 
@@ -1373,8 +1375,8 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
         voiceKind: 'narration',
         speaker: null,
         sensoryProse: enc.observedWithoutDrinking
-          ? 'Sem obrigação de provar nada, o cheiro escuro da xícara perde a aspereza inicial e revela camadas mais fundas de madeira queimada e terra úmida. O amargor não foi curado — apenas deixou de assustar.'
-          : 'O segundo gole não fica doce nem curado. Mas o choque agudo do primeiro cede lugar a uma profundidade calma: o amargo continua inteiro, só não pede mais defesa.',
+          ? 'Sem obrigação de provar nada, o cheiro escuro da xícara permanece seco e honesto — sem promessa de alívio fácil, apenas presente sobre a madeira.'
+          : 'O segundo gole continua amargo, inteiro e sem promessa de conforto. Não fica doce nem curado — mas já não pede que você finja entendê-lo depressa.',
         lines: [
           'O Bode levanta-se sem pressa até o balcão e volta trazendo o açucareiro simples de cerâmica, pousando-o ao lado da xícara — não como prêmio, mas porque a conversa já aconteceu.',
         ],
@@ -1388,7 +1390,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
           },
           {
             id: 'comentar_segundo_gole_008',
-            label: '— Não ficou mais doce. Só ficou mais real.',
+            label: '— Continua amargo. Só parou de pedir explicação.',
             kind: 'speech',
           },
         ],
@@ -1482,7 +1484,8 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         movementTitle: 'Nona Manhã · A Cadeira ao Seu Lado',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: 'A cadeira adulta está puxada ao seu lado. Na mesa, duas xícaras e um bule de ferro escuro.',
+        sensoryProse:
+          'A cadeira adulta está puxada ao seu lado. Sobre o carvalho repousam a sua xícara, uma segunda xícara ainda vazia e um bule de ferro escuro.',
         lines: [
           '— Bom dia. Puxei a cadeira para perto hoje.',
           '— Ninguém vai entrar pela porta para ocupá-la.',
@@ -1653,10 +1656,11 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'Décima Manhã · A Porta Baixa Atrás da Cadeira',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: 'Atrás da cadeira adulta surgiu uma porta baixa — não a do porão. Uma xícara solta vapor diante da soleira.',
+        sensoryProse:
+          'Atrás da cadeira adulta surgiu uma porta baixa — não a do porão. Diante da soleira repousa uma xícara ainda vazia.',
         lines: [
           '— Bom dia. Hoje não vamos falar alto.',
-          '— Deixei café na soleira. Agora escute.',
+          '— Pus uma xícara vazia na soleira. Escute primeiro.',
         ],
         bodePose: 'escuta',
         recommendedFraming: 'plano_encontro',
@@ -1688,9 +1692,10 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: 'O Arranhão na Madeira',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse: 'Um arranhão lento e seco percorre a madeira pelo lado de dentro — sem fúria, apenas cansaço antigo.',
+        sensoryProse:
+          'Um arranhão lento e seco percorre a madeira pelo lado de dentro — sem fúria, apenas cansaço antigo. A xícara na soleira segue vazia.',
         lines: withLead(enc.contextualLeadLine, [
-          'O Bode inclina de leve a cabeça, pedindo que você continue ouvindo.',
+          'O Bode permanece imóvel e inclina de leve a cabeça, acompanhando a escuta com você.',
         ]),
         bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
@@ -1717,11 +1722,12 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: '“Não.”',
         voiceKind: 'narration',
         speaker: null,
-        sensoryProse: 'A palavra atravessa a madeira abafada. Na soleira, o café baixou sem que ninguém tocasse a xícara.',
+        sensoryProse:
+          'Uma voz cansada atravessa a madeira abafada: “Não.” Só então o Bode aproxima-se em silêncio e serve café quente na xícara vazia diante da soleira.',
         lines: [
-          'Nenhum movimento visível — só o nível escuro mais baixo dentro da porcelana.',
+          'Um fio quieto de vapor sobe junto à madeira fechada enquanto a sala aguarda.',
         ],
-        bodePose: 'escuta',
+        bodePose: 'servir_cafe',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
@@ -1751,7 +1757,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         movementTitle: '“Chega.”',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: 'A sílaba pousa fatigada na sala, sem ameaça nem teatro.',
+        sensoryProse:
+          'A sílaba pousa fatigada na sala: “Chega.” Sem que ninguém toque a porcelana, o café na soleira já baixou quase à metade.',
         lines: withLead(enc.contextualLeadLine, [
           '— Não responda com pressa. Uma voz assim não está dando ordens ao mundo; está tentando proteger o que já doeu antes.',
         ]),
@@ -2795,13 +2802,13 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
 
   switch (choiceId) {
     case 'primeiro_gole_008': {
-      const nextFill = Math.max(0.18, Number((world.tableObjects.xicara.fill - 0.18).toFixed(2)));
+      const nextCup = consumeCupLiquid(world.tableObjects.xicara, 0.18);
       return {
         world: {
           ...world,
           tableObjects: {
             ...world.tableObjects,
-            xicara: { ...world.tableObjects.xicara, fill: nextFill },
+            xicara: nextCup,
           },
           lastObservation:
             'O primeiro gole chega seco e agudo — o amargor inteiro da torra sem qualquer adorno.',
@@ -2838,13 +2845,6 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           ...world,
           lastObservation:
             'Você permanece apenas com o aroma amargo do café, sem obrigar-se a beber.',
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene008FirstSipOccurred: true,
-            },
-          },
           encounter008: {
             ...base,
             protagonistSipStage: 'none',
@@ -2882,16 +2882,16 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
       };
 
     case 'segundo_gole_008': {
-      const nextFill = Math.max(0.08, Number((world.tableObjects.xicara.fill - 0.18).toFixed(2)));
+      const nextCup = consumeCupLiquid(world.tableObjects.xicara, 0.18);
       return {
         world: {
           ...world,
           tableObjects: {
             ...world.tableObjects,
-            xicara: { ...world.tableObjects.xicara, fill: nextFill },
+            xicara: nextCup,
           },
           lastObservation:
-            'No segundo gole o café não fica doce, mas o amargor ganha profundidade e deixa de assustar. O Bode traz o açucareiro à mesa.',
+            'No segundo gole o café continua amargo e sem promessa fácil — mas já não pede que você finja entendê-lo. O Bode traz o açucareiro à mesa.',
           portal1: {
             ...world.portal1,
             tastedBitterCoffee: true,
@@ -2930,7 +2930,6 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             ...world.dramaturgia,
             sceneRuntime: {
               ...world.dramaturgia.sceneRuntime,
-              scene008SecondSipOccurred: true,
               scene008SugarArrived: true,
             },
           },
@@ -2978,6 +2977,13 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           : choiceId === 'manter_puro_008'
             ? 'pure'
             : 'declined';
+      const firstSipReallyHappened =
+        world.dramaturgia.sceneRuntime.scene008FirstSipOccurred ||
+        enc.protagonistSipStage === 'first_sip' ||
+        enc.protagonistSipStage === 'second_sip';
+      const secondSipReallyHappened =
+        world.dramaturgia.sceneRuntime.scene008SecondSipOccurred ||
+        enc.protagonistSipStage === 'second_sip';
       const staged: WorldState = {
         ...world,
         visit: {
@@ -2990,8 +2996,8 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           ...world.dramaturgia,
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
-            scene008FirstSipOccurred: true,
-            scene008SecondSipOccurred: true,
+            scene008FirstSipOccurred: firstSipReallyHappened,
+            scene008SecondSipOccurred: secondSipReallyHappened,
             scene008SugarArrived: true,
             scene008SweetenerChoice: choice,
           },
@@ -3097,7 +3103,8 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
       };
 
     case 'escutar_silencio_009':
-    case 'comentar_sem_som_009':
+    case 'comentar_sem_som_009': {
+      const alreadyCreaked = base.chairCreaked;
       return {
         world: {
           ...world,
@@ -3123,9 +3130,11 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
             framing: 'plano_encontro',
           },
         },
-        audioCue: 'wood_creak',
+        // Never duplicate wood_creak if the chair already creaked autonomously during stillness/silence (§11)
+        audioCue: alreadyCreaked ? 'none' : 'wood_creak',
         changed: true,
       };
+    }
 
     case 'perguntar_controle_009':
     case 'respeitar_vazio_009':
@@ -3275,6 +3284,7 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
           encounter010: {
             ...base,
             spatialZone: 'behind_chair_door',
+            listeningSessionActive: true,
             heardEvents: heard,
             lastHeardCaption: 'Som atrás da porta baixa: arranhão lento na madeira.',
             contextualLeadLine:
@@ -3293,12 +3303,46 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
 
     case 'escutar_nao_010': {
       const heard = appendUniqueVoiceEvent(base.heardEvents, 'nao');
+      // Restored literary order (§12): after "Não.", O Bode serves coffee into the empty threshold cup!
+      const nextFill = base.doorCupServed ? base.doorCupFill : 0.86;
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            '[Voz cansada atrás da porta baixa: “Não.”] O Bode aproxima-se em silêncio e serve café quente na xícara vazia da soleira.',
+          dramaturgia: {
+            ...world.dramaturgia,
+            sceneRuntime: {
+              ...world.dramaturgia.sceneRuntime,
+              scene010VoiceEventsHeard: heard,
+            },
+          },
+          encounter010: {
+            ...base,
+            listeningSessionActive: true,
+            heardEvents: heard,
+            doorCupServed: true,
+            doorCupFill: nextFill,
+            lastHeardCaption: 'Voz cansada atrás da porta baixa: “Não.”',
+            stepId: 'm010_nao',
+            bodePose: 'servir_cafe',
+            framing: 'plano_aproximado',
+          },
+        },
+        audioCue: 'voice_nao',
+        changed: true,
+      };
+    }
+
+    case 'escutar_chega_010':
+    case 'reagir_nao_010': {
+      const heard = appendUniqueVoiceEvent(base.heardEvents, 'chega');
       const reduction = applyIdempotentDoorCupReduction(base, 1);
       return {
         world: {
           ...world,
           lastObservation:
-            '[Voz cansada atrás da porta baixa: “Não.”] O café diante da porta baixou sem contato visível.',
+            '[Voz cansada atrás da porta baixa: “Chega.”] O café na soleira baixou sem contato visível.',
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
@@ -3309,37 +3353,11 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
           },
           encounter010: {
             ...base,
+            listeningSessionActive: true,
             heardEvents: heard,
+            doorCupServed: true,
             doorCupFill: reduction.doorCupFill,
             doorCupReductionStage: reduction.doorCupReductionStage,
-            lastHeardCaption: 'Voz cansada atrás da porta baixa: “Não.”',
-            stepId: 'm010_nao',
-            bodePose: 'escuta',
-            framing: 'plano_aproximado',
-          },
-        },
-        audioCue: 'weary_voice',
-        changed: true,
-      };
-    }
-
-    case 'escutar_chega_010':
-    case 'reagir_nao_010': {
-      const heard = appendUniqueVoiceEvent(base.heardEvents, 'chega');
-      return {
-        world: {
-          ...world,
-          lastObservation: '[Voz cansada atrás da porta baixa: “Chega.”]',
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene010VoiceEventsHeard: heard,
-            },
-          },
-          encounter010: {
-            ...base,
-            heardEvents: heard,
             lastHeardCaption: 'Voz cansada atrás da porta baixa: “Chega.”',
             contextualLeadLine:
               choiceId === 'reagir_nao_010'
@@ -3350,7 +3368,7 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
             framing: 'plano_aproximado',
           },
         },
-        audioCue: 'weary_voice',
+        audioCue: 'voice_chega',
         changed: true,
       };
     }
@@ -3377,7 +3395,9 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
           },
           encounter010: {
             ...base,
+            listeningSessionActive: true,
             heardEvents: heard,
+            doorCupServed: true,
             doorCupFill: reduction.doorCupFill,
             doorCupReductionStage: reduction.doorCupReductionStage,
             painDistinguishedFromObedience: true,
@@ -3387,7 +3407,7 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
             framing: 'plano_aproximado',
           },
         },
-        audioCue: 'weary_voice',
+        audioCue: 'voice_eu_avisei',
         changed: true,
       };
     }
@@ -3423,6 +3443,7 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
           encounter010: {
             ...base,
             spatialZone: 'table',
+            listeningSessionActive: false,
             heardEvents: heard,
             painDistinguishedFromObedience: true,
             lastHeardCaption: 'Som atrás da porta baixa: uma única batida cansada na madeira.',
@@ -3564,7 +3585,36 @@ export function inspectSecondCupIn004(world: WorldState): EncounterTransitionRes
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter004;
-  const nextPhase = Math.min(3, Math.max(1, enc.reflectionPhase + 1));
+  // Gate reflection progression by narrative beat so arrival NEVER spoils late phases 2–3 (§13)
+  const maxAllowedPhase =
+    enc.stepId === 'm004_chegada'
+      ? 0
+      : enc.stepId === 'm004_pires_gato'
+        ? 1
+        : enc.stepId === 'm004_reflexo_desprezo'
+          ? 2
+          : 3;
+
+  if (maxAllowedPhase === 0) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'A segunda xícara repousa escura diante da cadeira vazia — a superfície ainda não devolve nenhum rosto claro.',
+        dramaturgia: {
+          ...world.dramaturgia,
+          sceneRuntime: {
+            ...world.dramaturgia.sceneRuntime,
+            scene004SecondCupInspected: true,
+          },
+        },
+      },
+      audioCue: 'ceramic',
+      changed: true,
+    };
+  }
+
+  const nextPhase = Math.min(maxAllowedPhase, Math.max(1, enc.reflectionPhase + 1));
   const phaseNotes = [
     'A superfície da segunda xícara repousa escura sobre o carvalho.',
     'Na segunda xícara, um contorno alheio desperta desprezo rápido.',
@@ -3863,8 +3913,29 @@ export function toggleSpatialZoneIn007(world: WorldState): EncounterTransitionRe
   };
 }
 
+/**
+ * Extraordinary wooden chair creak in Cup 009 (§11):
+ * - Strictly blocked before the silent iron-kettle service (`secondCupServed === false`)
+ * - Strictly idempotent once `chairCreaked === true` (never repeats!)
+ * - Permitted during `isDwellingInSilence` once served, without advancing dialogue
+ */
 export function listenChairCreakIn009(world: WorldState): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '009' || world.encounter009.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '009') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter009;
+  if (!enc.secondCupServed) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'A cadeira adulta ao seu lado permanece quieta enquanto a segunda xícara ainda está vazia.',
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
+  if (enc.chairCreaked) {
     return { world, audioCue: 'none', changed: false };
   }
   return {
@@ -3880,7 +3951,7 @@ export function listenChairCreakIn009(world: WorldState): EncounterTransitionRes
         },
       },
       encounter009: {
-        ...world.encounter009,
+        ...enc,
         chairCreaked: true,
       },
     },
@@ -3975,7 +4046,7 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
       changed: false,
     };
   }
-  const nextFill = Math.max(0, Number((cup.fill - 0.2).toFixed(2)));
+  const nextCup = consumeCupLiquid(cup, 0.2);
   const key = `encounter${active}` as
     | 'encounter004'
     | 'encounter005'
@@ -3998,7 +4069,7 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
       lastObservation: obs,
       tableObjects: {
         ...world.tableObjects,
-        xicara: { ...cup, fill: nextFill },
+        xicara: nextCup,
       },
       portal1:
         active === '008'

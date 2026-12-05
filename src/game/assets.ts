@@ -25,11 +25,11 @@ export const ASSETS = {
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
-  prologoDoisBodes: null as string | null,
-  prologoMaosFaltas: null as string | null,
+  prologoDoisBodes: '/assets/runtime/prologo/prologue_sacred_two_goats_1796452572626.jpg' as string | null,
+  prologoMaosFaltas: '/assets/runtime/prologo/prologue_hands_burden_1796452573402.jpg' as string | null,
   prologoDeserto: '/assets/aistudio/Captura_de_tela_2026-12-03_162747_290d80ec.png',
-  prologoRetorno: null as string | null,
-  prologoMesaCadeiraAdulta: null as string | null,
+  prologoRetorno: '/assets/runtime/prologo/prologue_bode_return_1796452576925.jpg' as string | null,
+  prologoMesaCadeiraAdulta: '/assets/runtime/prologo/prologue_adult_chair_table_1796452576380.jpg' as string | null,
 
   // Architectural & atmospheric backdrops
   ruaChuvosa: '/assets/runtime/cenarios/rua_chuvosa.webp',
@@ -193,29 +193,29 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
     slotKey: 'prologoDoisBodes',
     category: 'prologo',
     context: 'Prólogo — Movimento I (Os dois bodes diante do sagrado)',
-    status: 'awaiting_plate',
-    currentFallback: 'Composição pictórica crepuscular derivada da paleta aprovada do deserto',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Pintura gótica Nigredo dedicada (dois bodes diante do altar antigo)',
   },
   {
     slotKey: 'prologoMaosFaltas',
     category: 'prologo',
     context: 'Prólogo — Movimento II (As mãos depositando faltas sobre o animal vivo)',
-    status: 'awaiting_plate',
-    currentFallback: 'Composição em claro-escuro sombrio derivada da paleta aprovada do deserto',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Pintura gótica Nigredo dedicada (mãos humanas sobre a cabeça do bode vivo)',
   },
   {
     slotKey: 'prologoRetorno',
     category: 'prologo',
     context: 'Prólogo — Movimento IV (O retorno do Bode do deserto para a cafeteria)',
-    status: 'provisional_composition',
-    currentFallback: 'Composição entre rua_chuvosa.webp, prologoDeserto e bode_alegorico.webp',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Pintura gótica Nigredo dedicada (retorno do anfitrião do deserto sob a chuva)',
   },
   {
     slotKey: 'prologoMesaCadeiraAdulta',
     category: 'prologo',
     context: 'Prólogo — Movimento V (Cadeira adulta de hospitalidade e xícara servida)',
-    status: 'provisional_composition',
-    currentFallback: 'Salão com cadeiras adultas (sala_principal.webp), mesa_frontal.webp e xicara.webp',
+    status: 'ready_for_approved_upgrade',
+    currentFallback: 'Pintura gótica Nigredo dedicada (mesa de carvalho, xícara fumegante e cadeira adulta)',
   },
   {
     slotKey: 'reflexoCafe002',

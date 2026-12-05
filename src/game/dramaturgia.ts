@@ -1517,14 +1517,17 @@ export function isEpisodeSatisfiedByWorld(
         rt.scene007DoorApproached &&
         rt.scene007DoorOutcome !== 'none'
       );
-    case '008':
+    case '008': {
+      const experiencedCoffee =
+        (rt.scene008FirstSipOccurred && rt.scene008SecondSipOccurred) ||
+        world.encounter008.observedWithoutDrinking;
       return (
-        (rt.scene008FirstSipOccurred &&
-          rt.scene008SecondSipOccurred &&
+        (experiencedCoffee &&
           rt.scene008SugarArrived &&
           rt.scene008SweetenerChoice !== 'none') ||
         portal1.tastedBitterCoffee
       );
+    }
     case '009':
       return dramaturgia.adultChairPlaced && rt.enteredEpisodeId === '009';
     case '010':
@@ -1757,10 +1760,12 @@ export function isEpisodeLegitimatelyConcludable(
     const enc = world.encounter008;
     if (enc.stepId === 'm008_chegada_sem_acucar') return false;
     const closed = enc.conversationFinished || enc.stepId === 'm008_silencio_livre';
-    // Explicitly supports non-drinking observant path as well as tasting bitter coffee
+    // Explicitly supports non-drinking observant path as well as tasting bitter coffee without fabricating sips
+    const experiencedCoffee =
+      (rt.scene008FirstSipOccurred && rt.scene008SecondSipOccurred) ||
+      enc.observedWithoutDrinking;
     return (
-      rt.scene008FirstSipOccurred &&
-      rt.scene008SecondSipOccurred &&
+      experiencedCoffee &&
       rt.scene008SugarArrived &&
       rt.scene008SweetenerChoice !== 'none' &&
       closed

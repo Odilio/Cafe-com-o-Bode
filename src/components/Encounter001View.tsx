@@ -3,8 +3,14 @@ import { ArrowLeft, BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucid
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
+import { resolveMusicalMoodForEncounter } from '../game/livingWorld';
 import { getObservantChoiceForUnifiedEncounter } from '../game/scenes';
 import { evaluateTableSimulation } from '../game/simulation';
+import {
+  getTextRevealCadence,
+  getWorldTextSettings,
+  resolveTextVoiceProfile,
+} from '../game/textSound';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
 import {
   BODE_CUP_STAGE_POS,
@@ -128,38 +134,74 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   }, [viewportSize.w, viewportSize.h]);
 
   const fullText = useMemo(() => step.lines.join('\n'), [step.lines]);
-  const textFullyRevealed = world.reducedMotion || revealedChars >= fullText.length;
+  const textSettings = useMemo(() => getWorldTextSettings(world), [world]);
+  const textCadence = useMemo(
+    () =>
+      getTextRevealCadence(
+        textSettings.speed,
+        textSettings.animationEnabled,
+        world.reducedMotion
+      ),
+    [textSettings.speed, textSettings.animationEnabled, world.reducedMotion]
+  );
+  const voiceProfile = useMemo(
+    () => resolveTextVoiceProfile(step.speaker, step.speaker ? 'bode_speech' : 'narration'),
+    [step.speaker]
+  );
+  const textFullyRevealed = textCadence.immediate || revealedChars >= fullText.length;
 
-  // Acoustic zone adapts naturally to threshold -> table -> cellar proximity
+  // Acoustic zone & gothic musical mood adapt naturally to threshold -> table -> cellar proximity
   useEffect(() => {
     cafeAudio.setMorningVariation('001');
+    const isCellarFocus = enc.stepId === 'mov7_olhar_porta' && enc.doorDiscovered;
+    cafeAudio.setMusicalMood(
+      resolveMusicalMoodForEncounter({
+        episodeId: '001',
+        stepId: enc.stepId,
+        isFreeLingering: step.isFreeLingering,
+        isDwellingInSilence: enc.isDwellingInSilence,
+        isCellarZone: isCellarFocus,
+      })
+    );
     if (enc.stepId === 'mov2_limiar') {
       cafeAudio.setAcousticEnvironment('interior');
-    } else if (enc.stepId === 'mov7_olhar_porta' && enc.doorDiscovered) {
+    } else if (isCellarFocus) {
       cafeAudio.setAcousticEnvironment('cellar');
     } else if (enc.stepId !== 'mov1_rua') {
       cafeAudio.setAcousticEnvironment('table');
     }
-  }, [enc.stepId, enc.doorDiscovered]);
+  }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
   // Reset typewriter when beat changes (NEVER resets when toggling silence on the same beat!)
   useEffect(() => {
-    if (world.reducedMotion) {
+    if (textCadence.immediate) {
       setRevealedChars(fullText.length);
       return;
     }
     setRevealedChars(0);
-  }, [step.stepId, fullText.length, world.reducedMotion]);
+  }, [step.stepId, fullText.length, textCadence.immediate]);
 
-  // Typewriter progression — halts cleanly when paused OR dwelling in silence
+  // Progressive text reveal with organic speaker timbre — halts cleanly when paused/silenced; zero burst on instant reveal
   useEffect(() => {
-    if (paused || world.reducedMotion || enc.isDwellingInSilence) return;
+    if (paused || textCadence.immediate || enc.isDwellingInSilence) return;
     if (revealedChars >= fullText.length) return;
     const handle = window.setTimeout(() => {
-      setRevealedChars((c) => Math.min(fullText.length, c + 2));
-    }, 18);
+      const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
+      const revealedChar = fullText[revealedChars] ?? '';
+      if (revealedChar) {
+        cafeAudio.playTextBlip(voiceProfile, revealedChar, revealedChars, false);
+      }
+      setRevealedChars(nextCount);
+    }, textCadence.intervalMs);
     return () => window.clearTimeout(handle);
-  }, [paused, enc.isDwellingInSilence, revealedChars, fullText.length, world.reducedMotion]);
+  }, [
+    paused,
+    enc.isDwellingInSilence,
+    revealedChars,
+    fullText,
+    textCadence,
+    voiceProfile,
+  ]);
 
   // Trigger realistic cup drinking animation when sipAnimationNonce increments
   useEffect(() => {

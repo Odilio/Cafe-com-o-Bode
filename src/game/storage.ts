@@ -108,6 +108,11 @@ export function createInitialWorldState(): WorldState {
     ambienceVolume: 0.75,
     musicVolume: 0.42,
     sfxVolume: 0.85,
+    voiceVolume: 0.78,
+    textSfxVolume: 0.52,
+    textSfxMuted: false,
+    textSpeed: 'normal',
+    textAnimationEnabled: true,
     largeText: false,
     reducedMotion: false,
     showCompanionAid: false,
@@ -298,6 +303,26 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
   return {
     ...base,
     ...parsed,
+    voiceVolume:
+      typeof parsed.voiceVolume === 'number'
+        ? Math.max(0, Math.min(1, parsed.voiceVolume))
+        : base.voiceVolume,
+    textSfxVolume:
+      typeof parsed.textSfxVolume === 'number'
+        ? Math.max(0, Math.min(1, parsed.textSfxVolume))
+        : base.textSfxVolume,
+    textSfxMuted: typeof parsed.textSfxMuted === 'boolean' ? parsed.textSfxMuted : base.textSfxMuted,
+    textSpeed:
+      parsed.textSpeed === 'slow' ||
+      parsed.textSpeed === 'normal' ||
+      parsed.textSpeed === 'fast' ||
+      parsed.textSpeed === 'instant'
+        ? parsed.textSpeed
+        : base.textSpeed,
+    textAnimationEnabled:
+      typeof parsed.textAnimationEnabled === 'boolean'
+        ? parsed.textAnimationEnabled
+        : base.textAnimationEnabled,
     // Keep legacy cadeiraTurned strictly bound to Ruptura II so it can never conflict with canon
     cadeiraTurned: isRuptura2Enacted,
     prologueSeen:

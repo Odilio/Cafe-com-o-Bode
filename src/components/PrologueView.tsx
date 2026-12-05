@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
@@ -10,10 +10,15 @@ import {
   PrologueCursor,
   retreatPrologueCursor,
 } from '../game/prologue';
+import { getTextRevealCadence } from '../game/textSound';
+import { TextSpeedMode } from '../game/types';
 
 interface PrologueViewProps {
   reducedMotion?: boolean;
   muted: boolean;
+  voiceVolume?: number;
+  textSpeed?: TextSpeedMode;
+  textAnimationEnabled?: boolean;
   isReplay?: boolean;
   onToggleMute: () => void;
   onComplete: () => void;
@@ -23,6 +28,9 @@ interface PrologueViewProps {
 export const PrologueView: React.FC<PrologueViewProps> = ({
   reducedMotion = false,
   muted,
+  voiceVolume = 0.78,
+  textSpeed = 'normal',
+  textAnimationEnabled = true,
   isReplay = false,
   onToggleMute,
   onComplete,
@@ -33,27 +41,60 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     fragmentIndex: 0,
   });
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
+  const [revealedChars, setRevealedChars] = useState<number>(0);
+  const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const movement = getPrologueMovement(cursor.movementIndex);
   const activeFragment =
     movement.fragments[cursor.fragmentIndex] ?? movement.fragments[0] ?? movement.lines;
+  const fullFragmentText = useMemo(() => activeFragment.join('\n'), [activeFragment]);
+  const cadence = useMemo(
+    () => getTextRevealCadence(textSpeed, textAnimationEnabled, reducedMotion),
+    [textSpeed, textAnimationEnabled, reducedMotion]
+  );
+  const fragmentFullyRevealed = cadence.immediate || revealedChars >= fullFragmentText.length;
+
   const isLastFragmentOfMovement = cursor.fragmentIndex >= movement.fragments.length - 1;
   const isFinalStep = isFinalPrologueMovement(cursor.movementIndex) && isLastFragmentOfMovement;
   const canGoBack = cursor.movementIndex > 0 || cursor.fragmentIndex > 0;
 
-  // Sync acoustic crossfade (desert wind -> morning rain) across the 6 movements
+  // Sync acoustic crossfade (desert wind -> morning rain) and arrival musical mood across the 6 movements
   useEffect(() => {
+    cafeAudio.setMusicalMood('chegada');
     cafeAudio.startAmbience(movement.acousticEnv);
     cafeAudio.setPrologueRainBlend(movement.rainBlend);
   }, [movement.acousticEnv, movement.rainBlend]);
 
+  // Reset reveal progress cleanly on fragment change
+  useEffect(() => {
+    if (cadence.immediate) {
+      setRevealedChars(fullFragmentText.length);
+      return;
+    }
+    setRevealedChars(0);
+  }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
+
+  // Progressive fragment reveal with subtle organic narrator text sound (never fires during instant reveal)
+  useEffect(() => {
+    if (cadence.immediate || revealedChars >= fullFragmentText.length) return;
+    const handle = window.setTimeout(() => {
+      const nextCount = Math.min(fullFragmentText.length, revealedChars + cadence.stepChars);
+      const revealedChar = fullFragmentText[revealedChars] ?? '';
+      if (revealedChar) {
+        cafeAudio.playTextBlip('narrator', revealedChar, revealedChars, false);
+      }
+      setRevealedChars(nextCount);
+    }, cadence.intervalMs);
+    return () => window.clearTimeout(handle);
+  }, [cadence, revealedChars, fullFragmentText]);
+
   // Optional browser speech narration synced strictly to the CURRENT fragment only,
-  // cancelling cleanly on fragment change, movement change, mute, skip, or unmount.
+  // scaled to voiceVolume and cancelling cleanly on fragment change, mute, skip, or unmount.
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    if (!narrationEnabled || muted) return;
+    if (!narrationEnabled || muted || voiceVolume <= 0.01) return;
 
     const spoken =
       movement.visualKind === 'portal_title_card'
@@ -63,6 +104,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     utterance.lang = 'pt-BR';
     utterance.rate = 0.88;
     utterance.pitch = 0.86;
+    utterance.volume = Math.max(0, Math.min(1, voiceVolume));
     window.speechSynthesis.speak(utterance);
 
     return () => {
@@ -71,6 +113,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }, [
     narrationEnabled,
     muted,
+    voiceVolume,
     movement.id,
     movement.visualKind,
     movement.title,
@@ -175,6 +218,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     };
   }, [movement.rainBlend, reducedMotion]);
 
+  const revealFragmentImmediately = useCallback(() => {
+    setRevealedChars(fullFragmentText.length);
+  }, [fullFragmentText.length]);
+
   const handleNext = useCallback(() => {
     const result = advancePrologueCursor(cursor);
     if (result.completed) {
@@ -199,12 +246,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     onSkip();
   }, [onSkip]);
 
-  // Player-controlled keyboard pacing (zero forced wait time)
+  // Player-controlled keyboard pacing (Space/Enter reveals cleanly without sound bursts, then advances)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        handleNext();
+        if (!fragmentFullyRevealed) {
+          revealFragmentImmediately();
+        } else {
+          handleNext();
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handlePrev();
@@ -215,7 +266,21 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNext, handlePrev, handleSkipClick]);
+  }, [fragmentFullyRevealed, revealFragmentImmediately, handleNext, handlePrev, handleSkipClick]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (reducedMotion) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+    const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+    setParallax({ x: Number((-nx * 9).toFixed(1)), y: Number((-ny * 6).toFixed(1)) });
+  };
+
+  const visibleFragmentLines = useMemo(() => {
+    const slice = cadence.immediate ? fullFragmentText : fullFragmentText.slice(0, revealedChars);
+    return slice.split('\n');
+  }, [cadence.immediate, fullFragmentText, revealedChars]);
 
   const speechAvailable = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const primaryButtonLabel = isFinalStep
@@ -235,12 +300,21 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       data-fragment-count={movement.fragments.length}
       data-uses-small-chair="false"
       aria-label="Prólogo da Nigredo — O Bode no Deserto"
+      onPointerMove={handlePointerMove}
       className="relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between"
     >
-      {/* Visual Stage keyed strictly by movement.id so reading fragments keeps the illustration steady */}
+      {/* Visual Stage keyed strictly by movement.id so reading fragments keeps the painting steady with gentle atmospheric parallax */}
       <div
         key={movement.id}
         className="absolute inset-0 overflow-hidden transition-opacity duration-700"
+        style={
+          reducedMotion
+            ? undefined
+            : {
+                transform: `translate3d(${parallax.x}px, ${parallax.y}px, 0) scale(1.035)`,
+                transition: 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 700ms ease',
+              }
+        }
       >
         {/* Movement 1: Os dois bodes diante do sagrado (Drop-in plate slot + painterly dusk chiaroscuro) */}
         {movement.visualKind === 'sacred_two_goats' && (
@@ -584,9 +658,12 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
         <div
           data-testid="prologue-fragment-text"
-          className="space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
+          onClick={() => {
+            if (!fragmentFullyRevealed) revealFragmentImmediately();
+          }}
+          className="min-h-[4.5rem] space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] cursor-pointer"
         >
-          {activeFragment.map((line, i) => (
+          {visibleFragmentLines.map((line, i) => (
             <p key={`${movement.id}-${cursor.fragmentIndex}-${i}`}>{line}</p>
           ))}
         </div>

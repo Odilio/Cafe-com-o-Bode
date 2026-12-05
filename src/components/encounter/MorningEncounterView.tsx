@@ -41,10 +41,18 @@ import {
   BodeLivingActivitySpec,
   evaluateTabletopMaterialGesture,
   getDirectDoorListenChoiceFor010,
-  selectNextAutonomousBodeActivity,
+  getNextAutonomousListeningChoice010,
+  getReplayEventFor010,
+  resolveMusicalMoodForEncounter,
+  selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
+import {
+  getTextRevealCadence,
+  getWorldTextSettings,
+  resolveTextVoiceProfile,
+} from '../../game/textSound';
 import { CameraFraming, JarId, WorldState } from '../../game/types';
 import {
   BODE_CUP_STAGE_POS,
@@ -92,6 +100,7 @@ interface MorningEncounterViewProps {
   onToggleSpatialZone007?: () => void;
   onListenChairCreak009?: () => void;
   onToggleDoorBehindChairFocus010?: () => void;
+  onNudgeCupOnTable?: () => void;
   onAskEverydayTopic: (topicId: string) => void;
   onOpenCaderno: () => void;
   onToggleMute: () => void;
@@ -113,7 +122,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onAdvance,
   onEnterSilence,
   onExitSilence,
-  onCycleBodeIdle,
   onChangeFraming,
   onSipCup,
   onRefillCup,
@@ -136,6 +144,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onToggleSpatialZone007,
   onListenChairCreak009,
   onToggleDoorBehindChairFocus010,
+  onNudgeCupOnTable,
   onAskEverydayTopic,
   onOpenCaderno,
   onToggleMute,
@@ -192,10 +201,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
   const [isPouringAnim, setIsPouringAnim] = useState(false);
+  const [isSilentPourAnimating009, setIsSilentPourAnimating009] = useState(false);
   const [bodeLivingActivity, setBodeLivingActivity] = useState<BodeLivingActivitySpec | null>(null);
   const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
-  const [cupNudgePx, setCupNudgePx] = useState(0);
-  const [localCupRing, setLocalCupRing] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -204,6 +212,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
+  const prevSecondCupServed009Ref = useRef<boolean>(world.encounter009.secondCupServed);
   const whisperNonceRef = useRef<number>(0);
 
   useEffect(() => {
@@ -226,13 +235,53 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     [viewportSize.w, viewportSize.h]
   );
 
+  const seatedCupStagePos = useMemo(() => mapCupToStageCoords(cup.x, cup.y), [cup.x, cup.y]);
+
   const fullText = useMemo(() => step.lines.join('\n'), [step.lines]);
-  const textFullyRevealed = world.reducedMotion || revealedChars >= fullText.length;
+  const textSettings = useMemo(() => getWorldTextSettings(world), [world]);
+  const textCadence = useMemo(
+    () =>
+      getTextRevealCadence(
+        textSettings.speed,
+        textSettings.animationEnabled,
+        world.reducedMotion
+      ),
+    [textSettings.speed, textSettings.animationEnabled, world.reducedMotion]
+  );
+  const voiceProfile = useMemo(
+    () =>
+      resolveTextVoiceProfile(
+        step.speaker,
+        step.speaker
+          ? 'bode_speech'
+          : episodeId === '010' && encState.stepId !== 'm010_chegada_porta_atras'
+            ? 'manifestation'
+            : 'narration'
+      ),
+    [step.speaker, episodeId, encState.stepId]
+  );
+  const textFullyRevealed = textCadence.immediate || revealedChars >= fullText.length;
 
   useEffect(() => {
-    cafeAudio.setAcousticEnvironment('table');
+    const isCellar007 = episodeId === '007' && world.encounter007.spatialZone === 'cellar_threshold';
+    cafeAudio.setAcousticEnvironment(isCellar007 ? 'cellar' : 'table');
     cafeAudio.setMorningVariation(episodeId);
-  }, [episodeId]);
+    cafeAudio.setMusicalMood(
+      resolveMusicalMoodForEncounter({
+        episodeId,
+        stepId: encState.stepId,
+        isFreeLingering: step.isFreeLingering,
+        isDwellingInSilence: encState.isDwellingInSilence,
+        isCellarZone: isCellar007,
+      })
+    );
+  }, [
+    episodeId,
+    encState.stepId,
+    step.isFreeLingering,
+    encState.isDwellingInSilence,
+    world.encounter007.spatialZone,
+  ]);
 
   // 006 real vinyl scratch loop — strictly scoped to active 006 before hairline crack, cleaned up on unmount/pause/exit
   useEffect(() => {
@@ -248,21 +297,71 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [episodeId, world.encounter006.vinylScratchActive, paused, world.muted]);
 
   useEffect(() => {
-    if (world.reducedMotion) {
+    if (textCadence.immediate) {
       setRevealedChars(fullText.length);
       return;
     }
     setRevealedChars(0);
-  }, [step.stepId, fullText.length, world.reducedMotion]);
+  }, [step.stepId, fullText.length, textCadence.immediate]);
 
+  // Progressive text reveal with organic speaker timbre — zero sound bursts on instant click/Space reveal
   useEffect(() => {
-    if (paused || world.reducedMotion || encState.isDwellingInSilence) return;
+    if (paused || textCadence.immediate || encState.isDwellingInSilence) return;
     if (revealedChars >= fullText.length) return;
     const handle = window.setTimeout(() => {
-      setRevealedChars((c) => Math.min(fullText.length, c + 2));
-    }, 18);
+      const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
+      const revealedChar = fullText[revealedChars] ?? '';
+      if (revealedChar) {
+        cafeAudio.playTextBlip(voiceProfile, revealedChar, revealedChars, false);
+      }
+      setRevealedChars(nextCount);
+    }, textCadence.intervalMs);
     return () => window.clearTimeout(handle);
-  }, [paused, encState.isDwellingInSilence, revealedChars, fullText.length, world.reducedMotion]);
+  }, [
+    paused,
+    encState.isDwellingInSilence,
+    revealedChars,
+    fullText,
+    textCadence,
+    voiceProfile,
+  ]);
+
+  // Keyboard instant-reveal (Space/Enter) — strictly reveals text without emitting sound bursts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (paused || encState.isDwellingInSilence || textFullyRevealed || fullText.length === 0) {
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        setRevealedChars(fullText.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paused, encState.isDwellingInSilence, textFullyRevealed, fullText.length]);
+
+  // Cup 009 finite silent iron-kettle pour animation (~2.4s visual pour -> settles calmly; zero audio!)
+  useEffect(() => {
+    if (episodeId !== '009') {
+      prevSecondCupServed009Ref.current = world.encounter009.secondCupServed;
+      setIsSilentPourAnimating009(false);
+      return;
+    }
+    const servedNow = world.encounter009.secondCupServed;
+    if (servedNow && !prevSecondCupServed009Ref.current) {
+      prevSecondCupServed009Ref.current = true;
+      if (!world.reducedMotion) {
+        setIsSilentPourAnimating009(true);
+        const t = window.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
+        return () => window.clearTimeout(t);
+      }
+    } else if (!servedNow) {
+      prevSecondCupServed009Ref.current = false;
+      setIsSilentPourAnimating009(false);
+    }
+  }, [episodeId, world.encounter009.secondCupServed, world.reducedMotion]);
 
   useEffect(() => {
     if (encState.sipAnimationNonce > prevSipNonceRef.current) {
@@ -361,8 +460,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     setMaterialWhisper(null);
-    setCupNudgePx(0);
-    setLocalCupRing(false);
   }, [episodeId]);
 
   // Auto-fade quiet tabletop sensory whisper after 4.4s
@@ -377,17 +474,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   // Direct Mesa Viva tabletop tactile feedback (zero narrative reward, zero scoring)
   const handleMaterialGesture = (gesture: TabletopMaterialGesture) => {
     const feedback = evaluateTabletopMaterialGesture(world, episodeId, gesture);
-    if (feedback.audioCue === 'ceramic' && !world.muted) {
+    if (gesture === 'nudge_cup_on_oak' && onNudgeCupOnTable) {
+      onNudgeCupOnTable();
+    } else if (feedback.audioCue === 'ceramic' && !world.muted) {
       cafeAudio.playMaterialTouch('ceramic');
     }
     if (feedback.rippleCoffee) {
       setCoffeeRippleNonce((n) => n + 1);
-    }
-    if (gesture === 'nudge_cup_on_oak') {
-      setCupNudgePx((prev) => (prev === 0 ? -8 : 0));
-      if (feedback.leavesSubtleRing) {
-        setLocalCupRing(true);
-      }
     }
     whisperNonceRef.current += 1;
     setMaterialWhisper({ id: whisperNonceRef.current, text: feedback.impression });
@@ -409,45 +502,103 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
   };
 
-  // Deterministic autonomous Bode micro-activities so O Bode genuinely inhabits the café
+  // Subtle replay of the most recent off-stage sound/voice in Cup 010 (§12)
+  const handleReplayEvent010 = () => {
+    const replay = getReplayEventFor010(world);
+    if (!replay) return;
+    if (replay.audioCue === 'door_scratch') {
+      cafeAudio.playDoorScratch();
+    } else if (replay.audioCue === 'voice_nao') {
+      cafeAudio.playDoorVoice010('nao');
+    } else if (replay.audioCue === 'voice_chega') {
+      cafeAudio.playDoorVoice010('chega');
+    } else if (replay.audioCue === 'voice_eu_avisei') {
+      cafeAudio.playDoorVoice010('eu_avisei');
+    } else if (replay.audioCue === 'door_knock') {
+      cafeAudio.playDoorKnock();
+    }
+    whisperNonceRef.current += 1;
+    setMaterialWhisper({ id: whisperNonceRef.current, text: replay.caption });
+  };
+
+  // Single unified contextual Bode acting coordinator (§8 — replaces competing idle/living timers)
+  const basePoseForActing = encState.bodePose ?? step.bodePose;
+  const isPouringAny = isPouringAnim || isSilentPourAnimating009;
   useEffect(() => {
-    if (paused || world.reducedMotion || isPouringAnim) return;
+    if (paused || world.reducedMotion || isPouringAny) return;
+    const cadenceMs = encState.isDwellingInSilence || step.isFreeLingering ? 7200 : 8400;
     const handle = window.setInterval(() => {
       setBodeLivingActivity((prev) => {
-        const next = selectNextAutonomousBodeActivity(episodeId, step.bodePose, prev?.id ?? null);
+        const next = selectUnifiedBodeActing({
+          episodeId,
+          stepId: encState.stepId,
+          basePose: basePoseForActing,
+          currentActivityId: prev?.id ?? null,
+          isTextRevealing: !textFullyRevealed,
+          isDwellingInSilence: encState.isDwellingInSilence,
+          isFreeLingering: step.isFreeLingering,
+          framing: encState.framing,
+          isPouring: isPouringAny,
+        });
         if (next && next.softAudio === 'ceramic' && episodeId !== '009' && !world.muted) {
           cafeAudio.playMaterialTouch('ceramic');
         }
         return next;
       });
-    }, 9200);
+    }, cadenceMs);
     return () => window.clearInterval(handle);
-  }, [paused, world.reducedMotion, isPouringAnim, episodeId, step.bodePose, world.muted]);
+  }, [
+    paused,
+    world.reducedMotion,
+    isPouringAny,
+    episodeId,
+    encState.stepId,
+    basePoseForActing,
+    textFullyRevealed,
+    encState.isDwellingInSilence,
+    step.isFreeLingering,
+    encState.framing,
+    world.muted,
+  ]);
 
-  // Autonomous subtle wooden chair creak in Cup 009 during calm silence/stillness
+  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY so 1s cooling ticks never reset timer (§11)
+  const eligibleForChairCreak009 = shouldTriggerAutonomousChairCreakIn009(world);
   useEffect(() => {
-    if (paused || !onListenChairCreak009) return;
-    if (!shouldTriggerAutonomousChairCreakIn009(world)) return;
-    const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5400;
+    if (paused || !onListenChairCreak009 || !eligibleForChairCreak009) return;
+    const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5200;
     const timer = window.setTimeout(() => {
       onListenChairCreak009();
     }, delayMs);
     return () => window.clearTimeout(timer);
   }, [
     paused,
-    world,
+    episodeId,
+    eligibleForChairCreak009,
     world.encounter009.stepId,
+    world.encounter009.secondCupServed,
     world.encounter009.chairCreaked,
     world.encounter009.isDwellingInSilence,
     onListenChairCreak009,
   ]);
 
+  // Cup 010 autonomous calm listening session once engaged at the low door (§12 — pauses cleanly on pause/silence)
+  const nextAutonomousListen010 = getNextAutonomousListeningChoice010(world, paused);
   useEffect(() => {
-    if (paused) return;
-    if (!encState.isDwellingInSilence && !step.isFreeLingering) return;
-    const handle = window.setInterval(() => onCycleBodeIdle(), 6800);
-    return () => window.clearInterval(handle);
-  }, [paused, encState.isDwellingInSilence, step.isFreeLingering, onCycleBodeIdle]);
+    if (!nextAutonomousListen010 || !textFullyRevealed) return;
+    const timer = window.setTimeout(() => {
+      onAdvance(nextAutonomousListen010);
+    }, 3800);
+    return () => window.clearTimeout(timer);
+  }, [
+    nextAutonomousListen010,
+    textFullyRevealed,
+    paused,
+    episodeId,
+    world.encounter010.stepId,
+    world.encounter010.listeningSessionActive,
+    world.encounter010.isDwellingInSilence,
+    onAdvance,
+  ]);
 
   // Rain streaks strictly over the left arched window
   useEffect(() => {
@@ -510,8 +661,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     canvas.height = STAGE_H;
 
     const wideHallNow = episodeId !== '014' && encState.framing === 'plano_amplo';
-    const cupX = episodeId === '014' ? 840 : 1030;
-    const cupY = episodeId === '014' ? 625 : 642;
+    const cupX = episodeId === '014' ? 840 : episodeId === '006' ? 1068 : seatedCupStagePos.x;
+    const cupY = episodeId === '014' ? 625 : episodeId === '006' ? 630 : seatedCupStagePos.y;
     let rafId = 0;
     const start = performance.now();
     const render = (now: number) => {
@@ -544,11 +695,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
             }
           }
-          // Second cup steam in 004 and untouched second cup steam in 009
+          // Second cup steam in 004 and ONLY AFTER serving in 009 (empty cup emits ZERO steam!)
           if (episodeId === '004') {
             drawWisps(832, 554, 0.52);
-          } else if (episodeId === '009') {
-            const pourBoost = world.encounter009.stepId === 'm009_bule_ferro_silencioso' ? 0.85 : 0.62;
+          } else if (episodeId === '009' && world.encounter009.secondCupServed) {
+            const pourBoost = isSilentPourAnimating009 ? 0.85 : 0.6;
             drawWisps(875, 556, pourBoost);
           } else if (
             episodeId === '010' &&
@@ -568,21 +719,26 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.reducedMotion,
     cup.fill,
     cup.heat,
+    seatedCupStagePos.x,
+    seatedCupStagePos.y,
     episodeId,
     encState.framing,
-    world.encounter009.stepId,
+    world.encounter009.secondCupServed,
+    isSilentPourAnimating009,
     world.encounter010.doorCupServed,
     world.encounter010.doorCupFill,
   ]);
 
   const baseActivePose = isPouringAnim
     ? 'servir_cafe'
-    : encState.isDwellingInSilence || step.isFreeLingering
-      ? encState.bodeIdleBehavior ?? step.bodePose
-      : encState.bodePose ?? step.bodePose;
+    : encState.bodePose ?? step.bodePose;
   const activePose =
-    !isPouringAnim && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
+    !isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
+  const isBodeBehindCounter007 =
+    episodeId === '007' &&
+    world.encounter007.knifeSharpeningActive &&
+    world.encounter007.spatialZone === 'table';
 
   const enc002 = world.encounter002;
   const enc003 = world.encounter003;
@@ -973,18 +1129,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Everyday Dark-Apron Bode — integrated inside wide hall during salon contemplation, or seated across oak table */}
+          {/* Everyday Dark-Apron Bode — integrated inside wide hall, behind counter in 007 arrival, or seated across oak table */}
           {!isCellarThreshold007 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
+              data-behind-counter={isBodeBehindCounter007 && !isHallContemplation ? 'true' : 'false'}
               className="absolute flex items-end justify-center pointer-events-none z-[12]"
               style={{
-                left: isHallContemplation ? '1188px' : '530px',
-                bottom: isHallContemplation ? '372px' : '224px',
-                width: isHallContemplation ? '310px' : '540px',
-                height: isHallContemplation ? '335px' : '580px',
+                left: isHallContemplation ? '1188px' : isBodeBehindCounter007 ? '568px' : '530px',
+                bottom: isHallContemplation ? '372px' : isBodeBehindCounter007 ? '272px' : '224px',
+                width: isHallContemplation ? '310px' : isBodeBehindCounter007 ? '468px' : '540px',
+                height: isHallContemplation ? '335px' : isBodeBehindCounter007 ? '500px' : '580px',
                 transition: world.reducedMotion
                   ? 'none'
                   : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1000,9 +1157,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     : poseMeta.transformStyle,
                   filter: isHallContemplation
                     ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
-                    : episodeId === '002' && !enc002.clothOnLamp
-                      ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
-                      : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))',
+                    : isBodeBehindCounter007
+                      ? 'brightness(0.86) contrast(1.04) drop-shadow(0 14px 22px rgba(0,0,0,0.85))'
+                      : episodeId === '002' && !enc002.clothOnLamp
+                        ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
+                        : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))',
                   maskImage: isHallContemplation
                     ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                     : undefined,
@@ -1116,15 +1275,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Bode's own cup on the left side of the oak table (hidden during wide salon contemplation & cellar threshold) */}
+          {/* Bode's own cup on the left side of the oak table (syncs opacity when Bode raises his cup to drink) */}
           {episodeId !== '014' && !isHallContemplation && !isCellarThreshold007 && (
             <div
-              className="absolute pointer-events-none z-[18]"
+              data-testid="bode-tabletop-cup"
+              className="absolute pointer-events-none z-[18] transition-opacity duration-500"
               style={{
                 left: `${BODE_CUP_STAGE_POS.x - 54}px`,
                 top: `${BODE_CUP_STAGE_POS.y - 44}px`,
                 width: '108px',
                 height: '88px',
+                opacity: activePose === 'beber' || bodeLivingActivity?.syncsBodeCup ? 0.16 : 1,
               }}
             >
               <div className="absolute left-1/2 bottom-1 w-24 h-6 -translate-x-1/2 rounded-full bg-black/62 blur-md" />
@@ -1497,6 +1658,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onMaterialGesture={handleMaterialGesture}
               onDirectListenDoor010={handleDirectListenDoor010}
               onDirectTapNapkin010={handleDirectTapNapkin010}
+              isSilentPourAnimating009={isSilentPourAnimating009}
             />
           )}
 
@@ -1585,18 +1747,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </div>
             </div>
           ) : !isHallContemplation && !isCellarThreshold007 && episodeId !== '006' ? (
-            /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) */
+            /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) — synced to shared Mesa Viva coords */
             <div
               data-testid={`player-cup-${episodeId}`}
-              className="group/cup absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22] transition-transform duration-500"
-              style={{ transform: `translateX(${cupNudgePx}px)` }}
+              data-cup-x={Math.round(cup.x)}
+              data-cup-y={Math.round(cup.y)}
+              className="group/cup absolute w-[166px] h-[136px] z-[22] transition-all duration-500"
+              style={{
+                left: `${seatedCupStagePos.x - 83}px`,
+                top: `${seatedCupStagePos.y - 68}px`,
+              }}
             >
-              {localCupRing && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-[84px] top-[102px] -translate-x-1/2 -translate-y-1/2 w-[92px] h-[28px] rounded-full border border-[#3a2315]/70"
-                />
-              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1983,18 +2144,28 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 (100% readable without audio) */}
+      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 (100% readable without audio + subtle replay) */}
       {episodeId === '010' && !isHallContemplation && world.encounter010.lastHeardCaption && (
         <div
           role="status"
           aria-live="polite"
           data-testid="voice-caption-010"
           data-events-heard={world.encounter010.heardEvents.length}
-          className="fixed top-18 right-6 z-[28] max-w-[min(86vw,320px)] px-4 py-2.5 bg-[#12141A]/86 border border-[#B17D43]/28 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[31] max-w-[min(86vw,380px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]"
         >
-          <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">
-            Atrás da porta baixa
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">
+              Atrás da porta baixa
+            </p>
+            <button
+              type="button"
+              data-testid="replay-event-010"
+              onClick={handleReplayEvent010}
+              className="text-[11px] text-[#D8B579] hover:text-[#F4DFB4] underline-offset-4 hover:underline cursor-pointer shrink-0"
+            >
+              Ouvir de novo
+            </button>
+          </div>
           <p className="mt-1 font-serif-editorial italic text-[13.5px] leading-snug text-[#F0E3CD]">
             {world.encounter010.lastHeardCaption}
           </p>

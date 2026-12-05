@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInitialWorldState } from './storage';
 import {
+  evaluateLightReflectionStudy002,
+  evaluatePerspectiveStudy006,
   evaluateTabletopMaterialGesture,
   getBodeActivitySequenceForEpisode,
   getDirectDoorListenChoiceFor010,
+  getNextAutonomousListeningChoice010,
+  getReplayEventFor010,
+  nudgeCupOnOakTable,
+  resolveMusicalMoodForEncounter,
   selectNextAutonomousBodeActivity,
+  selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
 } from './livingWorld';
 import {
@@ -13,7 +20,7 @@ import {
   getPortal1MorningStep,
 } from './morningsPortal1';
 
-test('autonomous Bode micro-activities reflect episode personality and never override dramatic poses', () => {
+test('unified Bode acting coordinator respects dramatic poses, text reveal, pouring, 007 sharpening, and cup sync', () => {
   const seq009 = getBodeActivitySequenceForEpisode('009');
   assert.ok(seq009.includes('olhar_cadeira_009'));
   assert.ok(!seq009.includes('beber_cafe'), 'Cup 009 stays hushed without clinking cups');
@@ -27,6 +34,66 @@ test('autonomous Bode micro-activities reflect episode personality and never ove
   assert.equal(selectNextAutonomousBodeActivity('007', 'direcionar_porta', null), null);
   assert.equal(selectNextAutonomousBodeActivity('008', 'empurrar_xicara', null), null);
 
+  // Unified coordinator holds still during text reveal, active pouring, and 007 behind-counter sharpening
+  assert.equal(
+    selectUnifiedBodeActing({
+      episodeId: '004',
+      stepId: 'm004_chegada',
+      basePose: 'repouso',
+      currentActivityId: null,
+      isTextRevealing: true,
+      isDwellingInSilence: false,
+      isFreeLingering: false,
+      framing: 'plano_encontro',
+      isPouring: false,
+    }),
+    null
+  );
+  assert.equal(
+    selectUnifiedBodeActing({
+      episodeId: '007',
+      stepId: 'm007_chegada_faca',
+      basePose: 'repouso',
+      currentActivityId: null,
+      isTextRevealing: false,
+      isDwellingInSilence: false,
+      isFreeLingering: false,
+      framing: 'plano_encontro',
+      isPouring: false,
+    }),
+    null
+  );
+  assert.equal(
+    selectUnifiedBodeActing({
+      episodeId: '009',
+      stepId: 'm009_bule_ferro_silencioso',
+      basePose: 'repouso',
+      currentActivityId: null,
+      isTextRevealing: false,
+      isDwellingInSilence: false,
+      isFreeLingering: false,
+      framing: 'plano_encontro',
+      isPouring: true,
+    }),
+    null
+  );
+
+  // Drinking activity sets syncsBodeCup: true so tabletop cup visually lifts with Bode
+  const drinking = selectUnifiedBodeActing({
+    episodeId: '004',
+    stepId: 'm004_chegada',
+    basePose: 'repouso',
+    currentActivityId: 'olhar_chuva',
+    isTextRevealing: false,
+    isDwellingInSilence: false,
+    isFreeLingering: false,
+    framing: 'plano_encontro',
+    isPouring: false,
+  });
+  assert.ok(drinking !== null);
+  assert.equal(drinking.id, 'beber_cafe');
+  assert.equal(drinking.syncsBodeCup, true);
+
   // Calm base poses cycle deterministically through episode-specific living activities
   const first = selectNextAutonomousBodeActivity('009', 'repouso', null);
   assert.ok(first !== null);
@@ -36,7 +103,7 @@ test('autonomous Bode micro-activities reflect episode personality and never ove
   assert.notEqual(second.id, first.id);
 });
 
-test('Mesa Viva tabletop tactile feedback respects real coffee heat, fill, and Cup 009 strict silence', () => {
+test('Mesa Viva tabletop tactile feedback & cup nudging persist real coordinates, coffee rings, heat, and Cup 009/010 honesty', () => {
   const hotWorld = createInitialWorldState();
   hotWorld.tableObjects.xicara.fill = 0.85;
   hotWorld.tableObjects.xicara.heat = 0.82;
@@ -46,9 +113,19 @@ test('Mesa Viva tabletop tactile feedback respects real coffee heat, fill, and C
   assert.equal(hotWarm.rippleCoffee, true);
   assert.match(hotWarm.impression, /calor vivo/i);
 
-  const nudgeHot = evaluateTabletopMaterialGesture(hotWorld, '004', 'nudge_cup_on_oak');
-  assert.equal(nudgeHot.leavesSubtleRing, true);
-  assert.equal(nudgeHot.rippleCoffee, true);
+  // True Mesa Viva persistence: nudging cup updates world.tableObjects.xicara.x and anchors ring at exact origin
+  const origX = Math.round(hotWorld.tableObjects.xicara.x);
+  const origY = Math.round(hotWorld.tableObjects.xicara.y);
+  const nudged = nudgeCupOnOakTable(hotWorld);
+  assert.equal(nudged.feedback.leavesSubtleRing, true);
+  assert.notEqual(nudged.world.tableObjects.xicara.x, origX);
+  assert.ok(nudged.ringAdded !== null);
+  assert.equal(nudged.ringAdded.x, origX);
+  assert.equal(nudged.ringAdded.y, origY);
+  assert.ok(
+    nudged.world.coffeeRings.some((r) => r.x === origX && r.y === origY),
+    'Coffee ring MUST persist in world.coffeeRings at exact saucer origin coordinates'
+  );
 
   const coldWorld = createInitialWorldState();
   coldWorld.tableObjects.xicara.fill = 0.5;
@@ -62,14 +139,27 @@ test('Mesa Viva tabletop tactile feedback respects real coffee heat, fill, and C
   assert.equal(emptyWarm.rippleCoffee, false);
   assert.match(emptyWarm.impression, /vazia/i);
 
-  // Cup 009 quiet props MUST NEVER emit audio cues
-  const untouched009 = evaluateTabletopMaterialGesture(hotWorld, '009', 'touch_untouched_cup_009');
-  assert.equal(untouched009.audioCue, 'none');
+  // Cup 009 quiet props MUST NEVER emit audio cues and distinguish empty vs served second cup
+  const emptyCup009 = evaluateTabletopMaterialGesture(hotWorld, '009', 'touch_untouched_cup_009');
+  assert.equal(emptyCup009.audioCue, 'none');
+  assert.match(emptyCup009.impression, /vazia/i);
+  const servedWorld009 = {
+    ...hotWorld,
+    encounter009: { ...hotWorld.encounter009, secondCupServed: true },
+  };
+  const servedCup009 = evaluateTabletopMaterialGesture(servedWorld009, '009', 'touch_untouched_cup_009');
+  assert.equal(servedCup009.audioCue, 'none');
+  assert.match(servedCup009.impression, /intocada/i);
   const kettle009 = evaluateTabletopMaterialGesture(hotWorld, '009', 'touch_iron_kettle_009');
   assert.equal(kettle009.audioCue, 'none');
 
-  // Cup 010 threshold cup impression reflects real reduction stages (0 -> 1 -> 2)
+  // Cup 010 threshold cup impression reflects empty state AND real reduction stages (0 -> 1 -> 2)
   const w010 = createInitialWorldState();
+  assert.match(
+    evaluateTabletopMaterialGesture(w010, '010', 'touch_floor_cup_010').impression,
+    /vazia/i
+  );
+  w010.encounter010.doorCupServed = true;
   w010.encounter010.doorCupReductionStage = 0;
   assert.match(
     evaluateTabletopMaterialGesture(w010, '010', 'touch_floor_cup_010').impression,
@@ -87,9 +177,11 @@ test('Mesa Viva tabletop tactile feedback respects real coffee heat, fill, and C
   );
 });
 
-test('Cup 010 direct door listening maps cleanly through all 5 off-stage beats and stops before napkin choice', () => {
+test('Cup 010 direct door listening, autonomous listening pause/resume, and replay event work cleanly without mechanical labels', () => {
   let world = createInitialWorldState();
   world.dramaturgia.activeEpisodeId = '010';
+  assert.equal(getReplayEventFor010(world), null);
+  assert.equal(getNextAutonomousListeningChoice010(world, false), null);
 
   const expectedSequence = [
     'escutar_arranhao_010',
@@ -99,24 +191,34 @@ test('Cup 010 direct door listening maps cleanly through all 5 off-stage beats a
     'escutar_ultima_batida_010',
   ];
 
-  for (const expectedChoice of expectedSequence) {
+  for (let i = 0; i < expectedSequence.length; i++) {
+    const expectedChoice = expectedSequence[i];
     assert.equal(getDirectDoorListenChoiceFor010(world), expectedChoice);
     world = advancePortal1Morning(world, '010', expectedChoice).world;
     const step = getPortal1MorningStep(world, '010');
-    // Staging-over-exposition: sensoryProse must not carry mechanical [Som...] / [Voz...] bracket labels
     assert.doesNotMatch(step.sensoryProse ?? '', /\[Som|\[Voz/i);
+
+    const replay = getReplayEventFor010(world);
+    assert.ok(replay !== null && replay.caption.length > 0);
+
+    if (i < expectedSequence.length - 1) {
+      // Autonomous listening yields next choice when unpaused, and halts cleanly when paused or dwelling in silence
+      assert.equal(getNextAutonomousListeningChoice010(world, false), expectedSequence[i + 1]);
+      assert.equal(getNextAutonomousListeningChoice010(world, true), null);
+      const silent010 = { ...world, encounter010: { ...world.encounter010, isDwellingInSilence: true } };
+      assert.equal(getNextAutonomousListeningChoice010(silent010, false), null);
+    }
   }
 
-  // Once the 5th beat completes, direct door click no longer auto-advances past the optional napkin choice
+  // Once the 5th beat completes, direct door click & autonomous listening stop before napkin choice
   assert.equal(world.encounter010.stepId, 'm010_ultima_batida');
   assert.equal(world.encounter010.doorCupReductionStage, 2);
   assert.equal(getDirectDoorListenChoiceFor010(world), null);
-  assert.ok(
-    world.encounter010.lastHeardCaption !== null && world.encounter010.lastHeardCaption.length > 0
-  );
+  assert.equal(getNextAutonomousListeningChoice010(world, false), null);
+  assert.equal(getReplayEventFor010(world)?.audioCue, 'door_knock');
 });
 
-test('Cup 009 autonomous chair creak triggers only during quiet stillness before creak and preserves canonical sentence', () => {
+test('Cup 009 autonomous chair creak triggers only after silent pour before creak and preserves canonical sentence', () => {
   let world = createInitialWorldState();
   world.dramaturgia.activeEpisodeId = '009';
 
@@ -126,6 +228,7 @@ test('Cup 009 autonomous chair creak triggers only during quiet stillness before
   // During silent iron-kettle pour and silence beat, autonomous creak is eligible
   world = advancePortal1Morning(world, '009', 'acompanhar_bule_ferro_009').world;
   assert.equal(world.encounter009.stepId, 'm009_bule_ferro_silencioso');
+  assert.equal(world.encounter009.secondCupServed, true);
   assert.equal(shouldTriggerAutonomousChairCreakIn009(world), true);
 
   // Advance to the wooden chair creak beat
@@ -138,5 +241,60 @@ test('Cup 009 autonomous chair creak triggers only during quiet stillness before
   assert.ok(
     throneStep.lines.some((line) => line.includes('Dar cadeira não é entregar o trono.')),
     'Canonical Cup 009 sentence must remain intact'
+  );
+});
+
+test('Demonstrative optical/perspective studies (002 & 006) and gothic musical mood mapping stay forgiving and clear', () => {
+  const w002 = createInitialWorldState();
+  assert.equal(evaluateLightReflectionStudy002(w002).contourClarity, 'obscured_by_glare');
+  const filtered002 = { ...w002, encounter002: { ...w002.encounter002, clothOnLamp: true } };
+  assert.equal(evaluateLightReflectionStudy002(filtered002).contourClarity, 'filtered_legible');
+  const settled002 = {
+    ...filtered002,
+    encounter002: { ...filtered002.encounter002, reflectionSmileState: 'settled_true' as const },
+  };
+  assert.equal(evaluateLightReflectionStudy002(settled002).contourClarity, 'settled_honest');
+
+  const w006 = createInitialWorldState();
+  assert.equal(evaluatePerspectiveStudy006(w006).releaseReached, false);
+  const released006 = {
+    ...w006,
+    encounter006: {
+      ...w006.encounter006,
+      hairlineCrackHeard: true,
+      vinylScratchActive: false,
+      cupInspected: true,
+      mirrorInspected: true,
+    },
+  };
+  assert.equal(evaluatePerspectiveStudy006(released006).releaseReached, true);
+
+  assert.equal(
+    resolveMusicalMoodForEncounter({
+      episodeId: '007',
+      stepId: 'm007_decisao_limiar',
+      isFreeLingering: false,
+      isDwellingInSilence: false,
+      isCellarZone: true,
+    }),
+    'aproximacao_porao'
+  );
+  assert.equal(
+    resolveMusicalMoodForEncounter({
+      episodeId: '009',
+      stepId: 'm009_silencio_rangido',
+      isFreeLingering: false,
+      isDwellingInSilence: true,
+    }),
+    'permanencia'
+  );
+  assert.equal(
+    resolveMusicalMoodForEncounter({
+      episodeId: '010',
+      stepId: 'm010_nao',
+      isFreeLingering: false,
+      isDwellingInSilence: false,
+    }),
+    'manifestacao'
   );
 });

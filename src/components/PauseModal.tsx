@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
+import { TextSpeedMode } from '../game/types';
 
 interface PauseModalProps {
   muted: boolean;
   ambienceVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  voiceVolume: number;
+  textSfxVolume: number;
+  textSfxMuted: boolean;
+  textSpeed: TextSpeedMode;
+  textAnimationEnabled: boolean;
   largeText: boolean;
   reducedMotion: boolean;
   showCompanionAid: boolean;
@@ -12,7 +18,16 @@ interface PauseModalProps {
   isSandbox: boolean;
   onResume: () => void;
   onToggleMute: () => void;
-  onChangeVolumes: (next: { ambience?: number; music?: number; sfx?: number }) => void;
+  onChangeVolumes: (next: {
+    ambience?: number;
+    music?: number;
+    sfx?: number;
+    voice?: number;
+    textSfx?: number;
+  }) => void;
+  onToggleTextSfxMuted: () => void;
+  onChangeTextSpeed: (speed: TextSpeedMode) => void;
+  onToggleTextAnimation: () => void;
   onToggleLargeText: () => void;
   onToggleReducedMotion: () => void;
   onToggleCompanionAid: () => void;
@@ -24,11 +39,23 @@ interface PauseModalProps {
   onExitSandbox?: () => void;
 }
 
+const TEXT_SPEED_OPTIONS: readonly { id: TextSpeedMode; label: string }[] = [
+  { id: 'slow', label: 'Lenta' },
+  { id: 'normal', label: 'Padrão' },
+  { id: 'fast', label: 'Rápida' },
+  { id: 'instant', label: 'Imediata' },
+];
+
 export const PauseModal: React.FC<PauseModalProps> = ({
   muted,
   ambienceVolume,
   musicVolume,
   sfxVolume,
+  voiceVolume,
+  textSfxVolume,
+  textSfxMuted,
+  textSpeed,
+  textAnimationEnabled,
   largeText,
   reducedMotion,
   showCompanionAid,
@@ -37,6 +64,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onToggleMute,
   onChangeVolumes,
+  onToggleTextSfxMuted,
+  onChangeTextSpeed,
+  onToggleTextAnimation,
   onToggleLargeText,
   onToggleReducedMotion,
   onToggleCompanionAid,
@@ -67,7 +97,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             : 'Sua mesa, o calor do café e o ponto exato da conversa permanecem guardados.'}
         </p>
 
-        {/* Separate Audio Sliders (Ambience / Music / SFX) + Mute */}
+        {/* Independent 5-Channel Mixer (Ambience / Music / SFX / Voice / Text SFX) + Mute */}
         <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[11px] tracking-[0.18em] uppercase text-[#a99b88]">
@@ -95,13 +125,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               value={Math.round(ambienceVolume * 100)}
               onChange={(e) => onChangeVolumes({ ambience: Number(e.target.value) / 100 })}
               aria-label="Volume do som ambiente"
+              data-testid="volume-ambience-slider"
               className="w-full accent-[#D8B579] cursor-pointer"
             />
           </label>
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Música Contemplativa</span>
+              <span>Música Gótica da Nigredo</span>
               <span className="text-[#a99b88] tabular-nums">{Math.round(musicVolume * 100)}%</span>
             </div>
             <input
@@ -110,7 +141,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               max={100}
               value={Math.round(musicVolume * 100)}
               onChange={(e) => onChangeVolumes({ music: Number(e.target.value) / 100 })}
-              aria-label="Volume da música contemplativa"
+              aria-label="Volume da música da cafeteria"
+              data-testid="volume-music-slider"
               className="w-full accent-[#D8B579] cursor-pointer"
             />
           </label>
@@ -127,13 +159,100 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               value={Math.round(sfxVolume * 100)}
               onChange={(e) => onChangeVolumes({ sfx: Number(e.target.value) / 100 })}
               aria-label="Volume dos efeitos sonoros e materiais"
+              data-testid="volume-sfx-slider"
               className="w-full accent-[#D8B579] cursor-pointer"
             />
           </label>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
+              <span>Vozes e Narração</span>
+              <span className="text-[#a99b88] tabular-nums">{Math.round(voiceVolume * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(voiceVolume * 100)}
+              onChange={(e) => onChangeVolumes({ voice: Number(e.target.value) / 100 })}
+              aria-label="Volume das vozes e narração"
+              data-testid="volume-voice-slider"
+              className="w-full accent-[#D8B579] cursor-pointer"
+            />
+          </label>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
+              <span>Sonoridade do Texto</span>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="pause-text-sfx-mute-btn"
+                  onClick={onToggleTextSfxMuted}
+                  className="text-[11px] text-[#D8B579] hover:text-[#f0d8a8] cursor-pointer"
+                >
+                  {textSfxMuted ? 'Silenciado' : 'Ativo'}
+                </button>
+                <span className="text-[#a99b88] tabular-nums">
+                  {textSfxMuted ? '0%' : `${Math.round(textSfxVolume * 100)}%`}
+                </span>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(textSfxVolume * 100)}
+              onChange={(e) => onChangeVolumes({ textSfx: Number(e.target.value) / 100 })}
+              aria-label="Volume da sonoridade do texto"
+              data-testid="volume-text-sfx-slider"
+              disabled={textSfxMuted}
+              className="w-full accent-[#D8B579] cursor-pointer disabled:opacity-40"
+            />
+          </div>
         </div>
 
-        {/* Accessibility Options */}
-        <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-2">
+        {/* Reading Rhythm & Accessibility Options */}
+        <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-2.5">
+          <div className="space-y-1.5">
+            <span className="text-[11px] tracking-[0.18em] uppercase text-[#a99b88]">
+              Ritmo da Leitura
+            </span>
+            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Velocidade do texto">
+              {TEXT_SPEED_OPTIONS.map((opt) => {
+                const selected = textSpeed === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`text-speed-${opt.id}`}
+                    aria-pressed={selected}
+                    onClick={() => onChangeTextSpeed(opt.id)}
+                    className={`py-1.5 text-[11px] rounded-sm border transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-[#D8B579] text-[#15171C] border-[#E7C992] font-medium'
+                        : 'bg-[#22242a] hover:bg-[#2a2d35] text-[#E0CCAC] border-[#B17D43]/22'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="pause-text-animation-btn"
+            onClick={onToggleTextAnimation}
+            className="w-full flex items-center justify-between px-3.5 py-2 text-xs sm:text-sm text-[#E0CCAC] bg-[#22242a] hover:bg-[#2a2d35] border border-[#B17D43]/22 rounded-sm cursor-pointer"
+          >
+            <span>Animação do Texto</span>
+            <span className="text-xs text-[#D8B579]">
+              {textAnimationEnabled ? 'Progressiva' : 'Imediata'}
+            </span>
+          </button>
+
           <button
             type="button"
             data-testid="pause-large-text-btn"

@@ -26,6 +26,9 @@ export type EncounterAudioCue =
   | 'door_latch'
   | 'door_scratch'
   | 'weary_voice'
+  | 'voice_nao'
+  | 'voice_chega'
+  | 'voice_eu_avisei'
   | 'door_knock'
   | 'none';
 
@@ -292,6 +295,22 @@ export function transferCoffeeFromKettleToCup(
     transferred: actualTransfer,
     kettleDepleted: nextBuleFill <= 0.02,
     cupWasFull: false,
+  };
+}
+
+/**
+ * Conservation-strict cup liquid consumption helper (§13).
+ * Subtracts up to `amount` from `cup.fill` and clamps strictly to [0, currentFill].
+ * NEVER fabricates or raises liquid when cup.fill is already lower than an artificial floor!
+ */
+export function consumeCupLiquid(cup: TableObjectState, amount: number): TableObjectState {
+  const safeCurrent = Math.max(0, Math.min(1, Number(cup.fill.toFixed(2))));
+  const safeAmount = Math.max(0, amount);
+  const nextFill = Math.max(0, Number((safeCurrent - safeAmount).toFixed(2)));
+  return {
+    ...cup,
+    fill: Math.min(safeCurrent, nextFill),
+    active: nextFill > 0.02,
   };
 }
 
