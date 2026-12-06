@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   ASSETS,
+  resolveContextualBodePoseAsset,
   resolveJar003Plate,
   resolveReflection002Asset,
 } from '../../game/assets';
@@ -40,6 +41,7 @@ import { evaluateTableSimulation } from '../../game/simulation';
 import {
   BodeActingPhase,
   BodeLivingActivitySpec,
+  computeBodeActingTimeline,
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
   getBodeActingPhaseTransform,
@@ -227,6 +229,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const prevPourCountRef = useRef<number>(currentPourCount);
   const prevSecondCupServed009Ref = useRef<boolean>(world.encounter009.secondCupServed);
   const whisperNonceRef = useRef<number>(0);
+  const actingElapsedMsRef = useRef<number>(0);
+  const actingActivityRef = useRef<BodeLivingActivitySpec | null>(null);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -605,19 +609,56 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.muted,
   ]);
 
-  // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno`) respecting pause & reducedMotion (§4)
+  // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno` -> completion)
+  // Tracks accumulated elapsed time so pausing mid-gesture resumes cleanly from the prior point
+  // and clears `bodeLivingActivity` to `null` once `retorno` finishes (§5).
   useEffect(() => {
     if (!bodeLivingActivity || world.reducedMotion) {
+      actingElapsedMsRef.current = 0;
+      actingActivityRef.current = null;
       setBodeActingPhase('inicio');
       return;
     }
+
+    if (actingActivityRef.current !== bodeLivingActivity) {
+      actingActivityRef.current = bodeLivingActivity;
+      actingElapsedMsRef.current = 0;
+    }
+
     if (paused) return;
-    setBodeActingPhase('inicio');
-    const devTimer = window.setTimeout(() => setBodeActingPhase('desenvolvimento'), 750);
-    const retTimer = window.setTimeout(() => setBodeActingPhase('retorno'), 5200);
+
+    let cancelled = false;
+    let timerId: number | null = null;
+    let segmentStartedAt = performance.now();
+
+    const stepTimeline = () => {
+      if (cancelled) return;
+      const status = computeBodeActingTimeline(actingElapsedMsRef.current);
+      if (status.completed) {
+        actingElapsedMsRef.current = 0;
+        actingActivityRef.current = null;
+        setBodeActingPhase('inicio');
+        setBodeLivingActivity(null);
+        return;
+      }
+      setBodeActingPhase(status.phase);
+      if (status.nextTransitionInMs !== null) {
+        segmentStartedAt = performance.now();
+        timerId = window.setTimeout(() => {
+          actingElapsedMsRef.current += Math.max(0, performance.now() - segmentStartedAt);
+          stepTimeline();
+        }, Math.max(16, Math.round(status.nextTransitionInMs)));
+      }
+    };
+
+    stepTimeline();
+
     return () => {
-      window.clearTimeout(devTimer);
-      window.clearTimeout(retTimer);
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        actingElapsedMsRef.current += Math.max(0, performance.now() - segmentStartedAt);
+      }
     };
   }, [bodeLivingActivity, world.reducedMotion, paused]);
 
@@ -808,12 +849,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.encounter010.doorCupFill,
   ]);
 
-  const baseActivePose = isPouringAnim
+  const baseActivePose = isPouringAny
     ? 'servir_cafe'
     : encState.bodePose ?? step.bodePose;
   const activePose =
     !isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
+  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId);
   const isBodeBehindCounter007 =
     episodeId === '007' &&
     world.encounter007.knifeSharpeningActive &&
@@ -1257,7 +1299,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               }}
             >
               <img
-                src={poseMeta.src}
+                src={bodeSpriteSrc}
                 alt={`O Bode ${poseMeta.altPose}`}
                 className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
                 style={{
@@ -1474,14 +1516,31 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 </span>
               </button>
 
-              {/* Polished Silver Spoon (rotatable directly during conversation; pictorial reflection rendered directly on spoon bowl) */}
+              {/* Polished Silver Spoon (rotatable directly during conversation; face-only reflection rendered directly on spoon bowl) */}
               <button
                 type="button"
                 data-testid="rotate-spoon-002"
                 data-smile-state={enc002.reflectionSmileState}
-                onClick={() => onRotateSpoon002(32)}
+                data-glare-deflected={lightStudy002.spoonDeflectsGlare ? 'true' : 'false'}
+                onClick={() => {
+                  onRotateSpoon002(32);
+                  if (!showOpticalAid002) {
+                    const projectedAngle = ((world.tableObjects.colher.angle + 32) % 360 + 360) % 360;
+                    const projectedGlare = Math.abs(Math.cos(((projectedAngle + 24) * Math.PI) / 180));
+                    const nextWhisper =
+                      enc002.reflectionSmileState === 'settled_true'
+                        ? 'Na concha inclinada da prata, o rosto permanece calmo e sem esforço.'
+                        : enc002.clothOnLamp
+                          ? 'Sob a luz filtrada pelo pano bordô, a prata devolve o contorno sem excesso de brilho.'
+                          : projectedGlare < 0.58
+                            ? 'Ao girar a colher para fora do clarão direto, o brilho cede e o sorriso tenso fica nítido na prata.'
+                            : 'A prata gira sob a lâmpada branca e devolve o clarão seco da mesa.';
+                    whisperNonceRef.current += 1;
+                    setMaterialWhisper({ id: whisperNonceRef.current, text: nextWhisper });
+                  }
+                }}
                 className="group absolute left-[1185px] top-[590px] w-[142px] h-[88px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
-                title="Girar a colher de prata polida sob a luz"
+                title="Inclinar a colher de prata polida sob a luz"
               >
                 <div
                   className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
@@ -1496,10 +1555,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         ? 'brightness(0.92) contrast(1.02)'
                         : enc002.reflectionSmileState === 'settled_true'
                           ? 'brightness(0.98) contrast(1.04)'
-                          : 'brightness(1.28) contrast(1.22)',
+                          : lightStudy002.spoonDeflectsGlare
+                            ? 'brightness(1.08) contrast(1.12)'
+                            : 'brightness(1.26) contrast(1.2)',
                     }}
                   />
-                  {/* Direct protagonist face + specular reflection painted directly onto the silver spoon bowl */}
+                  {/* Direct face-only protagonist reflection + shifting specular glare painted directly onto the silver spoon bowl */}
                   <svg
                     data-testid="spoon-surface-reflection-002"
                     data-smile-state={enc002.reflectionSmileState}
@@ -1520,42 +1581,61 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     <g
                       clipPath="url(#spoonBowlClip002)"
                       data-art-slot={spoonReflection002.slotKey}
-                      opacity={enc002.clothOnLamp ? 0.56 : 0.64}
+                      opacity={
+                        enc002.clothOnLamp
+                          ? 0.72
+                          : lightStudy002.spoonDeflectsGlare
+                            ? 0.84
+                            : 0.72
+                      }
                     >
                       <image
                         href={spoonReflection002.src}
-                        x={20 + spoonReflectShiftX * 0.35}
-                        y="23"
+                        x={20 + spoonReflectShiftX * 0.28}
+                        y="18"
                         width="48"
-                        height="48"
-                        preserveAspectRatio="xMidYMin slice"
+                        height="46"
+                        preserveAspectRatio="xMidYMid slice"
                         style={{
                           filter: reflectionPortraitFilter002,
                           transformOrigin: '44px 41px',
-                          transform: `scaleX(-1) skewX(${spoonReflectSkew * 0.6}deg)`,
+                          transform: `scaleX(-1) skewX(${(spoonReflectSkew * 0.55).toFixed(1)}deg)`,
                         }}
                       />
                     </g>
                     {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
-                      <>
-                        <ellipse cx="44" cy="41" rx="22" ry="12" fill="url(#spoonGlare002)" />
-                        <path
-                          d="M32 38 L54 45"
-                          stroke="#FFFFFF"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                          opacity="0.72"
-                        />
-                      </>
+                      lightStudy002.spoonDeflectsGlare ? (
+                        <>
+                          <ellipse cx="52" cy="36" rx="12" ry="5" fill="rgba(232,242,255,0.22)" />
+                          <path
+                            d="M34 40 C40 43, 48 43, 54 40"
+                            stroke="#D8E2EE"
+                            strokeWidth="0.95"
+                            fill="none"
+                            opacity="0.44"
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <ellipse cx="44" cy="41" rx="22" ry="12" fill="url(#spoonGlare002)" />
+                          <path
+                            d="M32 38 L54 45"
+                            stroke="#FFFFFF"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            opacity="0.72"
+                          />
+                        </>
+                      )
                     ) : enc002.clothOnLamp ? (
                       <>
-                        <ellipse cx="44" cy="41" rx="18" ry="9" fill="rgba(214,176,120,0.16)" />
+                        <ellipse cx="44" cy="41" rx="18" ry="9" fill="rgba(214,176,120,0.14)" />
                         <path
                           d="M34 39 A15 7 0 0 1 54 38"
                           stroke="#DEC296"
                           strokeWidth="1"
                           fill="none"
-                          opacity="0.48"
+                          opacity="0.44"
                         />
                       </>
                     ) : (
@@ -1573,7 +1653,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   </svg>
                 </div>
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                  Girar colher ({Math.round(world.tableObjects.colher.angle)}°)
+                  {lightStudy002.spoonDeflectsGlare
+                    ? 'Colher inclinada · clarão desviado'
+                    : 'Inclinar colher sob a luz'}
                 </span>
               </button>
 
@@ -1920,21 +2002,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     <g
                       clipPath="url(#coffeeMeniscusClip002)"
                       data-art-slot={coffeeReflection002.slotKey}
-                      opacity={enc002.clothOnLamp ? 0.72 : 0.78}
+                      opacity={enc002.clothOnLamp ? 0.82 : 0.84}
                     >
                       <image
                         href={coffeeReflection002.src}
-                        x="48"
-                        y="16"
-                        width="64"
-                        height="50"
+                        x="50"
+                        y="17"
+                        width="60"
+                        height="46"
                         preserveAspectRatio="xMidYMid slice"
                         style={{
                           filter: reflectionPortraitFilter002,
                           transformOrigin: '80px 40px',
-                          transform: coffeeReflection002.isApprovedPlate
-                            ? 'none'
-                            : 'scaleY(-1) scaleX(-1)',
+                          transform: isCoffeeRippling && !world.reducedMotion
+                            ? 'scale(1.06)'
+                            : 'none',
                         }}
                       />
                     </g>

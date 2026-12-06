@@ -190,7 +190,7 @@ export const EVERYDAY_TOPICS_003: readonly EverydayTopicSpec[] = [
     question: '— Você escreve o cardápio do dia nesse quadro?',
     reply:
       '— Já tentei escrever “café coado”. No dia seguinte alguém apagou e deixou só a palavra que estava evitando.',
-    pose: 'manipular_objeto',
+    pose: 'inclinacao_cabeca',
   },
 ];
 
@@ -1154,7 +1154,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
                 'As seis palavras somem sob o feltro na mesma ordem em que apareceram: Raiva, Inveja, Medo, Desejo, Vergonha, Luto. O quadro volta a ficar escuro.',
               ]
         ),
-        bodePose: 'manipular_objeto',
+        bodePose: 'inclinacao_cabeca',
         recommendedFraming: 'plano_encontro',
         choices: stillWritten
           ? [
@@ -1243,7 +1243,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
                 '— Não precisa adivinhar nada no escuro. Pouse a mão no vidro ou retire a rolha quando quiser.',
               ]
         ),
-        bodePose: 'manipular_objeto',
+        bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',
         choices: openedMedo
           ? [
@@ -1409,7 +1409,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
           '— Pronto. “Medo”, escrito à mão, sem letras garrafais nem alarme.',
           '— Não vai para o lixo nem para o centro da mesa. Volta para a prateleira, no tamanho exato do vidro.',
         ],
-        bodePose: 'manipular_objeto',
+        bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
@@ -1664,7 +1664,7 @@ export function advanceEncounter003(
             ...baseEnc,
             contextualLeadLine: '— Palavras que quase sempre chegam antes de quem senta.',
             stepId: 'm003_quadro_palavras',
-            bodePose: 'manipular_objeto',
+            bodePose: 'inclinacao_cabeca',
             chalkWord: '',
             chalkBoardStage: 'written',
             chalkWordsWritten: [...CANONICAL_WORDS_003],
@@ -1685,7 +1685,7 @@ export function advanceEncounter003(
           encounter003: {
             ...baseEnc,
             stepId: 'm003_quadro_palavras',
-            bodePose: 'manipular_objeto',
+            bodePose: 'inclinacao_cabeca',
             chalkWord: '',
             chalkBoardStage: 'written',
             chalkWordsWritten: [...CANONICAL_WORDS_003],
@@ -1789,7 +1789,7 @@ export function advanceEncounter003(
               '— O que fica sem nome ocupa a sala inteira. Quando ganha nome, cabe num vidro pequeno.',
             jarOfferedOnTable: true,
             stepId: 'm003_frascos_prateleira',
-            bodePose: 'manipular_objeto',
+            bodePose: 'olhar_xicara',
           },
         },
         audioCue: 'glass',
@@ -1847,7 +1847,7 @@ export function advanceEncounter003(
           encounter003: {
             ...opened.world.encounter003,
             contextualLeadLine: '— Pronto. Agora olhe para o quadro atrás de mim.',
-            bodePose: 'manipular_objeto',
+            bodePose: 'olhar_xicara',
           },
         },
       };
@@ -1984,7 +1984,7 @@ export function advanceEncounter003(
             labelWrittenByBode: true,
             playerParticipatedLabel: choiceId === 'oferecer_papel_003',
             stepId: 'm003_rotulo_medo',
-            bodePose: 'manipular_objeto',
+            bodePose: 'olhar_xicara',
             framing: 'plano_aproximado',
           },
         },

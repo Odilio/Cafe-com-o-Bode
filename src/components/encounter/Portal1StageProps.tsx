@@ -1,8 +1,9 @@
 import React from 'react';
-import { ASSETS, resolveArtSlot } from '../../game/assets';
+import { ASSETS, resolveArtSlot, resolveReflection002Asset } from '../../game/assets';
 import { evaluatePerspectiveStudy006, TabletopMaterialGesture } from '../../game/livingWorld';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
+import { mapCupToStageCoords } from './encounterStageAssets';
 
 interface Portal1StagePropsProps {
   world: WorldState;
@@ -617,21 +618,29 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="72" cy="60" rx="34" ry="42" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.64 : 0.72}>
+              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.86 : 0.88}>
                 <image
-                  href={ASSETS.protagonista}
-                  x={34 + mirrorSmudgeShiftX * 0.25}
-                  y="14"
-                  width="76"
-                  height="88"
-                  preserveAspectRatio="xMidYMin slice"
+                  href={
+                    resolveReflection002Asset(
+                      'coffee',
+                      undefined,
+                      enc006.mirrorExpression === 'softened_honest'
+                        ? 'settled_calm'
+                        : 'tense_smile_exposed'
+                    ).src
+                  }
+                  x={32 + mirrorSmudgeShiftX * 0.22}
+                  y="18"
+                  width="80"
+                  height="84"
+                  preserveAspectRatio="xMidYMid slice"
                   style={{
                     filter:
                       enc006.mirrorExpression === 'softened_honest'
-                        ? 'sepia(0.28) brightness(0.86) contrast(1.02)'
+                        ? 'sepia(0.18) brightness(0.92) contrast(1.04)'
                         : study006.mirrorObserved
-                          ? 'brightness(1.12) contrast(1.18) saturate(0.74)'
-                          : 'brightness(1.24) contrast(1.28) saturate(0.62)',
+                          ? 'brightness(1.06) contrast(1.14) saturate(0.84)'
+                          : 'brightness(1.18) contrast(1.22) saturate(0.74)',
                   }}
                 />
                 {/* Frosted smudge band shifts subtly with mirror angle */}
@@ -649,7 +658,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
             {enc006.mirrorExpression === 'softened_honest'
               ? 'Espelho: rosto mais solto'
-              : `Espelho: serenidade tensa (${Math.round(enc006.mirrorAngle)}°)`}
+              : study006.mirrorObserved
+                ? 'Espelho: mandíbula tensa sob a calma'
+                : 'Inclinar espelho manchado'}
           </span>
         </button>
 
@@ -842,39 +853,44 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </div>
         )}
 
-        {/* Black porcelain lid (atop player's cup OR resting beside it on the oak table) */}
-        <button
-          type="button"
-          data-testid="black-lid-007"
-          data-art-slot="tampaPreta007"
-          data-on-cup={enc007.blackLidOnCup ? 'true' : 'false'}
-          onClick={onToggleBlackLid007}
-          title={
-            enc007.blackLidOnCup
-              ? 'Levantar a tampa preta da xícara'
-              : 'Recolocar a tampa preta sobre a xícara'
-          }
-          className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[24] transition-all duration-500"
-          style={{
-            left: enc007.blackLidOnCup ? '1014px' : '874px',
-            top: enc007.blackLidOnCup ? '568px' : '612px',
-            width: '104px',
-            height: '44px',
-          }}
-        >
-          {lidPlate ? (
-            <img src={lidPlate} alt="Tampa de porcelana preta" className="w-full h-full object-contain" />
-          ) : (
-            <svg viewBox="0 0 104 44" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.88)]">
-              <ellipse cx="52" cy="28" rx="46" ry="12" fill="#131418" stroke="#4D505A" strokeWidth="1" />
-              <path d="M14 27 C28 11, 76 11, 90 27 Z" fill="#191B21" stroke="#5A5D68" strokeWidth="0.8" />
-              <circle cx="52" cy="12" r="5" fill="#23262E" stroke="#7A7E8C" strokeWidth="0.8" />
-            </svg>
-          )}
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc007.blackLidOnCup ? 'Destampar xícara' : 'Tampa preta'}
-          </span>
-        </button>
+        {/* Black porcelain lid (atop player's actual teacup rim OR resting beside it on the oak table) */}
+        {(() => {
+          const cupPos007 = mapCupToStageCoords(cup.x, cup.y);
+          return (
+            <button
+              type="button"
+              data-testid="black-lid-007"
+              data-art-slot="tampaPreta007"
+              data-on-cup={enc007.blackLidOnCup ? 'true' : 'false'}
+              onClick={onToggleBlackLid007}
+              title={
+                enc007.blackLidOnCup
+                  ? 'Levantar a tampa preta da xícara'
+                  : 'Recolocar a tampa preta sobre a xícara'
+              }
+              className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[24] transition-all duration-500"
+              style={{
+                left: enc007.blackLidOnCup ? `${cupPos007.x - 56}px` : `${cupPos007.x - 168}px`,
+                top: enc007.blackLidOnCup ? `${cupPos007.y - 54}px` : `${cupPos007.y + 4}px`,
+                width: '104px',
+                height: '44px',
+              }}
+            >
+              {lidPlate ? (
+                <img src={lidPlate} alt="Tampa de porcelana preta" className="w-full h-full object-contain" />
+              ) : (
+                <svg viewBox="0 0 104 44" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.88)]">
+                  <ellipse cx="52" cy="28" rx="46" ry="12" fill="#131418" stroke="#4D505A" strokeWidth="1" />
+                  <path d="M14 27 C28 11, 76 11, 90 27 Z" fill="#191B21" stroke="#5A5D68" strokeWidth="0.8" />
+                  <circle cx="52" cy="12" r="5" fill="#23262E" stroke="#7A7E8C" strokeWidth="0.8" />
+                </svg>
+              )}
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                {enc007.blackLidOnCup ? 'Destampar xícara' : 'Tampa preta'}
+              </span>
+            </button>
+          );
+        })()}
 
         {/* Rusty iron key on tabletop once presented */}
         {enc007.keyPresented && (

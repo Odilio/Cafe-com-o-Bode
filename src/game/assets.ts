@@ -1,4 +1,4 @@
-import { BodePose } from './types';
+import { BodePose, EpisodeId } from './types';
 
 /**
  * Organized runtime asset manifest for Café com o Bode — A Cafeteria do Limiar.
@@ -95,6 +95,8 @@ export interface ProvisionalArtAssetEntry {
  * Single authoritative resolver mapping any BodePose to its approved everyday Bode image path.
  * Used identically across Encounter001View, MorningEncounterView, and SalaView (§4).
  */
+const CLOTH_COMPATIBLE_EPISODES: ReadonlySet<EpisodeId> = new Set(['002', '005', '010']);
+
 export function resolveBodePoseAsset(
   pose: BodePose,
   overrides?: Partial<Record<ArtAssetKey, string | null>>
@@ -112,15 +114,31 @@ export function resolveBodePoseAsset(
       return get('bodePorta');
     case 'servir_cafe':
       return get('bodeServindo');
+    case 'manipular_objeto':
+      // `bode_nigredo_manipulando.png` holds a burgundy linen cloth — reserve exclusively for cloth/napkin manipulation
+      return get('bodeManipulando');
     case 'olhar_xicara':
     case 'empurrar_xicara':
-    case 'manipular_objeto':
-      return get('bodeManipulando');
     case 'repouso':
     case 'escuta':
     default:
       return get('bodeRepouso');
   }
+}
+
+/**
+ * Context-aware Bode pose resolver (§1): prevents the burgundy-cloth `manipular_objeto` sprite
+ * from ever appearing in non-cloth contexts (e.g. jars, keys, lids, knives, sugar bowls).
+ */
+export function resolveContextualBodePoseAsset(
+  pose: BodePose,
+  episodeId?: EpisodeId,
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): string {
+  if (pose === 'manipular_objeto' && episodeId && !CLOTH_COMPATIBLE_EPISODES.has(episodeId)) {
+    return resolveBodePoseAsset('olhar_xicara', overrides);
+  }
+  return resolveBodePoseAsset(pose, overrides);
 }
 
 /**

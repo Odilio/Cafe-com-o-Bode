@@ -5,9 +5,11 @@ import {
   PROVISIONAL_ART_ASSETS,
   resolveArtSlot,
   resolveBodePoseAsset,
+  resolveContextualBodePoseAsset,
   resolveJar003Plate,
   resolveReflection002Asset,
 } from './assets';
+import { cafeAudio } from './audio';
 import {
   consumeCupLiquidWithReport,
   CUP_VISUAL_EMPTY_THRESHOLD,
@@ -1006,4 +1008,164 @@ test('§7 Cup 009 autonomous silent iron-kettle pour decouples staging from dial
   const asked = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
   assert.equal(asked.changed, true);
   assert.equal(asked.world.encounter009.stepId, 'm009_bule_ferro_silencioso');
+  // §7: Bode settles cleanly into calm listening once the finite silent pour finishes (never stuck in servir_cafe)
+  assert.equal(w.encounter009.bodePose, 'escuta');
+  assert.equal(getPortal1MorningStep(asked.world, '009').bodePose, 'escuta');
 });
+
+test('§1 Bode cloth-holding sprite is restricted strictly to cloth/napkin contexts and never shown for jars, keys, or sugar bowls', () => {
+  assert.doesNotMatch(
+    resolveBodePoseAsset('olhar_xicara'),
+    /bode_nigredo_manipulando\.png$/,
+    'olhar_xicara must not show the burgundy cloth sprite'
+  );
+  assert.doesNotMatch(
+    resolveBodePoseAsset('empurrar_xicara'),
+    /bode_nigredo_manipulando\.png$/,
+    'empurrar_xicara must not show the burgundy cloth sprite'
+  );
+  assert.match(
+    resolveContextualBodePoseAsset('manipular_objeto', '002'),
+    /bode_nigredo_manipulando\.png$/,
+    'Cup 002 burgundy cloth manipulation legitimately uses bode_nigredo_manipulando'
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '003'),
+    /bode_nigredo_manipulando\.png$/,
+    'Cup 003 jar/chalkboard context must never render the burgundy cloth sprite'
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '007'),
+    /bode_nigredo_manipulando\.png$/,
+    'Cup 007 key/knife context must never render the burgundy cloth sprite'
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '008'),
+    /bode_nigredo_manipulando\.png$/,
+    'Cup 008 sugar-bowl context must never render the burgundy cloth sprite'
+  );
+});
+
+test('§4 Cup 006 porcelain-only inspection does not spoil the tense jaw in the mirror before mirror inspection', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '006';
+  w = advancePortal1Morning(w, '006', 'comentar_disco_006').world;
+  assert.equal(w.encounter006.stepId, 'm006_porcelana_espelho');
+  assert.equal(w.encounter006.cupInspected, false);
+  assert.equal(w.encounter006.mirrorInspected, false);
+
+  // Inspect ONLY the porcelain cup (never touched the mirror yet)
+  w = rotateContrastCupIn006(w, 36).world;
+  assert.equal(w.encounter006.cupInspected, true);
+  assert.equal(w.encounter006.mirrorInspected, false);
+
+  const cupOnlyBeat = getPortal1MorningStep(w, '006');
+  const cupOnlyText = `${cupOnlyBeat.sensoryProse} ${cupOnlyBeat.lines.join(' ')}`;
+  assert.doesNotMatch(
+    cupOnlyText,
+    /mandíbula|maxilar/i,
+    'Observing only the porcelain cup must NOT prematurely describe the tense jaw in the mirror'
+  );
+
+  // Now inspect the mirror too -> jaw tension becomes honestly observed
+  w = orientMirrorIn006(w, 24).world;
+  assert.equal(w.encounter006.mirrorInspected, true);
+  const bothBeat = getPortal1MorningStep(w, '006');
+  const bothText = `${bothBeat.sensoryProse} ${bothBeat.lines.join(' ')}`;
+  assert.match(bothText, /mandíbula|maxilar/i);
+});
+
+test('§8 Cup 010 vocal manifestation falls back reliably to synthesis when prefetched studio bytes fail decoding', async () => {
+  let oscillatorsStarted = 0;
+  const noopParam = {
+    value: 0,
+    setValueAtTime: () => {},
+    exponentialRampToValueAtTime: () => {},
+    linearRampToValueAtTime: () => {},
+    setTargetAtTime: () => {},
+  };
+  const makeNode = () => ({
+    connect: () => {},
+    disconnect: () => {},
+    gain: { ...noopParam },
+    frequency: { ...noopParam },
+    Q: { ...noopParam },
+    delayTime: { ...noopParam },
+    type: 'lowpass',
+  });
+  const fakeCtx = {
+    currentTime: 0,
+    state: 'running',
+    createGain: makeNode,
+    createBiquadFilter: makeNode,
+    createDelay: makeNode,
+    createOscillator: () => ({
+      ...makeNode(),
+      start: () => {
+        oscillatorsStarted += 1;
+      },
+      stop: () => {},
+    }),
+    createBufferSource: () => ({
+      connect: () => {},
+      start: () => {},
+      buffer: null,
+    }),
+    decodeAudioData: async () => {
+      throw new Error('corrupted studio recording');
+    },
+  };
+
+  const audioAny = cafeAudio as unknown as Record<string, unknown>;
+  const globalAny = globalThis as unknown as { window?: unknown };
+  const prevWindow = globalAny.window;
+  const prevCtx = audioAny.ctx;
+  const prevVoiceGain = audioAny.voiceGain;
+  const prevMasterGain = audioAny.masterGain;
+  const prevIsMuted = audioAny.isMuted;
+  const prevIsPaused = audioAny.isPaused;
+  const rawMap = audioAny.studioVoiceRawBytes as Map<string, ArrayBuffer | null>;
+  const bufMap = audioAny.studioVoiceBuffers as Map<string, AudioBuffer | null>;
+  const checkedSet = audioAny.studioVoiceChecked as Set<string>;
+  const prevRaw = rawMap.get('nao');
+  const prevBuf = bufMap.get('nao');
+  const wasChecked = checkedSet.has('nao');
+
+  try {
+    globalAny.window = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    audioAny.ctx = fakeCtx;
+    audioAny.voiceGain = makeNode();
+    audioAny.masterGain = makeNode();
+    audioAny.isMuted = false;
+    audioAny.isPaused = false;
+    checkedSet.add('nao');
+    bufMap.delete('nao');
+    rawMap.set('nao', new Uint8Array([1, 2, 3, 4]).buffer);
+
+    cafeAudio.playDoorVoice010('nao');
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.ok(
+      oscillatorsStarted > 0,
+      'Failed studio audio decode MUST fall back to wooden-door formant synthesis instead of going silent'
+    );
+    assert.equal(rawMap.get('nao'), null, 'Unreadable prefetched bytes should be cleared after decode failure');
+  } finally {
+    if (prevWindow === undefined) delete globalAny.window;
+    else globalAny.window = prevWindow;
+    audioAny.ctx = prevCtx;
+    audioAny.voiceGain = prevVoiceGain;
+    audioAny.masterGain = prevMasterGain;
+    audioAny.isMuted = prevIsMuted;
+    audioAny.isPaused = prevIsPaused;
+    if (prevRaw !== undefined) rawMap.set('nao', prevRaw);
+    else rawMap.delete('nao');
+    if (prevBuf !== undefined) bufMap.set('nao', prevBuf);
+    else bufMap.delete('nao');
+    if (!wasChecked) checkedSet.delete('nao');
+  }
+});
+

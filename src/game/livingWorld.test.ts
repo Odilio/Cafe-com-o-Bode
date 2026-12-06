@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInitialWorldState } from './storage';
 import {
+  BODE_ACTING_TIMING,
   BODE_LIVING_ACTIVITIES,
+  computeBodeActingTimeline,
   evaluateLightReflectionStudy002,
   evaluatePerspectiveStudy006,
   evaluateTabletopMaterialGesture,
@@ -383,3 +385,27 @@ test('§4 Unified cup-lift authority lifts during beber_cafe inicio/desenvolvime
   assert.equal(isBodeCupLifted('beber', null, 'inicio'), true);
   assert.equal(isBodeCupLifted('repouso', null, 'inicio'), false);
 });
+
+test('§5 3-phase Bode acting timeline supports pause/resume from prior elapsed time and cleanly completes after retorno', () => {
+  const start = computeBodeActingTimeline(0);
+  assert.equal(start.phase, 'inicio');
+  assert.equal(start.completed, false);
+  assert.equal(start.nextTransitionInMs, BODE_ACTING_TIMING.inicioEndMs);
+
+  // Resuming after pausing midway through desenvolvimento stays in desenvolvimento with remaining ms (never resets to inicio!)
+  const midDev = computeBodeActingTimeline(2100);
+  assert.equal(midDev.phase, 'desenvolvimento');
+  assert.equal(midDev.completed, false);
+  assert.equal(midDev.nextTransitionInMs, BODE_ACTING_TIMING.desenvolvimentoEndMs - 2100);
+
+  const retorno = computeBodeActingTimeline(5400);
+  assert.equal(retorno.phase, 'retorno');
+  assert.equal(retorno.completed, false);
+  assert.equal(retorno.nextTransitionInMs, BODE_ACTING_TIMING.retornoEndMs - 5400);
+
+  // Once retorno finishes, timeline signals completion so Bode exits the gesture pose cleanly
+  const done = computeBodeActingTimeline(BODE_ACTING_TIMING.retornoEndMs);
+  assert.equal(done.completed, true);
+  assert.equal(done.nextTransitionInMs, null);
+});
+

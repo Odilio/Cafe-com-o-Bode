@@ -27,37 +27,37 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   escuta: {
     src: resolveBodePoseAsset('escuta'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1.012)',
+    transformStyle: 'translate3d(0px, 2px, 0) scale(1.01)',
     altPose: 'escutando com atenção serena do outro lado da mesa',
   },
   olhar_xicara: {
     src: resolveBodePoseAsset('olhar_xicara'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1)',
-    altPose: 'baixando o olhar com calma para a xícara sobre a madeira',
+    transformStyle: 'translate3d(2px, 6px, 0) scale(1.014) rotate(0.7deg)',
+    altPose: 'baixando o olhar com calma para a mesa de carvalho',
   },
   olhar_janela: {
     src: resolveBodePoseAsset('olhar_janela'),
-    transformStyle: 'translate3d(-4px, 4px, 0) scale(0.99) rotate(-0.8deg)',
+    transformStyle: 'translate3d(-4px, 3px, 0) scale(0.994) rotate(-0.7deg)',
     altPose: 'olhando calmamente pela janela alta sob a chuva da manhã',
   },
   sorriso_discreto: {
     src: resolveBodePoseAsset('sorriso_discreto'),
-    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 1px, 0) scale(1.004)',
     altPose: 'com um sorriso discreto e sem pressa',
   },
   inclinacao_cabeca: {
     src: resolveBodePoseAsset('inclinacao_cabeca'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1.006) rotate(-1.2deg)',
+    transformStyle: 'translate3d(-1px, 3px, 0) scale(1.008) rotate(-1.3deg)',
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
     src: resolveBodePoseAsset('servir_cafe'),
-    transformStyle: 'translate3d(0px, 34px, 0) scale(1.06)',
+    transformStyle: 'translate3d(0px, 26px, 0) scale(1.044)',
     altPose: 'servindo café escuro com o bule',
   },
   empurrar_xicara: {
     src: resolveBodePoseAsset('empurrar_xicara'),
-    transformStyle: 'translate3d(4px, 4px, 0) scale(1.01)',
+    transformStyle: 'translate3d(7px, 6px, 0) scale(1.016) rotate(1.1deg)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
@@ -67,13 +67,13 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   direcionar_porta: {
     src: resolveBodePoseAsset('direcionar_porta'),
-    transformStyle: 'translate3d(4px, 0px, 0) scale(1)',
+    transformStyle: 'translate3d(4px, 1px, 0) scale(1)',
     altPose: 'voltando o olhar em direção à porta entreaberta ao fundo',
   },
   manipular_objeto: {
     src: resolveBodePoseAsset('manipular_objeto'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1)',
-    altPose: 'inclinando-se de leve para ajustar um objeto sobre a mesa com calma',
+    transformStyle: 'translate3d(0px, 3px, 0) scale(1.006)',
+    altPose: 'segurando o pano com calma junto à mesa',
   },
 };
 

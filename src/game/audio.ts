@@ -1586,10 +1586,16 @@ class CafeAudioEngine {
             return null;
           }
           rawBytes = await res.arrayBuffer();
+          if (!rawBytes || rawBytes.byteLength === 0) {
+            this.studioVoiceRawBytes.set(line, null);
+            this.studioVoiceBuffers.set(line, null);
+            return null;
+          }
           this.studioVoiceRawBytes.set(line, rawBytes);
         }
 
-        if (!rawBytes) {
+        if (!rawBytes || rawBytes.byteLength === 0) {
+          this.studioVoiceRawBytes.set(line, null);
           this.studioVoiceBuffers.set(line, null);
           return null;
         }
@@ -1602,6 +1608,8 @@ class CafeAudioEngine {
         this.studioVoiceBuffers.set(line, decoded);
         return decoded;
       } catch {
+        // Clear unreadable bytes so future plays immediately use reliable fallback synthesis (§8)
+        this.studioVoiceRawBytes.set(line, null);
         this.studioVoiceBuffers.set(line, null);
         return null;
       } finally {
@@ -1643,54 +1651,11 @@ class CafeAudioEngine {
   }
 
   /**
-   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§8).
-   * Opens acoustic headroom via `setVoiceDucking(true)`, plays an optional drop-in studio
-   * recording through the wooden-door acoustic bus when available (including prefetched bytes),
-   * and otherwise falls back cleanly to dual-formant wooden-door synthesis + gentle pt-BR muffled voice.
+   * Reliable wood-muffled formant synthesis + subtle pt-BR spoken fallback for Cup 010 (§8).
+   * Guaranteed to play whenever a studio drop-in recording is absent, unreadable, or fails decode.
    */
-  public playDoorVoice010(line: DoorVoiceLine010): void {
-    const target = this.getVoiceTarget();
-    if (!this.ctx || !target || this.volumes.voice <= 0.01) return;
-
-    const releaseMs = line === 'nao' ? 1450 : line === 'chega' ? 1750 : 2150;
-    this.setVoiceDucking(true);
-    if (typeof window !== 'undefined') {
-      if (this.voiceDuckTimer !== null) {
-        window.clearTimeout(this.voiceDuckTimer);
-      }
-      this.voiceDuckTimer = window.setTimeout(() => {
-        this.setVoiceDucking(false);
-      }, releaseMs);
-    }
-
-    const doorBus = this.createWoodenDoorAcousticBus(target);
-    const cachedStudio = this.studioVoiceBuffers.get(line);
-    if (cachedStudio) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = cachedStudio;
-      src.connect(doorBus);
-      src.start(this.ctx.currentTime + 0.02);
-      return;
-    }
-
-    // If raw studio audio bytes were already prefetched before AudioContext unlocked, decode and play right away!
-    const prefetchedRaw = this.studioVoiceRawBytes.get(line);
-    if (prefetchedRaw) {
-      void this.tryLoadStudioDoorVoice(line).then((decoded) => {
-        if (decoded && this.ctx && !this.isAudioOutputBlocked()) {
-          const src = this.ctx.createBufferSource();
-          src.buffer = decoded;
-          src.connect(doorBus);
-          src.start(this.ctx.currentTime + 0.01);
-        }
-      });
-      return;
-    }
-
-    // Opportunistically warm-check optional drop-in studio file if not yet preloaded
-    if (!this.studioVoiceChecked.has(line)) {
-      void this.tryLoadStudioDoorVoice(line);
-    }
+  private playSynthesizedDoorVoice010(line: DoorVoiceLine010, doorBus: AudioNode): void {
+    if (!this.ctx || this.isAudioOutputBlocked() || this.volumes.voice <= 0.01) return;
 
     const now = this.ctx.currentTime + 0.02;
     const contours: Record<
@@ -1764,6 +1729,76 @@ class CafeAudioEngine {
         // Fallback silently to formant cadence if speechSynthesis is unavailable
       }
     }
+  }
+
+  /**
+   * Three distinct, weary, wood-muffled vocal lines behind the low door in Cup 010 (§8).
+   * Opens acoustic headroom via `setVoiceDucking(true)`, plays an optional drop-in studio
+   * recording through the wooden-door acoustic bus when available (including prefetched bytes),
+   * and ALWAYS falls back cleanly to dual-formant wooden-door synthesis + gentle pt-BR muffled voice
+   * if decoding, loading, or studio playback fails — a manifestation never goes silent.
+   */
+  public playDoorVoice010(line: DoorVoiceLine010): void {
+    const target = this.getVoiceTarget();
+    if (!this.ctx || !target || this.volumes.voice <= 0.01) return;
+
+    const releaseMs = line === 'nao' ? 1450 : line === 'chega' ? 1750 : 2150;
+    this.setVoiceDucking(true);
+    if (typeof window !== 'undefined') {
+      if (this.voiceDuckTimer !== null) {
+        window.clearTimeout(this.voiceDuckTimer);
+      }
+      this.voiceDuckTimer = window.setTimeout(() => {
+        this.setVoiceDucking(false);
+      }, releaseMs);
+    }
+
+    const doorBus = this.createWoodenDoorAcousticBus(target);
+    const cachedStudio = this.studioVoiceBuffers.get(line);
+    if (cachedStudio) {
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = cachedStudio;
+        src.connect(doorBus);
+        src.start(this.ctx.currentTime + 0.02);
+        return;
+      } catch {
+        this.playSynthesizedDoorVoice010(line, doorBus);
+        return;
+      }
+    }
+
+    // If raw studio audio bytes were already prefetched before AudioContext unlocked,
+    // decode and play right away — and ALWAYS fall back to synthesis if decode fails or returns null!
+    const prefetchedRaw = this.studioVoiceRawBytes.get(line);
+    if (prefetchedRaw) {
+      void this.tryLoadStudioDoorVoice(line)
+        .then((decoded) => {
+          if (decoded && this.ctx && !this.isAudioOutputBlocked()) {
+            try {
+              const src = this.ctx.createBufferSource();
+              src.buffer = decoded;
+              src.connect(doorBus);
+              src.start(this.ctx.currentTime + 0.01);
+              return;
+            } catch {
+              // Fall through to synthesized fallback below
+            }
+          }
+          this.playSynthesizedDoorVoice010(line, doorBus);
+        })
+        .catch(() => {
+          this.playSynthesizedDoorVoice010(line, doorBus);
+        });
+      return;
+    }
+
+    // Opportunistically warm-check optional drop-in studio file if not yet preloaded
+    if (!this.studioVoiceChecked.has(line)) {
+      void this.tryLoadStudioDoorVoice(line);
+    }
+
+    this.playSynthesizedDoorVoice010(line, doorBus);
   }
 
   public playWearyVoiceMurmur(): void {

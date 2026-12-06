@@ -135,7 +135,7 @@ export function createInitialEncounter007State(): Encounter007State {
   return {
     stepId: 'm007_chegada_faca',
     framing: 'plano_encontro',
-    bodePose: 'manipular_objeto',
+    bodePose: 'olhar_xicara',
     bodeIdleBehavior: null,
     isDwellingInSilence: false,
     spatialZone: 'table',
@@ -856,28 +856,43 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
       };
 
     case 'm006_porcelana_espelho': {
-      const inspectedAny006 = enc.cupInspected || enc.mirrorInspected;
+      const cupOnly006 = enc.cupInspected && !enc.mirrorInspected;
+      const mirrorOnly006 = !enc.cupInspected && enc.mirrorInspected;
+      const bothInspected006 = enc.cupInspected && enc.mirrorInspected;
+      const sensoryProse006 = bothInspected006
+        ? 'A porcelana branca guarda o interior escuro enquanto o espelho de latão devolve a serenidade composta da testa e a linha tensa da mandíbula.'
+        : mirrorOnly006
+          ? 'No espelho de latão manchado, seu rosto parece composto e calmo à primeira vista — mas a linha da mandíbula entrega a força exata que você faz para sustentar essa paz.'
+          : cupOnly006
+            ? 'Ao girar a xícara nas mãos, o esmalte branco por fora contrasta de imediato com a profundidade escura do interior — polida de longe, sombria por dentro.'
+            : 'A vitrola insiste no último sulco ao fundo. Sobre a mesa, a xícara branca por fora e escura por dentro e o espelho de latão aguardam o seu olhar mais de perto.';
+      const beatLines006 = bothInspected006
+        ? [
+            '— A porcelana clara esconde o fundo escuro, e no espelho o maxilar está travado como quem segura uma porta.',
+            '— Há quem confunda silenciar o fogo com iluminação.',
+          ]
+        : mirrorOnly006
+          ? [
+              '— Olhe para o espelho sem procurar defeito nem milagre. A testa parece tranquila; o maxilar está travado como quem segura uma porta.',
+              '— Há quem confunda silenciar o fogo com iluminação.',
+            ]
+          : cupOnly006
+            ? [
+                '— Por fora parece limpa e pacificada; por dentro guarda toda a escuridão do café. Agora incline o espelho quando quiser.',
+                '— Há quem confunda silenciar o fogo com iluminação.',
+              ]
+            : [
+                '— Gire a porcelana e incline o espelho antes de responder. Veja o que o exterior esconde e o que o vidro devolve.',
+                '— Há quem confunda silenciar o fogo com iluminação.',
+              ];
       return {
         stepId: 'm006_porcelana_espelho',
         movement: 2,
         movementTitle: 'Serenidade Aparente',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: inspectedAny006
-          ? 'No espelho de latão manchado, seu rosto parece composto e calmo à primeira vista — mas a linha da mandíbula entrega a força exata que você faz para sustentar essa paz.'
-          : 'A vitrola insiste no último sulco ao fundo. Sobre a mesa, a xícara branca por fora e escura por dentro e o espelho de latão aguardam o seu olhar mais de perto.',
-        lines: withLead(
-          enc.contextualLeadLine,
-          inspectedAny006
-            ? [
-                '— Olhe para o espelho sem procurar defeito nem milagre. A testa parece tranquila; o maxilar está travado como quem segura uma porta.',
-                '— Há quem confunda silenciar o fogo com iluminação.',
-              ]
-            : [
-                '— Gire a porcelana e incline o espelho antes de responder. Veja o que o exterior esconde e o que o vidro devolve.',
-                '— Há quem confunda silenciar o fogo com iluminação.',
-              ]
-        ),
+        sensoryProse: sensoryProse006,
+        lines: withLead(enc.contextualLeadLine, beatLines006),
         lineSpeakers: enc.contextualLeadLine ? ['bode', 'bode', 'bode'] : ['bode', 'bode'],
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_detalhe',
@@ -1070,7 +1085,7 @@ function getEncounter007Step(world: WorldState): EncounterBeatView<Encounter007S
           '— Bom dia. Pode sentar-se; já termino aqui no balcão.',
           '— Deixei a sua xícara tampada para segurar o que vem de dentro até você chegar.',
         ],
-        bodePose: 'manipular_objeto',
+        bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
@@ -1400,7 +1415,7 @@ function getEncounter008Step(world: WorldState): EncounterBeatView<Encounter008S
               'Só então o Bode levanta-se sem pressa até o balcão e pousa o açucareiro simples de cerâmica ao lado da xícara.',
             ],
         lineSpeakers: ['protagonist', 'narrator'],
-        bodePose: 'manipular_objeto',
+        bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
@@ -1559,7 +1574,7 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         lines: withLead(enc.contextualLeadLine, [
           'Só o vapor sobe diante do lugar vazio.',
         ]),
-        bodePose: 'servir_cafe',
+        bodePose: 'escuta',
         recommendedFraming: 'plano_aproximado',
         choices: [
           {
@@ -2976,7 +2991,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             sipsTaken: base.sipsTaken + 1,
             sipAnimationNonce: base.sipAnimationNonce + 1,
             stepId: 'm008_segundo_gole',
-            bodePose: 'manipular_objeto',
+            bodePose: 'olhar_xicara',
             framing: 'plano_encontro',
           },
         },
@@ -3003,7 +3018,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             observedWithoutDrinking: true,
             sugarBowlArrived: true,
             stepId: 'm008_segundo_gole',
-            bodePose: 'manipular_objeto',
+            bodePose: 'olhar_xicara',
             framing: 'plano_encontro',
           },
         },
@@ -4080,7 +4095,8 @@ export function triggerAutonomousSilentPourIn009(world: WorldState): EncounterTr
         secondCupServed: true,
         silentPourOccurred: true,
         secondCupUntouched: true,
-        bodePose: 'servir_cafe',
+        // Settle cleanly into calm listening once the finite 2.4s visual pour animation finishes (§7)
+        bodePose: 'escuta',
         // CRITICAL §7: Stay on `m009_chegada_cadeira_lado` so arrival choices remain available!
         stepId: enc.stepId,
       },

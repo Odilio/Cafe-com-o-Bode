@@ -224,6 +224,53 @@ export function isBodeCupLifted(
   return basePose === 'beber';
 }
 
+export const BODE_ACTING_TIMING = {
+  inicioEndMs: 750,
+  desenvolvimentoEndMs: 5200,
+  retornoEndMs: 6350,
+} as const;
+
+export interface BodeActingTimelineState {
+  phase: BodeActingPhase;
+  completed: boolean;
+  nextTransitionInMs: number | null;
+}
+
+/**
+ * Pure deterministic phase & completion evaluator for Bode's 3-phase acting arc (§5).
+ * Supports pausing/resuming from the exact prior elapsed time and cleanly finishing the
+ * gesture after `retorno` so Bode never stays stuck in a gesture pose.
+ */
+export function computeBodeActingTimeline(elapsedMs: number): BodeActingTimelineState {
+  const clamped = Math.max(0, elapsedMs);
+  if (clamped < BODE_ACTING_TIMING.inicioEndMs) {
+    return {
+      phase: 'inicio',
+      completed: false,
+      nextTransitionInMs: BODE_ACTING_TIMING.inicioEndMs - clamped,
+    };
+  }
+  if (clamped < BODE_ACTING_TIMING.desenvolvimentoEndMs) {
+    return {
+      phase: 'desenvolvimento',
+      completed: false,
+      nextTransitionInMs: BODE_ACTING_TIMING.desenvolvimentoEndMs - clamped,
+    };
+  }
+  if (clamped < BODE_ACTING_TIMING.retornoEndMs) {
+    return {
+      phase: 'retorno',
+      completed: false,
+      nextTransitionInMs: BODE_ACTING_TIMING.retornoEndMs - clamped,
+    };
+  }
+  return {
+    phase: 'retorno',
+    completed: true,
+    nextTransitionInMs: null,
+  };
+}
+
 /**
  * Backward-compatible wrapper preserved for existing callers and unit tests.
  */
