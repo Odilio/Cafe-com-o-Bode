@@ -36,7 +36,7 @@ export type DoorVoiceLine010 = 'nao' | 'chega' | 'eu_avisei';
 export interface ProvisionalAudioAssetEntry {
   key: string;
   context: string;
-  status: 'procedural_provisional' | 'awaiting_studio_recording';
+  status: 'procedural_provisional' | 'awaiting_studio_recording' | 'integrated_studio_recording';
   currentImplementation: string;
 }
 
@@ -47,8 +47,8 @@ export const AUDIO_ASSET_SLOTS: Record<DoorVoiceLine010, string> = {
 };
 
 /**
- * Explicit registry of provisional procedural audio assets awaiting optional studio recordings
- * (kept transparent alongside PROVISIONAL_ART_ASSETS).
+ * Explicit registry of audio assets (kept transparent alongside PROVISIONAL_ART_ASSETS).
+ * Cup 010 carries three integrated oak-muffled vocal recordings while preserving synthesized fallback.
  */
 export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
   {
@@ -60,20 +60,20 @@ export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
   {
     key: 'voice_010_nao',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Não.”',
-    status: 'awaiting_studio_recording',
-    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
+    status: 'integrated_studio_recording',
+    currentImplementation: 'Gravação vocal pt-BR abafada pela madeira (/assets/runtime/audio/voice_010_nao.mp3) com fallback automático para síntese acústica',
   },
   {
     key: 'voice_010_chega',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Chega.”',
-    status: 'awaiting_studio_recording',
-    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
+    status: 'integrated_studio_recording',
+    currentImplementation: 'Gravação vocal pt-BR abafada pela madeira (/assets/runtime/audio/voice_010_chega.mp3) com fallback automático para síntese acústica',
   },
   {
     key: 'voice_010_eu_avisei',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Eu avisei.”',
-    status: 'awaiting_studio_recording',
-    currentImplementation: 'Cadeia acústica de madeira + loader pronto para gravação de estúdio (fallback síntese vocal pt-BR filtrada)',
+    status: 'integrated_studio_recording',
+    currentImplementation: 'Gravação vocal pt-BR abafada pela madeira (/assets/runtime/audio/voice_010_eu_avisei.mp3) com fallback automático para síntese acústica',
   },
 ];
 
@@ -1253,19 +1253,40 @@ class CafeAudioEngine {
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
 
-    [1920, 1410].forEach((freq, i) => {
+    // Crisp hairline ceramic micro-snap transient (§5)
+    const snapLen = Math.floor(this.ctx.sampleRate * 0.018);
+    const snapBuf = this.ctx.createBuffer(1, snapLen, this.ctx.sampleRate);
+    const snapData = snapBuf.getChannelData(0);
+    for (let i = 0; i < snapLen; i++) {
+      const env = Math.pow(1 - i / snapLen, 2.2);
+      snapData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const snapSrc = this.ctx.createBufferSource();
+    snapSrc.buffer = snapBuf;
+    const snapFilter = this.ctx.createBiquadFilter();
+    snapFilter.type = 'bandpass';
+    snapFilter.frequency.value = 3400;
+    snapFilter.Q.value = 2.6;
+    const snapGain = this.ctx.createGain();
+    snapGain.gain.setValueAtTime(0.095, now);
+    snapSrc.connect(snapFilter);
+    snapFilter.connect(snapGain);
+    snapGain.connect(target);
+    snapSrc.start(now);
+
+    [2140, 1480].forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.045);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.55, now + i * 0.045 + 0.06);
-      gain.gain.setValueAtTime(0.001, now + i * 0.045);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.045 + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0006, now + i * 0.045 + 0.09);
+      osc.frequency.setValueAtTime(freq, now + i * 0.038);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.52, now + i * 0.038 + 0.065);
+      gain.gain.setValueAtTime(0.001, now + i * 0.038);
+      gain.gain.exponentialRampToValueAtTime(0.085, now + i * 0.038 + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + i * 0.038 + 0.095);
       osc.connect(gain);
       gain.connect(target);
-      osc.start(now + i * 0.045);
-      osc.stop(now + i * 0.045 + 0.11);
+      osc.start(now + i * 0.038);
+      osc.stop(now + i * 0.038 + 0.11);
     });
   }
 
@@ -1416,8 +1437,28 @@ class CafeAudioEngine {
     this.vinylStepIndex += 1;
   }
 
+  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5). */
+  private playVinylStylusLift(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(148, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.075);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.042, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0004, now + 0.085);
+    osc.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
   public setVinylScratchLoop(active: boolean): void {
     if (active === this.vinylLoopActive) return;
+    const wasActive = this.vinylLoopActive;
     this.vinylLoopActive = active;
     if (typeof window === 'undefined') return;
     if (this.vinylLoopTimer !== null) {
@@ -1433,6 +1474,8 @@ class CafeAudioEngine {
           this.playDiegeticVinylGrooveCycle();
         }
       }, 1850);
+    } else if (wasActive && !this.isAudioOutputBlocked()) {
+      this.playVinylStylusLift();
     }
   }
 

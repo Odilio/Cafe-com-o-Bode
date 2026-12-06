@@ -219,11 +219,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [bodeLivingActivity, setBodeLivingActivity] = useState<BodeLivingActivitySpec | null>(null);
   const [bodeActingPhase, setBodeActingPhase] = useState<BodeActingPhase>('inicio');
   const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
+  const [isDraggingSpoon002, setIsDraggingSpoon002] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const steamCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const hasAutoOpenedReflection002Ref = useRef<boolean>(false);
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
@@ -231,6 +231,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const whisperNonceRef = useRef<number>(0);
   const actingElapsedMsRef = useRef<number>(0);
   const actingActivityRef = useRef<BodeLivingActivitySpec | null>(null);
+  const lastCompletedActivityIdRef = useRef<BodeLivingActivitySpec['id'] | null>(null);
+  const spoonDragRef = useRef<{
+    pointerId: number;
+    lastAngleDeg: number;
+    lastClientX: number;
+    centerX: number;
+    centerY: number;
+    totalMovedPx: number;
+    justDragged: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -384,7 +394,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [paused, encState.isDwellingInSilence, textFullyRevealed, fullText.length]);
 
-  // Cup 009 finite silent iron-kettle pour animation (~2.4s visual pour -> settles calmly; zero audio!)
+  // Cup 009 finite silent iron-kettle pour animation (~2.4s visual pour -> settles calmly into escuta; zero audio!)
+  // Edge detection and timeout ownership are strictly separated so React StrictMode cleanup never cancels completion (§7).
   useEffect(() => {
     if (episodeId !== '009') {
       prevSecondCupServed009Ref.current = world.encounter009.secondCupServed;
@@ -396,8 +407,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       prevSecondCupServed009Ref.current = true;
       if (!world.reducedMotion) {
         setIsSilentPourAnimating009(true);
-        const t = window.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
-        return () => window.clearTimeout(t);
       }
     } else if (!servedNow) {
       prevSecondCupServed009Ref.current = false;
@@ -406,26 +415,46 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [episodeId, world.encounter009.secondCupServed, world.reducedMotion]);
 
   useEffect(() => {
+    if (!isSilentPourAnimating009) return;
+    const t = window.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
+    return () => window.clearTimeout(t);
+  }, [isSilentPourAnimating009]);
+
+  useEffect(() => {
     if (encState.sipAnimationNonce > prevSipNonceRef.current) {
       prevSipNonceRef.current = encState.sipAnimationNonce;
       if (!world.reducedMotion) {
         setIsSippingAnim(true);
-        const t = window.setTimeout(() => setIsSippingAnim(false), 1100);
-        return () => window.clearTimeout(t);
       }
+    } else if (encState.sipAnimationNonce < prevSipNonceRef.current) {
+      prevSipNonceRef.current = encState.sipAnimationNonce;
+      setIsSippingAnim(false);
     }
   }, [encState.sipAnimationNonce, world.reducedMotion]);
+
+  useEffect(() => {
+    if (!isSippingAnim) return;
+    const t = window.setTimeout(() => setIsSippingAnim(false), 1100);
+    return () => window.clearTimeout(t);
+  }, [isSippingAnim]);
 
   useEffect(() => {
     if (currentPourCount > prevPourCountRef.current) {
       prevPourCountRef.current = currentPourCount;
       if (!world.reducedMotion) {
         setIsPouringAnim(true);
-        const t = window.setTimeout(() => setIsPouringAnim(false), 980);
-        return () => window.clearTimeout(t);
       }
+    } else if (currentPourCount < prevPourCountRef.current) {
+      prevPourCountRef.current = currentPourCount;
+      setIsPouringAnim(false);
     }
   }, [currentPourCount, world.reducedMotion]);
+
+  useEffect(() => {
+    if (!isPouringAnim) return;
+    const t = window.setTimeout(() => setIsPouringAnim(false), 980);
+    return () => window.clearTimeout(t);
+  }, [isPouringAnim]);
 
   const prevLampFlickeredRef = useRef<boolean>(world.encounter002.lampFlickered);
   useEffect(() => {
@@ -433,14 +462,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       prevLampFlickeredRef.current = true;
       if (!world.reducedMotion) {
         setIsLampFlickering(true);
-        const t = window.setTimeout(() => setIsLampFlickering(false), 680);
-        return () => window.clearTimeout(t);
       }
     }
     if (!world.encounter002.lampFlickered) {
       prevLampFlickeredRef.current = false;
+      setIsLampFlickering(false);
     }
   }, [episodeId, world.encounter002.lampFlickered, world.reducedMotion]);
+
+  useEffect(() => {
+    if (!isLampFlickering) return;
+    const t = window.setTimeout(() => setIsLampFlickering(false), 680);
+    return () => window.clearTimeout(t);
+  }, [isLampFlickering]);
 
   // Persisted 3-stage chalkboard progression in Morning 003:
   // 1) 'written' (6 words in chalk) -> 2) 'erased' (felt sweep, auto after 3.2s so all 6 words are comfortably readable when motion enabled OR manual choice in reducedMotion/fast play) -> 3) 'reappeared' ("Medo" alone)
@@ -467,21 +501,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAdvanceChalkboardErase003,
   ]);
 
-  // Auto-open the protagonist's interactive reflection study once when the narrative brings up the reflection in 002
+  // §2 Visual-first discovery in Cup 002: do NOT force-open the close-up reflection panel automatically;
+  // let the tabletop silver spoon and coffee meniscus respond visibly first while keeping close-up aid one click away.
   useEffect(() => {
     if (episodeId !== '002') {
-      hasAutoOpenedReflection002Ref.current = false;
-      return;
+      setShowOpticalAid002(false);
     }
-    const stepId002 = world.encounter002.stepId;
-    if (
-      !hasAutoOpenedReflection002Ref.current &&
-      (stepId002 === 'm002_luz_excessiva' || stepId002 === 'm002_explorar_colher')
-    ) {
-      hasAutoOpenedReflection002Ref.current = true;
-      setShowOpticalAid002(true);
-    }
-  }, [episodeId, world.encounter002.stepId]);
+  }, [episodeId]);
 
   useEffect(() => {
     if (coffeeRippleNonce === 0) return;
@@ -501,6 +527,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [episodeId, step.stepId]);
 
   useEffect(() => {
+    lastCompletedActivityIdRef.current = null;
     setMaterialWhisper(null);
   }, [episodeId]);
 
@@ -582,12 +609,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           stepId: encState.stepId,
           basePose: basePoseForActing,
           currentActivityId: prev?.id ?? null,
+          lastActivityId: lastCompletedActivityIdRef.current,
           isTextRevealing: !textFullyRevealed,
           isDwellingInSilence: encState.isDwellingInSilence,
           isFreeLingering: step.isFreeLingering,
           framing: encState.framing,
           isPouring: isPouringAny,
         });
+        if (next) {
+          lastCompletedActivityIdRef.current = next.id;
+        }
         if (next && next.softAudio === 'ceramic' && episodeId !== '009' && !world.muted) {
           cafeAudio.playMaterialTouch('ceramic');
         }
@@ -611,7 +642,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno` -> completion)
   // Tracks accumulated elapsed time so pausing mid-gesture resumes cleanly from the prior point
-  // and clears `bodeLivingActivity` to `null` once `retorno` finishes (§5).
+  // and clears `bodeLivingActivity` to `null` once `retorno` finishes (§3 & §5).
   useEffect(() => {
     if (!bodeLivingActivity || world.reducedMotion) {
       actingElapsedMsRef.current = 0;
@@ -622,6 +653,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
     if (actingActivityRef.current !== bodeLivingActivity) {
       actingActivityRef.current = bodeLivingActivity;
+      lastCompletedActivityIdRef.current = bodeLivingActivity.id;
       actingElapsedMsRef.current = 0;
     }
 
@@ -635,6 +667,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       if (cancelled) return;
       const status = computeBodeActingTimeline(actingElapsedMsRef.current);
       if (status.completed) {
+        if (actingActivityRef.current) {
+          lastCompletedActivityIdRef.current = actingActivityRef.current.id;
+        }
         actingElapsedMsRef.current = 0;
         actingActivityRef.current = null;
         setBodeActingPhase('inicio');
@@ -855,7 +890,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const activePose =
     !isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
-  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId);
+  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
+    stepId: encState.stepId,
+  });
   const isBodeBehindCounter007 =
     episodeId === '007' &&
     world.encounter007.knifeSharpeningActive &&
@@ -1516,16 +1553,106 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 </span>
               </button>
 
-              {/* Polished Silver Spoon (rotatable directly during conversation; face-only reflection rendered directly on spoon bowl) */}
+              {/* Polished Silver Spoon (§2 continuous pointer drag + keyboard arrows + click fallback; face-only reflection on spoon bowl) */}
               <button
                 type="button"
                 data-testid="rotate-spoon-002"
+                data-spoon-angle={Math.round(world.tableObjects.colher.angle)}
                 data-smile-state={enc002.reflectionSmileState}
                 data-glare-deflected={lightStudy002.spoonDeflectsGlare ? 'true' : 'false'}
+                aria-label={`Colher de prata polida, ângulo ${Math.round(world.tableObjects.colher.angle)} graus. Arraste para girar ou use as setas esquerda e direita.`}
+                onPointerDown={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const cx = rect.left + rect.width / 2;
+                  const cy = rect.top + rect.height / 2;
+                  const startAngleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                  spoonDragRef.current = {
+                    pointerId: e.pointerId,
+                    lastAngleDeg: startAngleDeg,
+                    lastClientX: e.clientX,
+                    centerX: cx,
+                    centerY: cy,
+                    totalMovedPx: 0,
+                    justDragged: false,
+                  };
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Safe in synthetic pointer tests without active capture
+                  }
+                  setIsDraggingSpoon002(true);
+                }}
+                onPointerMove={(e) => {
+                  const drag = spoonDragRef.current;
+                  if (!drag || drag.pointerId !== e.pointerId) return;
+                  const dxFromCenter = e.clientX - drag.centerX;
+                  const dyFromCenter = e.clientY - drag.centerY;
+                  const dist = Math.hypot(dxFromCenter, dyFromCenter);
+                  const stepPx = Math.abs(e.clientX - drag.lastClientX);
+                  drag.totalMovedPx += stepPx + Math.abs(e.movementY || 0);
+                  let deltaDeg = 0;
+                  if (dist > 14) {
+                    const nextAngleDeg = (Math.atan2(dyFromCenter, dxFromCenter) * 180) / Math.PI;
+                    let rawDelta = nextAngleDeg - drag.lastAngleDeg;
+                    if (rawDelta > 180) rawDelta -= 360;
+                    if (rawDelta < -180) rawDelta += 360;
+                    drag.lastAngleDeg = nextAngleDeg;
+                    deltaDeg = rawDelta;
+                  } else {
+                    deltaDeg = (e.clientX - drag.lastClientX) * 1.15;
+                  }
+                  drag.lastClientX = e.clientX;
+                  if (Math.abs(deltaDeg) >= 0.4) {
+                    drag.justDragged = true;
+                    onRotateSpoon002(Number(deltaDeg.toFixed(1)));
+                  }
+                }}
+                onPointerUp={(e) => {
+                  const drag = spoonDragRef.current;
+                  if (drag && drag.pointerId === e.pointerId) {
+                    const dragged = drag.justDragged && drag.totalMovedPx > 5;
+                    if (dragged && !showOpticalAid002) {
+                      const nextWhisper =
+                        enc002.reflectionSmileState === 'settled_true'
+                          ? 'Na concha inclinada da prata, o rosto permanece calmo e sem esforço.'
+                          : enc002.clothOnLamp
+                            ? 'Sob a luz filtrada pelo pano bordô, a prata devolve o contorno sem excesso de brilho.'
+                            : lightStudy002.spoonDeflectsGlare
+                              ? 'Fora do eixo da lâmpada, o clarão cede na prata e o sorriso tenso fica nítido.'
+                              : 'A prata gira sob a lâmpada branca e devolve o clarão seco da mesa.';
+                      whisperNonceRef.current += 1;
+                      setMaterialWhisper({ id: whisperNonceRef.current, text: nextWhisper });
+                    }
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore if not captured
+                    }
+                    spoonDragRef.current = { ...drag, pointerId: -1, justDragged: dragged };
+                    setIsDraggingSpoon002(false);
+                  }
+                }}
+                onPointerCancel={() => {
+                  spoonDragRef.current = null;
+                  setIsDraggingSpoon002(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    onRotateSpoon002(-14);
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    onRotateSpoon002(14);
+                  }
+                }}
                 onClick={() => {
-                  onRotateSpoon002(32);
+                  if (spoonDragRef.current?.justDragged) {
+                    spoonDragRef.current = null;
+                    return;
+                  }
+                  onRotateSpoon002(24);
                   if (!showOpticalAid002) {
-                    const projectedAngle = ((world.tableObjects.colher.angle + 32) % 360 + 360) % 360;
+                    const projectedAngle = ((world.tableObjects.colher.angle + 24) % 360 + 360) % 360;
                     const projectedGlare = Math.abs(Math.cos(((projectedAngle + 24) * Math.PI) / 180));
                     const nextWhisper =
                       enc002.reflectionSmileState === 'settled_true'
@@ -1539,11 +1666,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     setMaterialWhisper({ id: whisperNonceRef.current, text: nextWhisper });
                   }
                 }}
-                className="group absolute left-[1185px] top-[590px] w-[142px] h-[88px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
-                title="Inclinar a colher de prata polida sob a luz"
+                className={`group absolute left-[1185px] top-[590px] w-[142px] h-[88px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+                  isDraggingSpoon002 ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+                title="Arrastar ou clicar para inclinar a colher de prata sob a luz (setas ← →)"
               >
                 <div
-                  className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
+                  className={`relative w-full h-full ${
+                    isDraggingSpoon002
+                      ? 'transition-none scale-105'
+                      : 'transition-transform duration-300 group-hover:scale-105'
+                  }`}
                   style={{ transform: `rotate(${world.tableObjects.colher.angle}deg)` }}
                 >
                   <img
@@ -1961,6 +2094,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 onClick={() => {
                   if (episodeId === '003' && enc003.stepId === 'm003_resistencia_xicara') {
                     onTouchCrack003();
+                  } else if (episodeId === '007' && world.encounter007.blackLidOnCup) {
+                    onSipCup();
+                    whisperNonceRef.current += 1;
+                    setMaterialWhisper({
+                      id: whisperNonceRef.current,
+                      text: 'A tampa preta de porcelana cobre a borda da xícara — é preciso retirá-la antes de beber.',
+                    });
                   } else {
                     onSipCup();
                   }
@@ -1971,7 +2111,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 title={
                   episodeId === '003' && enc003.cupLeaking
                     ? 'Tocar a fissura quente da xícara ou beber um gole'
-                    : 'Beber um gole devagar'
+                    : episodeId === '007' && world.encounter007.blackLidOnCup
+                      ? 'Xícara coberta pela tampa preta de porcelana'
+                      : 'Beber um gole devagar'
                 }
               >
                 <img
@@ -2263,14 +2405,56 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </span>
             </div>
 
-            {/* Curved Silver Spoon Mirror with dedicated pictorial reflection plate */}
+            {/* Curved Silver Spoon Mirror with dedicated pictorial reflection plate (§2 drag + keyboard + click) */}
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 data-testid="reflection-portrait-spoon-002"
-                onClick={() => onRotateSpoon002(24)}
-                title="Inclinar a colher para desviar o clarão"
-                className="relative w-full max-w-[132px] h-[96px] rounded-sm bg-[#111318] border border-[#8E96A4]/40 overflow-hidden flex items-center justify-center cursor-pointer"
+                onPointerDown={(e) => {
+                  e.currentTarget.dataset.dragStartX = String(e.clientX);
+                  e.currentTarget.dataset.dragged = '0';
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Safe fallback
+                  }
+                }}
+                onPointerMove={(e) => {
+                  const prevX = Number(e.currentTarget.dataset.dragStartX);
+                  if (!Number.isFinite(prevX) || e.buttons === 0) return;
+                  const dx = e.clientX - prevX;
+                  if (Math.abs(dx) >= 2) {
+                    e.currentTarget.dataset.dragStartX = String(e.clientX);
+                    e.currentTarget.dataset.dragged = '1';
+                    onRotateSpoon002(Number((dx * 1.1).toFixed(1)));
+                  }
+                }}
+                onPointerUp={(e) => {
+                  delete e.currentTarget.dataset.dragStartX;
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Safe fallback
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    onRotateSpoon002(-14);
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    onRotateSpoon002(14);
+                  }
+                }}
+                onClick={(e) => {
+                  if (e.currentTarget.dataset.dragged === '1') {
+                    e.currentTarget.dataset.dragged = '0';
+                    return;
+                  }
+                  onRotateSpoon002(24);
+                }}
+                title="Arrastar ou clicar para inclinar a colher sob a luz (setas ← →)"
+                className="relative w-full max-w-[132px] h-[96px] rounded-sm bg-[#111318] border border-[#8E96A4]/40 overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none"
               >
                 <div className="relative w-[108px] h-[72px] rounded-full overflow-hidden border border-[#B2B9C5]/55 shadow-[inset_0_0_18px_rgba(0,0,0,0.84)]">
                   <img

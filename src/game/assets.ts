@@ -97,6 +97,63 @@ export interface ProvisionalArtAssetEntry {
  */
 const CLOTH_COMPATIBLE_EPISODES: ReadonlySet<EpisodeId> = new Set(['002', '005', '010']);
 
+export type BodeManipulationContext =
+  | 'cloth_or_napkin'
+  | 'spoon'
+  | 'jar'
+  | 'key'
+  | 'kettle'
+  | 'knife'
+  | 'sugar_bowl'
+  | 'chalk'
+  | 'none';
+
+/**
+ * Infers which physical object/utensil O Bode is actually handling during a given beat or topic (§4).
+ * Ensures the burgundy linen cloth sprite (`bode_nigredo_manipulando.png`) is only used when
+ * cloth or napkin manipulation genuinely applies — never for spoons alone, jars, keys, kettles, or knives.
+ */
+export function inferBodeManipulationContext(
+  episodeId?: EpisodeId,
+  stepId?: string,
+  activeTopicId?: string | null
+): BodeManipulationContext {
+  if (activeTopicId) {
+    if (activeTopicId === 'pano_bordo' || activeTopicId === 'guardanapo_escrito_010') {
+      return 'cloth_or_napkin';
+    }
+    if (activeTopicId === 'colher_polida') return 'spoon';
+    if (activeTopicId === 'chave_ferrugem') return 'key';
+    if (activeTopicId === 'bule_ferro') return 'kettle';
+    if (activeTopicId === 'faca_balcao') return 'knife';
+    return 'none';
+  }
+
+  if (stepId) {
+    if (
+      stepId === 'm002_chegada' ||
+      stepId === 'm002_explorar_colher' ||
+      stepId === 'm002_filtrar_luz' ||
+      stepId === 'm005_mancha_guardanapo' ||
+      stepId === 'm010_guardanapo_escuta'
+    ) {
+      return 'cloth_or_napkin';
+    }
+    if (stepId.startsWith('m002_')) return 'spoon';
+    if (stepId.startsWith('m003_')) return stepId.includes('quadro') ? 'chalk' : 'jar';
+    if (stepId.startsWith('m005_')) return stepId.includes('quadro') ? 'chalk' : 'sugar_bowl';
+    if (stepId.startsWith('m007_')) return stepId.includes('faca') ? 'knife' : 'key';
+    if (stepId.startsWith('m008_')) return 'sugar_bowl';
+    if (stepId.startsWith('m009_')) return 'kettle';
+    return 'none';
+  }
+
+  if (episodeId && CLOTH_COMPATIBLE_EPISODES.has(episodeId)) {
+    return 'cloth_or_napkin';
+  }
+  return 'none';
+}
+
 export function resolveBodePoseAsset(
   pose: BodePose,
   overrides?: Partial<Record<ArtAssetKey, string | null>>
@@ -126,17 +183,30 @@ export function resolveBodePoseAsset(
   }
 }
 
+export interface ContextualBodePoseOptions {
+  stepId?: string;
+  activeTopicId?: string | null;
+  manipulationContext?: BodeManipulationContext;
+}
+
 /**
- * Context-aware Bode pose resolver (§1): prevents the burgundy-cloth `manipular_objeto` sprite
- * from ever appearing in non-cloth contexts (e.g. jars, keys, lids, knives, sugar bowls).
+ * Context-aware Bode pose resolver (§4): determines cloth-sprite compatibility primarily by
+ * the actual activity/object context (cloth or napkin), falling back to a neutral pose whenever
+ * Bode is dealing with non-cloth items (spoons alone, keys, jars, kettles, knives, sugar bowls).
  */
 export function resolveContextualBodePoseAsset(
   pose: BodePose,
   episodeId?: EpisodeId,
-  overrides?: Partial<Record<ArtAssetKey, string | null>>
+  overrides?: Partial<Record<ArtAssetKey, string | null>>,
+  contextOptions?: ContextualBodePoseOptions
 ): string {
-  if (pose === 'manipular_objeto' && episodeId && !CLOTH_COMPATIBLE_EPISODES.has(episodeId)) {
-    return resolveBodePoseAsset('olhar_xicara', overrides);
+  if (pose === 'manipular_objeto') {
+    const context =
+      contextOptions?.manipulationContext ??
+      inferBodeManipulationContext(episodeId, contextOptions?.stepId, contextOptions?.activeTopicId);
+    if (context !== 'cloth_or_napkin') {
+      return resolveBodePoseAsset('olhar_xicara', overrides);
+    }
   }
   return resolveBodePoseAsset(pose, overrides);
 }

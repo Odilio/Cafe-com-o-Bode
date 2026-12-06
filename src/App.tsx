@@ -792,10 +792,17 @@ export default function App() {
     });
   }, []);
 
+  const lastSpoonSoundAtRef = useRef<number>(0);
   const handleRotateSpoon002 = useCallback((delta = 32) => {
     setWorld((prev) => {
       const res = rotateSpoonIn002(prev, delta);
-      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      if (res.changed && res.audioCue !== 'none') {
+        const now = performance.now();
+        if (Math.abs(delta) >= 18 || now - lastSpoonSoundAtRef.current >= 240) {
+          lastSpoonSoundAtRef.current = now;
+          playEncounterAudioCue(res.audioCue);
+        }
+      }
       return res.world;
     });
   }, []);

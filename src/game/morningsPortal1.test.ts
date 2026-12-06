@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,13 +11,13 @@ import {
   resolveJar003Plate,
   resolveReflection002Asset,
 } from './assets';
-import { cafeAudio } from './audio';
+import { AUDIO_ASSET_SLOTS, cafeAudio, PROVISIONAL_AUDIO_ASSETS } from './audio';
 import {
   consumeCupLiquidWithReport,
   CUP_VISUAL_EMPTY_THRESHOLD,
   MIN_DRINKABLE_VOLUME,
 } from './encounterEngine';
-import { evaluatePerspectiveStudy006 } from './livingWorld';
+import { evaluatePerspectiveStudy006, nudgeCupOnOakTable } from './livingWorld';
 import {
   getEpisodeImplementationStatus,
   NIGREDO_CAMPAIGN_SCOPE,
@@ -1168,4 +1170,128 @@ test('§8 Cup 010 vocal manifestation falls back reliably to synthesis when pref
     if (!wasChecked) checkedSet.delete('nao');
   }
 });
+
+test('§6 Cup 007 blocks sipping while covered by the black porcelain lid and preserves independent lid coordinates when sliding the cup', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '007';
+  w.tableObjects.xicara.fill = 0.86;
+  w.tableObjects.xicara.heat = 0.82;
+  assert.equal(w.encounter007.blackLidOnCup, true);
+  assert.equal(w.encounter007.blackLidPos, null);
+
+  // Attempting to drink while covered MUST NOT consume any coffee
+  const blockedSip = sipCoffeeInPortal1Morning(w);
+  assert.equal(blockedSip.changed, false);
+  assert.equal(blockedSip.audioCue, 'ceramic');
+  assert.equal(blockedSip.world.tableObjects.xicara.fill, 0.86);
+  assert.match(blockedSip.world.lastObservation, /tampa preta/i);
+
+  // Removing the black lid stores its own independent oak tabletop position
+  const uncovered = toggleBlackLidIn007(w);
+  assert.equal(uncovered.changed, true);
+  w = uncovered.world;
+  assert.equal(w.encounter007.blackLidOnCup, false);
+  assert.ok(w.encounter007.blackLidPos !== null && w.encounter007.blackLidPos !== undefined);
+  const lidRestPos = { ...w.encounter007.blackLidPos! };
+
+  // Sliding the cup on the oak table moves the cup WITHOUT dragging the detached black lid!
+  const cupOrigX = w.tableObjects.xicara.x;
+  w = nudgeCupOnOakTable(w, 42).world;
+  assert.notEqual(w.tableObjects.xicara.x, cupOrigX);
+  assert.deepEqual(
+    w.encounter007.blackLidPos,
+    lidRestPos,
+    'Detached black lid must stay stationary on the oak table when the cup slides'
+  );
+
+  // Once uncovered, sipping works normally and consumes coffee
+  const allowedSip = sipCoffeeInPortal1Morning(w);
+  assert.equal(allowedSip.changed, true);
+  assert.equal(allowedSip.audioCue, 'sip');
+  assert.ok(allowedSip.world.tableObjects.xicara.fill < 0.86);
+
+  // Returning the lid re-attaches it cleanly to the cup (blackLidPos resets to null)
+  const reCovered = toggleBlackLidIn007(allowedSip.world).world;
+  assert.equal(reCovered.encounter007.blackLidOnCup, true);
+  assert.equal(reCovered.encounter007.blackLidPos, null);
+});
+
+test('§7 Cup 009 unifies steady-state pose to escuta across both encounter state and beat presentation after autonomous or manual silent pour', () => {
+  // Path A: Autonomous silent pour on arrival
+  let wAuto = createInitialWorldState();
+  wAuto.dramaturgia.activeEpisodeId = '009';
+  const autoPour = triggerAutonomousSilentPourIn009(wAuto);
+  assert.equal(autoPour.changed, true);
+  assert.equal(autoPour.world.encounter009.bodePose, 'escuta');
+  assert.equal(
+    getPortal1MorningStep(autoPour.world, '009').bodePose,
+    'escuta',
+    'Arrival beat presentation after autonomous silent pour must settle in escuta, never stay stuck in servir_cafe'
+  );
+
+  // Path B: Manual choice advancing straight into m009_bule_ferro_silencioso
+  let wManual = createInitialWorldState();
+  wManual.dramaturgia.activeEpisodeId = '009';
+  const manualPour = advancePortal1Morning(wManual, '009', 'acompanhar_bule_ferro_009');
+  assert.equal(manualPour.changed, true);
+  assert.equal(manualPour.world.encounter009.bodePose, 'escuta');
+  assert.equal(
+    getPortal1MorningStep(manualPour.world, '009').bodePose,
+    'escuta',
+    'Manual silent pour steady state must agree on escuta in both encounter state and beat view'
+  );
+});
+
+test('§4 Contextual Bode cloth-pose resolution verifies actual step/topic activity rather than episode number alone', () => {
+  // Genuine cloth/napkin contexts legitimately show the burgundy linen cloth sprite
+  assert.match(
+    resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { stepId: 'm002_filtrar_luz' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.match(
+    resolveContextualBodePoseAsset('manipular_objeto', '005', undefined, { stepId: 'm005_mancha_guardanapo' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.match(
+    resolveContextualBodePoseAsset('manipular_objeto', '010', undefined, { stepId: 'm010_guardanapo_escuta' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+
+  // Non-cloth steps/topics even INSIDE cloth episodes MUST fall back to a neutral pose (never show the cloth!)
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { stepId: 'm002_luz_excessiva' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { activeTopicId: 'colher_polida' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '005', undefined, { stepId: 'm005_apagar_quadro' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '010', undefined, { stepId: 'm010_nao' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+  assert.doesNotMatch(
+    resolveContextualBodePoseAsset('manipular_objeto', '009', undefined, { activeTopicId: 'bule_ferro' }),
+    /bode_nigredo_manipulando\.png$/
+  );
+});
+
+test('§8 Cup 010 integrates all three real studio vocal MP3 recordings on disk and registers their integrated status', () => {
+  for (const key of ['nao', 'chega', 'eu_avisei'] as const) {
+    const publicRel = AUDIO_ASSET_SLOTS[key].replace(/^\//, '');
+    const fullPath = path.join(process.cwd(), 'public', publicRel);
+    assert.ok(fs.existsSync(fullPath), `Missing Cup 010 vocal file on disk: ${fullPath}`);
+    const stat = fs.statSync(fullPath);
+    assert.ok(stat.size > 4000, `Cup 010 vocal file ${key} must contain real audio bytes (got ${stat.size})`);
+  }
+  const integratedVoices = PROVISIONAL_AUDIO_ASSETS.filter(
+    (entry) => entry.key.startsWith('voice_010_') && entry.status === 'integrated_studio_recording'
+  );
+  assert.equal(integratedVoices.length, 3);
+});
+
 

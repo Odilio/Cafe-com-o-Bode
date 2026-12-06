@@ -794,6 +794,8 @@ export interface Encounter007State {
   spatialZone: 'table' | 'cellar_threshold';
   knifeSharpeningActive: boolean;
   blackLidOnCup: boolean;
+  /** Independent logical tabletop coordinates once the black porcelain lid is removed from the cup (§6 & §9) */
+  blackLidPos?: { x: number; y: number } | null;
   darkSteamObserved: boolean;
   keyPresented: boolean;
   keyTouched: boolean;

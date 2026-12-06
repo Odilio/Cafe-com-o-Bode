@@ -5,6 +5,7 @@ import {
   BODE_ACTING_TIMING,
   BODE_LIVING_ACTIVITIES,
   computeBodeActingTimeline,
+  computeDetachedLidPosition007,
   evaluateLightReflectionStudy002,
   evaluatePerspectiveStudy006,
   evaluateTabletopMaterialGesture,
@@ -14,8 +15,10 @@ import {
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
   isBodeCupLifted,
+  isVesselCoveredForDrinking,
   nudgeCupOnOakTable,
   resolveMusicalMoodForEncounter,
+  resolveSupportedObjectPosition,
   selectNextAutonomousBodeActivity,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
@@ -408,4 +411,63 @@ test('§5 3-phase Bode acting timeline supports pause/resume from prior elapsed 
   assert.equal(done.completed, true);
   assert.equal(done.nextTransitionInMs, null);
 });
+
+test('§3 Bode acting advances organically across distinct activities after prior 3-phase arc completes and resets currentActivityId to null', () => {
+  const seen: string[] = [];
+  let lastCompleted: (typeof BODE_LIVING_ACTIVITIES)[keyof typeof BODE_LIVING_ACTIVITIES]['id'] | null =
+    null;
+
+  for (let cycle = 0; cycle < 4; cycle++) {
+    // Simulate completed previous activity: currentActivityId is null, lastActivityId remembers what finished
+    const picked = selectUnifiedBodeActing({
+      episodeId: '002',
+      stepId: 'm002_chegada',
+      basePose: 'repouso',
+      currentActivityId: null,
+      lastActivityId: lastCompleted,
+      isTextRevealing: false,
+      isDwellingInSilence: false,
+      isFreeLingering: false,
+      framing: 'plano_encontro',
+      isPouring: false,
+    });
+    assert.ok(picked !== null);
+    seen.push(picked.id);
+    lastCompleted = picked.id;
+  }
+
+  assert.equal(
+    new Set(seen).size,
+    4,
+    `Bode must cycle across all 4 distinct episode activities instead of repeating sequence[1]; got ${seen.join(' -> ')}`
+  );
+  assert.deepEqual(seen, ['olhar_chuva', 'beber_cafe', 'observar_xicara', 'repouso_atento']);
+});
+
+test('§9 Shared Mesa Viva material grammar governs covered vessels and attached vs detached object coordinates', () => {
+  const w007 = createInitialWorldState();
+  w007.dramaturgia.activeEpisodeId = '007';
+  assert.equal(isVesselCoveredForDrinking(w007), true);
+  assert.equal(
+    isVesselCoveredForDrinking({
+      ...w007,
+      encounter007: { ...w007.encounter007, blackLidOnCup: false },
+    }),
+    false
+  );
+
+  const cupPos = { x: 640, y: 420 };
+  const attachedPos = resolveSupportedObjectPosition(true, cupPos, null);
+  assert.deepEqual(attachedPos, { x: 640, y: 420 });
+
+  const detachedOrigin = computeDetachedLidPosition007(cupPos);
+  const shiftedCupPos = { x: 692, y: 420 };
+  const detachedPosAfterSlide = resolveSupportedObjectPosition(false, shiftedCupPos, detachedOrigin);
+  assert.deepEqual(
+    detachedPosAfterSlide,
+    detachedOrigin,
+    'Detached object must remain at its independent oak coordinates when its former support moves'
+  );
+});
+
 

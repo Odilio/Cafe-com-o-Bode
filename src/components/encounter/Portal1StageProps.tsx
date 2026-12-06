@@ -1,6 +1,10 @@
 import React from 'react';
 import { ASSETS, resolveArtSlot, resolveReflection002Asset } from '../../game/assets';
-import { evaluatePerspectiveStudy006, TabletopMaterialGesture } from '../../game/livingWorld';
+import {
+  evaluatePerspectiveStudy006,
+  resolveSupportedObjectPosition,
+  TabletopMaterialGesture,
+} from '../../game/livingWorld';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 import { mapCupToStageCoords } from './encounterStageAssets';
@@ -591,16 +595,58 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </div>
 
-        {/* Smudged brass mirror on oak tabletop */}
+        {/* Smudged brass mirror on oak tabletop (§5 continuous drag + keyboard + click) */}
         <button
           type="button"
           data-testid="smudged-mirror-006"
           data-art-slot="espelhoManchado006"
           data-expression={enc006.mirrorExpression}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
-          onClick={() => onOrientMirror006(24)}
-          title="Inclinar o espelho manchado sobre a mesa"
-          className="group absolute left-[758px] top-[520px] w-[144px] h-[132px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          onPointerDown={(e) => {
+            e.currentTarget.dataset.dragX = String(e.clientX);
+            e.currentTarget.dataset.dragged = '0';
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Safe fallback
+            }
+          }}
+          onPointerMove={(e) => {
+            const prevX = Number(e.currentTarget.dataset.dragX);
+            if (!Number.isFinite(prevX) || e.buttons === 0) return;
+            const dx = e.clientX - prevX;
+            if (Math.abs(dx) >= 3) {
+              e.currentTarget.dataset.dragX = String(e.clientX);
+              e.currentTarget.dataset.dragged = '1';
+              onOrientMirror006(Number((dx * 0.9).toFixed(1)));
+            }
+          }}
+          onPointerUp={(e) => {
+            delete e.currentTarget.dataset.dragX;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Safe fallback
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              onOrientMirror006(-16);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              onOrientMirror006(16);
+            }
+          }}
+          onClick={(e) => {
+            if (e.currentTarget.dataset.dragged === '1') {
+              e.currentTarget.dataset.dragged = '0';
+              return;
+            }
+            onOrientMirror006(24);
+          }}
+          title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
+          className="group absolute left-[758px] top-[520px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22]"
         >
           <div
             className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
@@ -678,9 +724,55 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         >
           <button
             type="button"
-            onClick={onHoldWarmCup006}
-            title="Segurar a xícara branca por fora e escura por dentro"
-            className={`relative w-full h-full cursor-pointer focus:outline-none transition-transform duration-500 ${
+            onPointerDown={(e) => {
+              e.currentTarget.dataset.dragX = String(e.clientX);
+              e.currentTarget.dataset.dragged = '0';
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Safe fallback
+              }
+            }}
+            onPointerMove={(e) => {
+              const prevX = Number(e.currentTarget.dataset.dragX);
+              if (!Number.isFinite(prevX) || e.buttons === 0) return;
+              const dx = e.clientX - prevX;
+              if (Math.abs(dx) >= 3) {
+                e.currentTarget.dataset.dragX = String(e.clientX);
+                e.currentTarget.dataset.dragged = '1';
+                onRotateContrastCup006(Number((dx * 1.1).toFixed(1)));
+              }
+            }}
+            onPointerUp={(e) => {
+              delete e.currentTarget.dataset.dragX;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // Safe fallback
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                onRotateContrastCup006(-20);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                onRotateContrastCup006(20);
+              }
+            }}
+            onClick={(e) => {
+              if (e.currentTarget.dataset.dragged === '1') {
+                e.currentTarget.dataset.dragged = '0';
+                return;
+              }
+              onHoldWarmCup006();
+            }}
+            title={
+              study006.cupWarmNow
+                ? 'Segurar a xícara morna ou arrastar para girar a porcelana branca e escura'
+                : 'Segurar a porcelana já fria ou arrastar para girar'
+            }
+            className={`relative w-full h-full cursor-grab active:cursor-grabbing touch-none select-none focus:outline-none transition-transform duration-500 ${
               isSippingAnim ? '-translate-y-7 -rotate-6 scale-105' : 'hover:scale-[1.03]'
             }`}
           >
@@ -853,15 +945,26 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </div>
         )}
 
-        {/* Black porcelain lid (atop player's actual teacup rim OR resting beside it on the oak table) */}
+        {/* Black porcelain lid (§6 & §9: rides on cup rim while attached; rests at independent oak coordinates once separated) */}
         {(() => {
           const cupPos007 = mapCupToStageCoords(cup.x, cup.y);
+          const lidLogical = resolveSupportedObjectPosition(
+            enc007.blackLidOnCup,
+            cup,
+            enc007.blackLidPos,
+            { dx: -175, dy: 26 }
+          );
+          const lidStagePos = mapCupToStageCoords(lidLogical.x, lidLogical.y);
+          const lidLeftPx = enc007.blackLidOnCup ? cupPos007.x - 56 : lidStagePos.x - 52;
+          const lidTopPx = enc007.blackLidOnCup ? cupPos007.y - 54 : lidStagePos.y - 22;
           return (
             <button
               type="button"
               data-testid="black-lid-007"
               data-art-slot="tampaPreta007"
               data-on-cup={enc007.blackLidOnCup ? 'true' : 'false'}
+              data-lid-x={lidLogical.x}
+              data-lid-y={lidLogical.y}
               onClick={onToggleBlackLid007}
               title={
                 enc007.blackLidOnCup
@@ -870,8 +973,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               }
               className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[24] transition-all duration-500"
               style={{
-                left: enc007.blackLidOnCup ? `${cupPos007.x - 56}px` : `${cupPos007.x - 168}px`,
-                top: enc007.blackLidOnCup ? `${cupPos007.y - 54}px` : `${cupPos007.y + 4}px`,
+                left: `${lidLeftPx}px`,
+                top: `${lidTopPx}px`,
                 width: '104px',
                 height: '44px',
               }}

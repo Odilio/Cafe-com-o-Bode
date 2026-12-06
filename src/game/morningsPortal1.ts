@@ -8,6 +8,10 @@ import {
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
 } from './encounterEngine';
+import {
+  computeDetachedLidPosition007,
+  isVesselCoveredForDrinking,
+} from './livingWorld';
 import { updateNarrativeObject } from './narrativeObjects';
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
@@ -141,6 +145,7 @@ export function createInitialEncounter007State(): Encounter007State {
     spatialZone: 'table',
     knifeSharpeningActive: true,
     blackLidOnCup: true,
+    blackLidPos: null,
     darkSteamObserved: false,
     keyPresented: false,
     keyTouched: false,
@@ -294,7 +299,7 @@ export const PORTAL1_MORNING_EVERYDAY_TOPICS: Record<Portal1MorningId, readonly 
       question: '— Essa chave enferrujada ainda entra em alguma fechadura?',
       reply:
         '— Entra. Se vai girar hoje ou outro dia, isso já não depende do ferro.',
-      pose: 'manipular_objeto',
+      pose: 'olhar_xicara',
     },
   ],
   '008': [
@@ -319,7 +324,7 @@ export const PORTAL1_MORNING_EVERYDAY_TOPICS: Record<Portal1MorningId, readonly 
       question: '— Você trocou o bule de cobre pelo de ferro hoje?',
       reply:
         '— O cobre gosta de fazer ruído. O ferro pesa mais e não chama atenção para si.',
-      pose: 'manipular_objeto',
+      pose: 'olhar_xicara',
     },
     {
       id: 'cadeira_adulta_009',
@@ -1538,7 +1543,7 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
           '— Ninguém vai entrar pela porta para ocupá-la.',
         ],
         lineSpeakers: ['bode', 'bode'],
-        bodePose: enc.secondCupServed ? 'servir_cafe' : 'repouso',
+        bodePose: enc.secondCupServed ? 'escuta' : 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [
           {
@@ -2661,6 +2666,7 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
             ...base,
             knifeSharpeningActive: false,
             blackLidOnCup: false,
+            blackLidPos: base.blackLidPos ?? computeDetachedLidPosition007(world.tableObjects.xicara),
             darkSteamObserved: true,
             contextualLeadLine:
               choiceId === 'perguntar_tampa_007'
@@ -3221,7 +3227,8 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
                 ? '— Porque ausência também ocupa mesa quando é reconhecida.'
                 : null,
             stepId: 'm009_bule_ferro_silencioso',
-            bodePose: 'servir_cafe',
+            // §7: Steady-state pose after the finite ~2.4s visual pour gesture settles cleanly into calm listening
+            bodePose: 'escuta',
             framing: 'plano_aproximado',
           },
         },
@@ -3967,12 +3974,15 @@ export function toggleBlackLidIn007(world: WorldState): EncounterTransitionResul
   }
   const enc = world.encounter007;
   const nextLidOn = !enc.blackLidOnCup;
+  const nextLidPos = nextLidOn
+    ? null
+    : enc.blackLidPos ?? computeDetachedLidPosition007(world.tableObjects.xicara);
   return {
     world: {
       ...world,
       lastObservation: nextLidOn
         ? 'Você devolve a tampa preta à xícara, contendo o vapor escuro.'
-        : 'Você ergue a tampa preta de porcelana; um vapor escuro desprende-se da xícara em direção aos fundos.',
+        : 'Você ergue a tampa preta de porcelana e a pousa sobre o carvalho; um vapor escuro desprende-se da xícara em direção aos fundos.',
       dramaturgia: {
         ...world.dramaturgia,
         sceneRuntime: {
@@ -3984,6 +3994,7 @@ export function toggleBlackLidIn007(world: WorldState): EncounterTransitionResul
       encounter007: {
         ...enc,
         blackLidOnCup: nextLidOn,
+        blackLidPos: nextLidPos,
         darkSteamObserved: !nextLidOn || enc.darkSteamObserved,
       },
     },
@@ -4227,6 +4238,18 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
   if (!isPortal1MorningId(active)) {
     return { world, audioCue: 'none', changed: false };
   }
+  // Shared Mesa Viva physical rule (§6 & §9): covered vessel cannot be drunk from directly
+  if (isVesselCoveredForDrinking(world)) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'A tampa preta de porcelana cobre a borda da xícara — é preciso retirá-la sobre a madeira antes de beber.',
+      },
+      audioCue: 'ceramic',
+      changed: false,
+    };
+  }
   const consumption = consumeCupLiquidWithReport(world.tableObjects.xicara, 0.2);
   if (!consumption.hadLiquid) {
     return {
@@ -4332,7 +4355,7 @@ export function refillCoffeeInPortal1Morning(world: WorldState): EncounterTransi
       tableObjects: transfer.objects,
       [key]: {
         ...enc,
-        bodePose: 'servir_cafe',
+        bodePose: active === '009' ? 'escuta' : 'servir_cafe',
         bodeIdleBehavior: null,
       },
     },

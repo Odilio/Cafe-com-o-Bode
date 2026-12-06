@@ -129,6 +129,8 @@ export interface UnifiedBodeActingInput {
   stepId: string;
   basePose: BodePose;
   currentActivityId: BodeLivingActivityId | null;
+  /** Memory of the last completed acting activity so finishing a 3-phase arc advances variety instead of repeating sequence[1] (§3) */
+  lastActivityId?: BodeLivingActivityId | null;
   isTextRevealing: boolean;
   isDwellingInSilence: boolean;
   isFreeLingering: boolean;
@@ -137,12 +139,13 @@ export interface UnifiedBodeActingInput {
 }
 
 /**
- * Single authoritative contextual acting coordinator for O Bode (§8).
+ * Single authoritative contextual acting coordinator for O Bode (§3 & §8).
  * Replaces competing idle/living timers so Bode's posture always respects:
  * - active pouring or protected dramatic poses
  * - active dialogue text reveal (never fidgets mid-sentence)
  * - behind-counter knife sharpening in 007 arrival
  * - synchronized tabletop object cues (e.g. Bode's own cup lifting when drinking)
+ * - organic variety across completed acting arcs via `lastActivityId`
  */
 export function selectUnifiedBodeActing(
   input: UnifiedBodeActingInput
@@ -157,10 +160,11 @@ export function selectUnifiedBodeActing(
   }
 
   const sequence = getBodeActivitySequenceForEpisode(input.episodeId);
-  if (!input.currentActivityId) {
+  const anchorId = input.currentActivityId ?? input.lastActivityId ?? null;
+  if (!anchorId) {
     return BODE_LIVING_ACTIVITIES[sequence[1] ?? sequence[0]];
   }
-  const idx = sequence.indexOf(input.currentActivityId);
+  const idx = sequence.indexOf(anchorId);
   const nextId = idx === -1 ? sequence[0] : sequence[(idx + 1) % sequence.length];
   return BODE_LIVING_ACTIVITIES[nextId];
 }
@@ -484,6 +488,54 @@ export function nudgeCupOnOakTable(
     },
     feedback,
     ringAdded,
+  };
+}
+
+// ============================================================================
+// SHARED MESA VIVA MATERIAL GRAMMAR (§6 & §9)
+// ============================================================================
+
+/**
+ * Shared physical rule: a vessel covered by a lid cannot be drunk from directly
+ * until the lid is lifted away (§6 & §9).
+ */
+export function isVesselCoveredForDrinking(world: WorldState): boolean {
+  return world.dramaturgia.activeEpisodeId === '007' && world.encounter007.blackLidOnCup;
+}
+
+/**
+ * Shared physical rule: computes an independent resting coordinate on the oak tabletop
+ * beside the cup when a cover/lid is lifted off its supporting vessel (§6 & §9).
+ */
+export function computeDetachedLidPosition007(cupPos: { x: number; y: number }): {
+  x: number;
+  y: number;
+} {
+  return {
+    x: Math.max(180, Math.round(cupPos.x - 175)),
+    y: Math.min(540, Math.round(cupPos.y + 26)),
+  };
+}
+
+/**
+ * Shared physical rule: an object resting on a support moves with its support while attached,
+ * and preserves its own independent tabletop coordinates once separated (§6 & §9).
+ */
+export function resolveSupportedObjectPosition(
+  attached: boolean,
+  supportPos: { x: number; y: number },
+  independentPos: { x: number; y: number } | null | undefined,
+  fallbackDetachedOffset: { dx: number; dy: number } = { dx: -175, dy: 26 }
+): { x: number; y: number } {
+  if (attached) {
+    return { x: Math.round(supportPos.x), y: Math.round(supportPos.y) };
+  }
+  if (independentPos) {
+    return { x: Math.round(independentPos.x), y: Math.round(independentPos.y) };
+  }
+  return {
+    x: Math.max(180, Math.round(supportPos.x + fallbackDetachedOffset.dx)),
+    y: Math.min(540, Math.round(supportPos.y + fallbackDetachedOffset.dy)),
   };
 }
 
