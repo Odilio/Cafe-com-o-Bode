@@ -9,19 +9,33 @@ import {
   validateEncounterChoice,
 } from './encounterEngine';
 import {
+  applyUnifiedSugarToCup,
   computeDetachedLidPosition007,
   isVesselCoveredForDrinking,
+  stirFreeCoffeeOnTable,
 } from './livingWorld';
+import {
+  checkAreaOverlap,
+  CUP004_COMPARE_CONTACT_DIST,
+  CUP004_SECOND_CUP_DEFAULT_POS,
+  CUP005_CHALK_SEGMENTS_PER_LINE,
+  CUP005_NAPKIN_SIZE,
+  CUP005_STAIN_RECT,
+  CUP007_LID_DETACH_THRESHOLD,
+  rectFromCenter,
+} from './manipulationGrammar';
 import { updateNarrativeObject } from './narrativeObjects';
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
   BodePose,
   CameraFraming,
+  CatTrajectoryStage004,
   Encounter004State,
   Encounter004StepId,
   Encounter005State,
   Encounter005StepId,
   Encounter006State,
+  EpisodeId,
   Encounter006StepId,
   Encounter007State,
   Encounter007StepId,
@@ -2049,6 +2063,7 @@ function advanceEncounter004(world: WorldState, choiceId: string): EncounterTran
             ...base,
             saucerDropsPoured: true,
             catState: 'sniffing_saucer',
+            catTrajectoryPhase: 'entering',
             contextualLeadLine:
               choiceId === 'notar_duas_xicaras_004'
                 ? '— Para aquilo em você que você só reconhece quando encontra no rosto de outro.'
@@ -2109,6 +2124,7 @@ function advanceEncounter004(world: WorldState, choiceId: string): EncounterTran
           encounter004: {
             ...base,
             catState: 'curled_under_table',
+            catTrajectoryPhase: 'leaving_saucer',
             reflectionPhase: Math.max(2, base.reflectionPhase),
             contextualLeadLine:
               choiceId === 'contestar_julgamento_004'
@@ -2733,7 +2749,7 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
         world: {
           ...world,
           lastObservation:
-            'Você caminha até o limiar da porta do porão. A madeira escura cheira a terra fria e aguarda sem pressa.',
+            'Você se levanta da mesa e atravessa o salão silencioso rumo à porta do porão nos fundos.',
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
@@ -2743,8 +2759,9 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
           },
           encounter007: {
             ...base,
-            spatialZone: 'cellar_threshold',
-            spatialStage: 'cellar_threshold',
+            spatialZone: 'table',
+            spatialStage: 'hall_mid',
+            spatialWalkTarget: 'cellar_threshold',
             keyTouched: touched,
             doorRecognized: true,
             stepId: 'm007_limiar_porta',
@@ -2768,6 +2785,7 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
             ...base,
             spatialZone: 'cellar_threshold',
             spatialStage: 'cellar_threshold',
+            spatialWalkTarget: null,
             contextualLeadLine:
               choiceId === 'perguntar_atras_porta_007'
                 ? '— Escadas que ainda não são para hoje. Por enquanto existe apenas a porta.'
@@ -3107,6 +3125,14 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
               bodyNote: 'Amargo provado primeiro; adoçado depois, sabendo o que se adoça.',
             }
           : world.currentDrink;
+      const nextCupScoops =
+        choice === 'sweetened'
+          ? (world.tableObjects.xicara.sugarScoops ?? 0) + 1
+          : world.tableObjects.xicara.sugarScoops ?? 0;
+      const nextEncScoops =
+        choice === 'sweetened'
+          ? Math.max((base.sugarScoopsAdded ?? 0) + 1, nextCupScoops)
+          : base.sugarScoopsAdded ?? 0;
       const nextTableObjects =
         choice === 'sweetened'
           ? {
@@ -3114,6 +3140,8 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
               xicara: {
                 ...world.tableObjects.xicara,
                 active: true,
+                sugarScoops: nextCupScoops,
+                stirred: false,
               },
             }
           : world.tableObjects;
@@ -3129,6 +3157,8 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
         },
         dramaturgia: {
           ...world.dramaturgia,
+          sugarSweetenedAfter:
+            choice === 'sweetened' ? true : world.dramaturgia.sugarSweetenedAfter,
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
             scene008FirstSipOccurred: firstSipReallyHappened,
@@ -3141,6 +3171,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           ...base,
           sugarBowlArrived: true,
           sweetenerChoice: choice,
+          sugarScoopsAdded: nextEncScoops,
           conversationFinished: true,
           stepId: 'm008_silencio_livre',
           bodePose: 'beber',
@@ -3785,14 +3816,174 @@ export function inspectSecondCupIn004(world: WorldState): EncounterTransitionRes
   };
 }
 
+/**
+ * Advances Cup 004's autonomous 5-stage feline trajectory (`entering -> approaching_saucer ->
+ * sniffing_saucer` and later `leaving_saucer -> curled_under_table`) without per-stage player commands (§6).
+ */
+export function advanceCatTrajectory004(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '004' || world.encounter004.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter004;
+  const current: CatTrajectoryStage004 = enc.catTrajectoryPhase ?? enc.catState;
+  const nextMap: Partial<Record<CatTrajectoryStage004, CatTrajectoryStage004>> = {
+    entering: 'approaching_saucer',
+    approaching_saucer: 'sniffing_saucer',
+    leaving_saucer: 'curled_under_table',
+  };
+  const nextPhase = nextMap[current];
+  if (!nextPhase) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return {
+    world: {
+      ...world,
+      encounter004: {
+        ...enc,
+        catTrajectoryPhase: nextPhase,
+      },
+    },
+    audioCue: 'none',
+    changed: true,
+  };
+}
+
+/**
+ * Moves Cup 004's second cup independently on the oak tabletop using shared contact geometry (§6).
+ * Never mutates `tableObjects.xicara`. Bringing both cups into close comparison marks `cupsCompared: true`.
+ */
+export function moveSecondCupIn004(
+  world: WorldState,
+  logicalX: number,
+  logicalY: number,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '004' || world.encounter004.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter004;
+  const nextX = Math.max(220, Math.min(820, Math.round(logicalX)));
+  const nextY = Math.max(270, Math.min(545, Math.round(logicalY)));
+  const prev = enc.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
+  if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  const playerCup = world.tableObjects.xicara;
+  const distBetweenCups = Math.hypot(nextX - playerCup.x, nextY - playerCup.y);
+  const canCompareNow =
+    enc.reflectionPhase >= 3 ||
+    enc.stepId === 'm004_reflexo_traco' ||
+    enc.stepId === 'm004_comparacao' ||
+    enc.stepId === 'm004_silencio_livre';
+  const comparedNow =
+    canCompareNow && !enc.cupsCompared && distBetweenCups <= CUP004_COMPARE_CONTACT_DIST;
+  const shouldAdvance =
+    Boolean(options?.allowStepAdvance) &&
+    comparedNow &&
+    enc.stepId === 'm004_reflexo_traco';
+
+  return {
+    world: {
+      ...world,
+      lastObservation: comparedNow
+        ? 'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.'
+        : 'Você desloca a segunda xícara sobre o carvalho, observando o ângulo da luz na superfície escura.',
+      encounter004: {
+        ...enc,
+        secondCupPos: { x: nextX, y: nextY },
+        cupsCompared: enc.cupsCompared || comparedNow,
+        stepId: shouldAdvance ? 'm004_comparacao' : enc.stepId,
+      },
+    },
+    audioCue: comparedNow ? 'ceramic' : 'none',
+    changed: true,
+  };
+}
+
 export function wipeStickySugarIn005(
   world: WorldState,
-  options?: { progress?: number; allowStepAdvance?: boolean }
+  options?: {
+    progress?: number;
+    napkinPos?: { x: number; y: number };
+    deltaProgress?: number;
+    allowStepAdvance?: boolean;
+  }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '005' || world.encounter005.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter005;
+
+  // Enforce real 2D contact overlap when napkinPos is supplied (§7): dragging outside stain never alters stain!
+  if (options?.napkinPos) {
+    const clampedPos = {
+      x: Math.max(120, Math.min(880, Math.round(options.napkinPos.x))),
+      y: Math.max(250, Math.min(590, Math.round(options.napkinPos.y))),
+    };
+    const napkinRect = rectFromCenter(
+      clampedPos.x,
+      clampedPos.y,
+      CUP005_NAPKIN_SIZE.width,
+      CUP005_NAPKIN_SIZE.height
+    );
+    const overlap = checkAreaOverlap(napkinRect, CUP005_STAIN_RECT);
+    if (!overlap.overlapping) {
+      return {
+        world: {
+          ...world,
+          encounter005: {
+            ...enc,
+            napkinPos: clampedPos,
+          },
+        },
+        audioCue: 'none',
+        changed: false,
+      };
+    }
+
+    const stepGain = options.deltaProgress ?? Math.max(0.16, overlap.overlapRatio * 0.34);
+    const computedProgress = Math.min(
+      1,
+      Number(((enc.sugarWipeProgress ?? 0) + stepGain).toFixed(3))
+    );
+    const tornNow = computedProgress >= 0.88 || enc.napkinState === 'torn_sticky';
+    const allowAdvance =
+      Boolean(options?.allowStepAdvance) && tornNow && enc.stepId === 'm005_chegada';
+
+    return {
+      world: {
+        ...world,
+        lastObservation: tornNow
+          ? 'Ao esfregar o guardanapo sobre o açúcar derramado, a mancha se espalha mais pegajosa e o papel rasga nos dedos.'
+          : 'O guardanapo fino apenas espalha o açúcar úmido sobre o carvalho, ficando cada vez mais pesado e grudado.',
+        portal1: {
+          ...world.portal1,
+          sugarCleaned: false,
+        },
+        dramaturgia: {
+          ...world.dramaturgia,
+          sceneRuntime: {
+            ...world.dramaturgia.sceneRuntime,
+            scene005SugarSpilled: true,
+            scene005NapkinTorn: world.dramaturgia.sceneRuntime.scene005NapkinTorn || tornNow,
+          },
+        },
+        encounter005: {
+          ...enc,
+          napkinPos: clampedPos,
+          sugarWipeProgress: computedProgress,
+          sugarMessState: 'spread_sticky',
+          napkinState: tornNow ? 'torn_sticky' : enc.napkinState,
+          bodePose: allowAdvance ? 'manipular_objeto' : enc.bodePose,
+          stepId: allowAdvance ? 'm005_mancha_guardanapo' : enc.stepId,
+        },
+      },
+      audioCue: tornNow ? 'cloth' : 'none',
+      changed: true,
+    };
+  }
+
   const rawProgress =
     options?.progress === undefined
       ? 1
@@ -3832,6 +4023,134 @@ export function wipeStickySugarIn005(
   };
 }
 
+function createEmptyChalkMask005(): boolean[] {
+  return Array.from({ length: CUP005_CHALK_SEGMENTS_PER_LINE }, () => false);
+}
+
+function createFullChalkMask005(): boolean[] {
+  return Array.from({ length: CUP005_CHALK_SEGMENTS_PER_LINE }, () => true);
+}
+
+function canEraseChalkboardNowIn005(enc: Encounter005State): boolean {
+  return enc.stepId !== 'm005_chegada' && enc.stepId !== 'm005_mancha_guardanapo';
+}
+
+/**
+ * Region-masked chalkboard erasing for Cup 005 (§7):
+ * - Blocks premature erasing before the conversation reaches the board.
+ * - Preserves strict literary order (minor line must be cleared before main "Sim.").
+ * - Only erases the exact segment indices touched by the felt eraser (6 segments per line),
+ *   so a single short 34px horizontal swipe never wipes a full line at once.
+ */
+export function wipeChalkRegionIn005(
+  world: WorldState,
+  line: 'minor' | 'main',
+  segmentIndex: number,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '005' || world.encounter005.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter005;
+  if (!canEraseChalkboardNowIn005(enc)) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'O quadro negro ao fundo ainda traz o giz intacto; primeiro o olhar permanece no açúcar sobre a mesa.',
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
+  if (enc.chalkStage === 'erased') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const idx = Math.max(0, Math.min(CUP005_CHALK_SEGMENTS_PER_LINE - 1, Math.floor(segmentIndex)));
+
+  if (line === 'main' && enc.chalkStage === 'full_inscription') {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'Passe o apagador primeiro sobre a linha menor (“mesmo quando queria dizer não.”).',
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
+
+  if (line === 'minor' && enc.chalkStage === 'full_inscription') {
+    const prevMask =
+      enc.chalkMaskMinor && enc.chalkMaskMinor.length === CUP005_CHALK_SEGMENTS_PER_LINE
+        ? [...enc.chalkMaskMinor]
+        : createEmptyChalkMask005();
+    if (prevMask[idx]) {
+      return { world, audioCue: 'none', changed: false };
+    }
+    prevMask[idx] = true;
+    const wipedCount = prevMask.filter(Boolean).length;
+    if (wipedCount >= CUP005_CHALK_SEGMENTS_PER_LINE - 1) {
+      const completed = eraseChalkLineIn005(
+        {
+          ...world,
+          encounter005: { ...enc, chalkMaskMinor: createFullChalkMask005() },
+        },
+        options
+      );
+      return completed;
+    }
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'O feltro recolhe parte do giz na linha menor, deixando poeira clara no rastro.',
+        encounter005: {
+          ...enc,
+          chalkMaskMinor: prevMask,
+        },
+      },
+      audioCue: 'chalk',
+      changed: true,
+    };
+  }
+
+  if (line === 'main' && enc.chalkStage === 'minor_erased') {
+    const prevMask =
+      enc.chalkMaskMain && enc.chalkMaskMain.length === CUP005_CHALK_SEGMENTS_PER_LINE
+        ? [...enc.chalkMaskMain]
+        : createEmptyChalkMask005();
+    if (prevMask[idx]) {
+      return { world, audioCue: 'none', changed: false };
+    }
+    prevMask[idx] = true;
+    const wipedCount = prevMask.filter(Boolean).length;
+    if (wipedCount >= CUP005_CHALK_SEGMENTS_PER_LINE - 1) {
+      return eraseChalkLineIn005(
+        {
+          ...world,
+          encounter005: { ...enc, chalkMaskMain: createFullChalkMask005() },
+        },
+        options
+      );
+    }
+    return {
+      world: {
+        ...world,
+        lastObservation: 'O feltro apaga trecho por trecho o “Sim.” no quadro negro.',
+        encounter005: {
+          ...enc,
+          chalkMaskMain: prevMask,
+        },
+      },
+      audioCue: 'chalk',
+      changed: true,
+    };
+  }
+
+  return { world, audioCue: 'none', changed: false };
+}
+
 export function eraseChalkLineIn005(
   world: WorldState,
   options?: { allowStepAdvance?: boolean }
@@ -3840,6 +4159,17 @@ export function eraseChalkLineIn005(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter005;
+  if (options?.allowStepAdvance && !canEraseChalkboardNowIn005(enc)) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'O quadro negro ao fundo ainda aguarda o momento da conversa; primeiro repare na mancha sobre a mesa.',
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
   if (enc.chalkStage === 'erased') {
     return { world, audioCue: 'none', changed: false };
   }
@@ -3882,6 +4212,11 @@ export function eraseChalkLineIn005(
       encounter005: {
         ...enc,
         chalkStage: nextStage,
+        chalkMaskMinor: createFullChalkMask005(),
+        chalkMaskMain:
+          nextStage === 'erased'
+            ? createFullChalkMask005()
+            : enc.chalkMaskMain ?? createEmptyChalkMask005(),
         sugarBowlPosition: nextStage === 'erased' ? 'returned' : enc.sugarBowlPosition,
         bodePose:
           nextStepId === 'm005_acucareiro_volta'
@@ -3896,6 +4231,32 @@ export function eraseChalkLineIn005(
     audioCue: 'chalk',
     changed: true,
   };
+}
+
+/**
+ * Pure state-to-audio transition guard for Cup 006's vintage gramophone (§8).
+ * Ensures the mechanical stylus-lift thud (`stop_crack`) fires ONLY on the real
+ * narrative hairline-crack transition (`prev.vinylScratchActive === true -> next.hairlineCrackHeard === true && !next.vinylScratchActive`),
+ * NEVER on pause, mute, unmount, or episode exit.
+ */
+export function resolveCup006VinylAudioAction(
+  prevEnc: Pick<Encounter006State, 'vinylScratchActive' | 'hairlineCrackHeard'> | null,
+  nextEnc: Pick<Encounter006State, 'vinylScratchActive' | 'hairlineCrackHeard'>,
+  env: { activeEpisodeId: EpisodeId; paused: boolean; muted: boolean }
+): 'start' | 'stop_crack' | 'stop_pause' | 'stop_cleanup' | 'noop' {
+  if (env.activeEpisodeId !== '006') {
+    return 'stop_cleanup';
+  }
+  if (env.paused || env.muted) {
+    return 'stop_pause';
+  }
+  if (nextEnc.vinylScratchActive) {
+    return 'start';
+  }
+  if (prevEnc?.vinylScratchActive && !nextEnc.vinylScratchActive && nextEnc.hairlineCrackHeard) {
+    return 'stop_crack';
+  }
+  return 'stop_cleanup';
 }
 
 export function noticeSmallNapkinIn005(world: WorldState): EncounterTransitionResult {
@@ -4083,8 +4444,24 @@ export function moveBlackLidIn007(
   const cup = world.tableObjects.xicara;
   const distToCup = Math.hypot(clampedX - cup.x, clampedY - cup.y);
 
-  // Dragging the lid off the cup lifts it directly and realizes m007_tampa_preta if active
-  if (enc.blackLidOnCup && distToCup >= 54) {
+  // Displacements below 54 logical units MUST NOT detach the black lid from the cup (§9)
+  if (enc.blackLidOnCup && distToCup < CUP007_LID_DETACH_THRESHOLD) {
+    return {
+      world: {
+        ...world,
+        encounter007: {
+          ...enc,
+          blackLidOnCup: true,
+          blackLidPos: null,
+        },
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
+
+  // Dragging the lid off the cup (>= 54 units) lifts it directly and realizes m007_tampa_preta if active
+  if (enc.blackLidOnCup && distToCup >= CUP007_LID_DETACH_THRESHOLD) {
     const lifted = toggleBlackLidIn007(world, { allowStepAdvance: options?.allowStepAdvance });
     return {
       ...lifted,
@@ -4179,12 +4556,28 @@ export function stepSpatialStageIn007(
         ...enc,
         spatialStage: stage,
         spatialZone: nextZone,
+        spatialWalkTarget: null,
         framing: stage === 'table' ? 'plano_encontro' : 'plano_amplo',
       },
     },
     audioCue: 'wood_creak',
     changed: true,
   };
+}
+
+/**
+ * Completes the autonomous second leg of Cup 007's 3-stage walk (`table -> hall_mid -> cellar_threshold`)
+ * without requiring manual step-by-step buttons (§9).
+ */
+export function advanceSpatialWalkIn007(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '007' || world.encounter007.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter007;
+  if (enc.spatialStage !== 'hall_mid' || !enc.spatialWalkTarget) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return stepSpatialStageIn007(world, enc.spatialWalkTarget);
 }
 
 export function useKeyOnCellarDoorIn007(world: WorldState): EncounterTransitionResult {
@@ -4253,49 +4646,14 @@ export function scoopSugarIntoCupIn008(
       changed: false,
     };
   }
-  if (options?.allowStepAdvance && enc.stepId === 'm008_acucareiro_chega') {
-    const advanced = advanceEncounter008(world, 'adocar_agora_008');
-    if (!advanced.changed) return advanced;
-    const nextScoops = (advanced.world.encounter008.sugarScoopsAdded ?? 0) + 1;
-    return {
-      ...advanced,
-      world: {
-        ...advanced.world,
-        tableObjects: {
-          ...advanced.world.tableObjects,
-          xicara: {
-            ...advanced.world.tableObjects.xicara,
-            sugarScoops: (advanced.world.tableObjects.xicara.sugarScoops ?? 0) + 1,
-          },
-        },
-        encounter008: {
-          ...advanced.world.encounter008,
-          sugarScoopsAdded: nextScoops,
-        },
-      },
-    };
-  }
-  const nextScoops = (enc.sugarScoopsAdded ?? 0) + 1;
+  const unified = applyUnifiedSugarToCup(world, {
+    allowStepAdvance: options?.allowStepAdvance ?? true,
+    clearSpoonCargo: true,
+  });
   return {
-    world: {
-      ...world,
-      lastObservation:
-        'Você transfere uma colher rasa de açúcar do açucareiro para o café escuro.',
-      tableObjects: {
-        ...world.tableObjects,
-        xicara: {
-          ...world.tableObjects.xicara,
-          active: true,
-          sugarScoops: (world.tableObjects.xicara.sugarScoops ?? 0) + 1,
-        },
-      },
-      encounter008: {
-        ...enc,
-        sugarScoopsAdded: nextScoops,
-      },
-    },
-    audioCue: 'silver',
-    changed: true,
+    world: unified.world,
+    audioCue: unified.changed ? 'silver' : 'none',
+    changed: unified.changed,
   };
 }
 
@@ -4303,38 +4661,11 @@ export function stirCoffeeIn008(world: WorldState): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '008' || world.encounter008.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
-  if (world.tableObjects.xicara.fill < MIN_DRINKABLE_VOLUME) {
-    return {
-      world: {
-        ...world,
-        lastObservation: 'A colher toca apenas o fundo seco da cerâmica vazia.',
-      },
-      audioCue: 'ceramic',
-      changed: false,
-    };
-  }
-  const enc = world.encounter008;
-  const hasSugar = (enc.sugarScoopsAdded ?? 0) > 0 || enc.sweetenerChoice === 'sweetened';
+  const stirred = stirFreeCoffeeOnTable(world);
   return {
-    world: {
-      ...world,
-      lastObservation: hasSugar
-        ? 'A colher desenha ondas curtas na superfície escura enquanto o açúcar se dissolve sem pressa.'
-        : 'A colher gira devagar no café amargo, espalhando ondas finas e o aroma quente da torra.',
-      tableObjects: {
-        ...world.tableObjects,
-        xicara: {
-          ...world.tableObjects.xicara,
-          stirred: true,
-        },
-      },
-      encounter008: {
-        ...enc,
-        stirCount: (enc.stirCount ?? 0) + 1,
-      },
-    },
-    audioCue: 'silver',
-    changed: true,
+    world: stirred.world,
+    audioCue: stirred.changed ? 'silver' : 'ceramic',
+    changed: stirred.changed,
   };
 }
 

@@ -10,6 +10,7 @@ import {
 import { evaluateTableSimulation } from '../game/simulation';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
 import { DialogueBand } from './encounter/DialogueBand';
+import { FreeKettleServiceProp } from './encounter/FreeKettleServiceProp';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
@@ -33,9 +34,15 @@ interface Encounter001ViewProps {
   onTouchCup: () => void;
   onSipCup: () => void;
   onMoveCup: (logicalX: number, logicalY: number) => void;
+  onSettleCup?: () => void;
   onRefillCup: () => void;
   onSweetenCup?: () => void;
   onStirCup?: () => void;
+  onPickUpKettle?: () => void;
+  onMoveHeldKettle?: (logicalX: number, logicalY: number) => void;
+  onTiltKettle?: (pouring: boolean) => void;
+  onStepKettlePour?: (amount?: number) => void;
+  onSetDownKettle?: () => void;
   onToggleCandle?: () => void;
   onInspectDoor: () => void;
   onAskEverydayTopic?: (topicId: string) => void;
@@ -62,9 +69,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onTouchCup,
   onSipCup,
   onMoveCup,
+  onSettleCup,
   onRefillCup,
   onSweetenCup,
   onStirCup,
+  onPickUpKettle,
+  onMoveHeldKettle,
+  onTiltKettle,
+  onStepKettlePour,
+  onSetDownKettle,
   onToggleCandle,
   onInspectDoor,
   onAskEverydayTopic,
@@ -486,7 +499,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     const start = dragStartRef.current;
     dragStartRef.current = null;
     setDraggingCup(false);
-    if (start && !start.moved) {
+    if (start && start.moved) {
+      onSettleCup?.();
+    } else if (start && !start.moved) {
       onTouchCup();
       setWarmthPulse(true);
       window.setTimeout(() => setWarmthPulse(false), 900);
@@ -885,6 +900,25 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </div>
         )}
 
+        {/* Optional free copper kettle service after Bode serves first coffee (§11) */}
+        {!showWideHallScene &&
+          onPickUpKettle &&
+          onMoveHeldKettle &&
+          onTiltKettle &&
+          onStepKettlePour &&
+          onSetDownKettle && (
+            <FreeKettleServiceProp
+              world={world}
+              stageScale={stageScale}
+              paused={paused}
+              onPickUpKettle={onPickUpKettle}
+              onMoveHeldKettle={onMoveHeldKettle}
+              onTiltKettle={onTiltKettle}
+              onStepKettlePour={onStepKettlePour}
+              onSetDownKettle={onSetDownKettle}
+            />
+          )}
+
         {/* LAYER 4: Player's Real Manipulable Ceramic Cup & Saucer (synced to tableObjects.xicara; hidden during wide salon contemplation) */}
         {showPlayerCup && !showWideHallScene && (
           <div
@@ -907,6 +941,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             onPointerDown={handleCupPointerDown}
             onPointerMove={handleCupPointerMove}
             onPointerUp={handleCupPointerUp}
+            onPointerCancel={() => {
+              if (dragStartRef.current?.moved) onSettleCup?.();
+              dragStartRef.current = null;
+              setDraggingCup(false);
+            }}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {

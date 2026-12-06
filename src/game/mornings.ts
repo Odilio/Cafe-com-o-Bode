@@ -678,33 +678,36 @@ export function setClothCoverageIn002(
         ? 'm002_pano_retirado'
         : enc.stepId;
 
-  const reachedFilter = nextOnLamp && !wasOnLamp;
-  const loweredBack = !nextOnLamp && wasOnLamp;
+  const reachedFilter = !isEarly && nextOnLamp && !wasOnLamp;
+  const loweredBack = !isEarly && !nextOnLamp && wasOnLamp;
+  const effectiveOnLamp = !isEarly && nextOnLamp;
   const obs = reachedFilter
     ? 'Você ergue o pano bordô sob a luminária branca: o clarão cede, os contornos na mesa ficam mais nítidos e o tecido absorve uma mancha escura.'
     : loweredBack
       ? 'Você traz o pano bordô manchado de volta ao carvalho. O clarão branco retorna sobre a mesa.'
-      : clamped >= 0.2
-        ? 'Você ergue parcialmente o pano bordô entre a lâmpada branca e a mesa, sentindo o brilho variar sobre o café e a prata.'
-        : 'O pano bordô repousa sobre a madeira de carvalho.';
+      : isEarly && clamped >= 0.2
+        ? 'Você ergue a ponta do pano bordô por um instante; o tecido pesado apenas filtra a luz de passagem antes de voltar ao carvalho.'
+        : clamped >= 0.2
+          ? 'Você ergue parcialmente o pano bordô entre a lâmpada branca e a mesa, sentindo o brilho variar sobre o café e a prata.'
+          : 'O pano bordô repousa sobre a madeira de carvalho.';
 
   const next: WorldState = {
     ...world,
-    lastObservation: reachedFilter || loweredBack ? obs : world.lastObservation,
+    lastObservation: reachedFilter || loweredBack || (isEarly && clamped >= 0.2) ? obs : world.lastObservation,
     tableObjects: {
       ...world.tableObjects,
-      pano: { ...world.tableObjects.pano, active: nextOnLamp },
+      pano: { ...world.tableObjects.pano, active: effectiveOnLamp },
     },
     narrativeObjects:
       reachedFilter || loweredBack
         ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
-            status: nextOnLamp
+            status: effectiveOnLamp
               ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
               : 'Devolvido à mesa com uma mancha escura de uso',
             addProperties: ['manchado'],
             event: {
               episodeId: '002',
-              text: nextOnLamp
+              text: effectiveOnLamp
                 ? 'Posicionado diretamente sob a luminária branca para abrandar o clarão.'
                 : 'Recolhido de volta ao carvalho após filtrar a luz branca.',
             },
@@ -714,22 +717,23 @@ export function setClothCoverageIn002(
       ...world.dramaturgia,
       sceneRuntime: {
         ...world.dramaturgia.sceneRuntime,
-        scene002GlareActive: !nextOnLamp && !enc.lampFlickered,
-        scene002GlareFiltered: world.dramaturgia.sceneRuntime.scene002GlareFiltered || nextOnLamp,
-        clothStained: world.dramaturgia.sceneRuntime.clothStained || nextOnLamp,
+        scene002GlareActive: !effectiveOnLamp && !enc.lampFlickered,
+        scene002GlareFiltered:
+          world.dramaturgia.sceneRuntime.scene002GlareFiltered || effectiveOnLamp,
+        clothStained: world.dramaturgia.sceneRuntime.clothStained || effectiveOnLamp,
       },
     },
     encounter002: {
       ...enc,
       clothCoverage: clamped,
       lampHarshness: nextHarshness,
-      clothOnLamp: nextOnLamp,
-      clothPosition: nextPosition,
-      affectedLightSource: clamped >= 0.2 ? 'overhead_lamp' : 'none',
-      hadFilteredLamp: enc.hadFilteredLamp || nextOnLamp,
+      clothOnLamp: effectiveOnLamp,
+      clothPosition: isEarly ? (clamped >= 0.16 ? 'held' : 'table') : nextPosition,
+      affectedLightSource: !isEarly && clamped >= 0.2 ? 'overhead_lamp' : 'none',
+      hadFilteredLamp: enc.hadFilteredLamp || effectiveOnLamp,
       clothReturnedToTable: loweredBack ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || (isEarly && clamped >= 0.16),
-      reflectionSmileState: nextSmileState,
+      reflectionSmileState: isEarly ? enc.reflectionSmileState : nextSmileState,
       bodePose: reachedFilter
         ? 'inclinacao_cabeca'
         : loweredBack && nextStepId === 'm002_pano_retirado'

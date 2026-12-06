@@ -3,6 +3,7 @@ import {
   CameraFraming,
   CoffeeRingMark,
   EpisodeId,
+  KettleServiceState,
   MusicalMood,
   WorldState,
 } from './types';
@@ -978,16 +979,33 @@ export function buildDialogueUnits(beat: DialogueStepInput): DialogueReadingUnit
     });
   }
 
+  // Group consecutive lines from the same speaker into coherent reading blocks (<= 195 chars)
+  // while always starting a new unit on speaker transitions or long passages (§2).
+  const MAX_GROUPED_UNIT_CHARS = 195;
   beat.lines.forEach((rawLine, idx) => {
     const trimmed = rawLine.trim();
     if (!trimmed) return;
     const role = inferRoleFromLine(trimmed, beat, idx);
-    const cleaned = stripRedundantSpeakerPrefix(trimmed);
+    const cleaned = stripRedundantSpeakerPrefix(trimmed) || trimmed;
+    const speakerLabel = labelForSpeakerRole(role, beat.speaker);
+    const prev = units[units.length - 1];
+
+    if (
+      prev &&
+      !prev.isSensoryContext &&
+      prev.speakerRole === role &&
+      prev.speakerLabel === speakerLabel &&
+      prev.text.length + 1 + cleaned.length <= MAX_GROUPED_UNIT_CHARS
+    ) {
+      prev.text = `${prev.text}\n${cleaned}`;
+      return;
+    }
+
     units.push({
       id: `${beat.stepId}:line:${idx}`,
       speakerRole: role,
-      speakerLabel: labelForSpeakerRole(role, beat.speaker),
-      text: cleaned || trimmed,
+      speakerLabel,
+      text: cleaned,
       isSensoryContext: false,
     });
   });
@@ -1005,8 +1023,28 @@ export function buildDialogueUnits(beat: DialogueStepInput): DialogueReadingUnit
   return units;
 }
 
+/**
+ * Preserves unread reading units from the previous beat when a direct material
+ * manipulation advances the scene before the player finished clicking through (§2).
+ */
+export function mergePendingDialogueUnits(
+  prevUnits: readonly DialogueReadingUnit[],
+  prevIndex: number,
+  prevCurrentRevealed: boolean,
+  nextUnits: readonly DialogueReadingUnit[]
+): DialogueReadingUnit[] {
+  const startUnread = prevCurrentRevealed ? prevIndex + 1 : prevIndex;
+  const unreadPrev = prevUnits.slice(Math.max(0, startUnread));
+  if (unreadPrev.length === 0) {
+    return [...nextUnits];
+  }
+  const seenIds = new Set(unreadPrev.map((u) => u.id));
+  const freshNext = nextUnits.filter((u) => !seenIds.has(u.id));
+  return [...unreadPrev, ...freshNext];
+}
+
 // ============================================================================
-// SHARED TABLETOP DRAG, CONTACT & FREE EVERYDAY COFFEE PREPARATION (§3 & §14)
+// SHARED TABLETOP DRAG, CONTACT & FREE EVERYDAY COFFEE PREPARATION (§1, §10, §11)
 // ============================================================================
 
 export function isWithinTabletopContact(
@@ -1018,8 +1056,10 @@ export function isWithinTabletopContact(
 }
 
 /**
- * Moves the shared player cup continuously across the oak tabletop during any seated morning (§3 & §14),
- * leaving a subtle coffee ring where the saucer lifted if the cup holds warm liquid.
+ * Moves the shared player cup continuously across the oak tabletop during any seated morning (§1).
+ * Records at most ONE coffee ring per lift — anchored at the original resting spot where the cup
+ * was lifted — and NEVER emits a continuous trail of rings while dragging in flight.
+ * Call `settleTabletopCup(world)` on drag end so a future lift from the new resting spot can leave a new mark.
  */
 export function moveTabletopCupFreely(
   world: WorldState,
@@ -1036,17 +1076,22 @@ export function moveTabletopCupFreely(
 
   let nextRings = world.coffeeRings;
   let ringAdded: CoffeeRingMark | null = null;
-  if (dist >= 22 && cup.fill > 0.14 && cup.heat > 0.25) {
-    const alreadyNear = world.coffeeRings.some(
-      (r) => Math.hypot(r.x - cup.x, r.y - cup.y) < 14
-    );
-    if (!alreadyNear) {
-      ringAdded = {
-        x: Math.round(cup.x),
-        y: Math.round(cup.y),
-        opacity: Number(Math.min(0.42, 0.15 + cup.heat * 0.16).toFixed(2)),
-      };
-      nextRings = [...world.coffeeRings, ringAdded].slice(-14);
+  let nextLifted = Boolean(cup.liftedInDrag);
+
+  if (!nextLifted && dist >= 14) {
+    nextLifted = true;
+    if (cup.fill > 0.14 && cup.heat > 0.25) {
+      const alreadyNear = world.coffeeRings.some(
+        (r) => Math.hypot(r.x - cup.x, r.y - cup.y) < 14
+      );
+      if (!alreadyNear) {
+        ringAdded = {
+          x: Math.round(cup.x),
+          y: Math.round(cup.y),
+          opacity: Number(Math.min(0.42, 0.15 + cup.heat * 0.16).toFixed(2)),
+        };
+        nextRings = [...world.coffeeRings, ringAdded].slice(-14);
+      }
     }
   }
 
@@ -1060,6 +1105,7 @@ export function moveTabletopCupFreely(
           ...cup,
           x: nextX,
           y: nextY,
+          liftedInDrag: nextLifted,
         },
       },
     },
@@ -1069,7 +1115,25 @@ export function moveTabletopCupFreely(
 }
 
 /**
- * Evaluates whether free everyday sugar addition is narratively permitted in the active morning (§14).
+ * Settles the player cup back onto the oak tabletop after a drag completes (§1),
+ * allowing a future lift from the new resting position to record a fresh coffee ring.
+ */
+export function settleTabletopCup(world: WorldState): WorldState {
+  if (!world.tableObjects.xicara.liftedInDrag) return world;
+  return {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...world.tableObjects.xicara,
+        liftedInDrag: false,
+      },
+    },
+  };
+}
+
+/**
+ * Evaluates whether free everyday sugar addition is narratively permitted in the active morning (§10).
  * Strictly honors each episode's narrative truth:
  * - Cup 005: only after the sugar bowl returns (`sugarBowlPosition === 'returned'`)
  * - Cup 007: blocked while black porcelain lid covers the cup
@@ -1080,16 +1144,19 @@ export function canAddSugarFreelyInActiveEpisode(world: WorldState): boolean {
   if (isVesselCoveredForDrinking(world)) return false;
   if (ep === '005') return world.encounter005.sugarBowlPosition === 'returned';
   if (ep === '008') return world.encounter008.sugarBowlArrived;
-  // Sugar bowl is only narratively present on table in mornings where it exists (005 returned, 008 arrived, or free lingering 001–010 after 008)
   if (ep === '009' || ep === '010') return true;
   return false;
 }
 
 /**
- * Free everyday coffee sweetening directly on the tabletop (§14):
- * Zero scoring, zero mandatory recipes — requires real liquid in the cup and narrative availability of sugar.
+ * Single canonical sugar-to-cup operation shared across all three entry paths in Cup 008
+ * (dialogue choice `adocar_agora_008`, free tabletop control, and spoon drag transfer)
+ * as well as everyday sweetening in Cups 005/009/010 (§10).
  */
-export function sweetenFreeCoffeeOnTable(world: WorldState): {
+export function applyUnifiedSugarToCup(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean; clearSpoonCargo?: boolean }
+): {
   world: WorldState;
   changed: boolean;
   impression: string;
@@ -1111,23 +1178,106 @@ export function sweetenFreeCoffeeOnTable(world: WorldState): {
       impression: 'A xícara está vazia — não há café para dissolver o açúcar.',
     };
   }
+
+  const ep = world.dramaturgia.activeEpisodeId;
   const nextScoops = (cup.sugarScoops ?? 0) + 1;
-  return {
-    world: {
-      ...world,
-      lastObservation:
-        nextScoops === 1
-          ? 'Uma medida discreta de açúcar cai devagar no café escuro.'
-          : 'Mais uma pequena medida de açúcar assenta no fundo quente da porcelana.',
-      tableObjects: {
-        ...world.tableObjects,
-        xicara: {
-          ...cup,
-          sugarScoops: nextScoops,
-          stirred: false,
+  const nextColher = options?.clearSpoonCargo
+    ? { ...world.tableObjects.colher, spoonHasSugar: false }
+    : world.tableObjects.colher;
+
+  let nextWorld: WorldState = {
+    ...world,
+    lastObservation:
+      nextScoops === 1
+        ? 'Uma medida discreta de açúcar cai devagar no café escuro.'
+        : 'Mais uma pequena medida de açúcar assenta no fundo quente da porcelana.',
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        sugarScoops: nextScoops,
+        stirred: false,
+      },
+      colher: nextColher,
+    },
+  };
+
+  if (ep === '008') {
+    const enc = world.encounter008;
+    const encScoops = Math.max((enc.sugarScoopsAdded ?? 0) + 1, nextScoops);
+    const shouldAdvance =
+      Boolean(options?.allowStepAdvance ?? true) && enc.stepId === 'm008_acucareiro_chega';
+    const nextCompleted = shouldAdvance
+      ? world.dramaturgia.completedEpisodes.includes('008')
+        ? world.dramaturgia.completedEpisodes
+        : ([...world.dramaturgia.completedEpisodes, '008'] as EpisodeId[])
+      : world.dramaturgia.completedEpisodes;
+    const nextPortalCompleted = shouldAdvance
+      ? world.portal1.completedCups.includes('008')
+        ? world.portal1.completedCups
+        : ([...world.portal1.completedCups, '008'] as WorldState['portal1']['completedCups'])
+      : world.portal1.completedCups;
+
+    nextWorld = {
+      ...nextWorld,
+      dramaturgia: {
+        ...nextWorld.dramaturgia,
+        sugarSweetenedAfter: true,
+        completedEpisodes: nextCompleted,
+        episodeVariations: {
+          ...nextWorld.dramaturgia.episodeVariations,
+          '008': 'sweetened_after_bitter',
+        },
+        sceneRuntime: {
+          ...nextWorld.dramaturgia.sceneRuntime,
+          scene008SugarArrived: true,
+          scene008SweetenerChoice: 'sweetened',
         },
       },
-    },
+      portal1: {
+        ...nextWorld.portal1,
+        completedCups: nextPortalCompleted,
+        lastCompletedCupId: shouldAdvance ? '008' : nextWorld.portal1.lastCompletedCupId,
+      },
+      visit: shouldAdvance
+        ? {
+            ...nextWorld.visit,
+            episodeId: '008',
+            phase: 'lingering',
+            lingeredAfterConclusion: true,
+            pendingNextEpisodeId: '009',
+          }
+        : nextWorld.visit,
+      encounter008: {
+        ...enc,
+        stepId: shouldAdvance ? 'm008_silencio_livre' : enc.stepId,
+        bodePose: shouldAdvance ? 'beber' : enc.bodePose,
+        framing: shouldAdvance ? 'plano_encontro' : enc.framing,
+        conversationFinished: shouldAdvance ? true : enc.conversationFinished,
+        sugarBowlArrived: true,
+        sugarScoopsAdded: encScoops,
+        sweetenerChoice: 'sweetened',
+      },
+    };
+  } else if (ep === '005') {
+    nextWorld = {
+      ...nextWorld,
+      dramaturgia: {
+        ...nextWorld.dramaturgia,
+        sceneRuntime: {
+          ...nextWorld.dramaturgia.sceneRuntime,
+          scene005SweetenerChoice: 'sweetened',
+        },
+      },
+      encounter005: {
+        ...nextWorld.encounter005,
+        sweetenerChoice: 'sweetened',
+      },
+    };
+  }
+
+  return {
+    world: nextWorld,
     changed: true,
     impression:
       nextScoops === 1
@@ -1137,8 +1287,91 @@ export function sweetenFreeCoffeeOnTable(world: WorldState): {
 }
 
 /**
- * Free everyday coffee stirring directly on the tabletop (§14):
- * Dissolves any added sugar and creates calm ripples without altering narrative progression.
+ * Free everyday coffee sweetening directly on the tabletop (§10):
+ * Delegates to the single canonical `applyUnifiedSugarToCup` so Cup 008 stays 100% unified.
+ */
+export function sweetenFreeCoffeeOnTable(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean }
+): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  return applyUnifiedSugarToCup(world, {
+    allowStepAdvance: options?.allowStepAdvance ?? true,
+    clearSpoonCargo: false,
+  });
+}
+
+/**
+ * Loads one scoop of sugar onto the empty silver spoon from the sugar bowl (§10).
+ * Repeatable indefinitely once the sugar bowl is narratively present on the table.
+ */
+export function loadSugarOntoSpoon(world: WorldState): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  if (!canAddSugarFreelyInActiveEpisode(world)) {
+    return {
+      world,
+      changed: false,
+      impression: 'O açucareiro ainda não está ao alcance sobre a mesa.',
+    };
+  }
+  if (world.tableObjects.colher.spoonHasSugar) {
+    return {
+      world,
+      changed: false,
+      impression: 'A colher já carrega uma medida de açúcar pronta para a xícara.',
+    };
+  }
+  return {
+    world: {
+      ...world,
+      lastObservation: 'A colher recolhe uma pequena medida branca de açúcar do açucareiro.',
+      tableObjects: {
+        ...world.tableObjects,
+        colher: {
+          ...world.tableObjects.colher,
+          spoonHasSugar: true,
+        },
+      },
+    },
+    changed: true,
+    impression: 'A colher recolheu uma pequena medida de açúcar.',
+  };
+}
+
+/**
+ * Transfers the sugar currently resting on the spoon into the cup and empties the spoon (§10),
+ * leaving the spoon ready either to stir or to collect another scoop.
+ */
+export function transferSpoonSugarToCup(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean }
+): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  if (!world.tableObjects.colher.spoonHasSugar) {
+    return {
+      world,
+      changed: false,
+      impression: 'A colher está vazia — toque o açucareiro para recolher açúcar ou mexa o café.',
+    };
+  }
+  return applyUnifiedSugarToCup(world, {
+    allowStepAdvance: options?.allowStepAdvance ?? true,
+    clearSpoonCargo: true,
+  });
+}
+
+/**
+ * Free everyday coffee stirring directly on the tabletop (§10):
+ * Empty spoon ALWAYS stirs the coffee regardless of how many scoops were previously added.
  */
 export function stirFreeCoffeeOnTable(world: WorldState): {
   world: WorldState;
@@ -1161,6 +1394,7 @@ export function stirFreeCoffeeOnTable(world: WorldState): {
     };
   }
   const hadSugar = (cup.sugarScoops ?? 0) > 0;
+  const ep = world.dramaturgia.activeEpisodeId;
   return {
     world: {
       ...world,
@@ -1174,6 +1408,13 @@ export function stirFreeCoffeeOnTable(world: WorldState): {
           stirred: true,
         },
       },
+      encounter008:
+        ep === '008'
+          ? {
+              ...world.encounter008,
+              stirCount: (world.encounter008.stirCount ?? 0) + 1,
+            }
+          : world.encounter008,
     },
     changed: true,
     impression: hadSugar
@@ -1181,4 +1422,313 @@ export function stirFreeCoffeeOnTable(world: WorldState): {
       : 'A colher desperta um leve redemoinho quente no café.',
   };
 }
+
+/**
+ * Unified spoon-to-cup gesture: if loaded with sugar, transfers sugar and empties spoon;
+ * if empty, stirs the coffee regardless of prior sugar count (§10).
+ */
+export function useSpoonOnCup(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean }
+): {
+  world: WorldState;
+  changed: boolean;
+  action: 'sweetened' | 'stirred' | 'none';
+  impression: string;
+} {
+  if (world.tableObjects.colher.spoonHasSugar) {
+    const res = transferSpoonSugarToCup(world, options);
+    return { ...res, action: res.changed ? 'sweetened' : 'none' };
+  }
+  const res = stirFreeCoffeeOnTable(world);
+  return { ...res, action: res.changed ? 'stirred' : 'none' };
+}
+
+// ============================================================================
+// OPTIONAL EVERYDAY FREE KETTLE COFFEE SERVICE (§11)
+// ============================================================================
+
+export function createRestingKettleService(world: WorldState): KettleServiceState {
+  return {
+    phase: 'resting',
+    x: world.tableObjects.bule.x,
+    y: world.tableObjects.bule.y,
+    overCup: false,
+    tiltDeg: 0,
+  };
+}
+
+/**
+ * Checks whether the player can freely pick up and pour from the copper kettle
+ * without overriding Bode-owned authorial pours (§11):
+ * - Cup 001: only after the first coffee has been served by Bode
+ * - Cup 007: blocked while the black porcelain lid covers the cup
+ * - Cup 009: blocked until Bode's silent iron-kettle pour has occurred
+ * - Non-table spatial zones (007 cellar threshold, 010 behind-chair door): blocked
+ */
+export function canUseFreeKettleService(world: WorldState): boolean {
+  const ep = world.dramaturgia.activeEpisodeId;
+  if (ep === '001' && !world.encounter001.coffeeServedInEncounter) return false;
+  if (ep === '007') {
+    if (world.encounter007.spatialZone === 'cellar_threshold') return false;
+    if (world.encounter007.blackLidOnCup) return false;
+  }
+  if (ep === '009' && !world.encounter009.silentPourOccurred) return false;
+  if (ep === '010' && world.encounter010.spatialZone === 'behind_chair_door') return false;
+  return true;
+}
+
+export function isKettleSpoutOverCup(
+  kettlePos: { x: number; y: number },
+  cupPos: { x: number; y: number }
+): boolean {
+  return Math.hypot(kettlePos.x - cupPos.x, kettlePos.y - cupPos.y) <= 108;
+}
+
+export function pickUpKettle(world: WorldState): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  if (!canUseFreeKettleService(world)) {
+    return {
+      world,
+      changed: false,
+      impression: isVesselCoveredForDrinking(world)
+        ? 'A tampa preta cobre a xícara — retire-a antes de servir café.'
+        : 'O bule descansa reservado neste instante.',
+    };
+  }
+  const bule = world.tableObjects.bule;
+  const cup = world.tableObjects.xicara;
+  const overCup = isKettleSpoutOverCup({ x: bule.x, y: bule.y }, { x: cup.x, y: cup.y });
+  return {
+    world: {
+      ...world,
+      kettleService: {
+        phase: 'held',
+        x: bule.x,
+        y: bule.y,
+        overCup,
+        tiltDeg: overCup ? 12 : 0,
+      },
+    },
+    changed: true,
+    impression:
+      bule.fill <= 0.01
+        ? 'Você ergue o bule de cobre — está leve e quase sem café.'
+        : 'Você ergue o bule quente pelo cabo de cobre.',
+  };
+}
+
+export function moveHeldKettle(
+  world: WorldState,
+  logicalX: number,
+  logicalY: number
+): { world: WorldState; overCup: boolean } {
+  const current = world.kettleService ?? createRestingKettleService(world);
+  if (current.phase === 'resting') {
+    return { world, overCup: false };
+  }
+  const nextX = Math.max(160, Math.min(840, Math.round(logicalX)));
+  const nextY = Math.max(180, Math.min(545, Math.round(logicalY)));
+  const cup = world.tableObjects.xicara;
+  const overCup = isKettleSpoutOverCup({ x: nextX, y: nextY }, { x: cup.x, y: cup.y });
+  const nextPhase = overCup ? current.phase : 'held';
+  return {
+    world: {
+      ...world,
+      kettleService: {
+        phase: nextPhase,
+        x: nextX,
+        y: nextY,
+        overCup,
+        tiltDeg: nextPhase === 'pouring' ? 36 : overCup ? 14 : 0,
+      },
+    },
+    overCup,
+  };
+}
+
+export function tiltKettleForPour(
+  world: WorldState,
+  pouring: boolean
+): { world: WorldState; pouring: boolean; impression: string } {
+  const current = world.kettleService ?? createRestingKettleService(world);
+  if (!canUseFreeKettleService(world) || current.phase === 'resting') {
+    return { world, pouring: false, impression: 'Segure o bule antes de incliná-lo.' };
+  }
+  if (!pouring) {
+    return {
+      world: {
+        ...world,
+        kettleService: {
+          ...current,
+          phase: 'held',
+          tiltDeg: current.overCup ? 12 : 0,
+        },
+      },
+      pouring: false,
+      impression: 'Você endireita o bule e interrompe o fio de café.',
+    };
+  }
+  if (!current.overCup) {
+    return {
+      world,
+      pouring: false,
+      impression: 'Aproxime o bico do bule acima da xícara antes de inclinar.',
+    };
+  }
+  if (world.tableObjects.bule.fill <= 0.005) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...current, phase: 'held', tiltDeg: 10 },
+      },
+      pouring: false,
+      impression: 'O bule está vazio — não resta café para despejar.',
+    };
+  }
+  if (world.tableObjects.xicara.fill >= 0.99) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...current, phase: 'held', tiltDeg: 10 },
+      },
+      pouring: false,
+      impression: 'A xícara já está cheia até a borda.',
+    };
+  }
+  return {
+    world: {
+      ...world,
+      kettleService: {
+        ...current,
+        phase: 'pouring',
+        tiltDeg: 36,
+      },
+    },
+    pouring: true,
+    impression: 'Um fio escuro e morno começa a cair do bule para a xícara.',
+  };
+}
+
+/**
+ * Progressive, strictly volume-conserving kettle-to-cup pour step (§11):
+ * Transfers `rate * dtSec` clamped by available `bule.fill` and remaining cup space `1 - xicara.fill`.
+ * Never fabricates coffee, blends heat realistically, and auto-stops pouring when cup is full or kettle empty.
+ */
+export function stepFreeKettlePour(
+  world: WorldState,
+  dtSec: number
+): {
+  world: WorldState;
+  transferred: number;
+  stoppedReason: 'none' | 'cup_full' | 'kettle_empty' | 'not_pouring';
+} {
+  const service = world.kettleService;
+  if (!service || service.phase !== 'pouring' || !service.overCup || !canUseFreeKettleService(world)) {
+    return { world, transferred: 0, stoppedReason: 'not_pouring' };
+  }
+  const bule = world.tableObjects.bule;
+  const cup = world.tableObjects.xicara;
+
+  if (bule.fill <= 0.005) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+      },
+      transferred: 0,
+      stoppedReason: 'kettle_empty',
+    };
+  }
+  if (cup.fill >= 0.99) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+      },
+      transferred: 0,
+      stoppedReason: 'cup_full',
+    };
+  }
+
+  const clampedDt = Math.max(0.01, Math.min(0.6, dtSec));
+  const desired = clampedDt * 0.34;
+  const availableSpace = Math.max(0, 1 - cup.fill);
+  const transferred = Math.min(desired, bule.fill, availableSpace);
+  if (transferred <= 0.0001) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+      },
+      transferred: 0,
+      stoppedReason: availableSpace <= 0.005 ? 'cup_full' : 'kettle_empty',
+    };
+  }
+
+  const nextBuleFill = Math.max(0, Number((bule.fill - transferred).toFixed(4)));
+  const nextCupFill = Math.min(1, Number((cup.fill + transferred).toFixed(4)));
+  const blendedHeat =
+    nextCupFill > 0
+      ? (cup.fill * cup.heat + transferred * Math.max(0.65, bule.heat)) / nextCupFill
+      : bule.heat;
+
+  const reachedFull = nextCupFill >= 0.99;
+  const reachedEmpty = nextBuleFill <= 0.005;
+  const stoppedReason: 'none' | 'cup_full' | 'kettle_empty' = reachedFull
+    ? 'cup_full'
+    : reachedEmpty
+      ? 'kettle_empty'
+      : 'none';
+
+  return {
+    world: {
+      ...world,
+      lastObservation: reachedFull
+        ? 'O café escuro alcança a borda da xícara; você endireita o bule com calma.'
+        : reachedEmpty
+          ? 'As últimas gotas caem do bule de cobre; o reservatório agora está vazio.'
+          : world.lastObservation,
+      tableObjects: {
+        ...world.tableObjects,
+        bule: {
+          ...bule,
+          fill: nextBuleFill,
+          active: nextBuleFill > 0.02,
+        },
+        xicara: {
+          ...cup,
+          fill: nextCupFill,
+          heat: Math.max(0.3, Math.min(1, Number(blendedHeat.toFixed(3)))),
+          active: true,
+        },
+      },
+      kettleService: {
+        ...service,
+        phase: stoppedReason === 'none' ? 'pouring' : 'held',
+        tiltDeg: stoppedReason === 'none' ? 36 : 10,
+      },
+    },
+    transferred,
+    stoppedReason,
+  };
+}
+
+export function setDownKettle(world: WorldState): WorldState {
+  const bule = world.tableObjects.bule;
+  return {
+    ...world,
+    kettleService: {
+      phase: 'resting',
+      x: bule.x,
+      y: bule.y,
+      overCup: false,
+      tiltDeg: 0,
+    },
+  };
+}
+
 

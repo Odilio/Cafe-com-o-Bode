@@ -422,8 +422,10 @@ export function moveCupInEncounter001(
   const nextCup = movedObjs.xicara;
   const dist = Math.hypot(nextCup.x - prevCup.x, nextCup.y - prevCup.y);
 
+  const wasResting = !prevCup.liftedInDrag;
+  const liftedNow = dist > 6;
   const nextRings =
-    prevCup.fill > 0.25 && dist > 22
+    wasResting && prevCup.fill > 0.25 && dist > 14
       ? [...world.coffeeRings.slice(-5), { x: prevCup.x, y: prevCup.y, opacity: 0.16 }]
       : world.coffeeRings;
 
@@ -436,7 +438,13 @@ export function moveCupInEncounter001(
     world: {
       ...world,
       coffeeRings: nextRings,
-      tableObjects: movedObjs,
+      tableObjects: {
+        ...movedObjs,
+        xicara: {
+          ...nextCup,
+          liftedInDrag: prevCup.liftedInDrag || liftedNow,
+        },
+      },
       lastObservation: 'A cerâmica desliza com peso quieto sobre a madeira de carvalho.',
       dramaturgia: {
         ...world.dramaturgia,
@@ -451,7 +459,7 @@ export function moveCupInEncounter001(
         cupMovedInEncounter: true,
       },
     },
-    audioCue: dist > 8 ? 'cup_slide' : 'none',
+    audioCue: wasResting && dist > 8 ? 'cup_slide' : 'none',
     changed: dist > 1,
   };
 }

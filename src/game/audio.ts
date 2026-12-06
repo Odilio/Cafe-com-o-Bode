@@ -1374,65 +1374,125 @@ class CafeAudioEngine {
   }
 
   /**
-   * Diegetic vintage gramophone loop for Cup 006 (§3):
-   * Plays a warm bandpass-filtered 1930s waltz fragment stuck at the end of a vinyl
-   * groove with needle skip ticks — acoustically distinct from the café's ambient score.
+   * Recognizable repeating 1930s parlor waltz motif played by Cup 006's vintage gramophone (§8).
+   * D-minor descending music-box/parlor phrase cut slightly short by the stuck groove skip.
+   */
+  public getVinylGroovePhraseSpec(): {
+    cycleDurationMs: number;
+    key: string;
+    notes: ReadonlyArray<{ label: string; freqHz: number; offsetSec: number; durSec: number }>;
+  } {
+    return {
+      cycleDurationMs: 2400,
+      key: 'D minor (78rpm parlor waltz)',
+      notes: [
+        { label: 'D4', freqHz: 293.66, offsetSec: 0.14, durSec: 0.36 },
+        { label: 'F4', freqHz: 349.23, offsetSec: 0.50, durSec: 0.34 },
+        { label: 'A4', freqHz: 440.0, offsetSec: 0.86, durSec: 0.42 },
+        { label: 'G4', freqHz: 392.0, offsetSec: 1.30, durSec: 0.32 },
+        { label: 'F4', freqHz: 349.23, offsetSec: 1.64, durSec: 0.32 },
+        { label: 'E4', freqHz: 329.63, offsetSec: 1.96, durSec: 0.34 }, // caught right before resolving to D4
+      ],
+    };
+  }
+
+  /**
+   * Diegetic vintage gramophone loop for Cup 006 (§8):
+   * Plays a warm brass-horn bandpass-filtered 1930s D-minor waltz phrase stuck at the end of a
+   * shellac groove with subtle bass pulse, vintage turntable wow, dust hiss, and groove-skip tick —
+   * acoustically distinct from the café's ambient score.
    */
   private playDiegeticVinylGrooveCycle(): void {
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const phrase = this.getVinylGroovePhraseSpec();
 
-    // 1. Needle skip click
+    // 1. Groove-end needle skip click
     this.playVinylScratchTick();
 
-    // 2. Bandpass-filtered gramophone horn fragment (repeats a stuck 2-note waltz loop)
-    const hornNotes = [
-      { freq: 329.63, offset: 0.14, dur: 0.56 }, // E4
-      { freq: 293.66, offset: 0.72, dur: 0.74 }, // D4 (cut short by groove skip)
-    ];
-    const hornFilter = ctx.createBiquadFilter();
-    hornFilter.type = 'bandpass';
-    hornFilter.frequency.value = 1120;
-    hornFilter.Q.value = 1.9;
-    hornFilter.connect(target);
+    // 2. Vintage brass horn acoustic bandpass chain (warm midrange resonance, rolled-off highs/lows)
+    const hornBand = ctx.createBiquadFilter();
+    hornBand.type = 'bandpass';
+    hornBand.frequency.value = 1180;
+    hornBand.Q.value = 1.45;
+    const hornWarmth = ctx.createBiquadFilter();
+    hornWarmth.type = 'peaking';
+    hornWarmth.frequency.value = 720;
+    hornWarmth.gain.value = 3.5;
+    hornBand.connect(hornWarmth);
+    hornWarmth.connect(target);
 
-    for (const n of hornNotes) {
+    // Subtle waltz downbeat accompaniment (D3 + A3 soft parlor chord)
+    const wow = 1 + (this.vinylStepIndex % 2 === 0 ? 0.0045 : -0.0035);
+    [
+      { freq: 146.83, offset: 0.14, dur: 0.72, amp: 0.016 },
+      { freq: 220.0, offset: 0.86, dur: 0.48, amp: 0.012 },
+      { freq: 174.61, offset: 1.30, dur: 0.68, amp: 0.014 },
+    ].forEach((b) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      osc.type = 'triangle';
-      // Subtle vintage turntable pitch wow
-      const wow = 1 + (this.vinylStepIndex % 2 === 0 ? 0.004 : -0.003);
-      osc.frequency.setValueAtTime(n.freq * wow, now + n.offset);
-      g.gain.setValueAtTime(0.0004, now + n.offset);
-      g.gain.exponentialRampToValueAtTime(0.022, now + n.offset + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.0004, now + n.offset + n.dur);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(b.freq * wow, now + b.offset);
+      g.gain.setValueAtTime(0.0004, now + b.offset);
+      g.gain.exponentialRampToValueAtTime(b.amp, now + b.offset + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + b.offset + b.dur);
       osc.connect(g);
-      g.connect(hornFilter);
-      osc.start(now + n.offset);
-      osc.stop(now + n.offset + n.dur + 0.03);
+      g.connect(hornBand);
+      osc.start(now + b.offset);
+      osc.stop(now + b.offset + b.dur + 0.03);
+    });
+
+    // 3. Recognizable 6-note vintage melody with gentle harmonic shimmer
+    for (const n of phrase.notes) {
+      const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const g = ctx.createGain();
+      const og = ctx.createGain();
+      osc.type = 'triangle';
+      overtone.type = 'sine';
+      const drift = wow * (1 + Math.sin(n.offsetSec * 4) * 0.002);
+      osc.frequency.setValueAtTime(n.freqHz * drift, now + n.offsetSec);
+      overtone.frequency.setValueAtTime(n.freqHz * 2 * drift, now + n.offsetSec);
+
+      g.gain.setValueAtTime(0.0004, now + n.offsetSec);
+      g.gain.exponentialRampToValueAtTime(0.026, now + n.offsetSec + 0.028);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + n.offsetSec + n.durSec);
+
+      og.gain.setValueAtTime(0.0002, now + n.offsetSec);
+      og.gain.exponentialRampToValueAtTime(0.007, now + n.offsetSec + 0.02);
+      og.gain.exponentialRampToValueAtTime(0.0002, now + n.offsetSec + n.durSec * 0.72);
+
+      osc.connect(g);
+      overtone.connect(og);
+      g.connect(hornBand);
+      og.connect(hornBand);
+      osc.start(now + n.offsetSec);
+      osc.stop(now + n.offsetSec + n.durSec + 0.03);
+      overtone.start(now + n.offsetSec);
+      overtone.stop(now + n.offsetSec + n.durSec + 0.03);
     }
 
-    // 3. Soft vinyl surface dust hiss between skips
-    const len = Math.floor(ctx.sampleRate * 1.35);
+    // 4. Soft shellac surface crackle & dust hiss across the cycle
+    const len = Math.floor(ctx.sampleRate * 2.15);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * (Math.random() > 0.996 ? 0.9 : 0.14);
+      data[i] = (Math.random() * 2 - 1) * (Math.random() > 0.9965 ? 0.92 : 0.12);
     }
     const dustSrc = ctx.createBufferSource();
     dustSrc.buffer = buf;
     const dustFilter = ctx.createBiquadFilter();
     dustFilter.type = 'bandpass';
-    dustFilter.frequency.value = 2400;
-    dustFilter.Q.value = 1.4;
+    dustFilter.frequency.value = 2350;
+    dustFilter.Q.value = 1.35;
     const dustGain = ctx.createGain();
-    dustGain.gain.value = 0.012;
+    dustGain.gain.value = 0.011;
     dustSrc.connect(dustFilter);
     dustFilter.connect(dustGain);
     dustGain.connect(target);
-    dustSrc.start(now + 0.05);
+    dustSrc.start(now + 0.06);
 
     this.vinylStepIndex += 1;
   }
@@ -1458,7 +1518,7 @@ class CafeAudioEngine {
     }
   }
 
-  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5 & §9). */
+  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5 & §8). */
   private playVinylStylusLift(): void {
     this.vinylStylusLiftCount += 1;
     const target = this.getSfxTarget();
@@ -1479,7 +1539,7 @@ class CafeAudioEngine {
   }
 
   /**
-   * Controls Cup 006's diegetic stuck vinyl groove loop (§9).
+   * Controls Cup 006's diegetic stuck vinyl groove loop (§8).
    * CRITICAL: `playVinylStylusLift()` fires ONLY when stopped explicitly by the authentic
    * hairline crack (`reason: 'crack_stop'`) — NEVER on pause, mute, cleanup, unmount, or episode exit.
    */
@@ -1495,6 +1555,7 @@ class CafeAudioEngine {
       this.vinylLoopTimer = null;
     }
     if (active) {
+      const cycleMs = this.getVinylGroovePhraseSpec().cycleDurationMs;
       if (!this.isAudioOutputBlocked()) {
         this.playDiegeticVinylGrooveCycle();
         this.notifyVinylGrooveTick();
@@ -1505,7 +1566,7 @@ class CafeAudioEngine {
             this.playDiegeticVinylGrooveCycle();
             this.notifyVinylGrooveTick();
           }
-        }, 1850);
+        }, cycleMs);
       }
     } else if (wasActive && options?.reason === 'crack_stop' && !this.isAudioOutputBlocked()) {
       this.playVinylStylusLift();

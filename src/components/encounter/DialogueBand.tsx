@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronRight, Coffee, Eye, MessageSquare, MoreHorizontal, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Coffee, Eye, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
-import { buildDialogueUnits, DialogueReadingUnit } from '../../game/livingWorld';
+import {
+  buildDialogueUnits,
+  DialogueReadingUnit,
+  mergePendingDialogueUnits,
+} from '../../game/livingWorld';
 import { getObservantChoiceForUnifiedEncounter } from '../../game/scenes';
 import {
   getCharacterRevealDelayMs,
@@ -155,7 +159,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   onCancelContemplative,
   onTextFullyRevealedChange,
 }) => {
-  const units = useMemo(
+  const stepUnits = useMemo(
     () =>
       buildDialogueUnits({
         stepId,
@@ -179,21 +183,57 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     [textSettings.speed, textSettings.animationEnabled, world.reducedMotion]
   );
 
+  const [units, setUnits] = useState<DialogueReadingUnit[]>(stepUnits);
   const [unitIndex, setUnitIndex] = useState<number>(0);
   const [revealedChars, setRevealedChars] = useState<number>(0);
   const [auxControlsOpen, setAuxControlsOpen] = useState<boolean>(false);
+  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [conversationHistory, setConversationHistory] = useState<DialogueReadingUnit[]>([]);
   const [dismissedReplyText, setDismissedReplyText] = useState<string | null>(null);
+  const prevEpisodeRef = useRef<string>(episodeId);
   const prevStepKeyRef = useRef<string>(`${episodeId}:${stepId}`);
+  const unitsRef = useRef<DialogueReadingUnit[]>(units);
+  const unitIndexRef = useRef<number>(unitIndex);
+  const revealedCharsRef = useRef<number>(revealedChars);
+  unitsRef.current = units;
+  unitIndexRef.current = unitIndex;
+  revealedCharsRef.current = revealedChars;
 
-  // Reset sequential unit index whenever episode or step changes
+  // Synchronize reading queue on episode/step change while preserving unread prior units (§2)
   useEffect(() => {
     const key = `${episodeId}:${stepId}`;
+    if (prevEpisodeRef.current !== episodeId) {
+      prevEpisodeRef.current = episodeId;
+      prevStepKeyRef.current = key;
+      setUnits(stepUnits);
+      setUnitIndex(0);
+      setConversationHistory([]);
+      setHistoryOpen(false);
+      setAuxControlsOpen(false);
+      return;
+    }
+
     if (prevStepKeyRef.current !== key) {
       prevStepKeyRef.current = key;
+      const prevUnits = unitsRef.current;
+      const prevIdx = Math.min(unitIndexRef.current, Math.max(0, prevUnits.length - 1));
+      const prevCurText = prevUnits[prevIdx]?.text ?? '';
+      const prevRevealed = textCadence.immediate || revealedCharsRef.current >= prevCurText.length;
+      const merged = mergePendingDialogueUnits(prevUnits, prevIdx, prevRevealed, stepUnits);
+      setUnits(merged);
       setUnitIndex(0);
       setAuxControlsOpen(false);
+      return;
     }
-  }, [episodeId, stepId]);
+
+    // Same step updated dynamically (e.g. contextual lead line or state refresh)
+    setUnits((prev) => {
+      const prevPrefix = prev.filter((u) => !u.id.startsWith(`${stepId}:`));
+      if (prevPrefix.length === 0) return stepUnits;
+      const seen = new Set(prevPrefix.map((u) => u.id));
+      return [...prevPrefix, ...stepUnits.filter((u) => !seen.has(u.id))];
+    });
+  }, [episodeId, stepId, stepUnits, textCadence.immediate]);
 
   // Clamp unit index safely if units shrink dynamically on the same step
   const safeUnitIndex = Math.min(unitIndex, Math.max(0, units.length - 1));
@@ -201,17 +241,27 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   const currentText = currentUnit?.text ?? '';
   const isLastUnit = safeUnitIndex >= units.length - 1;
 
-  // Reset character reveal when changing unit or step
+  // Reset character reveal when changing active unit id
+  const activeUnitId = currentUnit?.id ?? '';
   useEffect(() => {
     if (textCadence.immediate) {
       setRevealedChars(currentText.length);
       return;
     }
     setRevealedChars(0);
-  }, [episodeId, stepId, safeUnitIndex, currentText, textCadence.immediate]);
+  }, [episodeId, activeUnitId, currentText, textCadence.immediate]);
 
   const unitFullyRevealed = textCadence.immediate || revealedChars >= currentText.length;
   const allUnitsRevealed = isLastUnit && unitFullyRevealed;
+
+  // Record revealed units into the discreet current-encounter history log
+  useEffect(() => {
+    if (!currentUnit) return;
+    setConversationHistory((prev) => {
+      if (prev.some((entry) => entry.id === currentUnit.id)) return prev;
+      return [...prev, currentUnit].slice(-40);
+    });
+  }, [currentUnit]);
 
   // Inform parent whenever the final unit finishes revealing
   useEffect(() => {
@@ -509,8 +559,46 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         ? 'font-serif-editorial italic text-[17px] sm:text-[18.5px] leading-[1.5] text-[#F4E6CC]'
         : 'font-serif-editorial text-[16.5px] sm:text-[18px] leading-[1.52] text-[#F5EAD6]';
 
+  const renderHistoryDrawer = () => {
+    if (!historyOpen || conversationHistory.length === 0) return null;
+    return (
+      <div
+        data-testid="dialogue-history-panel"
+        onClick={(e) => e.stopPropagation()}
+        className="mb-2 px-4 py-3 bg-[#101218]/94 backdrop-blur-xs border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.88)] max-h-48 overflow-y-auto"
+      >
+        <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-[#B17D43]/20">
+          <span className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
+            Histórico desta conversa
+          </span>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(false)}
+            aria-label="Fechar histórico da conversa"
+            className="text-[#A89882] hover:text-[#F0E2C8] p-0.5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className="flex flex-col gap-2">
+          {conversationHistory.map((entry) => (
+            <div key={entry.id} className="text-[12.5px] leading-relaxed">
+              <span className="text-[10px] uppercase tracking-[0.16em] text-[#C8A772] mr-2">
+                {entry.speakerLabel}
+              </span>
+              <span className="font-serif-editorial text-[#DFD2BC] whitespace-pre-line">
+                {entry.text}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,664px)]">
+      {renderHistoryDrawer()}
       {renderEverydayReplyBanner()}
       {renderEverydayPopover()}
 
@@ -558,6 +646,21 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 className="px-1.5 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
               >
                 {showOpticalAid002 ? 'Ocultar detalhe' : 'Reflexo'}
+              </button>
+            )}
+            {conversationHistory.length > 1 && (
+              <button
+                type="button"
+                data-testid="dialogue-history-btn"
+                onClick={() => setHistoryOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 transition-colors cursor-pointer ${
+                  historyOpen
+                    ? 'text-[#D8B579]'
+                    : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
+                }`}
+              >
+                <History className="w-3 h-3 opacity-80" />
+                Histórico
               </button>
             )}
             {allowDwellingSilence && (
@@ -669,7 +772,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
           data-testid="dialogue-reading-body"
           className={`min-h-[2.6rem] ${!unitFullyRevealed || !isLastUnit ? 'cursor-pointer' : ''}`}
         >
-          <p className={textToneClass}>{visibleSlice}</p>
+          <p className={`${textToneClass} whitespace-pre-line`}>{visibleSlice}</p>
         </div>
 
         {/* Quiet Sequential Continue Hint when more reading units follow */}

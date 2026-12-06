@@ -303,7 +303,11 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
 
   const hydratedTableObjects = {
     vela: { ...base.tableObjects.vela, ...(parsed.tableObjects?.vela ?? {}) },
-    xicara: { ...base.tableObjects.xicara, ...(parsed.tableObjects?.xicara ?? {}) },
+    xicara: {
+      ...base.tableObjects.xicara,
+      ...(parsed.tableObjects?.xicara ?? {}),
+      liftedInDrag: false,
+    },
     bule: { ...base.tableObjects.bule, ...(parsed.tableObjects?.bule ?? {}) },
     espelho: { ...base.tableObjects.espelho, ...(parsed.tableObjects?.espelho ?? {}) },
     colher: { ...base.tableObjects.colher, ...(parsed.tableObjects?.colher ?? {}) },
@@ -315,6 +319,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
   return {
     ...base,
     ...parsed,
+    kettleService: undefined,
     voiceVolume:
       typeof parsed.voiceVolume === 'number'
         ? Math.max(0, Math.min(1, parsed.voiceVolume))

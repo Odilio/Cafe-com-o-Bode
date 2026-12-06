@@ -30,6 +30,7 @@ import {
   isPortal1MorningId,
   PORTAL1_MORNING_EVERYDAY_TOPICS,
   Portal1MorningId,
+  resolveCup006VinylAudioAction,
 } from '../../game/morningsPortal1';
 import {
   APOTHECARY_JARS_003,
@@ -68,6 +69,7 @@ import {
   STAGE_H,
   STAGE_W,
 } from './encounterStageAssets';
+import { FreeKettleServiceProp } from './FreeKettleServiceProp';
 import { Portal1StageProps } from './Portal1StageProps';
 
 export type SharedMorningEpisodeId = '002' | '003' | Portal1MorningId | '014';
@@ -85,6 +87,7 @@ interface MorningEncounterViewProps {
   onSipCup: () => void;
   onRefillCup: () => void;
   onMoveCup?: (logicalX: number, logicalY: number) => void;
+  onSettleCup?: () => void;
   onSweetenCup?: () => void;
   onStirCup?: () => void;
   onToggleCandle?: () => void;
@@ -99,8 +102,11 @@ interface MorningEncounterViewProps {
   onAdvanceChalkboardErase003?: () => void;
   onRotateCup014: (deltaDeg: number) => void;
   onInspectSecondCup004?: () => void;
-  onWipeStickySugar005?: (progress?: number) => void;
+  onMoveSecondCup004?: (logicalX: number, logicalY: number) => void;
+  onAdvanceCatTrajectory004?: () => void;
+  onWipeStickySugar005?: (arg?: number | { napkinPos: { x: number; y: number } }) => void;
   onEraseChalkLine005?: () => void;
+  onWipeChalkRegion005?: (line: 'minor' | 'main', segmentIndex: number) => void;
   onNoticeSmallNapkin005?: () => void;
   onRotateContrastCup006?: (deltaDeg: number) => void;
   onOrientMirror006?: (deltaDeg: number) => void;
@@ -111,8 +117,16 @@ interface MorningEncounterViewProps {
   onUseKeyOnCellarDoor007?: () => void;
   onToggleSpatialZone007?: () => void;
   onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
+  onAdvanceSpatialWalk007?: () => void;
   onScoopSugar008?: () => void;
   onStirCoffee008?: () => void;
+  onLoadSugarOntoSpoon?: () => void;
+  onUseSpoonOnCup?: () => void;
+  onPickUpKettle?: () => void;
+  onMoveHeldKettle?: (logicalX: number, logicalY: number) => void;
+  onTiltKettle?: (pouring: boolean) => void;
+  onStepKettlePour?: (amount?: number) => void;
+  onSetDownKettle?: () => void;
   onListenChairCreak009?: () => void;
   onAutonomousSilentPour009?: () => void;
   onToggleDoorBehindChairFocus010?: () => void;
@@ -142,6 +156,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onSipCup,
   onRefillCup,
   onMoveCup,
+  onSettleCup,
   onSweetenCup,
   onStirCup,
   onToggleCandle,
@@ -156,8 +171,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onAdvanceChalkboardErase003,
   onRotateCup014,
   onInspectSecondCup004,
+  onMoveSecondCup004,
+  onAdvanceCatTrajectory004,
   onWipeStickySugar005,
   onEraseChalkLine005,
+  onWipeChalkRegion005,
   onNoticeSmallNapkin005,
   onRotateContrastCup006,
   onOrientMirror006,
@@ -168,8 +186,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onUseKeyOnCellarDoor007,
   onToggleSpatialZone007,
   onStepSpatialStage007,
+  onAdvanceSpatialWalk007,
   onScoopSugar008,
   onStirCoffee008,
+  onLoadSugarOntoSpoon,
+  onUseSpoonOnCup,
+  onPickUpKettle,
+  onMoveHeldKettle,
+  onTiltKettle,
+  onStepKettlePour,
+  onSetDownKettle,
   onListenChairCreak009,
   onAutonomousSilentPour009,
   onToggleDoorBehindChairFocus010,
@@ -248,7 +274,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
   const prevSecondCupServed009Ref = useRef<boolean>(world.encounter009.secondCupServed);
-  const prevHairlineCrack006Ref = useRef<boolean>(world.encounter006.hairlineCrackHeard);
+  const prevEnc006Ref = useRef(world.encounter006);
   const whisperNonceRef = useRef<number>(0);
   const actingElapsedMsRef = useRef<number>(0);
   const actingActivityRef = useRef<BodeLivingActivitySpec | null>(null);
@@ -348,36 +374,66 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.encounter010.spatialZone,
   ]);
 
-  // §9: 006 real vinyl scratch loop — stylus-lift SFX fires ONLY when hairlineCrackHeard flips false -> true!
+  // §7: 006 state-driven vintage gramophone loop — stylus-lift SFX fires ONLY on hairline crack transition!
   useEffect(() => {
-    const crackJustHappened =
-      episodeId === '006' &&
-      world.encounter006.hairlineCrackHeard &&
-      !prevHairlineCrack006Ref.current;
-    prevHairlineCrack006Ref.current = world.encounter006.hairlineCrackHeard;
+    const action = resolveCup006VinylAudioAction(prevEnc006Ref.current, world.encounter006, {
+      activeEpisodeId: episodeId,
+      paused,
+      muted: world.muted,
+    });
+    prevEnc006Ref.current = world.encounter006;
 
-    const shouldScratch =
-      episodeId === '006' &&
-      world.encounter006.vinylScratchActive &&
-      !paused &&
-      !world.muted;
-
-    if (shouldScratch) {
+    if (action === 'start') {
       cafeAudio.setVinylScratchLoop(true);
-    } else {
-      cafeAudio.setVinylScratchLoop(false, {
-        reason: crackJustHappened ? 'crack_stop' : paused ? 'pause' : 'cleanup',
-      });
+    } else if (action === 'stop_crack') {
+      cafeAudio.setVinylScratchLoop(false, { reason: 'crack_stop' });
+    } else if (action === 'stop_pause') {
+      cafeAudio.setVinylScratchLoop(false, { reason: 'pause' });
+    } else if (action === 'stop_cleanup') {
+      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     }
     return () => {
       cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     };
   }, [
     episodeId,
-    world.encounter006.vinylScratchActive,
-    world.encounter006.hairlineCrackHeard,
+    world.encounter006,
     paused,
     world.muted,
+  ]);
+
+  // §8: Cup 004 calm autonomous 5-stage black cat trajectory (entering -> approaching_saucer -> sniffing_saucer, leaving_saucer -> curled_under_table)
+  useEffect(() => {
+    if (episodeId !== '004' || paused || !onAdvanceCatTrajectory004) return;
+    const phase = world.encounter004.catTrajectoryPhase;
+    if (phase !== 'entering' && phase !== 'approaching_saucer' && phase !== 'leaving_saucer') {
+      return;
+    }
+    const delayMs = world.reducedMotion ? 120 : 1150;
+    const handle = window.setTimeout(() => {
+      onAdvanceCatTrajectory004();
+    }, delayMs);
+    return () => window.clearTimeout(handle);
+  }, [episodeId, paused, world.encounter004.catTrajectoryPhase, world.reducedMotion, onAdvanceCatTrajectory004]);
+
+  // §9: Cup 007 autonomous 3-stage walk traversal (table -> hall_mid -> cellar_threshold)
+  useEffect(() => {
+    if (episodeId !== '007' || paused || !onAdvanceSpatialWalk007) return;
+    if (world.encounter007.spatialStage !== 'hall_mid' || !world.encounter007.spatialWalkTarget) {
+      return;
+    }
+    const delayMs = world.reducedMotion ? 120 : 950;
+    const handle = window.setTimeout(() => {
+      onAdvanceSpatialWalk007();
+    }, delayMs);
+    return () => window.clearTimeout(handle);
+  }, [
+    episodeId,
+    paused,
+    world.encounter007.spatialStage,
+    world.encounter007.spatialWalkTarget,
+    world.reducedMotion,
+    onAdvanceSpatialWalk007,
   ]);
 
   // Preload Cup 010 studio vocal recordings ahead of first manifestation (§8)
@@ -1943,11 +1999,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   // Ignore
                 }
                 if (drag && !drag.moved) {
-                  if (onPullCork003) {
-                    onPullCork003();
-                  } else {
-                    onOpenJar003('medo_escuro');
-                  }
+                  // Clicking the glass body examines / gently rotates the jar — ONLY the cork uncorks (§4)!
+                  onRotateJar003?.(18);
                 }
                 jarDragRef.current = null;
               }}
@@ -1960,8 +2013,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  if (onPullCork003) onPullCork003();
-                  else onOpenJar003('medo_escuro');
+                  onRotateJar003?.(20);
                 } else if (e.key === 'ArrowLeft' && onRotateJar003) {
                   e.preventDefault();
                   onRotateJar003(-20);
@@ -1975,7 +2027,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   ? 'Frasco escuro rotulado “Medo” sobre a mesa (arraste para girar)'
                   : enc003.openedJars.includes('medo_escuro')
                     ? 'Frasco escuro destampado sobre a mesa (arraste para girar)'
-                    : 'Puxe a rolha para cima ou clique para destampar o frasco escuro'
+                    : 'Corpo do frasco escuro (arraste para girar; puxe a rolha no topo para abrir)'
               }
               className={`group absolute left-[765px] top-[462px] w-[108px] h-[152px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
                 isDraggingJar003 ? 'cursor-grabbing' : 'cursor-grab'
@@ -1987,8 +2039,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 className="pointer-events-none absolute left-1/2 bottom-[8px] -translate-x-1/2 w-[78px] h-[20px] rounded-full bg-black/72 blur-[5px]"
               />
 
-              {/* Cool subtle mist rising from uncorked dark glass jar */}
-              {enc003.openedJars.includes('medo_escuro') && !enc003.labelWrittenByBode && (
+              {/* Cool subtle mist rising from uncorked dark glass jar ONLY after Medo has returned on chalkboard (§4) */}
+              {enc003.openedJars.includes('medo_escuro') &&
+                enc003.medoReappeared &&
+                !enc003.labelWrittenByBode && (
                 <svg
                   data-testid="tabletop-jar-mist-003"
                   viewBox="0 0 108 72"
@@ -2152,8 +2206,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onSipCup={onSipCup}
               onRefillCup={onRefillCup}
               onInspectSecondCup004={() => onInspectSecondCup004?.()}
-              onWipeStickySugar005={(p) => onWipeStickySugar005?.(p)}
+              onMoveSecondCup004={onMoveSecondCup004}
+              onWipeStickySugar005={(arg) => onWipeStickySugar005?.(arg)}
               onEraseChalkLine005={() => onEraseChalkLine005?.()}
+              onWipeChalkRegion005={onWipeChalkRegion005}
               onNoticeSmallNapkin005={() => onNoticeSmallNapkin005?.()}
               onRotateContrastCup006={(d) => onRotateContrastCup006?.(d)}
               onOrientMirror006={(d) => onOrientMirror006?.(d)}
@@ -2166,6 +2222,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onStepSpatialStage007={onStepSpatialStage007}
               onScoopSugar008={onScoopSugar008}
               onStirCoffee008={onStirCoffee008}
+              onLoadSugarOntoSpoon={onLoadSugarOntoSpoon}
+              onUseSpoonOnCup={onUseSpoonOnCup}
               onListenChairCreak009={() => onListenChairCreak009?.()}
               onToggleDoorBehindChairFocus010={() => onToggleDoorBehindChairFocus010?.()}
               onMaterialGesture={handleMaterialGesture}
@@ -2174,6 +2232,27 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               isSilentPourAnimating009={isSilentPourAnimating009}
             />
           )}
+
+          {/* OPTIONAL FREE COPPER KETTLE SERVICE (§11) — respects Bode-owned pours */}
+          {!isHallContemplation &&
+            !isAwayFromTable007 &&
+            episodeId !== '014' &&
+            onPickUpKettle &&
+            onMoveHeldKettle &&
+            onTiltKettle &&
+            onStepKettlePour &&
+            onSetDownKettle && (
+              <FreeKettleServiceProp
+                world={world}
+                stageScale={stageScale}
+                paused={paused}
+                onPickUpKettle={onPickUpKettle}
+                onMoveHeldKettle={onMoveHeldKettle}
+                onTiltKettle={onTiltKettle}
+                onStepKettlePour={onStepKettlePour}
+                onSetDownKettle={onSetDownKettle}
+              />
+            )}
 
           {/* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, OR 014 MARKED PORCELAIN) */}
           {episodeId === '014' ? (
@@ -2314,12 +2393,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   // Ignore
                 }
                 if (drag && drag.moved) {
+                  onSettleCup?.();
                   cupDragRef.current = { ...drag, pointerId: -1, justDragged: true };
                 } else {
                   cupDragRef.current = null;
                 }
               }}
               onPointerCancel={() => {
+                if (cupDragRef.current?.moved) onSettleCup?.();
                 cupDragRef.current = null;
                 setIsDraggingCup(false);
               }}

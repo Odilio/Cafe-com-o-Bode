@@ -62,7 +62,9 @@ import {
   touchCrackIn003,
 } from './game/mornings';
 import {
+  advanceCatTrajectory004,
   advancePortal1Morning,
+  advanceSpatialWalkIn007,
   askEverydayTopicPortal1Morning,
   eraseChalkLineIn005,
   holdWarmCupIn006,
@@ -70,6 +72,7 @@ import {
   isPortal1MorningId,
   listenChairCreakIn009,
   moveBlackLidIn007,
+  moveSecondCupIn004,
   noticeSmallNapkinIn005,
   orientMirrorIn006,
   refillCoffeeInPortal1Morning,
@@ -85,13 +88,22 @@ import {
   touchRustyKeyIn007,
   triggerAutonomousSilentPourIn009,
   useKeyOnCellarDoorIn007,
+  wipeChalkRegionIn005,
   wipeStickySugarIn005,
 } from './game/morningsPortal1';
 import {
+  loadSugarOntoSpoon,
+  moveHeldKettle,
   moveTabletopCupFreely,
   nudgeCupOnOakTable,
+  pickUpKettle,
+  setDownKettle,
+  settleTabletopCup,
+  stepFreeKettlePour,
   stirFreeCoffeeOnTable,
   sweetenFreeCoffeeOnTable,
+  tiltKettleForPour,
+  useSpoonOnCup,
 } from './game/livingWorld';
 import { updateNarrativeObject } from './game/narrativeObjects';
 import {
@@ -914,13 +926,35 @@ export default function App() {
     });
   }, []);
 
-  const handleWipeStickySugar005 = useCallback((progress?: number) => {
+  const handleMoveSecondCup004 = useCallback((logicalX: number, logicalY: number) => {
     setWorld((prev) => {
-      const res = wipeStickySugarIn005(prev, { progress, allowStepAdvance: true });
+      const res = moveSecondCupIn004(prev, logicalX, logicalY, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, []);
+
+  const handleAdvanceCatTrajectory004 = useCallback(() => {
+    setWorld((prev) => {
+      const res = advanceCatTrajectory004(prev);
+      return res.world;
+    });
+  }, []);
+
+  const handleWipeStickySugar005 = useCallback(
+    (arg?: number | { napkinPos: { x: number; y: number } }) => {
+      setWorld((prev) => {
+        const opts =
+          typeof arg === 'object' && arg !== null
+            ? { napkinPos: arg.napkinPos, allowStepAdvance: true }
+            : { progress: arg, allowStepAdvance: true };
+        const res = wipeStickySugarIn005(prev, opts);
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    []
+  );
 
   const handleEraseChalkLine005 = useCallback(() => {
     setWorld((prev) => {
@@ -929,6 +963,17 @@ export default function App() {
       return res.world;
     });
   }, []);
+
+  const handleWipeChalkRegion005 = useCallback(
+    (line: 'minor' | 'main', segmentIndex: number) => {
+      setWorld((prev) => {
+        const res = wipeChalkRegionIn005(prev, line, segmentIndex, { allowStepAdvance: true });
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    []
+  );
 
   const handleNoticeSmallNapkin005 = useCallback(() => {
     setWorld((prev) => {
@@ -1013,6 +1058,14 @@ export default function App() {
     []
   );
 
+  const handleAdvanceSpatialWalk007 = useCallback(() => {
+    setWorld((prev) => {
+      const res = advanceSpatialWalkIn007(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
   const handleScoopSugar008 = useCallback(() => {
     setWorld((prev) => {
       const res = scoopSugarIntoCupIn008(prev, { allowStepAdvance: true });
@@ -1026,6 +1079,30 @@ export default function App() {
       const res = stirCoffeeIn008(prev);
       if (res.changed) {
         cafeAudio.playSpoonStir();
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleLoadSugarOntoSpoon = useCallback(() => {
+    setWorld((prev) => {
+      const res = loadSugarOntoSpoon(prev);
+      if (res.changed && !prev.muted) {
+        cafeAudio.playMaterialTouch('silver');
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleUseSpoonOnCup = useCallback(() => {
+    setWorld((prev) => {
+      const res = useSpoonOnCup(prev, { allowStepAdvance: true });
+      if (res.changed && !prev.muted) {
+        if (res.action === 'sweetened') {
+          cafeAudio.playMaterialTouch('silver');
+        } else {
+          cafeAudio.playSpoonStir();
+        }
       }
       return res.world;
     });
@@ -1072,6 +1149,10 @@ export default function App() {
     });
   }, []);
 
+  const handleSettleTabletopCup = useCallback(() => {
+    setWorld((prev) => settleTabletopCup(prev));
+  }, []);
+
   const handleSweetenFreeCoffee = useCallback(() => {
     setWorld((prev) => {
       const res = sweetenFreeCoffeeOnTable(prev);
@@ -1089,6 +1170,59 @@ export default function App() {
         cafeAudio.playSpoonStir();
       }
       return res.world;
+    });
+  }, []);
+
+  const handlePickUpKettle = useCallback(() => {
+    setWorld((prev) => {
+      const res = pickUpKettle(prev);
+      if (res.changed && !prev.muted) {
+        cafeAudio.playMaterialTouch('copper');
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveHeldKettle = useCallback((logicalX: number, logicalY: number) => {
+    setWorld((prev) => moveHeldKettle(prev, logicalX, logicalY).world);
+  }, []);
+
+  const lastKettlePourSoundAtRef = useRef<number>(0);
+  const handleTiltKettle = useCallback((pouring: boolean) => {
+    setWorld((prev) => {
+      const res = tiltKettleForPour(prev, pouring);
+      if (res.pouring && !prev.muted) {
+        const now = performance.now();
+        if (now - lastKettlePourSoundAtRef.current >= 500) {
+          lastKettlePourSoundAtRef.current = now;
+          cafeAudio.playPour();
+        }
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleStepKettlePour = useCallback((amount = 0.08) => {
+    setWorld((prev) => {
+      const res = stepFreeKettlePour(prev, amount);
+      if (res.transferred > 0 && !prev.muted) {
+        const now = performance.now();
+        if (now - lastKettlePourSoundAtRef.current >= 650) {
+          lastKettlePourSoundAtRef.current = now;
+          cafeAudio.playPour();
+        }
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleSetDownKettle = useCallback(() => {
+    setWorld((prev) => {
+      const next = setDownKettle(prev);
+      if (!prev.muted) {
+        cafeAudio.playMaterialTouch('copper');
+      }
+      return next;
     });
   }, []);
 
@@ -1856,9 +1990,15 @@ export default function App() {
             onTouchCup={handleEncounterTouchCup}
             onSipCup={handleEncounterSipCup}
             onMoveCup={handleEncounterMoveCup}
+            onSettleCup={handleSettleTabletopCup}
             onRefillCup={handleEncounterRefillCup}
             onSweetenCup={handleSweetenFreeCoffee}
             onStirCup={handleStirFreeCoffee}
+            onPickUpKettle={handlePickUpKettle}
+            onMoveHeldKettle={handleMoveHeldKettle}
+            onTiltKettle={handleTiltKettle}
+            onStepKettlePour={handleStepKettlePour}
+            onSetDownKettle={handleSetDownKettle}
             onToggleCandle={() => handleToggleActive('vela')}
             onInspectDoor={handleEncounterInspectDoor}
             onAskEverydayTopic={handleEncounterAskEverydayTopic}
@@ -1895,6 +2035,7 @@ export default function App() {
             onSipCup={handleMorningSip}
             onRefillCup={handleMorningRefill}
             onMoveCup={handleMoveTabletopCupFreely}
+            onSettleCup={handleSettleTabletopCup}
             onSweetenCup={handleSweetenFreeCoffee}
             onStirCup={handleStirFreeCoffee}
             onToggleCandle={() => handleToggleActive('vela')}
@@ -1909,8 +2050,11 @@ export default function App() {
             onAdvanceChalkboardErase003={handleAdvanceChalkboardErase003}
             onRotateCup014={handleRotateCup014}
             onInspectSecondCup004={handleInspectSecondCup004}
+            onMoveSecondCup004={handleMoveSecondCup004}
+            onAdvanceCatTrajectory004={handleAdvanceCatTrajectory004}
             onWipeStickySugar005={handleWipeStickySugar005}
             onEraseChalkLine005={handleEraseChalkLine005}
+            onWipeChalkRegion005={handleWipeChalkRegion005}
             onNoticeSmallNapkin005={handleNoticeSmallNapkin005}
             onRotateContrastCup006={handleRotateContrastCup006}
             onOrientMirror006={handleOrientMirror006}
@@ -1921,8 +2065,16 @@ export default function App() {
             onUseKeyOnCellarDoor007={handleUseKeyOnCellarDoor007}
             onToggleSpatialZone007={handleToggleSpatialZone007}
             onStepSpatialStage007={handleStepSpatialStage007}
+            onAdvanceSpatialWalk007={handleAdvanceSpatialWalk007}
             onScoopSugar008={handleScoopSugar008}
             onStirCoffee008={handleStirCoffee008}
+            onLoadSugarOntoSpoon={handleLoadSugarOntoSpoon}
+            onUseSpoonOnCup={handleUseSpoonOnCup}
+            onPickUpKettle={handlePickUpKettle}
+            onMoveHeldKettle={handleMoveHeldKettle}
+            onTiltKettle={handleTiltKettle}
+            onStepKettlePour={handleStepKettlePour}
+            onSetDownKettle={handleSetDownKettle}
             onListenChairCreak009={handleListenChairCreak009}
             onAutonomousSilentPour009={handleAutonomousSilentPour009}
             onToggleDoorBehindChairFocus010={handleToggleDoorBehindChairFocus010}

@@ -102,6 +102,23 @@ export interface TableObjectState {
   sugarScoops?: number;
   /** Whether the liquid was stirred since last pour or sugar scoop */
   stirred?: boolean;
+  /** True while the cup is lifted during a continuous drag so only 1 resting-origin ring is recorded per lift */
+  liftedInDrag?: boolean;
+  /** True when the tabletop spoon currently holds a scoop of sugar ready to transfer to the cup */
+  spoonHasSugar?: boolean;
+}
+
+export type KettleServicePhase = 'resting' | 'held' | 'pouring';
+
+export interface KettleServiceState {
+  phase: KettleServicePhase;
+  /** Current logical coordinates of the kettle spout/body while held or pouring */
+  x: number;
+  y: number;
+  /** True when kettle spout is positioned over the cup rim */
+  overCup: boolean;
+  /** Current tilt angle in degrees (0 = upright, ~36 = pouring) */
+  tiltDeg: number;
 }
 
 export type ManifestationId =
@@ -705,6 +722,14 @@ export type Encounter004StepId =
   | 'm004_comparacao'
   | 'm004_silencio_livre';
 
+export type CatTrajectoryStage004 =
+  | 'absent'
+  | 'entering'
+  | 'approaching_saucer'
+  | 'sniffing_saucer'
+  | 'leaving_saucer'
+  | 'curled_under_table';
+
 export interface Encounter004State {
   stepId: Encounter004StepId;
   framing: CameraFraming;
@@ -712,7 +737,11 @@ export interface Encounter004State {
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
   saucerDropsPoured: boolean;
-  catState: 'absent' | 'entering' | 'sniffing_saucer' | 'curled_under_table';
+  catState: CatTrajectoryStage004;
+  /** Visual autonomous 5-stage feline trajectory (`entering -> approaching_saucer -> sniffing_saucer -> leaving_saucer -> curled_under_table`) */
+  catTrajectoryPhase?: CatTrajectoryStage004;
+  /** Independent logical tabletop coordinates for the second cup in Cup 004 */
+  secondCupPos?: { x: number; y: number } | null;
   /** 0 = calm dark surface, 1 = despised face, 2 = envied face, 3 = protagonist's own trace */
   reflectionPhase: number;
   cupsCompared: boolean;
@@ -753,6 +782,12 @@ export interface Encounter005State {
   activeEverydayReply: string | null;
   /** Continuous sugar-napkin wiping progress (0..1) before tearing on the sticky stain */
   sugarWipeProgress?: number;
+  /** Independent logical tabletop coordinates of the paper napkin in Cup 005 */
+  napkinPos?: { x: number; y: number } | null;
+  /** Per-region erasure mask (6 segments) for the minor line "DIZER NÃO" in Cup 005 */
+  chalkMaskMinor?: boolean[];
+  /** Per-region erasure mask (6 segments) for the main line "AQUI DIZEMOS SIM" in Cup 005 */
+  chalkMaskMain?: boolean[];
   contextualLeadLine?: string | null;
 }
 
@@ -821,6 +856,8 @@ export interface Encounter007State {
   activeEverydayReply: string | null;
   /** Three-stage connected spatial framing from table -> hall_mid -> cellar_threshold */
   spatialStage?: 'table' | 'hall_mid' | 'cellar_threshold';
+  /** Target spatial zone when an autonomous 3-stage walk is in transit through hall_mid */
+  spatialWalkTarget?: 'table' | 'cellar_threshold' | null;
   contextualLeadLine?: string | null;
 }
 
@@ -1013,4 +1050,6 @@ export interface WorldState {
   encounter009: Encounter009State;
   encounter010: Encounter010State;
   encounter014: Encounter014State;
+  /** Optional everyday free kettle pour session state (§11) */
+  kettleService?: KettleServiceState;
 }

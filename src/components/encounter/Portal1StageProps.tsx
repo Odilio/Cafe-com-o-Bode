@@ -6,6 +6,10 @@ import {
   resolveSupportedObjectPosition,
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
+import {
+  CUP004_SECOND_CUP_DEFAULT_POS,
+  CUP005_CHALK_SEGMENTS_PER_LINE,
+} from '../../game/manipulationGrammar';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 import { mapCupToStageCoords } from './encounterStageAssets';
@@ -19,8 +23,10 @@ interface Portal1StagePropsProps {
   onSipCup: () => void;
   onRefillCup: () => void;
   onInspectSecondCup004: () => void;
-  onWipeStickySugar005: (progress?: number) => void;
+  onMoveSecondCup004?: (logicalX: number, logicalY: number) => void;
+  onWipeStickySugar005: (arg?: number | { napkinPos: { x: number; y: number } }) => void;
   onEraseChalkLine005: () => void;
+  onWipeChalkRegion005?: (line: 'minor' | 'main', segmentIndex: number) => void;
   onNoticeSmallNapkin005: () => void;
   onRotateContrastCup006: (deltaDeg: number) => void;
   onOrientMirror006: (deltaDeg: number) => void;
@@ -33,6 +39,8 @@ interface Portal1StagePropsProps {
   onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
   onScoopSugar008?: () => void;
   onStirCoffee008?: () => void;
+  onLoadSugarOntoSpoon?: () => void;
+  onUseSpoonOnCup?: () => void;
   onListenChairCreak009: () => void;
   onToggleDoorBehindChairFocus010: () => void;
   onMaterialGesture?: (gesture: TabletopMaterialGesture) => void;
@@ -129,8 +137,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onSipCup,
   onRefillCup,
   onInspectSecondCup004,
+  onMoveSecondCup004,
   onWipeStickySugar005,
   onEraseChalkLine005,
+  onWipeChalkRegion005,
   onNoticeSmallNapkin005,
   onRotateContrastCup006,
   onOrientMirror006,
@@ -143,6 +153,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onStepSpatialStage007,
   onScoopSugar008,
   onStirCoffee008,
+  onLoadSugarOntoSpoon,
+  onUseSpoonOnCup,
   onListenChairCreak009,
   onToggleDoorBehindChairFocus010,
   onMaterialGesture,
@@ -152,7 +164,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
-  // Dragging state for Cup 005 napkin, Cup 007 lid, Cup 007 key-to-lock, Cup 008 sugar spoon
+  // Dragging state for Cup 004 second cup, Cup 005 napkin, Cup 007 lid & key-to-lock, Cup 008 sugar spoon
+  const [isDraggingSecondCup004, setIsDraggingSecondCup004] = useState(false);
   const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDraggingLid007, setIsDraggingLid007] = useState(false);
   const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -161,13 +174,23 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [stirRippleActive008, setStirRippleActive008] = useState(false);
 
+  const secondCupDrag004Ref = useRef<{
+    startX: number;
+    startY: number;
+    origLogicalX: number;
+    origLogicalY: number;
+    moved: boolean;
+  } | null>(null);
   const napkinDragRef = useRef<{
     startX: number;
     startY: number;
-    distanceAccum: number;
     moved: boolean;
   } | null>(null);
-  const chalkDragRef = useRef<{ startX: number; erasedOnce: boolean } | null>(null);
+  const chalkDragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    lastKey: string | null;
+  } | null>(null);
   const lidDragRef = useRef<{
     startX: number;
     startY: number;
@@ -176,7 +199,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     moved: boolean;
   } | null>(null);
   const keyDragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
-  const spoonDrag008Ref = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const spoonDrag008Ref = useRef<{
+    startX: number;
+    startY: number;
+    moved: boolean;
+    loadedDuringDrag: boolean;
+  } | null>(null);
   const prevStirCount008Ref = useRef<number>(world.encounter008.stirCount ?? 0);
 
   useEffect(() => {
@@ -221,12 +249,30 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc004 = world.encounter004;
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
+    const visualCatStage = enc004.catTrajectoryPhase ?? enc004.catState;
     const catStateSrc =
-      enc004.catState === 'entering'
+      visualCatStage === 'entering' ||
+      visualCatStage === 'approaching_saucer' ||
+      visualCatStage === 'leaving_saucer'
         ? ASSETS.gatoPretoAndando004
-        : enc004.catState === 'sniffing_saucer'
+        : visualCatStage === 'sniffing_saucer'
           ? ASSETS.gatoPretoFarejando004
           : ASSETS.gatoPretoRepousando004;
+    const catPoseLayout =
+      visualCatStage === 'entering'
+        ? { left: '1268px', top: '468px', width: '170px', height: '108px', flipX: false }
+        : visualCatStage === 'approaching_saucer'
+          ? { left: '1176px', top: '478px', width: '174px', height: '112px', flipX: false }
+          : visualCatStage === 'sniffing_saucer'
+            ? { left: '1088px', top: '486px', width: '174px', height: '112px', flipX: false }
+            : visualCatStage === 'leaving_saucer'
+              ? { left: '1142px', top: '518px', width: '166px', height: '106px', flipX: true }
+              : { left: '1172px', top: '546px', width: '154px', height: '96px', flipX: false };
+
+    const secondPos = enc004.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
+    const secondStageLeft = Math.round(742 + (secondPos.x - CUP004_SECOND_CUP_DEFAULT_POS.x) * 0.52);
+    const secondStageTop = Math.round(486 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
+
     const reflectionPortraitSrc =
       enc004.reflectionPhase === 1
         ? ASSETS.reflexo004Rosto1
@@ -259,20 +305,82 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           />
         </div>
 
-        {/* Second cup + saucer with drops & painterly face reflections on oak tabletop */}
+        {/* Second cup + saucer with drops & painterly face reflections — freely draggable & clickable (§5) */}
         <button
           type="button"
           data-testid="second-cup-004"
           data-art-slot="segundaXicara004"
           data-reflection-phase={enc004.reflectionPhase}
           data-saucer-drops={enc004.saucerDropsPoured ? 'true' : 'false'}
-          onClick={onInspectSecondCup004}
-          title="Observar o reflexo na segunda xícara diante da cadeira vazia"
-          className="group absolute left-[742px] top-[486px] w-[152px] h-[124px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          data-cup2-x={Math.round(secondPos.x)}
+          data-cup2-y={Math.round(secondPos.y)}
+          onPointerDown={(e) => {
+            if (!onMoveSecondCup004) return;
+            secondCupDrag004Ref.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              origLogicalX: secondPos.x,
+              origLogicalY: secondPos.y,
+              moved: false,
+            };
+            setIsDraggingSecondCup004(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            const drag = secondCupDrag004Ref.current;
+            if (!drag || e.buttons === 0 || !onMoveSecondCup004) return;
+            const dxPx = e.clientX - drag.startX;
+            const dyPx = e.clientY - drag.startY;
+            if (Math.hypot(dxPx, dyPx) > 8) drag.moved = true;
+            if (!drag.moved) return;
+            const dxStage = dxPx / Math.max(0.25, stageScale);
+            const dyStage = dyPx / Math.max(0.25, stageScale);
+            const nextX = Math.max(220, Math.min(820, Math.round(drag.origLogicalX + dxStage / 0.52)));
+            const nextY = Math.max(280, Math.min(620, Math.round(drag.origLogicalY + dyStage / 0.24)));
+            onMoveSecondCup004(nextX, nextY);
+          }}
+          onPointerUp={(e) => {
+            const drag = secondCupDrag004Ref.current;
+            secondCupDrag004Ref.current = null;
+            setIsDraggingSecondCup004(false);
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            if (drag?.moved) {
+              e.currentTarget.dataset.dragged = '1';
+            }
+          }}
+          onPointerCancel={() => {
+            secondCupDrag004Ref.current = null;
+            setIsDraggingSecondCup004(false);
+          }}
+          onClick={(e) => {
+            if (e.currentTarget.dataset.dragged === '1') {
+              e.currentTarget.dataset.dragged = '0';
+              return;
+            }
+            onInspectSecondCup004();
+          }}
+          title="Observar ou aproximar a segunda xícara diante da cadeira vazia"
+          className={`group absolute w-[152px] h-[124px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+            isDraggingSecondCup004 ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+          style={{
+            left: `${secondStageLeft}px`,
+            top: `${secondStageTop}px`,
+            transition: isDraggingSecondCup004 ? 'none' : 'left 320ms ease-out, top 320ms ease-out',
+          }}
         >
           <img
             src={secondCupPlate ?? ASSETS.xicara}
             alt="Segunda xícara de café diante da cadeira vazia"
+            draggable={false}
             className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.9] transition-transform duration-300 group-hover:scale-105"
           />
           {/* Drops poured in the saucer for the cat */}
@@ -348,40 +456,38 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           />
         )}
 
-        {/* Autonomous painterly black cat — smoothly shifts pose across entering -> sniffing -> curled in clear unobstructed sightline */}
+        {/* Autonomous 5-stage painterly black cat trajectory (§8) */}
         {enc004.catState !== 'absent' && (
           <div
             data-testid="black-cat-004"
             data-art-slot="gatoPreto004"
             data-cat-state={enc004.catState}
+            data-cat-trajectory={visualCatStage}
             className="pointer-events-none absolute z-[23] transition-all duration-1000 ease-out"
             style={{
-              left:
-                enc004.catState === 'entering'
-                  ? '1215px'
-                  : enc004.catState === 'sniffing_saucer'
-                    ? '1095px'
-                    : '1170px',
-              top:
-                enc004.catState === 'entering'
-                  ? '472px'
-                  : enc004.catState === 'sniffing_saucer'
-                    ? '486px'
-                    : '545px',
-              width: enc004.catState === 'curled_under_table' ? '154px' : '174px',
-              height: enc004.catState === 'curled_under_table' ? '96px' : '112px',
+              left: catPoseLayout.left,
+              top: catPoseLayout.top,
+              width: catPoseLayout.width,
+              height: catPoseLayout.height,
             }}
           >
             <img
               src={catStateSrc}
               alt={
-                enc004.catState === 'entering'
-                  ? 'Gato preto atravessando em silêncio perto da cadeira'
-                  : enc004.catState === 'sniffing_saucer'
-                    ? 'Gato preto farejando as gotas de café no pires'
-                    : 'Gato preto enroscado em repouso sob a mesa'
+                visualCatStage === 'entering'
+                  ? 'Gato preto entrando em silêncio perto da cadeira'
+                  : visualCatStage === 'approaching_saucer'
+                    ? 'Gato preto se aproximando do pires'
+                    : visualCatStage === 'sniffing_saucer'
+                      ? 'Gato preto farejando as gotas de café no pires'
+                      : visualCatStage === 'leaving_saucer'
+                        ? 'Gato preto se afastando do pires sem beber'
+                        : 'Gato preto enroscado em repouso sob a mesa'
               }
-              className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.92)]"
+              style={{
+                transform: catPoseLayout.flipX ? 'scaleX(-1)' : 'none',
+              }}
+              className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.92)] transition-transform duration-700"
             />
           </div>
         )}
@@ -401,79 +507,125 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 
     return (
       <>
-        {/* 2-line Slate Chalkboard on back wall: drag felt across or click in strict order */}
-        <button
-          type="button"
-          data-testid="chalkboard-005"
-          data-chalk-stage={enc005.chalkStage}
-          onPointerDown={(e) => {
-            chalkDragRef.current = { startX: e.clientX, erasedOnce: false };
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore
+        {/* 2-line Slate Chalkboard on back wall: region-masked felt wiping in strict literary order (§6) */}
+        {(() => {
+          const minorMask =
+            enc005.chalkMaskMinor ??
+            Array.from(
+              { length: CUP005_CHALK_SEGMENTS_PER_LINE },
+              () => enc005.chalkStage !== 'full_inscription'
+            );
+          const mainMask =
+            enc005.chalkMaskMain ??
+            Array.from(
+              { length: CUP005_CHALK_SEGMENTS_PER_LINE },
+              () => enc005.chalkStage === 'erased'
+            );
+          const mainPieces = ['S', 'i', 'm', '.', '', ''];
+          const minorPieces = ['mesmo ', 'quando ', 'queria ', 'dizer ', 'não', '.'];
+          const handleChalkPointer = (e: React.PointerEvent<HTMLButtonElement>) => {
+            if (!onWipeChalkRegion005) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / Math.max(1, rect.width)));
+            const relY = Math.max(0, Math.min(0.999, (e.clientY - rect.top) / Math.max(1, rect.height)));
+            const segIdx = Math.floor(relX * CUP005_CHALK_SEGMENTS_PER_LINE);
+            const targetLine: 'minor' | 'main' = relY >= 0.52 ? 'minor' : 'main';
+            const key = `${targetLine}:${segIdx}`;
+            if (chalkDragRef.current && chalkDragRef.current.lastKey !== key) {
+              chalkDragRef.current.lastKey = key;
+              chalkDragRef.current.moved = true;
+              onWipeChalkRegion005(targetLine, segIdx);
             }
-          }}
-          onPointerMove={(e) => {
-            const drag = chalkDragRef.current;
-            if (!drag || drag.erasedOnce || e.buttons === 0) return;
-            if (Math.abs(e.clientX - drag.startX) >= 34) {
-              drag.erasedOnce = true;
-              onEraseChalkLine005();
-            }
-          }}
-          onPointerUp={(e) => {
-            const drag = chalkDragRef.current;
-            chalkDragRef.current = null;
-            try {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            } catch {
-              // Ignore
-            }
-            if (drag?.erasedOnce) {
-              e.currentTarget.dataset.wiped = '1';
-            }
-          }}
-          onClick={(e) => {
-            if (e.currentTarget.dataset.wiped === '1') {
-              e.currentTarget.dataset.wiped = '0';
-              return;
-            }
-            onEraseChalkLine005();
-          }}
-          title={
-            enc005.chalkStage === 'erased'
-              ? 'Quadro apagado na parede'
-              : enc005.chalkStage === 'full_inscription'
-                ? 'Arrastar o feltro ou clicar para apagar primeiro a linha menor'
-                : 'Arrastar o feltro ou clicar para apagar o “Sim.”'
-          }
-          className="group absolute left-[1012px] top-[198px] w-[198px] h-[168px] px-4 py-3 bg-[#15181C]/92 border-2 border-[#4C3929] rounded-[2px] shadow-[0_14px_30px_rgba(0,0,0,0.82)] flex flex-col items-center justify-center text-center cursor-grab active:cursor-grabbing touch-none select-none z-[14]"
-        >
-          {enc005.chalkStage === 'full_inscription' && (
-            <>
-              <span className="font-serif-editorial text-[34px] leading-none text-[#EFE6D6] tracking-[0.06em] drop-shadow-[0_0_6px_rgba(240,232,216,0.3)]">
-                Sim.
-              </span>
-              <span className="mt-2 font-serif-editorial italic text-[13px] leading-snug text-[#D6CBB8]/88">
-                mesmo quando queria dizer não.
-              </span>
-            </>
-          )}
-          {enc005.chalkStage === 'minor_erased' && (
-            <>
-              <span className="font-serif-editorial text-[34px] leading-none text-[#EFE6D6] tracking-[0.06em]">
-                Sim.
-              </span>
-              <span className="mt-2.5 w-28 h-2 rounded-full bg-[#C8CFD6]/14 blur-[2px]" />
-            </>
-          )}
-          {enc005.chalkStage === 'erased' && (
-            <span className="font-serif-editorial italic text-[11px] text-[#9BA3AC]/45 tracking-[0.14em]">
-              pó leve de giz
-            </span>
-          )}
-        </button>
+          };
+          const erasedMinorCount = minorMask.filter(Boolean).length;
+          const erasedMainCount = mainMask.filter(Boolean).length;
+          return (
+            <button
+              type="button"
+              data-testid="chalkboard-005"
+              data-chalk-stage={enc005.chalkStage}
+              data-minor-erased-segments={erasedMinorCount}
+              data-main-erased-segments={erasedMainCount}
+              onPointerDown={(e) => {
+                chalkDragRef.current = { active: true, moved: false, lastKey: null };
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+              }}
+              onPointerMove={(e) => {
+                if (!chalkDragRef.current?.active || e.buttons === 0) return;
+                handleChalkPointer(e);
+              }}
+              onPointerUp={(e) => {
+                const drag = chalkDragRef.current;
+                chalkDragRef.current = null;
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                if (drag?.moved) {
+                  e.currentTarget.dataset.wiped = '1';
+                }
+              }}
+              onPointerCancel={() => {
+                chalkDragRef.current = null;
+              }}
+              onClick={(e) => {
+                if (e.currentTarget.dataset.wiped === '1') {
+                  e.currentTarget.dataset.wiped = '0';
+                  return;
+                }
+                onEraseChalkLine005();
+              }}
+              title={
+                enc005.chalkStage === 'erased'
+                  ? 'Quadro apagado na parede'
+                  : enc005.chalkStage === 'full_inscription'
+                    ? 'Passe o feltro sobre a linha menor ou clique para apagar em ordem'
+                    : 'Passe o feltro sobre o “Sim.” ou clique para apagar'
+              }
+              className="group absolute left-[1012px] top-[198px] w-[198px] h-[168px] px-4 py-3 bg-[#15181C]/92 border-2 border-[#4C3929] rounded-[2px] shadow-[0_14px_30px_rgba(0,0,0,0.82)] flex flex-col items-center justify-center text-center cursor-grab active:cursor-grabbing touch-none select-none z-[14]"
+            >
+              {enc005.chalkStage === 'erased' ? (
+                <span className="font-serif-editorial italic text-[11px] text-[#9BA3AC]/45 tracking-[0.14em]">
+                  pó leve de giz
+                </span>
+              ) : (
+                <>
+                  <span className="font-serif-editorial text-[34px] leading-none text-[#EFE6D6] tracking-[0.06em] drop-shadow-[0_0_6px_rgba(240,232,216,0.3)] inline-flex items-baseline">
+                    {mainPieces.map((ch, idx) => (
+                      <span
+                        key={`main-${idx}`}
+                        className="transition-opacity duration-300"
+                        style={{ opacity: mainMask[idx] ? 0.1 : 1 }}
+                      >
+                        {ch}
+                      </span>
+                    ))}
+                  </span>
+                  {enc005.chalkStage === 'minor_erased' ? (
+                    <span className="mt-2.5 w-28 h-2 rounded-full bg-[#C8CFD6]/14 blur-[2px]" />
+                  ) : (
+                    <span className="mt-2 block text-center font-serif-editorial italic text-[13px] leading-snug text-[#D6CBB8]/88">
+                      {minorPieces.map((piece, idx) => (
+                        <span
+                          key={`minor-${idx}`}
+                          className="transition-opacity duration-300"
+                          style={{ opacity: minorMask[idx] ? 0.12 : 1 }}
+                        >
+                          {piece}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
+          );
+        })()}
 
         {/* Discreet distant small folded napkin on far-right background ledge — ZERO quest marker/badge! */}
         <button
@@ -581,7 +733,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Draggable paper napkin — drag over spilled sugar to progressively smear & tear, or click */}
+        {/* Draggable paper napkin — checks real 2D overlap against CUP005_STAIN_RECT (§6) */}
         <button
           type="button"
           data-testid="napkin-005"
@@ -591,7 +743,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             napkinDragRef.current = {
               startX: e.clientX,
               startY: e.clientY,
-              distanceAccum: 0,
               moved: false,
             };
             try {
@@ -609,15 +760,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               drag.moved = true;
             }
             if (!drag.moved) return;
-            const clampedX = Math.max(-24, Math.min(180, dx));
-            const clampedY = Math.max(-44, Math.min(44, dy));
+            const clampedX = Math.max(-140, Math.min(220, dx));
+            const clampedY = Math.max(-120, Math.min(120, dy));
             setNapkinDragOffset({ x: clampedX, y: clampedY });
-            // Over sugar puddle zone (dx > 38) accumulates wiping progress continuously
-            if (clampedX > 36) {
-              drag.distanceAccum += Math.hypot(e.movementX || 0, e.movementY || 0);
-              const prog = Math.min(1, 0.25 + drag.distanceAccum / 140);
-              onWipeStickySugar005(prog);
-            }
+            // Convert stage napkin center to logical space: resting center is (325, 480); stain center is (510, 480)
+            const logicalNapkinX = Math.round(325 + clampedX * 1.4);
+            const logicalNapkinY = Math.round(480 + clampedY * 1.4);
+            onWipeStickySugar005({ napkinPos: { x: logicalNapkinX, y: logicalNapkinY } });
           }}
           onPointerUp={(e) => {
             const drag = napkinDragRef.current;
@@ -631,6 +780,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             if (drag?.moved) {
               e.currentTarget.dataset.dragged = '1';
             }
+          }}
+          onPointerCancel={() => {
+            napkinDragRef.current = null;
+            setNapkinDragOffset({ x: 0, y: 0 });
           }}
           onClick={(e) => {
             if (e.currentTarget.dataset.dragged === '1') {
@@ -1138,24 +1291,33 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           className="absolute inset-0 z-[22] pointer-events-none"
         >
           {/* Direct interactive brass door lock / latch target */}
-          <button
-            type="button"
-            data-testid="cellar-door-lock-007"
-            onClick={() => onUseKeyOnCellarDoor007?.()}
-            title="Tocar a fechadura da porta do porão com a chave"
-            className="pointer-events-auto group absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-500"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
-              opacity: enc007.latchTested ? 0.92 : 0.65,
-            }}
-          >
-            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-              Testar o trinco
-            </span>
-          </button>
+          {(() => {
+            const keyNearLock =
+              isDraggingKey007 &&
+              Math.hypot(980 + keyDragOffset007.x - 800, 558 + keyDragOffset007.y - 504) < 110;
+            return (
+              <button
+                type="button"
+                data-testid="cellar-door-lock-007"
+                data-key-contact={keyNearLock ? 'true' : 'false'}
+                onClick={() => onUseKeyOnCellarDoor007?.()}
+                title="Tocar a fechadura da porta do porão com a chave"
+                className="pointer-events-auto group absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300"
+                style={{
+                  background: keyNearLock
+                    ? 'radial-gradient(circle, rgba(232,196,132,0.52) 0%, rgba(192,144,82,0.2) 58%, transparent 80%)'
+                    : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
+                  opacity: keyNearLock ? 1 : enc007.latchTested ? 0.92 : 0.65,
+                }}
+              >
+                <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                  Testar o trinco
+                </span>
+              </button>
+            );
+          })()}
 
-          {/* Draggable rusty key in hand at cellar threshold — drag onto lock or click */}
+          {/* Draggable rusty key in hand at cellar threshold — drag onto lock (missed drags NEVER trigger click!) */}
           {enc007.keyPresented && (
             <button
               type="button"
@@ -1191,14 +1353,22 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   558 + keyDragOffset007.y - 504
                 );
                 setKeyDragOffset007({ x: 0, y: 0 });
-                if (drag?.moved && distToLock < 110) {
-                  e.currentTarget.dataset.used = '1';
-                  onUseKeyOnCellarDoor007?.();
+                if (drag?.moved) {
+                  // Always suppress trailing click after any drag so missed drags never unlock the door!
+                  e.currentTarget.dataset.dragged = '1';
+                  if (distToLock < 110) {
+                    onUseKeyOnCellarDoor007?.();
+                  }
                 }
               }}
+              onPointerCancel={() => {
+                keyDragRef.current = null;
+                setIsDraggingKey007(false);
+                setKeyDragOffset007({ x: 0, y: 0 });
+              }}
               onClick={(e) => {
-                if (e.currentTarget.dataset.used === '1') {
-                  e.currentTarget.dataset.used = '0';
+                if (e.currentTarget.dataset.dragged === '1') {
+                  e.currentTarget.dataset.dragged = '0';
                   return;
                 }
                 onUseKeyOnCellarDoor007?.();
@@ -1452,75 +1622,128 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Draggable small silver spoon beside sugar bowl: drag to teacup to scoop or click to stir */}
-        <button
-          type="button"
-          data-testid="sugar-spoon-008"
-          data-stir-count={enc008.stirCount ?? 0}
-          onPointerDown={(e) => {
-            spoonDrag008Ref.current = { startX: e.clientX, startY: e.clientY, moved: false };
-            setSugarSpoonDragging008(true);
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore
-            }
-          }}
-          onPointerMove={(e) => {
-            const drag = spoonDrag008Ref.current;
-            if (!drag || e.buttons === 0) return;
-            const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
-            const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
-            if (Math.hypot(dx, dy) > 8) drag.moved = true;
-            setSugarSpoonOffset008({ x: dx, y: dy });
-          }}
-          onPointerUp={(e) => {
-            const drag = spoonDrag008Ref.current;
-            spoonDrag008Ref.current = null;
-            setSugarSpoonDragging008(false);
-            try {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            } catch {
-              // Ignore
-            }
-            const dropX = 955 + sugarSpoonOffset008.x;
-            const dropY = 588 + sugarSpoonOffset008.y;
-            const distToCup = Math.hypot(dropX - cupStage008.x, dropY - cupStage008.y);
-            setSugarSpoonOffset008({ x: 0, y: 0 });
-            if (drag?.moved && distToCup < 120) {
-              e.currentTarget.dataset.dropped = '1';
-              if ((enc008.sugarScoopsAdded ?? 0) === 0 && enc008.sweetenerChoice !== 'sweetened') {
-                onScoopSugar008?.();
-              } else {
-                onStirCoffee008?.();
+        {/* Draggable silver spoon with explicit empty / sugar-loaded state (§10) */}
+        {(() => {
+          const spoonHasSugar = Boolean(world.tableObjects.colher.spoonHasSugar);
+          return (
+            <button
+              type="button"
+              data-testid="sugar-spoon-008"
+              data-stir-count={enc008.stirCount ?? 0}
+              data-spoon-has-sugar={spoonHasSugar ? 'true' : 'false'}
+              onPointerDown={(e) => {
+                spoonDrag008Ref.current = {
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  moved: false,
+                  loadedDuringDrag: false,
+                };
+                setSugarSpoonDragging008(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+              }}
+              onPointerMove={(e) => {
+                const drag = spoonDrag008Ref.current;
+                if (!drag || e.buttons === 0) return;
+                const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
+                const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                if (Math.hypot(dx, dy) > 8) drag.moved = true;
+                setSugarSpoonOffset008({ x: dx, y: dy });
+                // Passing empty spoon over sugar bowl center (894, 589) loads sugar onto the spoon!
+                const spoonX = 960 + dx;
+                const spoonY = 584 + dy;
+                const distToSugarBowl = Math.hypot(spoonX - 894, spoonY - 589);
+                if (drag.moved && !spoonHasSugar && !drag.loadedDuringDrag && distToSugarBowl < 66) {
+                  drag.loadedDuringDrag = true;
+                  onLoadSugarOntoSpoon?.();
+                }
+              }}
+              onPointerUp={(e) => {
+                const drag = spoonDrag008Ref.current;
+                spoonDrag008Ref.current = null;
+                setSugarSpoonDragging008(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                const dropX = 960 + sugarSpoonOffset008.x;
+                const dropY = 584 + sugarSpoonOffset008.y;
+                const distToCup = Math.hypot(dropX - cupStage008.x, dropY - cupStage008.y);
+                setSugarSpoonOffset008({ x: 0, y: 0 });
+                if (drag?.moved) {
+                  e.currentTarget.dataset.dropped = '1';
+                  if (distToCup < 126) {
+                    if (onUseSpoonOnCup) {
+                      onUseSpoonOnCup();
+                    } else if (spoonHasSugar || drag.loadedDuringDrag) {
+                      onScoopSugar008?.();
+                    } else {
+                      onStirCoffee008?.();
+                    }
+                  }
+                }
+              }}
+              onPointerCancel={() => {
+                spoonDrag008Ref.current = null;
+                setSugarSpoonDragging008(false);
+                setSugarSpoonOffset008({ x: 0, y: 0 });
+              }}
+              onClick={(e) => {
+                if (e.currentTarget.dataset.dropped === '1') {
+                  e.currentTarget.dataset.dropped = '0';
+                  return;
+                }
+                if (onUseSpoonOnCup) {
+                  onUseSpoonOnCup();
+                } else {
+                  onStirCoffee008?.();
+                }
+              }}
+              title={
+                spoonHasSugar
+                  ? 'Colher com açúcar · leve até a xícara ou clique para adoçar'
+                  : 'Passe no açucareiro para colher açúcar ou leve à xícara para mexer'
               }
-            }
-          }}
-          onClick={(e) => {
-            if (e.currentTarget.dataset.dropped === '1') {
-              e.currentTarget.dataset.dropped = '0';
-              return;
-            }
-            onStirCoffee008?.();
-          }}
-          title="Arrastar a colher do açucareiro até a xícara ou clicar para mexer o café"
-          className={`group absolute left-[924px] top-[562px] w-[72px] h-[44px] touch-none select-none z-[23] focus-visible:outline-2 rounded-sm ${
-            sugarSpoonDragging008 ? 'cursor-grabbing' : 'cursor-grab'
-          }`}
-          style={{
-            transform: `translate(${sugarSpoonOffset008.x}px, ${sugarSpoonOffset008.y}px) rotate(-14deg)`,
-            transition: sugarSpoonDragging008 ? 'none' : 'transform 340ms ease-out',
-          }}
-        >
-          <img
-            src={ASSETS.colherSprite}
-            alt="Colher de prata ao lado do açucareiro"
-            className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
-          />
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[10.5px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            Arrastar à xícara / mexer
-          </span>
-        </button>
+              className={`group absolute left-[924px] top-[562px] w-[72px] h-[44px] touch-none select-none z-[23] focus-visible:outline-2 rounded-sm ${
+                sugarSpoonDragging008 ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
+              style={{
+                transform: `translate(${sugarSpoonOffset008.x}px, ${sugarSpoonOffset008.y}px) rotate(-14deg)`,
+                transition: sugarSpoonDragging008 ? 'none' : 'transform 340ms ease-out',
+              }}
+            >
+              <img
+                src={ASSETS.colherSprite}
+                alt={
+                  spoonHasSugar
+                    ? 'Colher de prata carregada com açúcar branco'
+                    : 'Colher de prata vazia ao lado do açucareiro'
+                }
+                draggable={false}
+                className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
+              />
+              {/* Visible white crystalline sugar mound in the spoon bowl whenever loaded */}
+              {spoonHasSugar && (
+                <svg
+                  data-testid="spoon-sugar-mound-008"
+                  viewBox="0 0 72 44"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full"
+                >
+                  <ellipse cx="22" cy="21" rx="9" ry="5.5" fill="#FBF6EC" opacity="0.95" />
+                  <ellipse cx="22" cy="19.5" rx="5.5" ry="3.2" fill="#FFFFFF" opacity="0.92" />
+                </svg>
+              )}
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[10.5px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                {spoonHasSugar ? 'Levar açúcar à xícara' : 'Colher açúcar ou mexer'}
+              </span>
+            </button>
+          );
+        })()}
 
         {/* Visible concentric coffee ripples on the player's cup when stirred */}
         {stirRippleActive008 && (
