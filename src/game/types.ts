@@ -98,6 +98,10 @@ export interface TableObjectState {
   maturation: number;
   /** Whether paper holds a traced sketch */
   inscribedId?: ManifestationId | null;
+  /** Optional sugar scoops dissolved in this cup (everyday preparation & Cup 008) */
+  sugarScoops?: number;
+  /** Whether the liquid was stirred since last pour or sugar scoop */
+  stirred?: boolean;
 }
 
 export type ManifestationId =
@@ -600,6 +604,8 @@ export interface Encounter002State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Continuous cloth coverage over overhead white lamp (0 = on table, 1 = fully draping lamp) */
+  clothCoverage?: number;
   /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
   contextualLeadLine?: string | null;
 }
@@ -655,6 +661,8 @@ export interface Encounter003State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Direct tabletop jar rotation angle (deg) for tactile inspection in Cup 003 */
+  jarAngle?: number;
   /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
   contextualLeadLine?: string | null;
 }
@@ -743,6 +751,8 @@ export interface Encounter005State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Continuous sugar-napkin wiping progress (0..1) before tearing on the sticky stain */
+  sugarWipeProgress?: number;
   contextualLeadLine?: string | null;
 }
 
@@ -809,6 +819,8 @@ export interface Encounter007State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Three-stage connected spatial framing from table -> hall_mid -> cellar_threshold */
+  spatialStage?: 'table' | 'hall_mid' | 'cellar_threshold';
   contextualLeadLine?: string | null;
 }
 
@@ -836,6 +848,10 @@ export interface Encounter008State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Real sugar scoops transferred by spoon once sugar bowl arrives in Cup 008 */
+  sugarScoopsAdded?: number;
+  /** Count of gentle coffee stirs performed with the spoon in Cup 008 */
+  stirCount?: number;
   contextualLeadLine?: string | null;
 }
 

@@ -1,19 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Coffee, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
-import { resolveMusicalMoodForEncounter } from '../game/livingWorld';
-import { getObservantChoiceForUnifiedEncounter } from '../game/scenes';
-import { evaluateTableSimulation } from '../game/simulation';
 import {
-  getCharacterRevealDelayMs,
-  getTextRevealCadence,
-  getWorldTextSettings,
-  resolveLineVoiceProfile,
-  resolveTextVoiceProfile,
-} from '../game/textSound';
+  canAddSugarFreelyInActiveEpisode,
+  resolveMusicalMoodForEncounter,
+} from '../game/livingWorld';
+import { evaluateTableSimulation } from '../game/simulation';
 import { BodePose, CameraFraming, WorldState } from '../game/types';
+import { DialogueBand } from './encounter/DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
@@ -38,6 +34,8 @@ interface Encounter001ViewProps {
   onSipCup: () => void;
   onMoveCup: (logicalX: number, logicalY: number) => void;
   onRefillCup: () => void;
+  onSweetenCup?: () => void;
+  onStirCup?: () => void;
   onToggleCandle?: () => void;
   onInspectDoor: () => void;
   onAskEverydayTopic?: (topicId: string) => void;
@@ -65,6 +63,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onSipCup,
   onMoveCup,
   onRefillCup,
+  onSweetenCup,
+  onStirCup,
   onToggleCandle,
   onInspectDoor,
   onAskEverydayTopic,
@@ -92,12 +92,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
   });
-  const [revealedChars, setRevealedChars] = useState<number>(0);
   const [cupMenuOpen, setCupMenuOpen] = useState<boolean>(false);
   const [draggingCup, setDraggingCup] = useState<boolean>(false);
   const [warmthPulse, setWarmthPulse] = useState<boolean>(false);
   const [isSippingAnim, setIsSippingAnim] = useState<boolean>(false);
   const [isPouringAnim, setIsPouringAnim] = useState<boolean>(false);
+  const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
 
@@ -135,23 +135,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     return Math.max(viewportSize.w / STAGE_W, viewportSize.h / STAGE_H);
   }, [viewportSize.w, viewportSize.h]);
 
-  const fullText = useMemo(() => step.lines.join('\n'), [step.lines]);
-  const textSettings = useMemo(() => getWorldTextSettings(world), [world]);
-  const textCadence = useMemo(
-    () =>
-      getTextRevealCadence(
-        textSettings.speed,
-        textSettings.animationEnabled,
-        world.reducedMotion
-      ),
-    [textSettings.speed, textSettings.animationEnabled, world.reducedMotion]
-  );
-  const voiceProfile = useMemo(
-    () => resolveTextVoiceProfile(step.speaker, step.speaker ? 'bode_speech' : 'narration'),
-    [step.speaker]
-  );
-  const textFullyRevealed = textCadence.immediate || revealedChars >= fullText.length;
-
   // Acoustic zone & gothic musical mood adapt naturally to threshold -> table -> cellar proximity
   useEffect(() => {
     cafeAudio.setMorningVariation('001');
@@ -174,55 +157,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
-  // Reset typewriter when beat changes (NEVER resets when toggling silence on the same beat!)
-  useEffect(() => {
-    if (textCadence.immediate) {
-      setRevealedChars(fullText.length);
-      return;
-    }
-    setRevealedChars(0);
-  }, [step.stepId, fullText.length, textCadence.immediate]);
-
-  // Progressive text reveal with per-line interlocutor timbre & expressive punctuation cadence
-  useEffect(() => {
-    if (paused || textCadence.immediate || enc.isDwellingInSilence) return;
-    if (revealedChars >= fullText.length) return;
-    const prevChar = revealedChars > 0 ? fullText[revealedChars - 1] ?? '' : '';
-    const delayMs = getCharacterRevealDelayMs(prevChar, textCadence.intervalMs);
-    const handle = window.setTimeout(() => {
-      const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
-      const revealedChar = fullText[revealedChars] ?? '';
-      if (revealedChar) {
-        const lineStart = fullText.lastIndexOf('\n', revealedChars - 1) + 1;
-        const lineEndRaw = fullText.indexOf('\n', revealedChars);
-        const currentLine = fullText.slice(lineStart, lineEndRaw === -1 ? fullText.length : lineEndRaw);
-        let lineIdx = 0;
-        for (let i = 0; i < lineStart; i++) {
-          if (fullText[i] === '\n') lineIdx += 1;
-        }
-        const explicitLineSpeaker = step.lineSpeakers?.[lineIdx] ?? null;
-        const lineProfile = resolveLineVoiceProfile(
-          currentLine,
-          voiceProfile,
-          step.speaker,
-          explicitLineSpeaker
-        );
-        cafeAudio.playTextBlip(lineProfile, revealedChar, revealedChars, false);
-      }
-      setRevealedChars(nextCount);
-    }, delayMs);
-    return () => window.clearTimeout(handle);
-  }, [
-    paused,
-    enc.isDwellingInSilence,
-    revealedChars,
-    fullText,
-    textCadence,
-    voiceProfile,
-    step.speaker,
-    step.lineSpeakers,
-  ]);
-
   // Trigger realistic cup drinking animation when sipAnimationNonce increments
   useEffect(() => {
     if (enc.sipAnimationNonce > prevSipNonceRef.current) {
@@ -241,7 +175,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       prevPourCountRef.current = enc.pourEventCount;
       if (!world.reducedMotion) {
         setIsPouringAnim(true);
-        const t = window.setTimeout(() => setIsPouringAnim(false), 1020);
+        const t = window.setTimeout(() => setIsPouringAnim(false), 1080);
         return () => window.clearTimeout(t);
       }
     }
@@ -259,25 +193,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }, 6500);
     return () => window.clearInterval(handle);
   }, [paused, enc.isDwellingInSilence, step.isFreeLingering, onCycleBodeIdle]);
-
-  // Keyboard accessibility: Space/Enter reveals text; S toggles dwelling silence quietly when allowed
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (paused) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (
-        (e.key === ' ' || e.key === 'Enter') &&
-        !enc.isDwellingInSilence &&
-        !textFullyRevealed &&
-        fullText.length > 0
-      ) {
-        e.preventDefault();
-        setRevealedChars(fullText.length);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, enc.isDwellingInSilence, textFullyRevealed, fullText.length]);
 
   // Animated cold morning rain streaking strictly over the left arched café window inside 1600x900 stage
   useEffect(() => {
@@ -592,11 +507,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         : enc.bodePose;
 
   const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
-
-  const displayedLines = useMemo(() => {
-    const slice = fullText.slice(0, revealedChars);
-    return slice.split('\n');
-  }, [fullText, revealedChars]);
+  const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
 
   const canClickDoor =
     step.canInspectDoor || enc.doorAttentionDirected || enc.doorDiscovered;
@@ -727,10 +638,50 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* LAYER 2: O Bode — Integrated inside the wide café hall during entry & salon contemplation, then seated across the oak table */}
+        {/* LAYER 2: O Bode — Integrated inside the wide café hall during entry & salon contemplation, then clickable host across the oak table */}
         <div
           data-testid="bode-stage-actor-001"
-          className="absolute pointer-events-none z-[10] flex items-end justify-center"
+          role={!showWideHallScene ? 'button' : undefined}
+          tabIndex={!showWideHallScene ? 0 : undefined}
+          aria-label={
+            !showWideHallScene
+              ? enc.isDwellingInSilence
+                ? 'Retomar a conversa com o Bode'
+                : 'Conversar com o Bode'
+              : undefined
+          }
+          title={
+            !showWideHallScene
+              ? enc.isDwellingInSilence
+                ? 'Clique no Bode para retomar a conversa'
+                : 'Clique no Bode para conversar'
+              : undefined
+          }
+          onClick={(e) => {
+            if (showWideHallScene || paused) return;
+            e.stopPropagation();
+            if (enc.isDwellingInSilence) {
+              onExitSilence();
+              return;
+            }
+            if (onAskEverydayTopic) {
+              setEverydayMenuOpen((v) => !v);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (showWideHallScene || paused) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (enc.isDwellingInSilence) {
+                onExitSilence();
+              } else if (onAskEverydayTopic) {
+                setEverydayMenuOpen((v) => !v);
+              }
+            }
+          }}
+          className={`group absolute z-[10] flex items-end justify-center focus:outline-none ${
+            showWideHallScene ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
+          }`}
           style={{
             left: showWideHallScene ? '1188px' : '515px',
             bottom: showWideHallScene ? '372px' : '220px',
@@ -745,17 +696,19 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             src={activePose.src}
             alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
             referrerPolicy="no-referrer"
-            className="h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)]"
+            className={`h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
+              !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
+            }`}
             style={{
               transform: activePose.transformStyle,
-              filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : 'none',
+              filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined,
               maskImage: showWideHallScene
                 ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                 : undefined,
               WebkitMaskImage: showWideHallScene
                 ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                 : undefined,
-              transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 650ms ease-out',
+              transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 450ms ease-out',
             }}
           />
         </div>
@@ -1048,9 +1001,30 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   </>
                 ) : (
                   <>
-                    {/* Rich brimful dark coffee meniscus with subtle warm amber lamp sheen */}
-                    <ellipse cx="60" cy="22" rx="52" ry="15" fill="#170b06" opacity="0.92" />
+                    {/* Rich brimful dark coffee meniscus with subtle warm amber lamp sheen + pour/stir ripples */}
+                    <ellipse
+                      cx="60"
+                      cy="22"
+                      rx="52"
+                      ry="15"
+                      fill="#170b06"
+                      opacity="0.92"
+                      className="transition-all duration-700"
+                    />
                     <ellipse cx="48" cy="19" rx="22" ry="4.5" fill="#d8b579" opacity="0.24" />
+                    {(isPouringAnim || isStirringAnim) && (
+                      <ellipse
+                        cx="60"
+                        cy="22"
+                        rx={isPouringAnim ? '34' : '28'}
+                        ry={isPouringAnim ? '10' : '8'}
+                        fill="none"
+                        stroke="#D8B579"
+                        strokeWidth="1.4"
+                        opacity="0.62"
+                        className="animate-ping"
+                      />
+                    )}
                   </>
                 )}
               </svg>
@@ -1077,16 +1051,46 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   Tocar a cerâmica
                 </button>
                 {enc.coffeeServedInEncounter && cup.fill > 0.08 ? (
-                  <button
-                    type="button"
-                    data-testid="cup-sip-btn"
-                    onClick={() => {
-                      onSipCup();
-                    }}
-                    className="text-left text-xs text-[#E0CCAC] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
-                  >
-                    Beber um gole
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="cup-sip-btn"
+                      onClick={() => {
+                        onSipCup();
+                      }}
+                      className="text-left text-xs text-[#E0CCAC] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
+                    >
+                      Beber um gole
+                    </button>
+                    {onStirCup && (
+                      <button
+                        type="button"
+                        data-testid="cup-stir-btn"
+                        onClick={() => {
+                          onStirCup();
+                          setIsStirringAnim(true);
+                          window.setTimeout(() => setIsStirringAnim(false), 780);
+                        }}
+                        className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
+                      >
+                        Mexer o café
+                      </button>
+                    )}
+                    {allowFreeSugar && onSweetenCup && (
+                      <button
+                        type="button"
+                        data-testid="cup-sweeten-btn"
+                        onClick={() => {
+                          onSweetenCup();
+                          setIsStirringAnim(true);
+                          window.setTimeout(() => setIsStirringAnim(false), 780);
+                        }}
+                        className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
+                      >
+                        Adoçar o café{(cup.sugarScoops ?? 0) > 0 ? ` (${cup.sugarScoops})` : ''}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -1207,392 +1211,55 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         </button>
       </div>
 
-      {/* DIMENSION 1: HABITAÇÃO — True Contemplative Silence (rests during wide-hall contemplation) */}
-      {!isSalonContemplation && !step.isFreeLingering && enc.isDwellingInSilence && (
-        <div
-          data-testid="dwelling-silence-bar"
-          className="fixed left-0 bottom-0 z-30 w-full max-w-[640px] pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(ellipse 84% 78% at 14% 96%, rgba(23, 25, 30, 0.86) 0%, rgba(23, 25, 30, 0.45) 55%, rgba(23, 25, 30, 0) 88%)',
-          }}
-        >
-          <div className="pointer-events-auto px-6 sm:px-9 pt-10 pb-6 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              data-testid="resume-conversation-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onExitSilence();
-              }}
-              className="px-4 py-2 text-xs sm:text-sm text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/82 border-l-2 border-[#D8B579]/75 hover:bg-[#253D48]/30 transition-colors cursor-pointer"
-            >
-              Retomar conversa
-            </button>
-
-            {enc.coffeeServedInEncounter && cup.fill > 0.08 && (
-              <button
-                type="button"
-                data-testid="silence-sip-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSipCup();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#E0CCAC]/88 hover:text-[#D8B579] bg-[#17191E]/72 transition-colors cursor-pointer"
-              >
-                <Coffee className="w-3.5 h-3.5" />
-                Beber um gole
-              </button>
-            )}
-
-            {step.canAskForCoffee && (
-              <button
-                type="button"
-                data-testid="silence-ask-coffee-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRefillCup();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/72 transition-colors cursor-pointer"
-              >
-                <Coffee className="w-3.5 h-3.5" />
-                {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café'}
-              </button>
-            )}
-            {enc.framing !== 'plano_amplo' ? (
-              <button
-                type="button"
-                data-testid="contemplate-hall-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChangeFraming('plano_amplo');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#E0CCAC]/88 hover:text-[#D8B579] bg-[#17191E]/72 transition-colors cursor-pointer"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                Contemplar o salão
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="return-framing-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChangeFraming('plano_encontro');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/72 transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Voltar à mesa
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* DIMENSION 2: CONVERSA — Clean bottom-left literary surface (rests during wide-hall contemplation) */}
-      {!isSalonContemplation && !step.isFreeLingering && !enc.isDwellingInSilence && (
-        <div
-          data-testid="encounter-dialogue-area"
-          data-voice-kind={step.voiceKind ?? 'none'}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!textFullyRevealed) {
-              setRevealedChars(fullText.length);
-            }
-          }}
-          className="fixed left-0 bottom-0 z-30 w-full max-w-[660px] pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(ellipse 88% 86% at 14% 94%, rgba(23, 25, 30, 0.92) 0%, rgba(23, 25, 30, 0.72) 48%, rgba(23, 25, 30, 0) 86%)',
-          }}
-        >
-          <div className="pointer-events-auto max-w-[515px] px-6 sm:px-9 pt-14 pb-6 sm:pb-7">
-            {/* Speaker Attribution — omitted for pure literary narration */}
-            {step.speaker && (
-              <p
-                className={`text-[11px] tracking-[0.22em] uppercase mb-1.5 ${
-                  step.voiceKind === 'bode_speech' ? 'text-[#D8B579]' : 'text-[#a99b88]'
-                }`}
-              >
-                {step.speaker}
-              </p>
-            )}
-
-            {/* Subjective sensory literary prose ONLY (never internal actingCue!) */}
-            {step.sensoryProse && (
-              <p className="text-xs sm:text-[13px] italic text-[#a99b88] mb-2 leading-relaxed">
-                {step.sensoryProse}
-              </p>
-            )}
-
-            {/* Spoken / Literary Lines */}
-            <div className="space-y-1.5 min-h-[2.75rem]">
-              {displayedLines.map((line, i) => (
-                <p
-                  key={`${step.stepId}-l-${i}`}
-                  className={`font-display text-xl sm:text-2xl leading-snug tracking-[0.01em] ${
-                    step.voiceKind === 'narration'
-                      ? 'italic text-[#E0CCAC]/88'
-                      : step.voiceKind === 'protagonist_speech'
-                        ? 'text-[#E0CCAC]/92'
-                        : 'text-[#E0CCAC]'
-                  }`}
-                >
-                  {line}
-                </p>
-              ))}
-            </div>
-
-            {/* Genuine Choices (zero redundant fakes) */}
-            <div className="mt-4 flex flex-col gap-1.5">
-              {step.choices.map((choice) => (
-                <button
-                  key={choice.id}
-                  type="button"
-                  data-testid={`encounter-choice-${choice.id}`}
-                  data-choice-kind={choice.kind}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!textFullyRevealed) {
-                      setRevealedChars(fullText.length);
-                      return;
-                    }
-                    onAdvance(choice.id);
-                  }}
-                  className="group text-left px-3.5 py-2 text-sm sm:text-[15px] transition-colors duration-200 border-l-2 border-[#B17D43]/55 text-[#E0CCAC] hover:text-[#D8B579] hover:border-[#D8B579] hover:bg-[#253D48]/28 cursor-pointer"
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Unified In-Scene Contemplative Accompaniment Bar (same encounter, zero overlay summary) */}
-            {contemplativeActive && !step.isFreeLingering && onAdvanceContemplative && (() => {
-              const observantChoice = getObservantChoiceForUnifiedEncounter(world, '001');
-              const awaitingDecision = Boolean(observantChoice?.requiresPlayerDecision);
-              return (
-                <div
-                  data-testid="unified-contemplative-bar"
-                  data-awaiting-decision={awaitingDecision ? 'true' : 'false'}
-                  className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="text-[11px] italic text-[#D8B579]">
-                    {awaitingDecision
-                      ? observantChoice?.decisionPrompt ??
-                        'Escolha pessoal: aceite ou aguarde o café acima para seguir acompanhando.'
-                      : 'Observação ativa na mesma cena'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {onCancelContemplative && (
-                      <button
-                        type="button"
-                        data-testid="unified-contemplative-stop-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onCancelContemplative();
-                        }}
-                        className="px-2.5 py-1 text-xs text-[#a99b88] hover:text-[#E0CCAC] cursor-pointer"
-                      >
-                        Retomar controle
-                      </button>
-                    )}
-                    {!awaitingDecision && (
-                      <button
-                        type="button"
-                        data-testid="unified-contemplative-step-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!textFullyRevealed) {
-                            setRevealedChars(fullText.length);
-                            return;
-                          }
-                          onAdvanceContemplative();
-                        }}
-                        className="px-3.5 py-1.5 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
-                      >
-                        Seguir observando
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* True Non-Advancing Silence Toggle + Unified Observation Toggle + Optional Late Coffee Request */}
-            {(step.allowDwellingSilence ||
-              step.canAskForCoffee ||
-              (!contemplativeActive && !step.isFreeLingering && Boolean(onStartContemplative))) && (
-              <div className="mt-3 pt-2 border-t border-[#E0CCAC]/10 flex flex-wrap items-center gap-4">
-                {step.allowDwellingSilence && (
-                  <button
-                    type="button"
-                    data-testid="dwell-silence-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEnterSilence();
-                    }}
-                    className="text-xs italic text-[#a99b88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
-                  >
-                    Permanecer em silêncio
-                  </button>
-                )}
-
-                {!contemplativeActive && !step.isFreeLingering && onStartContemplative && (
-                  <button
-                    type="button"
-                    data-testid="start-unified-contemplative-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onStartContemplative();
-                    }}
-                    className="text-xs italic text-[#a99b88] hover:text-[#D8B579] transition-colors cursor-pointer"
-                  >
-                    Acompanhar em observação
-                  </button>
-                )}
-
-                {step.canAskForCoffee && (
-                  <button
-                    type="button"
-                    data-testid="ask-coffee-late-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRefillCup();
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#D8B579]/90 hover:text-[#f0d8a8] transition-colors cursor-pointer"
-                  >
-                    <Coffee className="w-3.5 h-3.5" />
-                    {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café agora'}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* POST-ENCOUNTER FREE CONTEMPLATIVE LINGERING BAR (rests during wide-hall contemplation) */}
-      {!isSalonContemplation && step.isFreeLingering && (
-        <div
-          data-testid="encounter-contemplative-bar"
-          className="fixed inset-x-0 bottom-0 z-30 pointer-events-none"
-          style={{
-            background:
-              'linear-gradient(to top, rgba(23, 25, 30, 0.92) 0%, rgba(23, 25, 30, 0.45) 68%, rgba(23, 25, 30, 0) 100%)',
-          }}
-        >
-          <div className="pointer-events-auto max-w-3xl mx-auto px-5 sm:px-6 pt-8 pb-5 space-y-2.5">
-            {everydayMenuOpen && onAskEverydayTopic && (
-              <div
-                data-testid="everyday-topics-panel"
-                className="p-3 bg-[#17191E]/88 border-l-2 border-[#B17D43]/50 space-y-1.5"
-              >
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#D8B579]">
-                  Conversa cotidiana à mesa
-                </p>
-                <div className="flex flex-col gap-1">
-                  {EVERYDAY_TOPICS_001.map((topic) => (
-                    <button
-                      key={topic.id}
-                      type="button"
-                      data-testid={`everyday-topic-${topic.id}`}
-                      onClick={() => onAskEverydayTopic(topic.id)}
-                      className="text-left text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
-                    >
-                      {topic.question}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs sm:text-sm italic text-[#E0CCAC]/78">
-                A chuva da manhã continua nos vidros. O Bode permanece sentado em silêncio diante de você.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {enc.coffeeServedInEncounter && cup.fill > 0.08 ? (
-                  <button
-                    type="button"
-                    data-testid="lingering-sip-btn"
-                    onClick={onSipCup}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC] hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#B17D43]/45 hover:border-[#D8B579] transition-colors cursor-pointer"
-                  >
-                    <Coffee className="w-3.5 h-3.5" />
-                    Beber um gole
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="lingering-refill-btn"
-                    onClick={onRefillCup}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#D8B579] hover:text-[#f0d8a8] bg-[#17191E]/75 border-b border-[#D8B579]/55 transition-colors cursor-pointer"
-                  >
-                    <Coffee className="w-3.5 h-3.5" />
-                    {enc.coffeeServedInEncounter ? 'Pedir mais café' : 'Pedir café'}
-                  </button>
-                )}
-
-                {onAskEverydayTopic && (
-                  <button
-                    type="button"
-                    data-testid="lingering-everyday-btn"
-                    onClick={() => setEverydayMenuOpen((v) => !v)}
-                    className="px-3 py-1.5 text-xs text-[#E0CCAC]/88 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
-                  >
-                    {everydayMenuOpen ? 'Fechar conversa' : 'Conversar com o Bode'}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  data-testid="lingering-mesa-btn"
-                  onClick={() => onChangeFraming('vista_superior')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  Olhar a mesa de cima
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="lingering-caderno-btn"
-                  onClick={onOpenCaderno}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  Caderno
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="contemplate-hall-btn"
-                  onClick={() =>
-                    onChangeFraming(enc.framing === 'plano_amplo' ? 'plano_encontro' : 'plano_amplo')
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#17191E]/75 border-b border-[#E0CCAC]/25 hover:border-[#D8B579] transition-colors cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  {enc.framing === 'plano_amplo' ? 'Voltar à mesa' : 'Contemplar o salão'}
-                </button>
-
-                {(onDepartVisit || onStartNextMorning) &&
-                  world.dramaturgia.completedEpisodes.includes('001') && (
-                    <button
-                      type="button"
-                      data-testid="depart-cafe-btn"
-                      onClick={onDepartVisit ?? onStartNextMorning}
-                      className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer"
-                    >
-                      Partir da cafeteria
-                    </button>
-                  )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1) */}
+      <DialogueBand
+        world={world}
+        episodeId="001"
+        stepId={step.stepId}
+        speaker={step.speaker}
+        voiceKind={step.voiceKind}
+        sensoryProse={step.sensoryProse}
+        lines={step.lines}
+        lineSpeakers={step.lineSpeakers}
+        choices={step.choices}
+        isFreeLingering={step.isFreeLingering}
+        isDwellingInSilence={enc.isDwellingInSilence}
+        allowDwellingSilence={step.allowDwellingSilence}
+        isCompleted={world.dramaturgia.completedEpisodes.includes('001')}
+        isHallContemplation={isSalonContemplation}
+        canContemplateHall={
+          !isEstablishingArrival &&
+          !isDoorFocus &&
+          (step.isFreeLingering || enc.isDwellingInSilence || enc.stepId === 'mov3_contato_preparo')
+        }
+        currentFraming={enc.framing}
+        paused={paused}
+        cardTestId="encounter-dialogue-area"
+        choiceTestIdPrefix="encounter-choice-"
+        activeEverydayReply={enc.activeEverydayReply}
+        everydayTopics={EVERYDAY_TOPICS_001}
+        everydayMenuOpen={everydayMenuOpen}
+        onToggleEverydayMenu={() => setEverydayMenuOpen((v) => !v)}
+        onCloseEverydayMenu={() => setEverydayMenuOpen(false)}
+        onAskEverydayTopic={onAskEverydayTopic}
+        onAdvanceChoice={onAdvance}
+        onEnterSilence={onEnterSilence}
+        onExitSilence={onExitSilence}
+        onChangeFraming={onChangeFraming}
+        onOpenCaderno={onOpenCaderno}
+        onExploreCafe={onExploreCafe ?? (() => onChangeFraming('vista_superior'))}
+        onDepartVisit={onDepartVisit ?? onStartNextMorning}
+        canAskForCoffee={step.canAskForCoffee}
+        canSipNow={enc.coffeeServedInEncounter && cup.fill > 0.08}
+        coffeeServed={enc.coffeeServedInEncounter}
+        onSipCup={onSipCup}
+        onRefillCup={onRefillCup}
+        contemplativeSupported={Boolean(onStartContemplative)}
+        contemplativeActive={contemplativeActive}
+        onStartContemplative={onStartContemplative}
+        onAdvanceContemplative={onAdvanceContemplative}
+        onCancelContemplative={onCancelContemplative}
+      />
     </section>
   );
 };

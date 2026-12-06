@@ -13,6 +13,7 @@ import {
   createInitialEncounter009State,
   createInitialEncounter010State,
 } from './morningsPortal1';
+import { computeDetachedLidPosition007 } from './livingWorld';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
 import { SceneRuntimeState, WorldState } from './types';
@@ -300,6 +301,17 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
   const activeEpisodeId = parsed.dramaturgia?.activeEpisodeId ?? base.dramaturgia.activeEpisodeId;
   const completedEpisodes = parsed.dramaturgia?.completedEpisodes ?? [];
 
+  const hydratedTableObjects = {
+    vela: { ...base.tableObjects.vela, ...(parsed.tableObjects?.vela ?? {}) },
+    xicara: { ...base.tableObjects.xicara, ...(parsed.tableObjects?.xicara ?? {}) },
+    bule: { ...base.tableObjects.bule, ...(parsed.tableObjects?.bule ?? {}) },
+    espelho: { ...base.tableObjects.espelho, ...(parsed.tableObjects?.espelho ?? {}) },
+    colher: { ...base.tableObjects.colher, ...(parsed.tableObjects?.colher ?? {}) },
+    papel: { ...base.tableObjects.papel, ...(parsed.tableObjects?.papel ?? {}) },
+    pano: { ...base.tableObjects.pano, ...(parsed.tableObjects?.pano ?? {}) },
+    planta: { ...base.tableObjects.planta, ...(parsed.tableObjects?.planta ?? {}) },
+  };
+
   return {
     ...base,
     ...parsed,
@@ -343,16 +355,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.preferences,
       ...(parsed.preferences ?? {}),
     },
-    tableObjects: {
-      vela: { ...base.tableObjects.vela, ...(parsed.tableObjects?.vela ?? {}) },
-      xicara: { ...base.tableObjects.xicara, ...(parsed.tableObjects?.xicara ?? {}) },
-      bule: { ...base.tableObjects.bule, ...(parsed.tableObjects?.bule ?? {}) },
-      espelho: { ...base.tableObjects.espelho, ...(parsed.tableObjects?.espelho ?? {}) },
-      colher: { ...base.tableObjects.colher, ...(parsed.tableObjects?.colher ?? {}) },
-      papel: { ...base.tableObjects.papel, ...(parsed.tableObjects?.papel ?? {}) },
-      pano: { ...base.tableObjects.pano, ...(parsed.tableObjects?.pano ?? {}) },
-      planta: { ...base.tableObjects.planta, ...(parsed.tableObjects?.planta ?? {}) },
-    },
+    tableObjects: hydratedTableObjects,
     narrativeObjects: {
       ...base.narrativeObjects,
       ...(parsed.narrativeObjects ?? {}),
@@ -377,6 +380,12 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       const clothOnLamp = Boolean(merged002.clothOnLamp);
       return {
         ...merged002,
+        clothCoverage:
+          typeof parsed.encounter002?.clothCoverage === 'number'
+            ? Math.max(0, Math.min(1, parsed.encounter002.clothCoverage))
+            : clothOnLamp
+              ? 1
+              : 0,
         clothPosition:
           parsed.encounter002?.clothPosition ?? (clothOnLamp ? ('lamp' as const) : ('table' as const)),
         affectedLightSource:
@@ -452,10 +461,28 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.encounter006,
       ...(parsed.encounter006 ?? {}),
     },
-    encounter007: {
-      ...base.encounter007,
-      ...(parsed.encounter007 ?? {}),
-    },
+    encounter007: (() => {
+      const merged007 = {
+        ...base.encounter007,
+        ...(parsed.encounter007 ?? {}),
+      };
+      // Legacy migration (§10): if black lid was already lifted in an older save lacking `blackLidPos`,
+      // backfill its independent resting coordinate beside the hydrated cup so lid/cup stay decoupled.
+      const migratedBlackLidPos =
+        !merged007.blackLidOnCup && !merged007.blackLidPos
+          ? computeDetachedLidPosition007(hydratedTableObjects.xicara)
+          : merged007.blackLidPos ?? null;
+      const migratedSpatialStage =
+        parsed.encounter007?.spatialStage ??
+        (merged007.spatialZone === 'cellar_threshold'
+          ? ('cellar_threshold' as const)
+          : ('table' as const));
+      return {
+        ...merged007,
+        blackLidPos: migratedBlackLidPos,
+        spatialStage: migratedSpatialStage,
+      };
+    })(),
     encounter008: {
       ...base.encounter008,
       ...(parsed.encounter008 ?? {}),

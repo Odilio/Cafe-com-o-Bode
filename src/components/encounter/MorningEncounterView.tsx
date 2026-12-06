@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   BookOpen,
   Coffee,
-  Eye,
   Pause,
   RotateCcw,
   RotateCw,
@@ -34,13 +33,13 @@ import {
 } from '../../game/morningsPortal1';
 import {
   APOTHECARY_JARS_003,
-  getObservantChoiceForUnifiedEncounter,
   isUnifiedContemplativeEpisode,
 } from '../../game/scenes';
 import { evaluateTableSimulation } from '../../game/simulation';
 import {
   BodeActingPhase,
   BodeLivingActivitySpec,
+  canAddSugarFreelyInActiveEpisode,
   computeBodeActingTimeline,
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
@@ -56,14 +55,8 @@ import {
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
-import {
-  getCharacterRevealDelayMs,
-  getTextRevealCadence,
-  getWorldTextSettings,
-  resolveLineVoiceProfile,
-  resolveTextVoiceProfile,
-} from '../../game/textSound';
 import { CameraFraming, JarId, WorldState } from '../../game/types';
+import { DialogueBand } from './DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
@@ -91,24 +84,35 @@ interface MorningEncounterViewProps {
   onChangeFraming: (framing: CameraFraming) => void;
   onSipCup: () => void;
   onRefillCup: () => void;
+  onMoveCup?: (logicalX: number, logicalY: number) => void;
+  onSweetenCup?: () => void;
+  onStirCup?: () => void;
   onToggleCandle?: () => void;
   onRotateSpoon002: (delta?: number) => void;
   onToggleClothFilter002: () => void;
+  onSetClothCoverage002?: (coverage: number) => void;
   onDemonstrateLight002?: () => void;
   onOpenJar003: (jarId: JarId) => void;
+  onPullCork003?: () => void;
+  onRotateJar003?: (deltaDeg: number) => void;
   onTouchCrack003: () => void;
   onAdvanceChalkboardErase003?: () => void;
   onRotateCup014: (deltaDeg: number) => void;
   onInspectSecondCup004?: () => void;
-  onWipeStickySugar005?: () => void;
+  onWipeStickySugar005?: (progress?: number) => void;
   onEraseChalkLine005?: () => void;
   onNoticeSmallNapkin005?: () => void;
   onRotateContrastCup006?: (deltaDeg: number) => void;
   onOrientMirror006?: (deltaDeg: number) => void;
   onHoldWarmCup006?: () => void;
   onToggleBlackLid007?: () => void;
+  onMoveBlackLid007?: (logicalX: number, logicalY: number) => void;
   onTouchRustyKey007?: () => void;
+  onUseKeyOnCellarDoor007?: () => void;
   onToggleSpatialZone007?: () => void;
+  onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
+  onScoopSugar008?: () => void;
+  onStirCoffee008?: () => void;
   onListenChairCreak009?: () => void;
   onAutonomousSilentPour009?: () => void;
   onToggleDoorBehindChairFocus010?: () => void;
@@ -137,11 +141,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onChangeFraming,
   onSipCup,
   onRefillCup,
+  onMoveCup,
+  onSweetenCup,
+  onStirCup,
   onToggleCandle,
   onRotateSpoon002,
   onToggleClothFilter002,
+  onSetClothCoverage002,
   onDemonstrateLight002,
   onOpenJar003,
+  onPullCork003,
+  onRotateJar003,
   onTouchCrack003,
   onAdvanceChalkboardErase003,
   onRotateCup014,
@@ -153,8 +163,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onOrientMirror006,
   onHoldWarmCup006,
   onToggleBlackLid007,
+  onMoveBlackLid007,
   onTouchRustyKey007,
+  onUseKeyOnCellarDoor007,
   onToggleSpatialZone007,
+  onStepSpatialStage007,
+  onScoopSugar008,
+  onStirCoffee008,
   onListenChairCreak009,
   onAutonomousSilentPour009,
   onToggleDoorBehindChairFocus010,
@@ -207,7 +222,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
   });
-  const [revealedChars, setRevealedChars] = useState(0);
+  const [textFullyRevealed, setTextFullyRevealed] = useState(false);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState(false);
   const [showOpticalAid002, setShowOpticalAid002] = useState(false);
   const [coffeeRippleNonce, setCoffeeRippleNonce] = useState(0);
@@ -220,6 +235,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [bodeActingPhase, setBodeActingPhase] = useState<BodeActingPhase>('inicio');
   const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
   const [isDraggingSpoon002, setIsDraggingSpoon002] = useState(false);
+  const [isDraggingCloth002, setIsDraggingCloth002] = useState(false);
+  const [isDraggingCup, setIsDraggingCup] = useState(false);
+  const [corkPullOffsetY003, setCorkPullOffsetY003] = useState(0);
+  const [isDraggingCork003, setIsDraggingCork003] = useState(false);
+  const [isDraggingJar003, setIsDraggingJar003] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -228,6 +248,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
   const prevSecondCupServed009Ref = useRef<boolean>(world.encounter009.secondCupServed);
+  const prevHairlineCrack006Ref = useRef<boolean>(world.encounter006.hairlineCrackHeard);
   const whisperNonceRef = useRef<number>(0);
   const actingElapsedMsRef = useRef<number>(0);
   const actingActivityRef = useRef<BodeLivingActivitySpec | null>(null);
@@ -240,6 +261,31 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     centerY: number;
     totalMovedPx: number;
     justDragged: boolean;
+  } | null>(null);
+  const clothDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    origCoverage: number;
+    moved: boolean;
+  } | null>(null);
+  const cupDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLogicalX: number;
+    origLogicalY: number;
+    moved: boolean;
+    justDragged: boolean;
+  } | null>(null);
+  const corkDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    pulled: boolean;
+  } | null>(null);
+  const jarDragRef = useRef<{
+    pointerId: number;
+    lastX: number;
+    moved: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -264,34 +310,25 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   const seatedCupStagePos = useMemo(() => mapCupToStageCoords(cup.x, cup.y), [cup.x, cup.y]);
 
-  const fullText = useMemo(() => step.lines.join('\n'), [step.lines]);
-  const textSettings = useMemo(() => getWorldTextSettings(world), [world]);
-  const textCadence = useMemo(
-    () =>
-      getTextRevealCadence(
-        textSettings.speed,
-        textSettings.animationEnabled,
-        world.reducedMotion
-      ),
-    [textSettings.speed, textSettings.animationEnabled, world.reducedMotion]
-  );
-  const voiceProfile = useMemo(
-    () =>
-      resolveTextVoiceProfile(
-        step.speaker,
-        step.speaker
-          ? 'bode_speech'
-          : episodeId === '010' && encState.stepId !== 'm010_chegada_porta_atras'
-            ? 'manifestation'
-            : 'narration'
-      ),
-    [step.speaker, episodeId, encState.stepId]
-  );
-  const textFullyRevealed = textCadence.immediate || revealedChars >= fullText.length;
+  const spatialStage007: 'table' | 'hall_mid' | 'cellar_threshold' =
+    episodeId === '007'
+      ? world.encounter007.spatialStage ??
+        (world.encounter007.spatialZone === 'cellar_threshold' ? 'cellar_threshold' : 'table')
+      : 'table';
 
   useEffect(() => {
-    const isCellar007 = episodeId === '007' && world.encounter007.spatialZone === 'cellar_threshold';
-    cafeAudio.setAcousticEnvironment(isCellar007 ? 'cellar' : 'table');
+    const isCellar007 = episodeId === '007' && spatialStage007 === 'cellar_threshold';
+    const isHallMid007Now = episodeId === '007' && spatialStage007 === 'hall_mid';
+    cafeAudio.setAcousticEnvironment(
+      isCellar007 ? 'cellar' : isHallMid007Now ? 'interior' : 'table'
+    );
+    if (episodeId === '007') {
+      cafeAudio.setSpatialProximity(spatialStage007);
+    } else if (episodeId === '010') {
+      cafeAudio.setSpatialProximity(world.encounter010.spatialZone);
+    } else {
+      cafeAudio.setSpatialProximity('table');
+    }
     cafeAudio.setMorningVariation(episodeId);
     cafeAudio.setMusicalMood(
       resolveMusicalMoodForEncounter({
@@ -307,29 +344,41 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     encState.stepId,
     step.isFreeLingering,
     encState.isDwellingInSilence,
-    world.encounter007.spatialZone,
+    spatialStage007,
+    world.encounter010.spatialZone,
   ]);
 
-  // 006 real vinyl scratch loop — strictly scoped to active 006 before hairline crack, cleaned up on unmount/pause/exit
+  // §9: 006 real vinyl scratch loop — stylus-lift SFX fires ONLY when hairlineCrackHeard flips false -> true!
   useEffect(() => {
+    const crackJustHappened =
+      episodeId === '006' &&
+      world.encounter006.hairlineCrackHeard &&
+      !prevHairlineCrack006Ref.current;
+    prevHairlineCrack006Ref.current = world.encounter006.hairlineCrackHeard;
+
     const shouldScratch =
       episodeId === '006' &&
       world.encounter006.vinylScratchActive &&
       !paused &&
       !world.muted;
-    cafeAudio.setVinylScratchLoop(shouldScratch);
-    return () => {
-      cafeAudio.setVinylScratchLoop(false);
-    };
-  }, [episodeId, world.encounter006.vinylScratchActive, paused, world.muted]);
 
-  useEffect(() => {
-    if (textCadence.immediate) {
-      setRevealedChars(fullText.length);
-      return;
+    if (shouldScratch) {
+      cafeAudio.setVinylScratchLoop(true);
+    } else {
+      cafeAudio.setVinylScratchLoop(false, {
+        reason: crackJustHappened ? 'crack_stop' : paused ? 'pause' : 'cleanup',
+      });
     }
-    setRevealedChars(0);
-  }, [step.stepId, fullText.length, textCadence.immediate]);
+    return () => {
+      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
+    };
+  }, [
+    episodeId,
+    world.encounter006.vinylScratchActive,
+    world.encounter006.hairlineCrackHeard,
+    paused,
+    world.muted,
+  ]);
 
   // Preload Cup 010 studio vocal recordings ahead of first manifestation (§8)
   useEffect(() => {
@@ -337,62 +386,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       void cafeAudio.preloadDoorVoices010();
     }
   }, [episodeId]);
-
-  // Progressive text reveal with explicit per-line speaker timbre & expressive punctuation pauses (§5)
-  useEffect(() => {
-    if (paused || textCadence.immediate || encState.isDwellingInSilence) return;
-    if (revealedChars >= fullText.length) return;
-    const prevChar = revealedChars > 0 ? fullText[revealedChars - 1] ?? '' : '';
-    const delayMs = getCharacterRevealDelayMs(prevChar, textCadence.intervalMs);
-    const handle = window.setTimeout(() => {
-      const nextCount = Math.min(fullText.length, revealedChars + textCadence.stepChars);
-      const revealedChar = fullText[revealedChars] ?? '';
-      if (revealedChar) {
-        const lineStart = fullText.lastIndexOf('\n', revealedChars - 1) + 1;
-        const lineEndRaw = fullText.indexOf('\n', revealedChars);
-        const currentLine = fullText.slice(lineStart, lineEndRaw === -1 ? fullText.length : lineEndRaw);
-        let lineIdx = 0;
-        for (let i = 0; i < lineStart; i++) {
-          if (fullText[i] === '\n') lineIdx += 1;
-        }
-        const explicitLineSpeaker = step.lineSpeakers?.[lineIdx] ?? null;
-        const lineProfile = resolveLineVoiceProfile(
-          currentLine,
-          voiceProfile,
-          step.speaker,
-          explicitLineSpeaker
-        );
-        cafeAudio.playTextBlip(lineProfile, revealedChar, revealedChars, false);
-      }
-      setRevealedChars(nextCount);
-    }, delayMs);
-    return () => window.clearTimeout(handle);
-  }, [
-    paused,
-    encState.isDwellingInSilence,
-    revealedChars,
-    fullText,
-    textCadence,
-    voiceProfile,
-    step.speaker,
-    step.lineSpeakers,
-  ]);
-
-  // Keyboard instant-reveal (Space/Enter) — strictly reveals text without emitting sound bursts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (paused || encState.isDwellingInSilence || textFullyRevealed || fullText.length === 0) {
-        return;
-      }
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        setRevealedChars(fullText.length);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, encState.isDwellingInSilence, textFullyRevealed, fullText.length]);
 
   // Cup 009 finite silent iron-kettle pour animation (~2.4s visual pour -> settles calmly into escuta; zero audio!)
   // Edge detection and timeout ownership are strictly separated so React StrictMode cleanup never cancels completion (§7).
@@ -577,18 +570,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
   };
 
-  // Subtle replay of the most recent off-stage sound/voice in Cup 010 (§12)
+  // Subtle replay of the most recent off-stage sound/voice in Cup 010 (§12/§13 proximity acoustics)
   const handleReplayEvent010 = () => {
     const replay = getReplayEventFor010(world);
     if (!replay) return;
+    const prox = world.encounter010.spatialZone;
     if (replay.audioCue === 'door_scratch') {
       cafeAudio.playDoorScratch();
     } else if (replay.audioCue === 'voice_nao') {
-      cafeAudio.playDoorVoice010('nao');
+      cafeAudio.playDoorVoice010('nao', { proximity: prox });
     } else if (replay.audioCue === 'voice_chega') {
-      cafeAudio.playDoorVoice010('chega');
+      cafeAudio.playDoorVoice010('chega', { proximity: prox });
     } else if (replay.audioCue === 'voice_eu_avisei') {
-      cafeAudio.playDoorVoice010('eu_avisei');
+      cafeAudio.playDoorVoice010('eu_avisei', { proximity: prox });
     } else if (replay.audioCue === 'door_knock') {
       cafeAudio.playDoorKnock();
     }
@@ -904,19 +898,24 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const intact014 = isIntactRimOriented(enc014.cupAngle);
 
   const isCompleted = world.dramaturgia.completedEpisodes.includes(episodeId);
-  const isCellarThreshold007 =
-    episodeId === '007' && world.encounter007.spatialZone === 'cellar_threshold';
+  const isHallMid007 = episodeId === '007' && spatialStage007 === 'hall_mid';
+  const isCellarThreshold007 = episodeId === '007' && spatialStage007 === 'cellar_threshold';
+  const isAwayFromTable007 = isHallMid007 || isCellarThreshold007;
   const isHallContemplation =
-    episodeId !== '014' && !isCellarThreshold007 && encState.framing === 'plano_amplo';
+    episodeId !== '014' && !isAwayFromTable007 && encState.framing === 'plano_amplo';
+  const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
+  const clothCoverage002 = enc002.clothCoverage ?? (enc002.clothOnLamp ? 1 : 0);
 
   const backdropSrc = isCellarThreshold007
     ? ASSETS.porao
-    : episodeId === '003'
-      ? ASSETS.cenarioManha003
-      : ASSETS.cafeteriaHabitada;
+    : isHallMid007
+      ? ASSETS.sala
+      : episodeId === '003'
+        ? ASSETS.cenarioManha003
+        : ASSETS.cafeteriaHabitada;
   // Morning 003 begins subtly closer/more intimate, then visibly breathes open once "Medo" is spoken
   const intimateOffset =
-    isHallContemplation || isCellarThreshold007
+    isHallContemplation || isAwayFromTable007
       ? 0
       : episodeId === '003'
         ? enc003.cafeBreathed || enc003.medoSpokenByProtagonist
@@ -924,7 +923,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           : 0.055
         : 0;
   const focusTarget: NarrativeFocusTarget =
-    isHallContemplation || isCellarThreshold007
+    isHallContemplation || isAwayFromTable007
       ? 'default'
       : episodeId === '003' &&
           (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
@@ -935,15 +934,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             ? 'door'
             : 'default';
   const cameraTransform = getSharedCameraTransform(
-    isCellarThreshold007 ? 'plano_encontro' : encState.framing,
+    isAwayFromTable007 ? 'plano_encontro' : encState.framing,
     intimateOffset,
     focusTarget
   );
-
-  const visibleText = fullText.slice(0, revealedChars);
-  const visibleParagraphs = visibleText.split('\n').filter((p) => p.length > 0);
-  const showChoices =
-    !encState.isDwellingInSilence && textFullyRevealed && step.choices.length > 0;
 
   const HEADER_LABELS: Record<SharedMorningEpisodeId, string> = {
     '002': 'Xícara 002 · Segunda Manhã',
@@ -1051,7 +1045,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-framing={encState.framing}
       data-salon-contemplation={isHallContemplation ? 'true' : 'false'}
       data-backdrop={
-        isHallContemplation
+        isHallContemplation || isHallMid007
           ? 'sala_principal'
           : isCellarThreshold007
             ? 'porta_porao'
@@ -1059,7 +1053,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               ? 'cenario_manha_003'
               : 'cafeteria_habitada'
       }
-      data-frontal-table={isHallContemplation || isCellarThreshold007 ? 'false' : 'true'}
+      data-frontal-table={isHallContemplation || isAwayFromTable007 ? 'false' : 'true'}
       data-bode-pose={activePose}
       data-cloth-pos={episodeId === '002' ? enc002.clothPosition : undefined}
       data-smile-state={episodeId === '002' ? enc002.reflectionSmileState : undefined}
@@ -1301,7 +1295,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           <canvas ref={rainCanvasRef} className="absolute inset-0 pointer-events-none" />
 
           {/* Quiet tactile hotspot over the rainy arched window */}
-          {!isHallContemplation && !isCellarThreshold007 && episodeId !== '014' && (
+          {!isHallContemplation && !isAwayFromTable007 && episodeId !== '014' && (
             <button
               type="button"
               data-testid="rain-window-gaze"
@@ -1316,20 +1310,62 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Dark Gothic Nigredo Bode — 3-phase organic acting arc synced across seated table, counter, and wide hall */}
+          {/* Dark Gothic Nigredo Bode — clickable host for everyday conversation & 3-phase acting arc */}
           {!isCellarThreshold007 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
               data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
-              data-behind-counter={isBodeBehindCounter007 && !isHallContemplation ? 'true' : 'false'}
-              className="absolute flex items-end justify-center pointer-events-none z-[12]"
+              data-behind-counter={isBodeBehindCounter007 && !isHallContemplation && !isHallMid007 ? 'true' : 'false'}
+              role={!isHallContemplation && !isHallMid007 ? 'button' : undefined}
+              tabIndex={!isHallContemplation && !isHallMid007 ? 0 : undefined}
+              aria-label={
+                !isHallContemplation && !isHallMid007
+                  ? encState.isDwellingInSilence
+                    ? 'Retomar a conversa com o Bode'
+                    : 'Conversar com o Bode'
+                  : undefined
+              }
+              title={
+                !isHallContemplation && !isHallMid007
+                  ? encState.isDwellingInSilence
+                    ? 'Clique no Bode para retomar a conversa'
+                    : 'Clique no Bode para conversar'
+                  : undefined
+              }
+              onClick={(e) => {
+                if (isHallContemplation || isHallMid007 || paused) return;
+                e.stopPropagation();
+                if (encState.isDwellingInSilence) {
+                  onExitSilence();
+                  return;
+                }
+                if (everydayTopics.length > 0) {
+                  setEverydayMenuOpen((v) => !v);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (isHallContemplation || isHallMid007 || paused) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (encState.isDwellingInSilence) {
+                    onExitSilence();
+                  } else if (everydayTopics.length > 0) {
+                    setEverydayMenuOpen((v) => !v);
+                  }
+                }
+              }}
+              className={`group absolute flex items-end justify-center z-[12] focus:outline-none ${
+                isHallContemplation || isHallMid007
+                  ? 'pointer-events-none'
+                  : 'pointer-events-auto cursor-pointer'
+              }`}
               style={{
-                left: isHallContemplation ? '1188px' : isBodeBehindCounter007 ? '568px' : '530px',
-                bottom: isHallContemplation ? '372px' : isBodeBehindCounter007 ? '272px' : '224px',
-                width: isHallContemplation ? '310px' : isBodeBehindCounter007 ? '468px' : '540px',
-                height: isHallContemplation ? '335px' : isBodeBehindCounter007 ? '500px' : '580px',
+                left: isHallContemplation || isHallMid007 ? '1188px' : isBodeBehindCounter007 ? '568px' : '530px',
+                bottom: isHallContemplation || isHallMid007 ? '372px' : isBodeBehindCounter007 ? '272px' : '224px',
+                width: isHallContemplation || isHallMid007 ? '310px' : isBodeBehindCounter007 ? '468px' : '540px',
+                height: isHallContemplation || isHallMid007 ? '335px' : isBodeBehindCounter007 ? '500px' : '580px',
                 transition: world.reducedMotion
                   ? 'none'
                   : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1338,22 +1374,24 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               <img
                 src={bodeSpriteSrc}
                 alt={`O Bode ${poseMeta.altPose}`}
-                className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
+                className={`max-h-full w-auto object-contain transition-all duration-700 ease-out ${
+                  !isHallContemplation && !isHallMid007 ? 'group-hover:brightness-[1.06]' : ''
+                }`}
                 style={{
-                  transform: bodeLivingActivity && !isHallContemplation
+                  transform: bodeLivingActivity && !isHallContemplation && !isHallMid007
                     ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
                     : poseMeta.transformStyle,
-                  filter: isHallContemplation
+                  filter: isHallContemplation || isHallMid007
                     ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
                     : isBodeBehindCounter007
                       ? 'brightness(0.86) contrast(1.04) drop-shadow(0 14px 22px rgba(0,0,0,0.85))'
                       : episodeId === '002' && !enc002.clothOnLamp
                         ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
                         : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))',
-                  maskImage: isHallContemplation
+                  maskImage: isHallContemplation || isHallMid007
                     ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                     : undefined,
-                  WebkitMaskImage: isHallContemplation
+                  WebkitMaskImage: isHallContemplation || isHallMid007
                     ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                     : undefined,
                 }}
@@ -1361,8 +1399,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Grounded Frontal Aged Oak Tabletop Surface (NEVER overlaid during wide salon contemplation or cellar threshold!) */}
-          {!isHallContemplation && !isCellarThreshold007 && (
+          {/* Grounded Frontal Aged Oak Tabletop Surface (NEVER overlaid during wide salon contemplation or away from table in 007!) */}
+          {!isHallContemplation && !isAwayFromTable007 && (
             <>
               <img
                 src={ASSETS.mesaFrontal}
@@ -1407,8 +1445,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </>
           )}
 
-          {/* Shared Mesa Viva Brass Candle directly on the oak tabletop (live simulation sync; hidden in wide hall & cellar threshold) */}
-          {episodeId !== '014' && !isHallContemplation && !isCellarThreshold007 && onToggleCandle && (
+          {/* Shared Mesa Viva Brass Candle directly on the oak tabletop (live simulation sync; hidden in wide hall & away from table) */}
+          {episodeId !== '014' && !isHallContemplation && !isAwayFromTable007 && onToggleCandle && (
             <button
               type="button"
               data-testid={`table-candle-${episodeId}`}
@@ -1464,7 +1502,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           )}
 
           {/* Bode's own cup on the left side of the oak table (single unified cup-lift authority across base & 3-phase acting) */}
-          {episodeId !== '014' && !isHallContemplation && !isCellarThreshold007 && (
+          {episodeId !== '014' && !isHallContemplation && !isAwayFromTable007 && (
             <div
               data-testid="bode-tabletop-cup"
               data-lifted={bodeCupLifted ? 'true' : 'false'}
@@ -1523,22 +1561,93 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Contextual Reflection Study */}
           {episodeId === '002' && !isHallContemplation && (
             <>
-              {/* Burgundy Cloth on open right-center oak tabletop (clear of bottom-left dialogue) */}
+              {/* §5: Directly Draggable Burgundy Cloth — pull vertically from oak table up to the overhead white lamp (click & ArrowUp/Down fallback) */}
               <button
                 type="button"
                 data-testid="filter-cloth-002"
-                onClick={onToggleClothFilter002}
-                className="group absolute left-[765px] top-[562px] w-[154px] h-[94px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+                data-cloth-coverage={clothCoverage002.toFixed(2)}
+                onPointerDown={(e) => {
+                  if (paused) return;
+                  clothDragRef.current = {
+                    pointerId: e.pointerId,
+                    startY: e.clientY,
+                    origCoverage: clothCoverage002,
+                    moved: false,
+                  };
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Safe fallback
+                  }
+                  setIsDraggingCloth002(true);
+                }}
+                onPointerMove={(e) => {
+                  const drag = clothDragRef.current;
+                  if (!drag || drag.pointerId !== e.pointerId || !onSetClothCoverage002) return;
+                  const dyStage = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                  if (Math.abs(dyStage) > 8) {
+                    drag.moved = true;
+                  }
+                  if (!drag.moved) return;
+                  const nextCov = Math.max(0, Math.min(1, drag.origCoverage - dyStage / 490));
+                  onSetClothCoverage002(Number(nextCov.toFixed(2)));
+                }}
+                onPointerUp={(e) => {
+                  const drag = clothDragRef.current;
+                  setIsDraggingCloth002(false);
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  if (drag && drag.moved) {
+                    clothDragRef.current = { ...drag, pointerId: -1 };
+                  } else {
+                    clothDragRef.current = null;
+                  }
+                }}
+                onPointerCancel={() => {
+                  clothDragRef.current = null;
+                  setIsDraggingCloth002(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp' && onSetClothCoverage002) {
+                    e.preventDefault();
+                    onSetClothCoverage002(Math.min(1, Number((clothCoverage002 + 0.25).toFixed(2))));
+                  } else if (e.key === 'ArrowDown' && onSetClothCoverage002) {
+                    e.preventDefault();
+                    onSetClothCoverage002(Math.max(0, Number((clothCoverage002 - 0.25).toFixed(2))));
+                  }
+                }}
+                onClick={() => {
+                  if (clothDragRef.current?.moved) {
+                    clothDragRef.current = null;
+                    return;
+                  }
+                  onToggleClothFilter002();
+                }}
+                style={{
+                  left: `${Math.round(765 - clothCoverage002 * 21)}px`,
+                  top: `${Math.round(562 - clothCoverage002 * 524)}px`,
+                  transition:
+                    isDraggingCloth002 || world.reducedMotion
+                      ? 'none'
+                      : 'left 460ms cubic-bezier(0.22, 1, 0.36, 1), top 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className={`group absolute w-[154px] h-[94px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+                  isDraggingCloth002 ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
                 title={
                   enc002.clothOnLamp
-                    ? 'Devolver o pano bordô manchado à mesa'
-                    : 'Erguer o pano bordô junto à luminária para filtrar o clarão branco'
+                    ? 'Arrastar para baixo ou clicar para devolver o pano bordô à mesa'
+                    : 'Arrastar para cima até a luminária ou clicar para filtrar o clarão branco'
                 }
               >
                 {!enc002.clothOnLamp && (
                   <img
                     src={ASSETS.panoSprite}
                     alt="Pano bordô de linho"
+                    draggable={false}
                     className="w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.82)] transition-transform duration-300 group-hover:scale-105"
                   />
                 )}
@@ -1549,7 +1658,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   />
                 )}
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                  {enc002.clothOnLamp ? 'Recolher pano da luz' : 'Filtrar luz com o pano'}
+                  {enc002.clothOnLamp
+                    ? 'Arrastar ou clicar para recolher pano'
+                    : 'Arrastar até a luz ou clicar'}
                 </span>
               </button>
 
@@ -1795,171 +1906,239 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </>
           )}
 
-          {/* 003 MATERIAL TABLETOP OBJECT: Dark Glass Apothecary Jar with Removable Cork, Cool Mist & Kraft Label */}
+          {/* §6: 003 MATERIAL TABLETOP OBJECT — Painterly Dark Glass Apothecary Jar + Separately Draggable Cork + Rotation + Cool Mist + Kraft Label */}
           {episodeId === '003' && !isHallContemplation && enc003.jarOfferedOnTable && !enc003.jarPlacedOnShelf && (
-            <button
-              type="button"
+            <div
               data-testid="tabletop-jar-003"
               data-art-slot={jarSlotKey003}
               data-uncorked={enc003.openedJars.includes('medo_escuro') ? 'true' : 'false'}
               data-labeled={enc003.labelWrittenByBode ? 'true' : 'false'}
-              onClick={() => onOpenJar003('medo_escuro')}
+              data-jar-angle={Math.round(enc003.jarAngle ?? 0)}
+              onPointerDown={(e) => {
+                if (paused) return;
+                jarDragRef.current = { pointerId: e.pointerId, lastX: e.clientX, moved: false };
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                setIsDraggingJar003(true);
+              }}
+              onPointerMove={(e) => {
+                const drag = jarDragRef.current;
+                if (!drag || drag.pointerId !== e.pointerId || !onRotateJar003) return;
+                const dx = e.clientX - drag.lastX;
+                if (Math.abs(dx) >= 4) {
+                  drag.moved = true;
+                  drag.lastX = e.clientX;
+                  onRotateJar003(Math.round(dx * 0.9));
+                }
+              }}
+              onPointerUp={(e) => {
+                const drag = jarDragRef.current;
+                setIsDraggingJar003(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                if (drag && !drag.moved) {
+                  if (onPullCork003) {
+                    onPullCork003();
+                  } else {
+                    onOpenJar003('medo_escuro');
+                  }
+                }
+                jarDragRef.current = null;
+              }}
+              onPointerCancel={() => {
+                jarDragRef.current = null;
+                setIsDraggingJar003(false);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (onPullCork003) onPullCork003();
+                  else onOpenJar003('medo_escuro');
+                } else if (e.key === 'ArrowLeft' && onRotateJar003) {
+                  e.preventDefault();
+                  onRotateJar003(-20);
+                } else if (e.key === 'ArrowRight' && onRotateJar003) {
+                  e.preventDefault();
+                  onRotateJar003(20);
+                }
+              }}
               title={
                 enc003.labelWrittenByBode
-                  ? 'Frasco escuro rotulado “Medo” sobre a mesa'
+                  ? 'Frasco escuro rotulado “Medo” sobre a mesa (arraste para girar)'
                   : enc003.openedJars.includes('medo_escuro')
-                    ? 'Frasco escuro destampado sobre a mesa'
-                    : 'Retirar a rolha do frasco escuro sobre a mesa'
+                    ? 'Frasco escuro destampado sobre a mesa (arraste para girar)'
+                    : 'Puxe a rolha para cima ou clique para destampar o frasco escuro'
               }
-              className="group absolute left-[822px] top-[538px] w-[104px] h-[142px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+              className={`group absolute left-[765px] top-[462px] w-[108px] h-[152px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+                isDraggingJar003 ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
             >
               {/* Soft oak tabletop shadow */}
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 bottom-[8px] -translate-x-1/2 w-[78px] h-[20px] rounded-full bg-black/72 blur-[5px]"
               />
-              {jarPlate003 ? (
-                <img
-                  src={jarPlate003}
-                  alt={
-                    enc003.labelWrittenByBode
-                      ? 'Frasco escuro rotulado Medo'
-                      : enc003.openedJars.includes('medo_escuro')
-                        ? 'Frasco escuro destampado com névoa fria'
-                        : 'Frasco escuro fechado com rolha'
-                  }
-                  className="relative w-full h-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.85)]"
-                />
-              ) : (
-              <svg viewBox="0 0 104 142" className="relative w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.85)]">
-                <defs>
-                  <linearGradient id="darkGlassBody003" x1="18%" y1="8%" x2="86%" y2="92%">
-                    <stop offset="0%" stopColor="#3B424D" stopOpacity="0.92" />
-                    <stop offset="32%" stopColor="#1B1F27" stopOpacity="0.96" />
-                    <stop offset="76%" stopColor="#111319" stopOpacity="0.98" />
-                    <stop offset="100%" stopColor="#262A34" stopOpacity="0.94" />
-                  </linearGradient>
-                  <radialGradient id="coolMist003" cx="50%" cy="70%" r="55%">
-                    <stop offset="0%" stopColor="rgba(216,226,238,0.44)" />
-                    <stop offset="65%" stopColor="rgba(182,198,216,0.16)" />
-                    <stop offset="100%" stopColor="rgba(182,198,216,0)" />
-                  </radialGradient>
-                </defs>
 
-                {/* Cool subtle mist rising from uncorked dark glass jar */}
-                {enc003.openedJars.includes('medo_escuro') && !enc003.labelWrittenByBode && (
-                  <g data-testid="tabletop-jar-mist-003">
-                    <ellipse cx="52" cy="30" rx="22" ry="18" fill="url(#coolMist003)" />
-                    <path
-                      d="M46 46 C42 32, 54 22, 48 10"
-                      stroke="rgba(222,232,244,0.42)"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <path
-                      d="M57 44 C61 32, 50 22, 56 12"
-                      stroke="rgba(204,218,234,0.34)"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                  </g>
-                )}
-
-                {/* Cork stopper: fitted in neck OR resting beside jar on oak tabletop when uncorked */}
-                {!enc003.openedJars.includes('medo_escuro') || enc003.labelWrittenByBode ? (
-                  <g data-testid="tabletop-jar-cork-closed">
-                    <path
-                      d="M42 32 L62 32 L59 48 L45 48 Z"
-                      fill="#8B6846"
-                      stroke="#4E3824"
-                      strokeWidth="1.2"
-                    />
-                    <ellipse cx="52" cy="32" rx="10" ry="3.2" fill="#A6805B" />
-                  </g>
-                ) : (
-                  <g data-testid="tabletop-jar-cork-removed" transform="translate(26, 94) rotate(68)">
-                    <path
-                      d="M0 0 L18 0 L15 15 L3 15 Z"
-                      fill="#8B6846"
-                      stroke="#4E3824"
-                      strokeWidth="1.1"
-                    />
-                  </g>
-                )}
-
-                {/* Apothecary bottle neck & flared lip */}
-                <ellipse cx="52" cy="48" rx="14" ry="3.8" fill="#232730" stroke="rgba(130,122,108,0.42)" strokeWidth="0.9" />
-                <rect x="42" y="48" width="20" height="14" fill="#171A21" stroke="rgba(96,92,86,0.38)" strokeWidth="0.8" />
-
-                {/* Rounded dark glass shoulders & cylindrical apothecary body with warm oak bounce */}
-                <path
-                  d="M42 62 C30 66, 24 76, 24 88 L24 122 C24 129, 34 133, 52 133 C70 133, 80 129, 80 122 L80 88 C80 76, 74 66, 62 62 Z"
-                  fill="url(#darkGlassBody003)"
-                  stroke="rgba(128,118,104,0.36)"
-                  strokeWidth="0.9"
-                />
-                {/* Warm reflected tabletop amber along base of dark glass */}
-                <path
-                  d="M28 122 C36 130, 68 130, 76 122"
-                  stroke="rgba(196,146,84,0.36)"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                {/* Specular glass rim highlight */}
-                <path
-                  d="M32 76 C29 86, 29 108, 32 122"
-                  stroke="rgba(220,224,232,0.28)"
-                  strokeWidth="2.0"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <path
-                  d="M72 80 C74 90, 74 108, 72 119"
-                  stroke="rgba(216,181,121,0.24)"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-
-                {/* Handwritten kraft paper "Medo" label attached once Bode writes it */}
-                {enc003.labelWrittenByBode && (
-                  <g data-testid="tabletop-jar-label-003" transform="rotate(-2 52 98)">
-                    <rect
-                      x="30"
-                      y="86"
-                      width="44"
-                      height="24"
-                      rx="1.5"
-                      fill="#DFC9A4"
-                      stroke="#7C6345"
-                      strokeWidth="0.9"
-                    />
-                    <text
-                      x="52"
-                      y="102"
-                      textAnchor="middle"
-                      fill="#231A14"
-                      fontSize="12"
-                      fontFamily="Georgia, serif"
-                      fontStyle="italic"
-                    >
-                      Medo
-                    </text>
-                  </g>
-                )}
-              </svg>
+              {/* Cool subtle mist rising from uncorked dark glass jar */}
+              {enc003.openedJars.includes('medo_escuro') && !enc003.labelWrittenByBode && (
+                <svg
+                  data-testid="tabletop-jar-mist-003"
+                  viewBox="0 0 108 72"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-[28px] left-0 w-[108px] h-[72px] z-[3]"
+                >
+                  <defs>
+                    <radialGradient id="coolMist003" cx="50%" cy="72%" r="54%">
+                      <stop offset="0%" stopColor="rgba(216,226,238,0.48)" />
+                      <stop offset="65%" stopColor="rgba(182,198,216,0.18)" />
+                      <stop offset="100%" stopColor="rgba(182,198,216,0)" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse cx="54" cy="40" rx="24" ry="20" fill="url(#coolMist003)" />
+                  <path
+                    d="M48 56 C43 40, 56 28, 49 12"
+                    stroke="rgba(222,232,244,0.48)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  <path
+                    d="M59 54 C64 38, 52 26, 58 14"
+                    stroke="rgba(204,218,234,0.36)"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </svg>
               )}
+
+              {/* Painterly Dark Glass Apothecary Jar Body */}
+              <img
+                src={jarPlate003 ?? ASSETS.frascoEscuroAberto003}
+                alt={
+                  enc003.labelWrittenByBode
+                    ? 'Frasco escuro rotulado Medo'
+                    : enc003.openedJars.includes('medo_escuro')
+                      ? 'Frasco escuro destampado com névoa fria'
+                      : 'Frasco escuro fechado com rolha'
+                }
+                draggable={false}
+                className="relative w-full h-[132px] mt-[20px] object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.85)] transition-transform duration-300"
+                style={{
+                  transform: `rotate(${Math.sin(((enc003.jarAngle ?? 0) * Math.PI) / 180) * 2.5}deg) scaleX(${
+                    Math.cos(((enc003.jarAngle ?? 0) * Math.PI) / 180) >= 0 ? 1 : -1
+                  })`,
+                }}
+              />
+
+              {/* Separately Draggable Cork Stopper — pull upward to uncork directly! */}
+              {!enc003.openedJars.includes('medo_escuro') || enc003.labelWrittenByBode ? (
+                <button
+                  type="button"
+                  data-testid="tabletop-jar-cork-closed"
+                  aria-label="Puxar a rolha de cortiça para destampar o frasco escuro"
+                  onPointerDown={(e) => {
+                    if (paused || enc003.labelWrittenByBode) return;
+                    e.stopPropagation();
+                    corkDragRef.current = { pointerId: e.pointerId, startY: e.clientY, pulled: false };
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                    setIsDraggingCork003(true);
+                  }}
+                  onPointerMove={(e) => {
+                    const drag = corkDragRef.current;
+                    if (!drag || drag.pointerId !== e.pointerId) return;
+                    e.stopPropagation();
+                    const dyStage = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                    const clampedLift = Math.max(-34, Math.min(4, dyStage));
+                    setCorkPullOffsetY003(clampedLift);
+                    if (clampedLift <= -20 && !drag.pulled) {
+                      drag.pulled = true;
+                      setCorkPullOffsetY003(0);
+                      setIsDraggingCork003(false);
+                      if (onPullCork003) onPullCork003();
+                      else onOpenJar003('medo_escuro');
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    const drag = corkDragRef.current;
+                    e.stopPropagation();
+                    setCorkPullOffsetY003(0);
+                    setIsDraggingCork003(false);
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                    if (drag && !drag.pulled && !enc003.labelWrittenByBode) {
+                      if (onPullCork003) onPullCork003();
+                      else onOpenJar003('medo_escuro');
+                    }
+                    corkDragRef.current = null;
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                  }}
+                  style={{
+                    transform: `translate(-50%, ${corkPullOffsetY003}px)`,
+                    transition: isDraggingCork003 ? 'none' : 'transform 260ms ease-out',
+                  }}
+                  className={`absolute left-1/2 top-[6px] w-[32px] h-[36px] z-[4] touch-none focus:outline-none ${
+                    enc003.labelWrittenByBode
+                      ? 'cursor-default'
+                      : isDraggingCork003
+                        ? 'cursor-grabbing'
+                        : 'cursor-grab hover:scale-105'
+                  }`}
+                >
+                  <img
+                    src={ASSETS.rolhaFrasco003}
+                    alt="Rolha de cortiça no gargalo do frasco"
+                    draggable={false}
+                    className="w-full h-full object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.82)]"
+                  />
+                </button>
+              ) : (
+                <img
+                  data-testid="tabletop-jar-cork-removed"
+                  src={ASSETS.rolhaFrasco003}
+                  alt="Rolha de cortiça pousada sobre a madeira ao lado do frasco"
+                  draggable={false}
+                  className="pointer-events-none absolute -left-[20px] bottom-[10px] w-[28px] h-[34px] rotate-[72deg] object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.82)] z-[4]"
+                />
+              )}
+
+              {/* Handwritten kraft paper "Medo" label attached once Bode writes it */}
+              {enc003.labelWrittenByBode && (
+                <div
+                  data-testid="tabletop-jar-label-003"
+                  className="pointer-events-none absolute left-1/2 top-[88px] -translate-x-1/2 -rotate-2 px-2.5 py-0.5 bg-[#DFC9A4] border border-[#7C6345] rounded-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.82)] z-[5]"
+                >
+                  <span className="font-serif-editorial italic text-[12px] font-semibold text-[#231A14]">
+                    Medo
+                  </span>
+                </div>
+              )}
+
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                 {enc003.labelWrittenByBode
                   ? 'Frasco “Medo”'
                   : enc003.openedJars.includes('medo_escuro')
-                    ? 'Vidro destampado'
-                    : 'Retirar rolha'}
+                    ? 'Vidro destampado · arraste para girar'
+                    : 'Puxe a rolha ou clique'}
               </span>
-            </button>
+            </div>
           )}
 
           {/* PORTAL I STAGE PROPS (Cups 004–010) */}
@@ -1967,20 +2146,26 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             <Portal1StageProps
               world={world}
               episodeId={episodeId as Portal1MorningId}
+              stageScale={stageScale}
               isHallContemplation={isHallContemplation}
               isSippingAnim={isSippingAnim}
               onSipCup={onSipCup}
               onRefillCup={onRefillCup}
               onInspectSecondCup004={() => onInspectSecondCup004?.()}
-              onWipeStickySugar005={() => onWipeStickySugar005?.()}
+              onWipeStickySugar005={(p) => onWipeStickySugar005?.(p)}
               onEraseChalkLine005={() => onEraseChalkLine005?.()}
               onNoticeSmallNapkin005={() => onNoticeSmallNapkin005?.()}
               onRotateContrastCup006={(d) => onRotateContrastCup006?.(d)}
               onOrientMirror006={(d) => onOrientMirror006?.(d)}
               onHoldWarmCup006={() => onHoldWarmCup006?.()}
               onToggleBlackLid007={() => onToggleBlackLid007?.()}
+              onMoveBlackLid007={onMoveBlackLid007}
               onTouchRustyKey007={() => onTouchRustyKey007?.()}
+              onUseKeyOnCellarDoor007={onUseKeyOnCellarDoor007}
               onToggleSpatialZone007={() => onToggleSpatialZone007?.()}
+              onStepSpatialStage007={onStepSpatialStage007}
+              onScoopSugar008={onScoopSugar008}
+              onStirCoffee008={onStirCoffee008}
               onListenChairCreak009={() => onListenChairCreak009?.()}
               onToggleDoorBehindChairFocus010={() => onToggleDoorBehindChairFocus010?.()}
               onMaterialGesture={handleMaterialGesture}
@@ -2074,24 +2259,89 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 )}
               </div>
             </div>
-          ) : !isHallContemplation && !isCellarThreshold007 && episodeId !== '006' ? (
-            /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) — synced to shared Mesa Viva coords */
+          ) : !isHallContemplation && !isAwayFromTable007 && episodeId !== '006' ? (
+            /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) — freely pointer-draggable & synced to shared Mesa Viva coords */
             <div
               data-testid={`player-cup-${episodeId}`}
               data-cup-x={Math.round(cup.x)}
               data-cup-y={Math.round(cup.y)}
-              className="group/cup absolute w-[166px] h-[136px] z-[22]"
+              onPointerDown={(e) => {
+                if (paused || !onMoveCup) return;
+                if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
+                cupDragRef.current = {
+                  pointerId: e.pointerId,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origLogicalX: cup.x,
+                  origLogicalY: cup.y,
+                  moved: false,
+                  justDragged: false,
+                };
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                setIsDraggingCup(true);
+              }}
+              onPointerMove={(e) => {
+                const drag = cupDragRef.current;
+                if (!drag || drag.pointerId !== e.pointerId || !onMoveCup) return;
+                const dxPx = e.clientX - drag.startX;
+                const dyPx = e.clientY - drag.startY;
+                if (Math.hypot(dxPx, dyPx) > 7) {
+                  drag.moved = true;
+                }
+                if (!drag.moved) return;
+                const dxStage = dxPx / Math.max(0.25, stageScale);
+                const dyStage = dyPx / Math.max(0.25, stageScale);
+                const nextX = Math.max(
+                  200,
+                  Math.min(820, Math.round(drag.origLogicalX + (dxStage / 520) * 1000))
+                );
+                const nextY = Math.max(
+                  220,
+                  Math.min(660, Math.round(drag.origLogicalY + (dyStage / 195) * 750))
+                );
+                onMoveCup(nextX, nextY);
+              }}
+              onPointerUp={(e) => {
+                const drag = cupDragRef.current;
+                setIsDraggingCup(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                if (drag && drag.moved) {
+                  cupDragRef.current = { ...drag, pointerId: -1, justDragged: true };
+                } else {
+                  cupDragRef.current = null;
+                }
+              }}
+              onPointerCancel={() => {
+                cupDragRef.current = null;
+                setIsDraggingCup(false);
+              }}
+              className={`group/cup absolute w-[166px] h-[136px] touch-none z-[22] ${
+                isDraggingCup ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
               style={{
                 left: `${seatedCupStagePos.x - 83}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
-                transition: world.reducedMotion
-                  ? 'none'
-                  : 'left 620ms cubic-bezier(0.22, 1, 0.36, 1), top 620ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transition:
+                  isDraggingCup || world.reducedMotion
+                    ? 'none'
+                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               <button
                 type="button"
                 onClick={() => {
+                  if (cupDragRef.current?.justDragged) {
+                    cupDragRef.current = null;
+                    return;
+                  }
                   if (episodeId === '003' && enc003.stepId === 'm003_resistencia_xicara') {
                     onTouchCrack003();
                   } else if (episodeId === '007' && world.encounter007.blackLidOnCup) {
@@ -2110,10 +2360,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }`}
                 title={
                   episodeId === '003' && enc003.cupLeaking
-                    ? 'Tocar a fissura quente da xícara ou beber um gole'
+                    ? 'Tocar a fissura quente da xícara, beber ou arrastar sobre a madeira'
                     : episodeId === '007' && world.encounter007.blackLidOnCup
                       ? 'Xícara coberta pela tampa preta de porcelana'
-                      : 'Beber um gole devagar'
+                      : 'Beber um gole ou arrastar sobre a madeira'
                 }
               >
                 <img
@@ -2125,6 +2375,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : ASSETS.xicara
                   }
                   alt="Sua xícara de café sobre a madeira"
+                  draggable={false}
                   className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
                 />
                 {/* 002 Direct Protagonist Face Reflection rendered directly ON the dark coffee meniscus */}
@@ -2210,26 +2461,37 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     )}
                   </svg>
                 )}
-                {/* 003 Visual Dark Coffee Leak trailing down the crack strictly during protagonist's resistance */}
-                {episodeId === '003' && enc003.cupLeaking && (
+                {/* 003 Visual Dark Coffee Seepage growing visibly along the hairline crack & oak saucer during protagonist's resistance */}
+                {episodeId === '003' && (enc003.cupLeaking || enc003.leakAmountLost > 0.01) && (
                   <svg
                     data-testid="cup-leak-003"
                     viewBox="0 0 160 132"
                     className="absolute inset-0 w-full h-full pointer-events-none"
                   >
                     <path
-                      d="M99 44 C101 58, 97 72, 95 88"
+                      d="M99 44 C101 58, 97 72, 95 92"
                       stroke="#2A140A"
-                      strokeWidth="2.4"
+                      strokeWidth={2.2 + Math.min(2.2, enc003.leakAmountLost * 5)}
                       strokeLinecap="round"
                       fill="none"
-                      opacity="0.88"
+                      opacity="0.9"
                     />
-                    <ellipse cx="95" cy="94" rx="5.5" ry="2.6" fill="#221008" opacity="0.85" />
+                    <ellipse
+                      cx="95"
+                      cy="98"
+                      rx={5.5 + Math.min(18, enc003.leakAmountLost * 48)}
+                      ry={2.6 + Math.min(7, enc003.leakAmountLost * 18)}
+                      fill="#1E0E07"
+                      opacity="0.86"
+                    />
                   </svg>
                 )}
               </button>
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 opacity-0 group-hover/cup:opacity-100 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+              <div
+                data-cup-action-bar="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="mt-1 flex flex-wrap items-center justify-center gap-1.5 opacity-0 group-hover/cup:opacity-100 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
+              >
                 <button
                   type="button"
                   data-testid={`sip-btn-${episodeId}`}
@@ -2238,6 +2500,32 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 >
                   Gole
                 </button>
+                {onStirCup && cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD && (
+                  <button
+                    type="button"
+                    data-testid={`stir-cup-btn-${episodeId}`}
+                    onClick={() => {
+                      onStirCup();
+                      setCoffeeRippleNonce((n) => n + 1);
+                    }}
+                    className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D8C6AA] rounded-sm cursor-pointer"
+                  >
+                    Mexer
+                  </button>
+                )}
+                {allowFreeSugar && onSweetenCup && cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD && (
+                  <button
+                    type="button"
+                    data-testid={`sweeten-cup-btn-${episodeId}`}
+                    onClick={() => {
+                      onSweetenCup();
+                      setCoffeeRippleNonce((n) => n + 1);
+                    }}
+                    className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D8C6AA] rounded-sm cursor-pointer"
+                  >
+                    Adoçar{(cup.sugarScoops ?? 0) > 0 ? ` (${cup.sugarScoops})` : ''}
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid={`warm-hands-btn-${episodeId}`}
@@ -2581,20 +2869,35 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           aria-live="polite"
           data-testid="voice-caption-010"
           data-events-heard={world.encounter010.heardEvents.length}
+          data-proximity={world.encounter010.spatialZone}
           className={`fixed ${isSandbox ? 'top-28' : 'top-16'} right-4 sm:right-6 z-[31] w-[min(86vw,340px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]`}
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
             <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">
               Atrás da porta baixa
             </p>
-            <button
-              type="button"
-              data-testid="replay-event-010"
-              onClick={handleReplayEvent010}
-              className="text-[11px] text-[#D8B579] hover:text-[#F4DFB4] underline-offset-4 hover:underline cursor-pointer shrink-0"
-            >
-              Ouvir de novo
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              {onToggleDoorBehindChairFocus010 && (
+                <button
+                  type="button"
+                  data-testid="toggle-proximity-010"
+                  onClick={onToggleDoorBehindChairFocus010}
+                  className="text-[11px] text-[#BEB098] hover:text-[#F0E2C8] underline-offset-4 hover:underline cursor-pointer"
+                >
+                  {world.encounter010.spatialZone === 'behind_chair_door'
+                    ? 'Afastar-se'
+                    : 'Aproximar'}
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="replay-event-010"
+                onClick={handleReplayEvent010}
+                className="text-[11px] text-[#D8B579] hover:text-[#F4DFB4] underline-offset-4 hover:underline cursor-pointer"
+              >
+                Ouvir de novo
+              </button>
+            </div>
           </div>
           <p className="mt-1 font-serif-editorial italic text-[13.5px] leading-snug text-[#F0E3CD]">
             {world.encounter010.lastHeardCaption}
@@ -2647,283 +2950,55 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </button>
       </div>
 
-      {/* Bottom Literary Dialogue Band OR True Dwelling Silence Strip (rests completely during full wide-hall salon contemplation) */}
-      {!isHallContemplation &&
-        (encState.isDwellingInSilence ? (
-        <div
-          data-testid="dwelling-silence-strip"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-4 px-5 py-2.5 bg-[#121419]/82 border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.75)]"
-        >
-          <span className="font-serif-editorial italic text-sm text-[#D8C8AE]">
-            A chuva segue nos vidros altos. O café esfria no seu ritmo.
-          </span>
-          <button
-            type="button"
-            data-testid="resume-from-silence-btn"
-            onClick={onExitSilence}
-            className="px-3 py-1 text-xs text-[#16171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium cursor-pointer"
-          >
-            Retomar conversa
-          </button>
-          {canContemplateHallNow && (
-            <button
-              type="button"
-              data-testid="contemplate-hall-btn"
-              onClick={() => onChangeFraming('plano_amplo')}
-              className="px-3 py-1 text-xs text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
-            >
-              Contemplar o salão
-            </button>
-          )}
-        </div>
-      ) : (
-        <div
-          data-testid="morning-dialogue-card"
-          onClick={() => {
-            if (!textFullyRevealed) setRevealedChars(fullText.length);
-          }}
-          className="fixed bottom-4 left-5 z-30 w-[min(92vw,540px)] bg-[#13151A]/88 border border-[#B17D43]/35 rounded-sm shadow-[0_22px_54px_rgba(0,0,0,0.88)] px-5 py-3.5"
-        >
-          {/* Speaker + Quiet Controls Row */}
-          <div className="flex items-center justify-between gap-3 mb-2">
-            <div className="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-              {step.speaker ? (
-                <span className="font-serif-editorial text-xs uppercase tracking-[0.22em] text-[#D8B579]">
-                  {step.speaker}
-                </span>
-              ) : (
-                <span className="font-serif-editorial italic text-xs text-[#B6A58B]">
-                  Na mesa
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] text-[#BEB098]">
-              {canContemplateHallNow && !step.isFreeLingering && (
-                <button
-                  type="button"
-                  data-testid="contemplate-hall-btn"
-                  onClick={() => onChangeFraming('plano_amplo')}
-                  className="py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-                >
-                  Salão
-                </button>
-              )}
-              {canToggleOpticalAid002 && (
-                <button
-                  type="button"
-                  data-testid="toggle-optical-aid-002"
-                  onClick={() => setShowOpticalAid002((v) => !v)}
-                  className="py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-                >
-                  {showOpticalAid002 ? 'Ocultar detalhe' : 'Reflexo'}
-                </button>
-              )}
-              {everydayTopics.length > 0 && (
-                <button
-                  type="button"
-                  data-testid={`everyday-toggle-${episodeId}`}
-                  onClick={() => setEverydayMenuOpen((v) => !v)}
-                  className={`py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer ${
-                    everydayMenuOpen ? 'text-[#D8B579]' : ''
-                  }`}
-                >
-                  {everydayMenuOpen ? 'Fechar assunto' : 'Conversa'}
-                </button>
-              )}
-              {episodeId !== '014' &&
-                !contemplativeActive &&
-                !step.isFreeLingering &&
-                onStartContemplative && (
-                  <button
-                    type="button"
-                    data-testid="start-unified-contemplative-btn"
-                    onClick={onStartContemplative}
-                    className="py-0.5 hover:text-[#D8B579] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-                  >
-                    Observar
-                  </button>
-                )}
-              {step.allowDwellingSilence && (
-                <button
-                  type="button"
-                  data-testid="enter-silence-btn"
-                  onClick={onEnterSilence}
-                  className="inline-flex items-center gap-1 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-                >
-                  <Eye className="w-3 h-3 opacity-80" />
-                  Silêncio
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Sensory Prose & Spoken Lines */}
-          {step.sensoryProse && (
-            <p className="font-serif-editorial italic text-[13px] leading-relaxed text-[#B9A991] mb-2">
-              {step.sensoryProse}
-            </p>
-          )}
-          <div
-            onClick={() => {
-              if (!textFullyRevealed) setRevealedChars(fullText.length);
-            }}
-            className="space-y-1.5 cursor-pointer"
-          >
-            {visibleParagraphs.map((para, idx) => (
-              <p
-                key={idx}
-                className="font-serif-editorial text-[16px] leading-[1.6] text-[#F1E6D2]"
-              >
-                {para}
-              </p>
-            ))}
-          </div>
-
-          {/* Optional Everyday Bode Micro-Reply */}
-          {encState.activeEverydayReply && (
-            <div className="mt-3 px-3.5 py-2 bg-[#1B1E25]/90 border-l-2 border-[#D8B579]/70 text-[13px] font-serif-editorial text-[#E4D4B9]">
-              <span className="text-[10px] uppercase tracking-[0.18em] text-[#D8B579] block mb-0.5">
-                O Bode
-              </span>
-              {encState.activeEverydayReply}
-            </div>
-          )}
-
-          {/* Everyday Topics Drawer */}
-          {everydayMenuOpen && (
-            <div className="mt-3 pt-2.5 border-t border-[#B17D43]/20 flex flex-wrap gap-2">
-              {everydayTopics.map((topic) => (
-                <button
-                  key={topic.id}
-                  type="button"
-                  onClick={() => {
-                    onAskEverydayTopic(topic.id);
-                    setEverydayMenuOpen(false);
-                  }}
-                  className="px-3 py-1.5 text-left text-[12px] text-[#E2D2B8] hover:text-[#FAF1DF] bg-[#1B1E25] hover:bg-[#242832] border border-[#B17D43]/30 rounded-sm cursor-pointer"
-                >
-                  {topic.question}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Choices */}
-          {showChoices && (
-            <div className="mt-3.5 pt-3 border-t border-[#B17D43]/20 flex flex-col gap-2">
-              {step.choices.map((choice) => (
-                <button
-                  key={choice.id}
-                  type="button"
-                  data-testid={`choice-${choice.id}`}
-                  onClick={() => onAdvance(choice.id)}
-                  className="w-full text-left px-4 py-2.5 bg-[#1B1E26]/90 hover:bg-[#272B36] border border-[#B17D43]/38 hover:border-[#D8B579]/70 rounded-sm text-[14px] text-[#F1E6D2] transition-colors cursor-pointer"
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Unified In-Scene Contemplative Accompaniment Bar for 002–010 (same encounter, pauses on personal choices!) */}
-          {isUnifiedContemplativeEpisode(episodeId) &&
-            contemplativeActive &&
-            !step.isFreeLingering &&
-            onAdvanceContemplative &&
-            (() => {
-              const observantChoice = getObservantChoiceForUnifiedEncounter(world, episodeId);
-              const awaitingDecision = Boolean(observantChoice?.requiresPlayerDecision);
-              return (
-                <div
-                  data-testid="unified-contemplative-bar"
-                  data-awaiting-decision={awaitingDecision ? 'true' : 'false'}
-                  className="mt-3 pt-2.5 border-t border-[#B17D43]/30 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="text-[11px] font-serif-editorial italic text-[#D8B579]">
-                    {awaitingDecision
-                      ? observantChoice?.decisionPrompt ??
-                        'Decisão pessoal: escolha acima como prefere seguir.'
-                      : 'Observação ativa · o Bode realiza os gestos quando necessário'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {onCancelContemplative && (
-                      <button
-                        type="button"
-                        data-testid="unified-contemplative-stop-btn"
-                        onClick={onCancelContemplative}
-                        className="px-2.5 py-1 text-xs text-[#B9A991] hover:text-[#F0E2C8] cursor-pointer"
-                      >
-                        Retomar controle
-                      </button>
-                    )}
-                    {!awaitingDecision && (
-                      <button
-                        type="button"
-                        data-testid="unified-contemplative-step-btn"
-                        onClick={() => {
-                          if (!textFullyRevealed) {
-                            setRevealedChars(fullText.length);
-                            return;
-                          }
-                          onAdvanceContemplative();
-                        }}
-                        className="px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
-                      >
-                        Seguir observando
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
-          {/* Post-Conclusion Visit Lingering Bar: Free stay, free tabletop look, OR voluntary departure */}
-          {step.isFreeLingering && (
-            <div className="mt-3.5 pt-3 border-t border-[#B17D43]/25 flex flex-wrap items-center justify-between gap-2.5">
-              <span className="text-[12px] font-serif-editorial italic text-[#BFA98B]">
-                {isCompleted
-                  ? 'Esta manhã foi vivida. Você pode permanecer no café o quanto quiser.'
-                  : 'Você pode descansar à mesa no seu ritmo.'}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {episodeId !== '014' && (
-                  <button
-                    type="button"
-                    data-testid="contemplate-hall-btn"
-                    onClick={() =>
-                      onChangeFraming(isHallContemplation ? 'plano_encontro' : 'plano_amplo')
-                    }
-                    className="px-3 py-1.5 text-[12px] text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
-                  >
-                    {isHallContemplation ? 'Voltar à mesa' : 'Contemplar o salão'}
-                  </button>
-                )}
-                {!isSandbox && (
-                  <button
-                    type="button"
-                    data-testid="lingering-mesa-btn"
-                    onClick={onExploreCafe}
-                    className="px-3 py-1.5 text-[12px] text-[#E6D6BC] bg-[#1E2129] hover:bg-[#292D38] border border-[#B17D43]/40 rounded-sm cursor-pointer"
-                  >
-                    Olhar a mesa de cima
-                  </button>
-                )}
-                {!isSandbox && isCompleted && (
-                  <button
-                    type="button"
-                    data-testid="depart-cafe-btn"
-                    onClick={onDepartVisit ?? onStartNextMorning}
-                    className="px-4 py-1.5 text-[12px] font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
-                  >
-                    Partir da cafeteria
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1) */}
+      <DialogueBand
+        world={world}
+        episodeId={episodeId}
+        stepId={step.stepId}
+        speaker={step.speaker}
+        sensoryProse={step.sensoryProse}
+        lines={step.lines}
+        lineSpeakers={step.lineSpeakers}
+        choices={step.choices}
+        isFreeLingering={step.isFreeLingering}
+        isDwellingInSilence={encState.isDwellingInSilence}
+        allowDwellingSilence={step.allowDwellingSilence}
+        isCompleted={isCompleted}
+        isSandbox={isSandbox}
+        isHallContemplation={isHallContemplation}
+        canContemplateHall={canContemplateHallNow}
+        currentFraming={encState.framing}
+        paused={paused}
+        cardTestId="morning-dialogue-card"
+        choiceTestIdPrefix="choice-"
+        activeEverydayReply={encState.activeEverydayReply}
+        everydayTopics={everydayTopics}
+        everydayMenuOpen={everydayMenuOpen}
+        onToggleEverydayMenu={() => setEverydayMenuOpen((v) => !v)}
+        onCloseEverydayMenu={() => setEverydayMenuOpen(false)}
+        onAskEverydayTopic={onAskEverydayTopic}
+        onAdvanceChoice={onAdvance}
+        onEnterSilence={onEnterSilence}
+        onExitSilence={onExitSilence}
+        onChangeFraming={onChangeFraming}
+        onOpenCaderno={onOpenCaderno}
+        onExploreCafe={onExploreCafe}
+        onDepartVisit={onDepartVisit ?? onStartNextMorning}
+        canSipNow={cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD}
+        canAskForCoffee={cup.fill < 0.45}
+        coffeeServed={cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD}
+        onSipCup={onSipCup}
+        onRefillCup={onRefillCup}
+        canToggleOpticalAid002={canToggleOpticalAid002}
+        showOpticalAid002={showOpticalAid002}
+        onToggleOpticalAid002={() => setShowOpticalAid002((v) => !v)}
+        contemplativeSupported={isUnifiedContemplativeEpisode(episodeId) && Boolean(onStartContemplative)}
+        contemplativeActive={contemplativeActive}
+        onStartContemplative={onStartContemplative}
+        onAdvanceContemplative={onAdvanceContemplative}
+        onCancelContemplative={onCancelContemplative}
+        onTextFullyRevealedChange={setTextFullyRevealed}
+      />
     </section>
   );
 };

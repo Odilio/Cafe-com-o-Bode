@@ -276,16 +276,18 @@ test('Bloco A (§4): refuse-then-accept 001 coffee preserves coffee truth across
 });
 
 test('Bloco A (§4 & §16): drop-in art slots resolve cleanly without changing narrative logic', () => {
-  // Default fallbacks
+  // Default fallbacks and newly integrated painterly runtime plates
   assert.equal(resolveJar003Plate('closed'), null);
-  assert.equal(resolveJar003Plate('open'), null);
+  assert.equal(resolveJar003Plate('open'), ASSETS.frascoEscuroAberto003);
   assert.equal(resolveJar003Plate('labeled'), null);
   assert.equal(resolveReflection002Asset('coffee').isApprovedPlate, true);
   assert.equal(resolveReflection002Asset('spoon').isApprovedPlate, true);
   assert.equal(resolveReflection002Asset('coffee', undefined, 'settled_calm').src, ASSETS.reflexoAssentado002);
   assert.equal(resolveReflection002Asset('coffee', { reflexoCafe002: null }).isApprovedPlate, false);
   assert.equal(resolveReflection002Asset('coffee', { reflexoCafe002: null }).src, ASSETS.protagonista);
-  assert.equal(resolveArtSlot('gatoPreto004'), null);
+  assert.equal(resolveArtSlot('gatoPreto004'), ASSETS.gatoPreto004);
+  assert.equal(resolveArtSlot('cadeiraAdulta004'), ASSETS.cadeiraAdulta004);
+  assert.equal(resolveArtSlot('vitrola006'), ASSETS.vitrola006);
   assert.equal(resolveArtSlot('portaAtrasCadeira010'), null);
 
   // Drop-in override immediately switches rendered source without touching narrative code

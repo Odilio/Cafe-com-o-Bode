@@ -1437,8 +1437,30 @@ class CafeAudioEngine {
     this.vinylStepIndex += 1;
   }
 
-  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5). */
+  private vinylStylusLiftCount = 0;
+  private vinylGrooveListeners = new Set<(cycleIndex: number) => void>();
+  private spatialProximity: 'table' | 'hall_mid' | 'cellar_threshold' | 'behind_chair_door' = 'table';
+
+  public subscribeVinylGrooveTick(listener: (cycleIndex: number) => void): () => void {
+    this.vinylGrooveListeners.add(listener);
+    return () => {
+      this.vinylGrooveListeners.delete(listener);
+    };
+  }
+
+  private notifyVinylGrooveTick(): void {
+    for (const cb of this.vinylGrooveListeners) {
+      try {
+        cb(this.vinylStepIndex);
+      } catch {
+        // Ignore subscriber error
+      }
+    }
+  }
+
+  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5 & §9). */
   private playVinylStylusLift(): void {
+    this.vinylStylusLiftCount += 1;
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -1456,31 +1478,115 @@ class CafeAudioEngine {
     osc.stop(now + 0.095);
   }
 
-  public setVinylScratchLoop(active: boolean): void {
+  /**
+   * Controls Cup 006's diegetic stuck vinyl groove loop (§9).
+   * CRITICAL: `playVinylStylusLift()` fires ONLY when stopped explicitly by the authentic
+   * hairline crack (`reason: 'crack_stop'`) — NEVER on pause, mute, cleanup, unmount, or episode exit.
+   */
+  public setVinylScratchLoop(
+    active: boolean,
+    options?: { reason?: 'crack_stop' | 'cleanup' | 'pause' }
+  ): void {
     if (active === this.vinylLoopActive) return;
     const wasActive = this.vinylLoopActive;
     this.vinylLoopActive = active;
-    if (typeof window === 'undefined') return;
-    if (this.vinylLoopTimer !== null) {
+    if (typeof window !== 'undefined' && this.vinylLoopTimer !== null) {
       window.clearInterval(this.vinylLoopTimer);
       this.vinylLoopTimer = null;
     }
     if (active) {
       if (!this.isAudioOutputBlocked()) {
         this.playDiegeticVinylGrooveCycle();
+        this.notifyVinylGrooveTick();
       }
-      this.vinylLoopTimer = window.setInterval(() => {
-        if (!this.isAudioOutputBlocked() && this.vinylLoopActive) {
-          this.playDiegeticVinylGrooveCycle();
-        }
-      }, 1850);
-    } else if (wasActive && !this.isAudioOutputBlocked()) {
+      if (typeof window !== 'undefined') {
+        this.vinylLoopTimer = window.setInterval(() => {
+          if (!this.isAudioOutputBlocked() && this.vinylLoopActive) {
+            this.playDiegeticVinylGrooveCycle();
+            this.notifyVinylGrooveTick();
+          }
+        }, 1850);
+      }
+    } else if (wasActive && options?.reason === 'crack_stop' && !this.isAudioOutputBlocked()) {
       this.playVinylStylusLift();
     }
   }
 
+  public getVinylStylusLiftCount(): number {
+    return this.vinylStylusLiftCount;
+  }
+
   public isVinylScratchLoopActive(): boolean {
     return this.vinylLoopActive;
+  }
+
+  /** Subtle ceramic-and-silver spoon stir SFX for Cup 008 & everyday free coffee preparation (§11 & §14). */
+  public playSpoonStir(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    // Two gentle porcelain-silver brush ticks
+    [0, 0.14].forEach((offset, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 1860 : 2120, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 1620 : 1890, now + offset + 0.05);
+      gain.gain.setValueAtTime(0.0005, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.018, now + offset + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0004, now + offset + 0.065);
+      osc.connect(gain);
+      gain.connect(target);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.08);
+    });
+  }
+
+  /**
+   * Computes proximity-dependent wooden-door voice acoustics for Cup 010 (§13):
+   * At the table, the voice is more muffled & distant; near the low door behind the chair,
+   * upper harmonics open subtly and rain recedes into the background.
+   */
+  public getSpatialVoiceAcoustics(
+    proximity: 'table' | 'behind_chair_door' = this.spatialProximity === 'behind_chair_door'
+      ? 'behind_chair_door'
+      : 'table'
+  ): { lowpassHz: number; gainMultiplier: number; reflectionDelaySec: number; reflectionGain: number } {
+    if (proximity === 'behind_chair_door') {
+      return {
+        lowpassHz: 780,
+        gainMultiplier: 1.14,
+        reflectionDelaySec: 0.017,
+        reflectionGain: 0.19,
+      };
+    }
+    return {
+      lowpassHz: 440,
+      gainMultiplier: 0.84,
+      reflectionDelaySec: 0.028,
+      reflectionGain: 0.27,
+    };
+  }
+
+  /**
+   * Smoothly adjusts spatial listening proximity across Cup 007 (table -> hall_mid -> cellar_threshold)
+   * and Cup 010 (table <-> behind_chair_door) (§10 & §13).
+   */
+  public setSpatialProximity(
+    zone: 'table' | 'hall_mid' | 'cellar_threshold' | 'behind_chair_door'
+  ): void {
+    this.spatialProximity = zone;
+    if (zone === 'cellar_threshold') {
+      this.setAcousticEnvironment('cellar');
+    } else if (zone === 'hall_mid' || zone === 'behind_chair_door') {
+      this.setAcousticEnvironment('interior');
+    } else {
+      this.setAcousticEnvironment('table');
+    }
+  }
+
+  public getSpatialProximity(): 'table' | 'hall_mid' | 'cellar_threshold' | 'behind_chair_door' {
+    return this.spatialProximity;
   }
 
   public playKnifeSharpen(): void {
@@ -1569,11 +1675,15 @@ class CafeAudioEngine {
    * resonance + subtle early wood reflection) used for both drop-in studio recordings
    * and provisional vocal synthesis in Cup 010 (§9).
    */
-  private createWoodenDoorAcousticBus(target: GainNode): AudioNode {
+  private createWoodenDoorAcousticBus(
+    target: GainNode,
+    proximity?: 'table' | 'behind_chair_door'
+  ): AudioNode {
     const ctx = this.ctx!;
+    const acoustics = this.getSpatialVoiceAcoustics(proximity);
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
-    lowpass.frequency.value = 480;
+    lowpass.frequency.value = acoustics.lowpassHz;
     lowpass.Q.value = 0.85;
 
     const cabinet = ctx.createBiquadFilter();
@@ -1582,14 +1692,18 @@ class CafeAudioEngine {
     cabinet.Q.value = 1.6;
     cabinet.gain.value = 5.2;
 
+    const proximityGain = ctx.createGain();
+    proximityGain.gain.value = acoustics.gainMultiplier;
+
     const reflectionDelay = ctx.createDelay(0.1);
-    reflectionDelay.delayTime.value = 0.024;
+    reflectionDelay.delayTime.value = acoustics.reflectionDelaySec;
     const reflectionGain = ctx.createGain();
-    reflectionGain.gain.value = 0.24;
+    reflectionGain.gain.value = acoustics.reflectionGain;
 
     lowpass.connect(cabinet);
-    cabinet.connect(target);
-    cabinet.connect(reflectionDelay);
+    cabinet.connect(proximityGain);
+    proximityGain.connect(target);
+    proximityGain.connect(reflectionDelay);
     reflectionDelay.connect(reflectionGain);
     reflectionGain.connect(target);
     return lowpass;
@@ -1781,7 +1895,10 @@ class CafeAudioEngine {
    * and ALWAYS falls back cleanly to dual-formant wooden-door synthesis + gentle pt-BR muffled voice
    * if decoding, loading, or studio playback fails — a manifestation never goes silent.
    */
-  public playDoorVoice010(line: DoorVoiceLine010): void {
+  public playDoorVoice010(
+    line: DoorVoiceLine010,
+    options?: { proximity?: 'table' | 'behind_chair_door' }
+  ): void {
     const target = this.getVoiceTarget();
     if (!this.ctx || !target || this.volumes.voice <= 0.01) return;
 
@@ -1796,7 +1913,7 @@ class CafeAudioEngine {
       }, releaseMs);
     }
 
-    const doorBus = this.createWoodenDoorAcousticBus(target);
+    const doorBus = this.createWoodenDoorAcousticBus(target, options?.proximity);
     const cachedStudio = this.studioVoiceBuffers.get(line);
     if (cachedStudio) {
       try {

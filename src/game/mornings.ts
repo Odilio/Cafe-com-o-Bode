@@ -54,6 +54,7 @@ export function createInitialEncounter002State(): Encounter002State {
     isDwellingInSilence: false,
     lampHarshness: 1.0,
     clothOnLamp: false,
+    clothCoverage: 0,
     clothReturnedToTable: false,
     clothPosition: 'table',
     affectedLightSource: 'none',
@@ -92,6 +93,7 @@ export function createInitialEncounter003State(): Encounter003State {
     chalkErasedWords: [],
     medoReappeared: false,
     jarOfferedOnTable: false,
+    jarAngle: 0,
     openedJars: [],
     earlyJarOpened: false,
     crackNoticedEarly: false,
@@ -623,6 +625,7 @@ export function toggleClothFilterIn002(
       ...enc,
       lampHarshness: nextOnLamp ? 0.32 : enc.lampFlickered ? 0.56 : 0.96,
       clothOnLamp: nextOnLamp,
+      clothCoverage: nextOnLamp ? 1 : 0,
       clothPosition: nextOnLamp ? 'lamp' : 'table',
       affectedLightSource: nextOnLamp ? 'overhead_lamp' : 'none',
       hadFilteredLamp: true,
@@ -635,6 +638,112 @@ export function toggleClothFilterIn002(
     },
   };
   return { world: next, audioCue: 'cloth', changed: true };
+}
+
+/**
+ * Continuous drag/positioning of the burgundy cloth between the oak tabletop (0)
+ * and the overhead white lamp (1) in Cup 002.
+ * Dynamically softens glare and optical contrast across the drag path and
+ * realizes the narrative beat directly when dragged into place (`allowStepAdvance: true`).
+ */
+export function setClothCoverageIn002(
+  world: WorldState,
+  coverage: number,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter002;
+  const clamped = Math.max(0, Math.min(1, Number(coverage.toFixed(3))));
+  const wasOnLamp = enc.clothOnLamp;
+  const nextOnLamp = clamped >= 0.78;
+  const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
+  const nextHarshness = enc.lampFlickered
+    ? Number((0.56 - clamped * 0.22).toFixed(3))
+    : Number((0.96 - clamped * 0.66).toFixed(3));
+  const nextSmileState = enc.lampFlickered
+    ? 'settled_true'
+    : nextOnLamp
+      ? 'softened'
+      : 'harsh_tense';
+  const nextPosition = nextOnLamp ? 'lamp' : clamped >= 0.16 ? 'held' : 'table';
+
+  const allowAdvance = Boolean(options?.allowStepAdvance) && !isEarly;
+  const nextStepId: Encounter002StepId = !allowAdvance
+    ? enc.stepId
+    : nextOnLamp && enc.stepId === 'm002_explorar_colher'
+      ? 'm002_filtrar_luz'
+      : !nextOnLamp && clamped <= 0.25 && enc.stepId === 'm002_filtrar_luz'
+        ? 'm002_pano_retirado'
+        : enc.stepId;
+
+  const reachedFilter = nextOnLamp && !wasOnLamp;
+  const loweredBack = !nextOnLamp && wasOnLamp;
+  const obs = reachedFilter
+    ? 'Você ergue o pano bordô sob a luminária branca: o clarão cede, os contornos na mesa ficam mais nítidos e o tecido absorve uma mancha escura.'
+    : loweredBack
+      ? 'Você traz o pano bordô manchado de volta ao carvalho. O clarão branco retorna sobre a mesa.'
+      : clamped >= 0.2
+        ? 'Você ergue parcialmente o pano bordô entre a lâmpada branca e a mesa, sentindo o brilho variar sobre o café e a prata.'
+        : 'O pano bordô repousa sobre a madeira de carvalho.';
+
+  const next: WorldState = {
+    ...world,
+    lastObservation: reachedFilter || loweredBack ? obs : world.lastObservation,
+    tableObjects: {
+      ...world.tableObjects,
+      pano: { ...world.tableObjects.pano, active: nextOnLamp },
+    },
+    narrativeObjects:
+      reachedFilter || loweredBack
+        ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
+            status: nextOnLamp
+              ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
+              : 'Devolvido à mesa com uma mancha escura de uso',
+            addProperties: ['manchado'],
+            event: {
+              episodeId: '002',
+              text: nextOnLamp
+                ? 'Posicionado diretamente sob a luminária branca para abrandar o clarão.'
+                : 'Recolhido de volta ao carvalho após filtrar a luz branca.',
+            },
+          })
+        : world.narrativeObjects,
+    dramaturgia: {
+      ...world.dramaturgia,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        scene002GlareActive: !nextOnLamp && !enc.lampFlickered,
+        scene002GlareFiltered: world.dramaturgia.sceneRuntime.scene002GlareFiltered || nextOnLamp,
+        clothStained: world.dramaturgia.sceneRuntime.clothStained || nextOnLamp,
+      },
+    },
+    encounter002: {
+      ...enc,
+      clothCoverage: clamped,
+      lampHarshness: nextHarshness,
+      clothOnLamp: nextOnLamp,
+      clothPosition: nextPosition,
+      affectedLightSource: clamped >= 0.2 ? 'overhead_lamp' : 'none',
+      hadFilteredLamp: enc.hadFilteredLamp || nextOnLamp,
+      clothReturnedToTable: loweredBack ? true : enc.clothReturnedToTable,
+      earlyClothTouched: enc.earlyClothTouched || (isEarly && clamped >= 0.16),
+      reflectionSmileState: nextSmileState,
+      bodePose: reachedFilter
+        ? 'inclinacao_cabeca'
+        : loweredBack && nextStepId === 'm002_pano_retirado'
+          ? 'olhar_xicara'
+          : enc.bodePose,
+      framing: nextStepId === 'm002_filtrar_luz' ? 'plano_detalhe' : enc.framing,
+      stepId: nextStepId,
+    },
+  };
+  return {
+    world: next,
+    audioCue: reachedFilter || loweredBack ? 'cloth' : 'none',
+    changed: true,
+  };
 }
 
 /**
@@ -1533,6 +1642,35 @@ export function openJarIn003(
     },
   };
   return { world: next, audioCue: 'cork', changed: true };
+}
+
+export function rotateJarIn003(world: WorldState, deltaDeg = 28): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '003' || world.encounter003.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter003;
+  const nextAngle = normalizeAngle((enc.jarAngle ?? 0) + deltaDeg);
+  return {
+    world: {
+      ...world,
+      lastObservation: enc.labelWrittenByBode
+        ? 'Você gira o vidro escuro entre os dedos; a etiqueta escrita à mão “Medo” acompanha o contorno do frasco.'
+        : 'Você gira o vidro escuro sobre a madeira; o vidro espesso e frio não traz nenhum rótulo.',
+      encounter003: {
+        ...enc,
+        jarAngle: nextAngle,
+      },
+    },
+    audioCue: 'glass',
+    changed: true,
+  };
+}
+
+export function pullCorkIn003(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  return openJarIn003(world, 'medo_escuro', Boolean(options?.allowStepAdvance));
 }
 
 /**

@@ -50,10 +50,13 @@ import {
   askEverydayTopicIn014,
   demonstrateLightRelationIn002,
   openJarIn003,
+  pullCorkIn003,
   refillCoffeeInActiveMorning,
   rotateCupIn014,
+  rotateJarIn003,
   rotateSpoonIn002,
   setActiveMorningFraming,
+  setClothCoverageIn002,
   sipCoffeeInActiveMorning,
   toggleClothFilterIn002,
   touchCrackIn003,
@@ -66,20 +69,30 @@ import {
   inspectSecondCupIn004,
   isPortal1MorningId,
   listenChairCreakIn009,
+  moveBlackLidIn007,
   noticeSmallNapkinIn005,
   orientMirrorIn006,
   refillCoffeeInPortal1Morning,
   rotateContrastCupIn006,
+  scoopSugarIntoCupIn008,
   setPortal1MorningFraming,
   sipCoffeeInPortal1Morning,
+  stepSpatialStageIn007,
+  stirCoffeeIn008,
   toggleBlackLidIn007,
   toggleDoorBehindChairFocusIn010,
   toggleSpatialZoneIn007,
   touchRustyKeyIn007,
   triggerAutonomousSilentPourIn009,
+  useKeyOnCellarDoorIn007,
   wipeStickySugarIn005,
 } from './game/morningsPortal1';
-import { nudgeCupOnOakTable } from './game/livingWorld';
+import {
+  moveTabletopCupFreely,
+  nudgeCupOnOakTable,
+  stirFreeCoffeeOnTable,
+  sweetenFreeCoffeeOnTable,
+} from './game/livingWorld';
 import { updateNarrativeObject } from './game/narrativeObjects';
 import {
   advanceCampaignToNextEpisode,
@@ -165,7 +178,10 @@ function shouldAutostart(): boolean {
   return params.get('autostart') === '1';
 }
 
-function playEncounterAudioCue(cue: EncounterAudioCue): void {
+function playEncounterAudioCue(
+  cue: EncounterAudioCue,
+  options?: { proximity010?: 'table' | 'behind_chair_door' }
+): void {
   switch (cue) {
     case 'threshold':
       cafeAudio.playThresholdEntry();
@@ -228,13 +244,13 @@ function playEncounterAudioCue(cue: EncounterAudioCue): void {
       cafeAudio.playWearyVoiceMurmur();
       return;
     case 'voice_nao':
-      cafeAudio.playDoorVoice010('nao');
+      cafeAudio.playDoorVoice010('nao', { proximity: options?.proximity010 });
       return;
     case 'voice_chega':
-      cafeAudio.playDoorVoice010('chega');
+      cafeAudio.playDoorVoice010('chega', { proximity: options?.proximity010 });
       return;
     case 'voice_eu_avisei':
-      cafeAudio.playDoorVoice010('eu_avisei');
+      cafeAudio.playDoorVoice010('eu_avisei', { proximity: options?.proximity010 });
       return;
     case 'door_knock':
       cafeAudio.playDoorKnock();
@@ -758,7 +774,9 @@ export default function App() {
               ? advanceEncounter014(prev, choiceId)
               : { world: prev, audioCue: 'none' as const, changed: false };
       if (res.changed && res.audioCue !== 'none') {
-        playEncounterAudioCue(res.audioCue);
+        playEncounterAudioCue(res.audioCue, {
+          proximity010: res.world.encounter010.spatialZone,
+        });
       }
       return res.world;
     });
@@ -809,7 +827,15 @@ export default function App() {
 
   const handleToggleClothFilter002 = useCallback(() => {
     setWorld((prev) => {
-      const res = toggleClothFilterIn002(prev, false);
+      const res = toggleClothFilterIn002(prev, false, true);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleSetClothCoverage002 = useCallback((coverage: number) => {
+    setWorld((prev) => {
+      const res = setClothCoverageIn002(prev, coverage, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -833,7 +859,23 @@ export default function App() {
 
   const handleOpenJarInMorning003 = useCallback((jarId: JarId) => {
     setWorld((prev) => {
-      const res = openJarIn003(prev, jarId);
+      const res = openJarIn003(prev, jarId, true);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handlePullCork003 = useCallback(() => {
+    setWorld((prev) => {
+      const res = pullCorkIn003(prev, { allowStepAdvance: true });
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleRotateJar003 = useCallback((deltaDeg: number) => {
+    setWorld((prev) => {
+      const res = rotateJarIn003(prev, deltaDeg);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -863,7 +905,7 @@ export default function App() {
     });
   }, []);
 
-  // Portal I (004–010) tactile interaction handlers (never auto-conclude episodes!)
+  // Portal I (004–010) tactile interaction handlers (direct manipulation unified with narrative!)
   const handleInspectSecondCup004 = useCallback(() => {
     setWorld((prev) => {
       const res = inspectSecondCupIn004(prev);
@@ -872,9 +914,9 @@ export default function App() {
     });
   }, []);
 
-  const handleWipeStickySugar005 = useCallback(() => {
+  const handleWipeStickySugar005 = useCallback((progress?: number) => {
     setWorld((prev) => {
-      const res = wipeStickySugarIn005(prev);
+      const res = wipeStickySugarIn005(prev, { progress, allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -882,7 +924,7 @@ export default function App() {
 
   const handleEraseChalkLine005 = useCallback(() => {
     setWorld((prev) => {
-      const res = eraseChalkLineIn005(prev);
+      const res = eraseChalkLineIn005(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -914,7 +956,7 @@ export default function App() {
 
   const handleHoldWarmCup006 = useCallback(() => {
     setWorld((prev) => {
-      const res = holdWarmCupIn006(prev);
+      const res = holdWarmCupIn006(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -922,7 +964,15 @@ export default function App() {
 
   const handleToggleBlackLid007 = useCallback(() => {
     setWorld((prev) => {
-      const res = toggleBlackLidIn007(prev);
+      const res = toggleBlackLidIn007(prev, { allowStepAdvance: true });
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveBlackLid007 = useCallback((logicalX: number, logicalY: number) => {
+    setWorld((prev) => {
+      const res = moveBlackLidIn007(prev, logicalX, logicalY, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -936,10 +986,47 @@ export default function App() {
     });
   }, []);
 
+  const handleUseKeyOnCellarDoor007 = useCallback(() => {
+    setWorld((prev) => {
+      const res = useKeyOnCellarDoorIn007(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
   const handleToggleSpatialZone007 = useCallback(() => {
     setWorld((prev) => {
       const res = toggleSpatialZoneIn007(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleStepSpatialStage007 = useCallback(
+    (stage: 'table' | 'hall_mid' | 'cellar_threshold') => {
+      setWorld((prev) => {
+        const res = stepSpatialStageIn007(prev, stage);
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    []
+  );
+
+  const handleScoopSugar008 = useCallback(() => {
+    setWorld((prev) => {
+      const res = scoopSugarIntoCupIn008(prev, { allowStepAdvance: true });
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleStirCoffee008 = useCallback(() => {
+    setWorld((prev) => {
+      const res = stirCoffeeIn008(prev);
+      if (res.changed) {
+        cafeAudio.playSpoonStir();
+      }
       return res.world;
     });
   }, []);
@@ -965,6 +1052,41 @@ export default function App() {
       const res = nudgeCupOnOakTable(prev);
       if (res.feedback.audioCue === 'ceramic' && !prev.muted) {
         cafeAudio.playMaterialTouch('ceramic');
+      }
+      return res.world;
+    });
+  }, []);
+
+  const lastCupSlideSoundAtRef = useRef<number>(0);
+  const handleMoveTabletopCupFreely = useCallback((logicalX: number, logicalY: number) => {
+    setWorld((prev) => {
+      const res = moveTabletopCupFreely(prev, logicalX, logicalY);
+      if (res.moved && !prev.muted) {
+        const now = performance.now();
+        if (now - lastCupSlideSoundAtRef.current >= 360) {
+          lastCupSlideSoundAtRef.current = now;
+          cafeAudio.playCupSlide();
+        }
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleSweetenFreeCoffee = useCallback(() => {
+    setWorld((prev) => {
+      const res = sweetenFreeCoffeeOnTable(prev);
+      if (res.changed && !prev.muted) {
+        cafeAudio.playMaterialTouch('silver');
+      }
+      return res.world;
+    });
+  }, []);
+
+  const handleStirFreeCoffee = useCallback(() => {
+    setWorld((prev) => {
+      const res = stirFreeCoffeeOnTable(prev);
+      if (res.changed && !prev.muted) {
+        cafeAudio.playSpoonStir();
       }
       return res.world;
     });
@@ -1004,7 +1126,7 @@ export default function App() {
       handleDepartVisit();
       return;
     }
-    cafeAudio.setVinylScratchLoop(false);
+    cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     cafeAudio.playThresholdEntry();
     setFreeCafeExplore(false);
     setWorld((prev) => {
@@ -1236,7 +1358,7 @@ export default function App() {
         episodeId === '003' ||
         isPortal1MorningId(episodeId) ||
         episodeId === '014';
-      cafeAudio.setVinylScratchLoop(false);
+      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
       cafeAudio.playMaterialTouch('paper');
       setPortalMapOpen(false);
       setFreeCafeExplore(!isSeated);
@@ -1735,6 +1857,8 @@ export default function App() {
             onSipCup={handleEncounterSipCup}
             onMoveCup={handleEncounterMoveCup}
             onRefillCup={handleEncounterRefillCup}
+            onSweetenCup={handleSweetenFreeCoffee}
+            onStirCup={handleStirFreeCoffee}
             onToggleCandle={() => handleToggleActive('vela')}
             onInspectDoor={handleEncounterInspectDoor}
             onAskEverydayTopic={handleEncounterAskEverydayTopic}
@@ -1770,11 +1894,17 @@ export default function App() {
             onChangeFraming={handleMorningFraming}
             onSipCup={handleMorningSip}
             onRefillCup={handleMorningRefill}
+            onMoveCup={handleMoveTabletopCupFreely}
+            onSweetenCup={handleSweetenFreeCoffee}
+            onStirCup={handleStirFreeCoffee}
             onToggleCandle={() => handleToggleActive('vela')}
             onRotateSpoon002={handleRotateSpoon002}
             onToggleClothFilter002={handleToggleClothFilter002}
+            onSetClothCoverage002={handleSetClothCoverage002}
             onDemonstrateLight002={handleDemonstrateLight002}
             onOpenJar003={handleOpenJarInMorning003}
+            onPullCork003={handlePullCork003}
+            onRotateJar003={handleRotateJar003}
             onTouchCrack003={handleTouchCrackInMorning003}
             onAdvanceChalkboardErase003={handleAdvanceChalkboardErase003}
             onRotateCup014={handleRotateCup014}
@@ -1786,8 +1916,13 @@ export default function App() {
             onOrientMirror006={handleOrientMirror006}
             onHoldWarmCup006={handleHoldWarmCup006}
             onToggleBlackLid007={handleToggleBlackLid007}
+            onMoveBlackLid007={handleMoveBlackLid007}
             onTouchRustyKey007={handleTouchRustyKey007}
+            onUseKeyOnCellarDoor007={handleUseKeyOnCellarDoor007}
             onToggleSpatialZone007={handleToggleSpatialZone007}
+            onStepSpatialStage007={handleStepSpatialStage007}
+            onScoopSugar008={handleScoopSugar008}
+            onStirCoffee008={handleStirCoffee008}
             onListenChairCreak009={handleListenChairCreak009}
             onAutonomousSilentPour009={handleAutonomousSilentPour009}
             onToggleDoorBehindChairFocus010={handleToggleDoorBehindChairFocus010}

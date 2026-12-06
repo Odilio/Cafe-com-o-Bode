@@ -122,6 +122,6 @@ export function mapCupToStageCoords(logicalX: number, logicalY: number): { x: nu
   const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
   return {
     x: Math.round(860 + (normX - 0.18) * 520),
-    y: Math.round(575 + (normY - 0.24) * 195),
+    y: Math.round(506 + (normY - 0.24) * 165),
   };
 }

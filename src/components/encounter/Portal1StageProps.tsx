@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS, resolveArtSlot, resolveReflection002Asset } from '../../game/assets';
+import { cafeAudio } from '../../game/audio';
 import {
   evaluatePerspectiveStudy006,
   resolveSupportedObjectPosition,
@@ -12,20 +13,26 @@ import { mapCupToStageCoords } from './encounterStageAssets';
 interface Portal1StagePropsProps {
   world: WorldState;
   episodeId: Portal1MorningId;
+  stageScale?: number;
   isHallContemplation: boolean;
   isSippingAnim: boolean;
   onSipCup: () => void;
   onRefillCup: () => void;
   onInspectSecondCup004: () => void;
-  onWipeStickySugar005: () => void;
+  onWipeStickySugar005: (progress?: number) => void;
   onEraseChalkLine005: () => void;
   onNoticeSmallNapkin005: () => void;
   onRotateContrastCup006: (deltaDeg: number) => void;
   onOrientMirror006: (deltaDeg: number) => void;
   onHoldWarmCup006: () => void;
   onToggleBlackLid007: () => void;
+  onMoveBlackLid007?: (logicalX: number, logicalY: number) => void;
   onTouchRustyKey007: () => void;
+  onUseKeyOnCellarDoor007?: () => void;
   onToggleSpatialZone007: () => void;
+  onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
+  onScoopSugar008?: () => void;
+  onStirCoffee008?: () => void;
   onListenChairCreak009: () => void;
   onToggleDoorBehindChairFocus010: () => void;
   onMaterialGesture?: (gesture: TabletopMaterialGesture) => void;
@@ -116,6 +123,7 @@ const SugarBowlIllustration: React.FC<{
 export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   world,
   episodeId,
+  stageScale = 1,
   isHallContemplation,
   isSippingAnim,
   onSipCup,
@@ -128,8 +136,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onOrientMirror006,
   onHoldWarmCup006,
   onToggleBlackLid007,
+  onMoveBlackLid007,
   onTouchRustyKey007,
+  onUseKeyOnCellarDoor007,
   onToggleSpatialZone007,
+  onStepSpatialStage007,
+  onScoopSugar008,
+  onStirCoffee008,
   onListenChairCreak009,
   onToggleDoorBehindChairFocus010,
   onMaterialGesture,
@@ -137,6 +150,66 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onDirectTapNapkin010,
   isSilentPourAnimating009 = false,
 }) => {
+  // Visual groove-skip pulse synced directly to Cup 006 audio loop
+  const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
+  // Dragging state for Cup 005 napkin, Cup 007 lid, Cup 007 key-to-lock, Cup 008 sugar spoon
+  const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDraggingLid007, setIsDraggingLid007] = useState(false);
+  const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDraggingKey007, setIsDraggingKey007] = useState(false);
+  const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
+  const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [stirRippleActive008, setStirRippleActive008] = useState(false);
+
+  const napkinDragRef = useRef<{
+    startX: number;
+    startY: number;
+    distanceAccum: number;
+    moved: boolean;
+  } | null>(null);
+  const chalkDragRef = useRef<{ startX: number; erasedOnce: boolean } | null>(null);
+  const lidDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origLogicalX: number;
+    origLogicalY: number;
+    moved: boolean;
+  } | null>(null);
+  const keyDragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const spoonDrag008Ref = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const prevStirCount008Ref = useRef<number>(world.encounter008.stirCount ?? 0);
+
+  useEffect(() => {
+    if (episodeId !== '006') {
+      setVinylGroovePulse(false);
+      return;
+    }
+    let clearTimer: number | null = null;
+    const unsub = cafeAudio.subscribeVinylGrooveTick(() => {
+      if (world.reducedMotion) return;
+      setVinylGroovePulse(true);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => setVinylGroovePulse(false), 180);
+    });
+    return () => {
+      unsub();
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+    };
+  }, [episodeId, world.reducedMotion]);
+
+  useEffect(() => {
+    const nextStir = world.encounter008.stirCount ?? 0;
+    if (episodeId === '008' && nextStir > prevStirCount008Ref.current) {
+      prevStirCount008Ref.current = nextStir;
+      if (!world.reducedMotion) {
+        setStirRippleActive008(true);
+        const t = window.setTimeout(() => setStirRippleActive008(false), 1150);
+        return () => window.clearTimeout(t);
+      }
+    }
+    prevStirCount008Ref.current = nextStir;
+  }, [episodeId, world.encounter008.stirCount, world.reducedMotion]);
+
   if (isHallContemplation) return null;
 
   const cup = world.tableObjects.xicara;
@@ -148,24 +221,37 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc004 = world.encounter004;
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
-    const catPlate = resolveArtSlot('gatoPreto004');
+    const catStateSrc =
+      enc004.catState === 'entering'
+        ? ASSETS.gatoPretoAndando004
+        : enc004.catState === 'sniffing_saucer'
+          ? ASSETS.gatoPretoFarejando004
+          : ASSETS.gatoPretoRepousando004;
+    const reflectionPortraitSrc =
+      enc004.reflectionPhase === 1
+        ? ASSETS.reflexo004Rosto1
+        : enc004.reflectionPhase === 2
+          ? ASSETS.reflexo004Rosto2
+          : enc004.reflectionPhase >= 3
+            ? ASSETS.reflexo004TracoProprio
+            : null;
 
     const reflectionPhaseLabel =
       enc004.reflectionPhase === 1
-        ? 'Reflexo: desprezo'
+        ? 'Reflexo: rosto estranho (desprezo)'
         : enc004.reflectionPhase === 2
-          ? 'Reflexo: inveja'
+          ? 'Reflexo: rosto estranho (inveja)'
           : enc004.reflectionPhase === 3
-            ? 'Reflexo: traço próprio'
+            ? 'Reflexo: o próprio traço no escuro'
             : 'Segunda xícara';
 
     return (
       <>
-        {/* Adult empty chair on right side of the table */}
+        {/* Adult empty carved oak chair on right side of the table */}
         <div
           data-testid="adult-chair-004"
           data-art-slot="cadeiraAdulta004"
-          className="pointer-events-none absolute left-[1218px] top-[318px] w-[170px] h-[256px] z-[13] opacity-90"
+          className="pointer-events-none absolute left-[1210px] top-[312px] w-[184px] h-[274px] z-[13] opacity-95"
         >
           <AdultChairIllustration
             slotSrc={chairPlate}
@@ -173,7 +259,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           />
         </div>
 
-        {/* Second cup + saucer with drops on oak tabletop */}
+        {/* Second cup + saucer with drops & painterly face reflections on oak tabletop */}
         <button
           type="button"
           data-testid="second-cup-004"
@@ -181,8 +267,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-reflection-phase={enc004.reflectionPhase}
           data-saucer-drops={enc004.saucerDropsPoured ? 'true' : 'false'}
           onClick={onInspectSecondCup004}
-          title="Observar a segunda xícara diante da cadeira vazia"
-          className="group absolute left-[760px] top-[538px] w-[144px] h-[118px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          title="Observar o reflexo na segunda xícara diante da cadeira vazia"
+          className="group absolute left-[742px] top-[486px] w-[152px] h-[124px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
         >
           <img
             src={secondCupPlate ?? ASSETS.xicara}
@@ -193,34 +279,55 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           {enc004.saucerDropsPoured && (
             <svg
               data-testid="saucer-drops-004"
-              viewBox="0 0 144 118"
+              viewBox="0 0 152 124"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full"
             >
-              <ellipse cx="102" cy="84" rx="13" ry="4.5" fill="#2A150B" opacity="0.88" />
-              <ellipse cx="114" cy="88" rx="6" ry="2.2" fill="#3C2012" opacity="0.82" />
+              <ellipse cx="108" cy="88" rx="14" ry="4.8" fill="#2A150B" opacity="0.9" />
+              <ellipse cx="121" cy="92" rx="6.5" ry="2.4" fill="#3C2012" opacity="0.84" />
             </svg>
           )}
-          {/* Subtle 3-phase reflection glow on the coffee meniscus */}
-          {enc004.reflectionPhase > 0 && (
+          {/* Painterly portrait reflections rendered directly inside the dark coffee meniscus */}
+          {reflectionPortraitSrc && (
             <svg
-              viewBox="0 0 144 118"
+              data-testid="second-cup-reflection-004"
+              data-phase={enc004.reflectionPhase}
+              viewBox="0 0 152 124"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full"
             >
-              <ellipse
-                cx="70"
-                cy="35"
-                rx="22"
-                ry="7"
-                fill={
-                  enc004.reflectionPhase === 1
-                    ? 'rgba(180,196,216,0.22)'
-                    : enc004.reflectionPhase === 2
-                      ? 'rgba(196,158,108,0.24)'
-                      : 'rgba(222,190,136,0.3)'
-                }
-              />
+              <defs>
+                <clipPath id="secondCupMeniscus004">
+                  <ellipse cx="74" cy="36" rx="26" ry="9.5" />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#secondCupMeniscus004)" opacity="0.86">
+                <image
+                  href={reflectionPortraitSrc}
+                  x={enc004.reflectionPhase >= 3 ? 44 : 48}
+                  y={enc004.reflectionPhase >= 3 ? 16 : 15}
+                  width={enc004.reflectionPhase >= 3 ? 60 : 54}
+                  height={enc004.reflectionPhase >= 3 ? 48 : 44}
+                  preserveAspectRatio="xMidYMid slice"
+                  style={{
+                    filter:
+                      enc004.reflectionPhase === 1
+                        ? 'contrast(1.15) brightness(0.86) saturate(0.74)'
+                        : enc004.reflectionPhase === 2
+                          ? 'sepia(0.24) contrast(1.1) brightness(0.88)'
+                          : 'sepia(0.18) contrast(1.12) brightness(0.92)',
+                  }}
+                />
+                <ellipse
+                  cx="74"
+                  cy="36"
+                  rx="26"
+                  ry="9.5"
+                  fill="none"
+                  stroke={enc004.cupsCompared ? 'rgba(216,181,121,0.52)' : 'rgba(216,181,121,0.22)'}
+                  strokeWidth="1"
+                />
+              </g>
             </svg>
           )}
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
@@ -228,90 +335,54 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Autonomous black cat — moves gently according to enc004.catState */}
+        {/* Subtle visual mirror link between the two cups when comparing own trace */}
+        {enc004.reflectionPhase >= 3 && (
+          <div
+            data-testid="cup-comparison-hint-004"
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[896px] top-[540px] w-[96px] h-[2px] z-[20] opacity-40"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(216,181,121,0.65) 0%, rgba(216,181,121,0.12) 50%, rgba(216,181,121,0.65) 100%)',
+            }}
+          />
+        )}
+
+        {/* Autonomous painterly black cat — smoothly shifts pose across entering -> sniffing -> curled in clear unobstructed sightline */}
         {enc004.catState !== 'absent' && (
           <div
             data-testid="black-cat-004"
             data-art-slot="gatoPreto004"
             data-cat-state={enc004.catState}
-            className="pointer-events-none absolute z-[21] transition-all duration-700 ease-out"
+            className="pointer-events-none absolute z-[23] transition-all duration-1000 ease-out"
             style={{
               left:
                 enc004.catState === 'entering'
-                  ? '1256px'
+                  ? '1215px'
                   : enc004.catState === 'sniffing_saucer'
-                    ? '868px'
-                    : '1166px',
+                    ? '1095px'
+                    : '1170px',
               top:
                 enc004.catState === 'entering'
-                  ? '498px'
+                  ? '472px'
                   : enc004.catState === 'sniffing_saucer'
-                    ? '612px'
-                    : '656px',
-              width: enc004.catState === 'curled_under_table' ? '136px' : '128px',
-              height: enc004.catState === 'curled_under_table' ? '90px' : '96px',
+                    ? '486px'
+                    : '545px',
+              width: enc004.catState === 'curled_under_table' ? '154px' : '174px',
+              height: enc004.catState === 'curled_under_table' ? '96px' : '112px',
             }}
           >
-            {catPlate ? (
-              <img
-                src={catPlate}
-                alt="Gato preto silencioso junto à mesa"
-                className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.9)]"
-              />
-            ) : enc004.catState === 'curled_under_table' ? (
-              <svg viewBox="0 0 136 90" aria-label="Gato preto enroscado sob a mesa" className="w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.92)]">
-                <defs>
-                  <radialGradient id="catShadow004Curled" cx="45%" cy="35%" r="65%">
-                    <stop offset="0%" stopColor="#26221F" />
-                    <stop offset="55%" stopColor="#121112" />
-                    <stop offset="100%" stopColor="#09090B" />
-                  </radialGradient>
-                </defs>
-                <ellipse cx="68" cy="72" rx="52" ry="13" fill="rgba(0,0,0,0.68)" />
-                <path
-                  d="M24 62 C22 38, 48 24, 78 28 C102 32, 114 48, 106 64 C98 76, 36 78, 24 62 Z"
-                  fill="url(#catShadow004Curled)"
-                  stroke="rgba(168,136,96,0.22)"
-                  strokeWidth="0.9"
-                />
-                <path d="M38 42 L34 27 L48 34 Z" fill="#131214" />
-                <path d="M54 34 L62 23 L66 36 Z" fill="#131214" />
-                <ellipse cx="47" cy="46" rx="2.4" ry="1.3" fill="#C99A49" opacity="0.78" />
-                <ellipse cx="57" cy="45" rx="2.4" ry="1.3" fill="#C99A49" opacity="0.78" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 128 96" aria-label="Gato preto farejando o pires junto à borda" className="w-full h-full drop-shadow-[0_14px_20px_rgba(0,0,0,0.92)]">
-                <defs>
-                  <linearGradient id="catFur004" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#2A2420" />
-                    <stop offset="45%" stopColor="#141316" />
-                    <stop offset="100%" stopColor="#09090B" />
-                  </linearGradient>
-                </defs>
-                <ellipse cx="68" cy="82" rx="44" ry="9" fill="rgba(0,0,0,0.62)" />
-                {/* Low curved tail resting along the shadow */}
-                <path
-                  d="M94 74 C114 70, 122 54, 114 40"
-                  fill="none"
-                  stroke="#121114"
-                  strokeWidth="6"
-                  strokeLinecap="round"
-                />
-                {/* Crouched feline back leaning softly left toward the saucer drops */}
-                <path
-                  d="M34 74 C38 52, 54 36, 78 38 C98 40, 106 58, 98 78 L42 78 Z"
-                  fill="url(#catFur004)"
-                  stroke="rgba(182,146,102,0.22)"
-                  strokeWidth="0.85"
-                />
-                {/* Lowered head & subtle pointed ears oriented toward the saucer */}
-                <ellipse cx="32" cy="56" rx="14" ry="12" fill="url(#catFur004)" stroke="rgba(182,146,102,0.18)" strokeWidth="0.75" />
-                <path d="M26 46 L25 32 L36 42 Z" fill="#161417" />
-                <path d="M36 45 L44 33 L44 47 Z" fill="#121114" />
-                {/* Quiet amber glance */}
-                <ellipse cx="26" cy="55" rx="2.3" ry="1.4" fill="#CFA152" opacity="0.86" />
-              </svg>
-            )}
+            <img
+              src={catStateSrc}
+              alt={
+                enc004.catState === 'entering'
+                  ? 'Gato preto atravessando em silêncio perto da cadeira'
+                  : enc004.catState === 'sniffing_saucer'
+                    ? 'Gato preto farejando as gotas de café no pires'
+                    : 'Gato preto enroscado em repouso sob a mesa'
+              }
+              className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.92)]"
+            />
           </div>
         )}
       </>
@@ -330,18 +401,54 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 
     return (
       <>
-        {/* 2-line Slate Chalkboard on back wall: "Sim." / "mesmo quando queria dizer não." */}
+        {/* 2-line Slate Chalkboard on back wall: drag felt across or click in strict order */}
         <button
           type="button"
           data-testid="chalkboard-005"
           data-chalk-stage={enc005.chalkStage}
-          onClick={onEraseChalkLine005}
+          onPointerDown={(e) => {
+            chalkDragRef.current = { startX: e.clientX, erasedOnce: false };
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            const drag = chalkDragRef.current;
+            if (!drag || drag.erasedOnce || e.buttons === 0) return;
+            if (Math.abs(e.clientX - drag.startX) >= 34) {
+              drag.erasedOnce = true;
+              onEraseChalkLine005();
+            }
+          }}
+          onPointerUp={(e) => {
+            const drag = chalkDragRef.current;
+            chalkDragRef.current = null;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            if (drag?.erasedOnce) {
+              e.currentTarget.dataset.wiped = '1';
+            }
+          }}
+          onClick={(e) => {
+            if (e.currentTarget.dataset.wiped === '1') {
+              e.currentTarget.dataset.wiped = '0';
+              return;
+            }
+            onEraseChalkLine005();
+          }}
           title={
             enc005.chalkStage === 'erased'
               ? 'Quadro apagado na parede'
-              : 'Passar a mão pelo giz no quadro'
+              : enc005.chalkStage === 'full_inscription'
+                ? 'Arrastar o feltro ou clicar para apagar primeiro a linha menor'
+                : 'Arrastar o feltro ou clicar para apagar o “Sim.”'
           }
-          className="group absolute left-[1012px] top-[198px] w-[198px] h-[168px] px-4 py-3 bg-[#15181C]/92 border-2 border-[#4C3929] rounded-[2px] shadow-[0_14px_30px_rgba(0,0,0,0.82)] flex flex-col items-center justify-center text-center cursor-pointer z-[14]"
+          className="group absolute left-[1012px] top-[198px] w-[198px] h-[168px] px-4 py-3 bg-[#15181C]/92 border-2 border-[#4C3929] rounded-[2px] shadow-[0_14px_30px_rgba(0,0,0,0.82)] flex flex-col items-center justify-center text-center cursor-grab active:cursor-grabbing touch-none select-none z-[14]"
         >
           {enc005.chalkStage === 'full_inscription' && (
             <>
@@ -388,110 +495,165 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           )}
         </button>
 
-        {/* Sticky Spilled Sugar on oak tabletop (spilled -> spread_sticky; NEVER magically clean) */}
-        <button
-          type="button"
-          data-testid="sticky-sugar-005"
-          data-art-slot="acucarDerramado005"
-          data-sugar-state={enc005.sugarMessState}
-          onClick={onWipeStickySugar005}
-          title={
-            enc005.sugarMessState === 'spread_sticky'
-              ? 'Mancha de açúcar espalhada e pegajosa'
-              : 'Tentar limpar o açúcar derramado'
-          }
-          className="group absolute left-[768px] top-[556px] w-[184px] h-[102px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
-        >
-          {sugarPlate ? (
-            <img src={sugarPlate} alt="Açúcar derramado sobre a mesa" className="w-full h-full object-contain" />
-          ) : (
-            <svg viewBox="0 0 184 102" className="w-full h-full">
-              <defs>
-                <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="52%">
-                  <stop offset="0%" stopColor="rgba(166,118,66,0.44)" />
-                  <stop offset="58%" stopColor="rgba(132,92,50,0.28)" />
-                  <stop offset="100%" stopColor="rgba(132,92,50,0)" />
-                </radialGradient>
-                <radialGradient id="drySugarMound005" cx="46%" cy="46%" r="52%">
-                  <stop offset="0%" stopColor="rgba(255,248,236,0.92)" />
-                  <stop offset="62%" stopColor="rgba(232,220,200,0.52)" />
-                  <stop offset="100%" stopColor="rgba(218,200,174,0)" />
-                </radialGradient>
-              </defs>
-              {enc005.sugarMessState === 'spread_sticky' ? (
-                <>
-                  {/* Visibly wider, glossy amber-brown sticky smear dragged across the oak grain */}
-                  <ellipse cx="92" cy="54" rx="82" ry="32" fill="url(#stickyGlaze005)" />
-                  <path
-                    d="M22 52 C48 34, 126 32, 164 56 C140 76, 56 78, 22 52 Z"
-                    fill="rgba(148,104,58,0.3)"
-                    stroke="rgba(226,196,154,0.28)"
-                    strokeWidth="1"
-                  />
-                  <path
-                    d="M36 47 C72 41, 114 43, 148 55"
-                    fill="none"
-                    stroke="rgba(248,236,214,0.34)"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M46 61 C82 65, 118 63, 152 57"
-                    fill="none"
-                    stroke="rgba(112,72,38,0.42)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  {/* Damp smeared grains & clinging shreds */}
-                  <circle cx="38" cy="52" r="1.9" fill="#EFE2CE" opacity="0.68" />
-                  <circle cx="56" cy="43" r="1.6" fill="#FAF0DF" opacity="0.62" />
-                  <circle cx="68" cy="63" r="2.1" fill="#E8D6BC" opacity="0.64" />
-                  <circle cx="88" cy="49" r="1.8" fill="#FFF7E8" opacity="0.72" />
-                  <circle cx="110" cy="44" r="2.2" fill="#EFE2CE" opacity="0.58" />
-                  <circle cx="132" cy="59" r="1.8" fill="#E8D6BC" opacity="0.6" />
-                  <circle cx="102" cy="65" r="1.5" fill="#FAF0DF" opacity="0.54" />
-                  <circle cx="146" cy="50" r="1.4" fill="#EFE2CE" opacity="0.48" />
-                </>
+        {/* Sticky Spilled Sugar on oak tabletop — widens progressively as napkin drags over it */}
+        {(() => {
+          const wipeProg = enc005.napkinState === 'torn_sticky' ? 1 : enc005.sugarWipeProgress ?? 0;
+          const smeared = enc005.sugarMessState === 'spread_sticky' || wipeProg > 0.08;
+          return (
+            <button
+              type="button"
+              data-testid="sticky-sugar-005"
+              data-art-slot="acucarDerramado005"
+              data-sugar-state={enc005.sugarMessState}
+              data-wipe-progress={wipeProg.toFixed(2)}
+              onClick={() => onWipeStickySugar005(1)}
+              title={
+                smeared
+                  ? 'Mancha de açúcar espalhada e pegajosa'
+                  : 'Arraste o guardanapo sobre o açúcar ou clique para tentar limpar'
+              }
+              className="group absolute left-[768px] top-[556px] w-[184px] h-[102px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+            >
+              {sugarPlate ? (
+                <img src={sugarPlate} alt="Açúcar derramado sobre a mesa" className="w-full h-full object-contain" />
               ) : (
-                <>
-                  {/* Compact crystalline spilled mound before any wiping attempt */}
-                  <ellipse cx="92" cy="56" rx="44" ry="18" fill="url(#drySugarMound005)" />
-                  <ellipse cx="92" cy="56" rx="28" ry="11" fill="rgba(255,250,240,0.58)" />
-                  <circle cx="72" cy="55" r="2.2" fill="#FFFDF7" opacity="0.92" />
-                  <circle cx="80" cy="50" r="2.6" fill="#FAF3E6" opacity="0.95" />
-                  <circle cx="90" cy="56" r="3.0" fill="#FFFDF8" opacity="0.94" />
-                  <circle cx="100" cy="51" r="2.4" fill="#FAF3E6" opacity="0.92" />
-                  <circle cx="108" cy="58" r="2.1" fill="#F5EBDA" opacity="0.86" />
-                  <circle cx="85" cy="61" r="2.0" fill="#FFFDF7" opacity="0.88" />
-                  <circle cx="96" cy="62" r="1.7" fill="#FAF3E6" opacity="0.82" />
-                </>
+                <svg viewBox="0 0 184 102" className="w-full h-full">
+                  <defs>
+                    <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="52%">
+                      <stop offset="0%" stopColor="rgba(166,118,66,0.44)" />
+                      <stop offset="58%" stopColor="rgba(132,92,50,0.28)" />
+                      <stop offset="100%" stopColor="rgba(132,92,50,0)" />
+                    </radialGradient>
+                    <radialGradient id="drySugarMound005" cx="46%" cy="46%" r="52%">
+                      <stop offset="0%" stopColor="rgba(255,248,236,0.92)" />
+                      <stop offset="62%" stopColor="rgba(232,220,200,0.52)" />
+                      <stop offset="100%" stopColor="rgba(218,200,174,0)" />
+                    </radialGradient>
+                  </defs>
+                  {smeared ? (
+                    <>
+                      <ellipse cx="92" cy="54" rx={54 + wipeProg * 28} ry={22 + wipeProg * 10} fill="url(#stickyGlaze005)" />
+                      <path
+                        d="M22 52 C48 34, 126 32, 164 56 C140 76, 56 78, 22 52 Z"
+                        fill={`rgba(148,104,58,${(0.16 + wipeProg * 0.18).toFixed(2)})`}
+                        stroke="rgba(226,196,154,0.28)"
+                        strokeWidth="1"
+                      />
+                      <path
+                        d="M36 47 C72 41, 114 43, 148 55"
+                        fill="none"
+                        stroke="rgba(248,236,214,0.34)"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M46 61 C82 65, 118 63, 152 57"
+                        fill="none"
+                        stroke="rgba(112,72,38,0.42)"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                      <circle cx="38" cy="52" r="1.9" fill="#EFE2CE" opacity="0.68" />
+                      <circle cx="56" cy="43" r="1.6" fill="#FAF0DF" opacity="0.62" />
+                      <circle cx="68" cy="63" r="2.1" fill="#E8D6BC" opacity="0.64" />
+                      <circle cx="88" cy="49" r="1.8" fill="#FFF7E8" opacity="0.72" />
+                      <circle cx="110" cy="44" r="2.2" fill="#EFE2CE" opacity="0.58" />
+                      <circle cx="132" cy="59" r="1.8" fill="#E8D6BC" opacity="0.6" />
+                    </>
+                  ) : (
+                    <>
+                      <ellipse cx="92" cy="56" rx="44" ry="18" fill="url(#drySugarMound005)" />
+                      <ellipse cx="92" cy="56" rx="28" ry="11" fill="rgba(255,250,240,0.58)" />
+                      <circle cx="72" cy="55" r="2.2" fill="#FFFDF7" opacity="0.92" />
+                      <circle cx="80" cy="50" r="2.6" fill="#FAF3E6" opacity="0.95" />
+                      <circle cx="90" cy="56" r="3.0" fill="#FFFDF8" opacity="0.94" />
+                      <circle cx="100" cy="51" r="2.4" fill="#FAF3E6" opacity="0.92" />
+                      <circle cx="108" cy="58" r="2.1" fill="#F5EBDA" opacity="0.86" />
+                      <circle cx="85" cy="61" r="2.0" fill="#FFFDF7" opacity="0.88" />
+                    </>
+                  )}
+                </svg>
               )}
-            </svg>
-          )}
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc005.sugarMessState === 'spread_sticky' ? 'Mancha pegajosa espalhada' : 'Limpar o açúcar'}
-          </span>
-        </button>
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                {smeared ? 'Mancha pegajosa espalhada' : 'Açúcar derramado'}
+              </span>
+            </button>
+          );
+        })()}
 
-        {/* Paper napkin (intact -> torn_sticky) */}
+        {/* Draggable paper napkin — drag over spilled sugar to progressively smear & tear, or click */}
         <button
           type="button"
           data-testid="napkin-005"
           data-art-slot="guardanapoMesa005"
           data-napkin-state={enc005.napkinState}
-          onClick={onWipeStickySugar005}
+          onPointerDown={(e) => {
+            napkinDragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              distanceAccum: 0,
+              moved: false,
+            };
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            const drag = napkinDragRef.current;
+            if (!drag || e.buttons === 0) return;
+            const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
+            const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+            if (Math.hypot(dx, dy) > 8) {
+              drag.moved = true;
+            }
+            if (!drag.moved) return;
+            const clampedX = Math.max(-24, Math.min(180, dx));
+            const clampedY = Math.max(-44, Math.min(44, dy));
+            setNapkinDragOffset({ x: clampedX, y: clampedY });
+            // Over sugar puddle zone (dx > 38) accumulates wiping progress continuously
+            if (clampedX > 36) {
+              drag.distanceAccum += Math.hypot(e.movementX || 0, e.movementY || 0);
+              const prog = Math.min(1, 0.25 + drag.distanceAccum / 140);
+              onWipeStickySugar005(prog);
+            }
+          }}
+          onPointerUp={(e) => {
+            const drag = napkinDragRef.current;
+            napkinDragRef.current = null;
+            setNapkinDragOffset({ x: 0, y: 0 });
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            if (drag?.moved) {
+              e.currentTarget.dataset.dragged = '1';
+            }
+          }}
+          onClick={(e) => {
+            if (e.currentTarget.dataset.dragged === '1') {
+              e.currentTarget.dataset.dragged = '0';
+              return;
+            }
+            onWipeStickySugar005(1);
+          }}
           title={
             enc005.napkinState === 'torn_sticky'
               ? 'Guardanapo rasgado e encharcado de açúcar'
-              : 'Usar o guardanapo para tentar limpar o açúcar'
+              : 'Arrastar o guardanapo sobre o açúcar derramado ou clicar'
           }
-          className="group absolute left-[676px] top-[568px] w-[104px] h-[78px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+          className="group absolute left-[676px] top-[568px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
+          style={{
+            transform: `translate(${napkinDragOffset.x}px, ${napkinDragOffset.y}px)`,
+            transition: napkinDragRef.current ? 'none' : 'transform 360ms ease-out',
+          }}
         >
           {napkinPlate ? (
             <img src={napkinPlate} alt="Guardanapo de papel sobre a mesa" className="w-full h-full object-contain" />
           ) : enc005.napkinState === 'torn_sticky' ? (
             <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.8)]">
-              {/* Visibly ripped, soggy, amber-stained napkin scraps */}
               <path
                 d="M10 42 L38 18 L48 27 L43 37 L50 48 L35 61 L16 54 Z"
                 fill="#C4B59A"
@@ -504,20 +666,29 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 stroke="#74634C"
                 strokeWidth="0.9"
               />
-              {/* Clinging tiny torn scrap */}
               <path d="M46 56 L57 52 L54 64 L44 63 Z" fill="#C9BA9E" stroke="#7B6A53" strokeWidth="0.7" />
-              {/* Sticky damp amber stain soaking the torn edges */}
               <ellipse cx="52" cy="40" rx="22" ry="11" fill="rgba(128,84,42,0.46)" />
               <ellipse cx="44" cy="44" rx="11" ry="6" fill="rgba(96,58,28,0.34)" />
             </svg>
           ) : (
             <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.82)]">
-              {/* Clean crisp folded ivory napkin */}
               <path d="M14 42 L50 15 L90 38 L54 63 Z" fill="#EAE2D2" stroke="#ABA08B" strokeWidth="1" />
               <path d="M18 42 L52 19 L86 38 L52 59 Z" fill="#F2ECE0" opacity="0.65" />
               <path d="M32 28 L70 50" stroke="#BEB29C" strokeWidth="0.8" opacity="0.75" />
+              {(enc005.sugarWipeProgress ?? 0) > 0.08 && (
+                <ellipse
+                  cx="52"
+                  cy="41"
+                  rx={12 + (enc005.sugarWipeProgress ?? 0) * 14}
+                  ry={6 + (enc005.sugarWipeProgress ?? 0) * 7}
+                  fill={`rgba(132,88,46,${(0.2 + (enc005.sugarWipeProgress ?? 0) * 0.35).toFixed(2)})`}
+                />
+              )}
             </svg>
           )}
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            {enc005.napkinState === 'torn_sticky' ? 'Guardanapo rasgado' : 'Arrastar sobre o açúcar'}
+          </span>
         </button>
 
         {/* Sugar bowl — withdrawn early, returns smoothly to table after chalkboard truth */}
@@ -567,33 +738,65 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 
     return (
       <>
-        {/* Quiet antique gramophone / vinyl scratch cue on back left shelf */}
-        <div
-          data-testid="vinyl-scratch-indicator-006"
-          data-active={enc006.vinylScratchActive ? 'true' : 'false'}
-          data-perspective-sound={study006.soundRelationObserved ? 'true' : 'false'}
-          data-perspective-release={study006.releaseReached ? 'true' : 'false'}
-          aria-label={
-            enc006.vinylScratchActive
-              ? 'Vitrola presa no mesmo sulco ao fundo'
-              : 'Silêncio da sala após o estalo'
-          }
-          className="pointer-events-none absolute left-[352px] top-[312px] px-2.5 py-1 bg-[#14161B]/82 border border-[#B17D43]/28 rounded-sm z-[13] flex items-center gap-2"
-        >
-          <span
-            className={`inline-block w-2.5 h-2.5 rounded-full border border-[#D8B579]/75 ${
-              enc006.vinylScratchActive && !world.reducedMotion ? 'animate-spin' : ''
-            }`}
-            style={{
-              background: enc006.vinylScratchActive
-                ? 'conic-gradient(#1A1C22 0deg 260deg, #D8B579 260deg 360deg)'
-                : '#1B1E24',
-            }}
-          />
-          <span className="font-serif-editorial italic text-[11px] text-[#CBBBA0]/85">
-            {enc006.vinylScratchActive ? 'vitrola presa no mesmo sulco' : 'silêncio da sala'}
-          </span>
-        </div>
+        {/* Painterly antique brass-horn gramophone on left console synced to audio vinyl groove ticks */}
+        {(() => {
+          const gramophoneSrc = resolveArtSlot('vitrola006') ?? ASSETS.vitrola006;
+          return (
+            <div
+              data-testid="vinyl-scratch-indicator-006"
+              data-art-slot="vitrola006"
+              data-active={enc006.vinylScratchActive ? 'true' : 'false'}
+              data-perspective-sound={study006.soundRelationObserved ? 'true' : 'false'}
+              data-perspective-release={study006.releaseReached ? 'true' : 'false'}
+              aria-label={
+                enc006.vinylScratchActive
+                  ? 'Vitrola antiga com disco preso no mesmo sulco ao fundo'
+                  : 'Vitrola em silêncio após o estalo na porcelana'
+              }
+              className="pointer-events-none absolute left-[284px] top-[250px] w-[166px] h-[222px] z-[13] flex flex-col items-center"
+            >
+              <div className="relative w-full h-full">
+                <img
+                  src={gramophoneSrc}
+                  alt="Vitrola antiga de madeira escura e latão"
+                  className={`w-full h-full object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.9)] transition-transform duration-150 ${
+                    vinylGroovePulse && enc006.vinylScratchActive ? 'translate-x-[1px] -rotate-[0.6deg]' : ''
+                  }`}
+                />
+                {/* Spinning vinyl sheen + tonearm indicator synchronized with audio ticks */}
+                <svg
+                  viewBox="0 0 166 222"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full"
+                >
+                  <ellipse
+                    cx="82"
+                    cy="154"
+                    rx="40"
+                    ry="9"
+                    fill="none"
+                    stroke={enc006.vinylScratchActive ? '#D8B579' : '#6A635A'}
+                    strokeWidth={vinylGroovePulse ? '1.8' : '0.9'}
+                    strokeDasharray="12 10"
+                    opacity={enc006.vinylScratchActive ? 0.58 : 0.22}
+                    className={enc006.vinylScratchActive && !world.reducedMotion ? 'animate-pulse' : ''}
+                  />
+                  {/* Tonearm line: rests on record while scratching, lifts calmly once hairline crack stops it */}
+                  <line
+                    x1="120"
+                    y1="142"
+                    x2={enc006.vinylScratchActive ? (vinylGroovePulse ? '91' : '94') : '116'}
+                    y2={enc006.vinylScratchActive ? '154' : '136'}
+                    stroke="#D8B579"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    opacity="0.78"
+                  />
+                </svg>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Smudged brass mirror on oak tabletop (§5 continuous drag + keyboard + click) */}
         <button
@@ -646,7 +849,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             onOrientMirror006(24);
           }}
           title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
-          className="group absolute left-[758px] top-[520px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22]"
+          className="group absolute left-[758px] top-[472px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22]"
         >
           <div
             className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
@@ -720,7 +923,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           data-discovered-relations={study006.discoveredRelationsCount}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
-          className="absolute left-[985px] top-[562px] w-[166px] h-[136px] z-[22]"
+          className="absolute left-[995px] top-[488px] w-[166px] h-[136px] z-[22]"
         >
           <button
             type="button"
@@ -894,6 +1097,38 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const keyPlate = resolveArtSlot('chaveEnferrujada007');
     const knifePlate = resolveArtSlot('facaAfiada007');
 
+    const spatialStage007 =
+      enc007.spatialStage ?? (enc007.spatialZone === 'cellar_threshold' ? 'cellar_threshold' : 'table');
+
+    if (spatialStage007 === 'hall_mid') {
+      return (
+        <div
+          data-testid="hall-mid-007"
+          data-spatial-stage="hall_mid"
+          className="absolute inset-0 z-[22] pointer-events-none"
+        >
+          <div className="pointer-events-auto absolute left-1/2 top-[28%] -translate-x-1/2 flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="step-back-table-007"
+              onClick={() => onStepSpatialStage007?.('table')}
+              className="px-3.5 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/90 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.75)] cursor-pointer"
+            >
+              Voltar à mesa
+            </button>
+            <button
+              type="button"
+              data-testid="step-to-cellar-007"
+              onClick={() => onStepSpatialStage007?.('cellar_threshold')}
+              className="px-3.5 py-1.5 text-xs text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium shadow-[0_10px_24px_rgba(0,0,0,0.75)] cursor-pointer"
+            >
+              Chegar ao limiar da porta
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     if (enc007.spatialZone === 'cellar_threshold') {
       return (
         <div
@@ -902,23 +1137,118 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-key-used={enc007.keyUsed ? 'true' : 'false'}
           className="absolute inset-0 z-[22] pointer-events-none"
         >
-          {/* Subtle highlight on the cellar door lock / brass handle without descending */}
-          <div
-            className="absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full transition-opacity duration-700"
-            style={{
-              opacity: enc007.latchTested ? 0.85 : 0.48,
-              background:
-                'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
-            }}
-          />
+          {/* Direct interactive brass door lock / latch target */}
           <button
             type="button"
-            data-testid="toggle-zone-007"
-            onClick={onToggleSpatialZone007}
-            className="pointer-events-auto absolute right-[148px] top-[104px] px-3.5 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/90 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.75)] whitespace-nowrap cursor-pointer"
+            data-testid="cellar-door-lock-007"
+            onClick={() => onUseKeyOnCellarDoor007?.()}
+            title="Tocar a fechadura da porta do porão com a chave"
+            className="pointer-events-auto group absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-500"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
+              opacity: enc007.latchTested ? 0.92 : 0.65,
+            }}
           >
-            Olhar de volta para a mesa
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+              Testar o trinco
+            </span>
           </button>
+
+          {/* Draggable rusty key in hand at cellar threshold — drag onto lock or click */}
+          {enc007.keyPresented && (
+            <button
+              type="button"
+              data-testid="threshold-rusty-key-007"
+              onPointerDown={(e) => {
+                keyDragRef.current = { startX: e.clientX, startY: e.clientY, moved: false };
+                setIsDraggingKey007(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+              }}
+              onPointerMove={(e) => {
+                const drag = keyDragRef.current;
+                if (!drag || e.buttons === 0) return;
+                const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
+                const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                if (Math.hypot(dx, dy) > 8) drag.moved = true;
+                setKeyDragOffset007({ x: dx, y: dy });
+              }}
+              onPointerUp={(e) => {
+                const drag = keyDragRef.current;
+                keyDragRef.current = null;
+                setIsDraggingKey007(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                const distToLock = Math.hypot(
+                  980 + keyDragOffset007.x - 800,
+                  558 + keyDragOffset007.y - 504
+                );
+                setKeyDragOffset007({ x: 0, y: 0 });
+                if (drag?.moved && distToLock < 110) {
+                  e.currentTarget.dataset.used = '1';
+                  onUseKeyOnCellarDoor007?.();
+                }
+              }}
+              onClick={(e) => {
+                if (e.currentTarget.dataset.used === '1') {
+                  e.currentTarget.dataset.used = '0';
+                  return;
+                }
+                onUseKeyOnCellarDoor007?.();
+              }}
+              title="Arrastar a chave enferrujada até a fechadura ou clicar"
+              className={`pointer-events-auto group absolute left-[924px] top-[530px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
+                isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
+              style={{
+                transform: `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px)`,
+                transition: isDraggingKey007 ? 'none' : 'transform 340ms ease-out',
+              }}
+            >
+              {keyPlate ? (
+                <img src={keyPlate} alt="Chave enferrujada" className="w-full h-full object-contain" />
+              ) : (
+                <svg viewBox="0 0 112 56" className="w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.92)]">
+                  <circle cx="28" cy="28" r="13" fill="none" stroke="#855137" strokeWidth="5.5" />
+                  <circle cx="28" cy="28" r="13" fill="none" stroke="#B67652" strokeWidth="1.2" strokeDasharray="4 3" />
+                  <rect x="40" y="25" width="54" height="6" rx="2" fill="#764731" />
+                  <rect x="76" y="31" width="6" height="12" rx="1" fill="#6D412C" />
+                  <rect x="86" y="31" width="5" height="9" rx="1" fill="#6D412C" />
+                </svg>
+              )}
+              <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                Arrastar à fechadura
+              </span>
+            </button>
+          )}
+
+          <div className="pointer-events-auto absolute right-[148px] top-[104px] flex items-center gap-2">
+            {onStepSpatialStage007 && (
+              <button
+                type="button"
+                data-testid="step-hall-mid-007"
+                onClick={() => onStepSpatialStage007('hall_mid')}
+                className="px-3 py-1.5 text-xs text-[#D5C3A8] bg-[#15171D]/86 hover:bg-[#232630] border border-[#B17D43]/34 rounded-sm cursor-pointer"
+              >
+                Recuar ao salão
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="toggle-zone-007"
+              onClick={onToggleSpatialZone007}
+              className="px-3.5 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/90 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.75)] whitespace-nowrap cursor-pointer"
+            >
+              Voltar à mesa
+            </button>
+          </div>
         </div>
       );
     }
@@ -945,7 +1275,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </div>
         )}
 
-        {/* Black porcelain lid (§6 & §9: rides on cup rim while attached; rests at independent oak coordinates once separated) */}
+        {/* Black porcelain lid — freely pointer-draggable across the oak tabletop OR clickable */}
         {(() => {
           const cupPos007 = mapCupToStageCoords(cup.x, cup.y);
           const lidLogical = resolveSupportedObjectPosition(
@@ -965,18 +1295,68 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-on-cup={enc007.blackLidOnCup ? 'true' : 'false'}
               data-lid-x={lidLogical.x}
               data-lid-y={lidLogical.y}
-              onClick={onToggleBlackLid007}
+              onPointerDown={(e) => {
+                lidDragRef.current = {
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origLogicalX: lidLogical.x,
+                  origLogicalY: lidLogical.y,
+                  moved: false,
+                };
+                setIsDraggingLid007(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+              }}
+              onPointerMove={(e) => {
+                const drag = lidDragRef.current;
+                if (!drag || e.buttons === 0 || !onMoveBlackLid007) return;
+                const dxPx = e.clientX - drag.startX;
+                const dyPx = e.clientY - drag.startY;
+                if (Math.hypot(dxPx, dyPx) > 7) drag.moved = true;
+                if (!drag.moved) return;
+                const dxStage = dxPx / Math.max(0.25, stageScale);
+                const dyStage = dyPx / Math.max(0.25, stageScale);
+                const nextX = Math.round(drag.origLogicalX + (dxStage / 520) * 1000);
+                const nextY = Math.round(drag.origLogicalY + (dyStage / 195) * 750);
+                onMoveBlackLid007(nextX, nextY);
+              }}
+              onPointerUp={(e) => {
+                const drag = lidDragRef.current;
+                lidDragRef.current = null;
+                setIsDraggingLid007(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                if (drag?.moved) {
+                  e.currentTarget.dataset.dragged = '1';
+                }
+              }}
+              onClick={(e) => {
+                if (e.currentTarget.dataset.dragged === '1') {
+                  e.currentTarget.dataset.dragged = '0';
+                  return;
+                }
+                onToggleBlackLid007();
+              }}
               title={
                 enc007.blackLidOnCup
-                  ? 'Levantar a tampa preta da xícara'
-                  : 'Recolocar a tampa preta sobre a xícara'
+                  ? 'Arrastar ou clicar para retirar a tampa preta da xícara'
+                  : 'Arrastar a tampa preta pela madeira ou clicar para recolocar'
               }
-              className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[24] transition-all duration-500"
+              className={`group absolute touch-none select-none focus-visible:outline-2 rounded-sm z-[24] ${
+                isDraggingLid007 ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
               style={{
                 left: `${lidLeftPx}px`,
                 top: `${lidTopPx}px`,
                 width: '104px',
                 height: '44px',
+                transition: isDraggingLid007 ? 'none' : 'left 460ms ease, top 460ms ease',
               }}
             >
               {lidPlate ? (
@@ -989,7 +1369,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 </svg>
               )}
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                {enc007.blackLidOnCup ? 'Destampar xícara' : 'Tampa preta'}
+                {enc007.blackLidOnCup ? 'Arrastar ou destampar' : 'Tampa preta'}
               </span>
             </button>
           );
@@ -1023,15 +1403,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </button>
         )}
 
-        {/* Motivated link to step toward the cellar door once recognized */}
+        {/* Connected walk toward cellar door once recognized (table -> hall_mid -> cellar_threshold) */}
         {enc007.doorRecognized && (
           <button
             type="button"
             data-testid="toggle-zone-007"
-            onClick={onToggleSpatialZone007}
+            onClick={() =>
+              onStepSpatialStage007 ? onStepSpatialStage007('hall_mid') : onToggleSpatialZone007()
+            }
             className="absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm cursor-pointer z-[20]"
           >
-            Aproximar-se da porta do porão
+            Caminhar até a porta do porão
           </button>
         )}
       </>
@@ -1039,27 +1421,145 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   }
 
   // =========================================================================
-  // XÍCARA 008 — O CAFÉ AMARGO
+  // XÍCARA 008 — O CAFÉ AMARGO (Interactive sugar scoop, spoon drag & stir ripples)
   // =========================================================================
   if (episodeId === '008') {
     const enc008 = world.encounter008;
     const sugarBowlPlate = resolveArtSlot('acucareiro008');
+    const cupStage008 = mapCupToStageCoords(cup.x, cup.y);
 
     // Sugar bowl arrives ONLY after the conversation (zero supernatural overlays!)
     if (!enc008.sugarBowlArrived) return null;
 
     return (
-      <div
-        data-testid="sugar-bowl-008"
-        data-art-slot="acucareiro008"
-        data-sweetener-choice={enc008.sweetenerChoice}
-        className="pointer-events-none absolute left-[846px] top-[548px] w-[96px] h-[82px] z-[22] transition-opacity duration-700"
-      >
-        <SugarBowlIllustration
-          slotSrc={sugarBowlPlate}
-          alt="Açucareiro pousado ao alcance após a conversa"
-        />
-      </div>
+      <>
+        <button
+          type="button"
+          data-testid="sugar-bowl-008"
+          data-art-slot="acucareiro008"
+          data-sweetener-choice={enc008.sweetenerChoice}
+          data-scoops={enc008.sugarScoopsAdded ?? 0}
+          onClick={() => onScoopSugar008?.()}
+          title="Colocar uma colher de açúcar no café"
+          className="group absolute left-[846px] top-[548px] w-[96px] h-[82px] z-[22] cursor-pointer focus-visible:outline-2 rounded-sm transition-transform duration-300 hover:scale-105"
+        >
+          <SugarBowlIllustration
+            slotSrc={sugarBowlPlate}
+            alt="Açucareiro pousado ao alcance após a conversa"
+          />
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            Adoçar café
+          </span>
+        </button>
+
+        {/* Draggable small silver spoon beside sugar bowl: drag to teacup to scoop or click to stir */}
+        <button
+          type="button"
+          data-testid="sugar-spoon-008"
+          data-stir-count={enc008.stirCount ?? 0}
+          onPointerDown={(e) => {
+            spoonDrag008Ref.current = { startX: e.clientX, startY: e.clientY, moved: false };
+            setSugarSpoonDragging008(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            const drag = spoonDrag008Ref.current;
+            if (!drag || e.buttons === 0) return;
+            const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
+            const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+            if (Math.hypot(dx, dy) > 8) drag.moved = true;
+            setSugarSpoonOffset008({ x: dx, y: dy });
+          }}
+          onPointerUp={(e) => {
+            const drag = spoonDrag008Ref.current;
+            spoonDrag008Ref.current = null;
+            setSugarSpoonDragging008(false);
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            const dropX = 955 + sugarSpoonOffset008.x;
+            const dropY = 588 + sugarSpoonOffset008.y;
+            const distToCup = Math.hypot(dropX - cupStage008.x, dropY - cupStage008.y);
+            setSugarSpoonOffset008({ x: 0, y: 0 });
+            if (drag?.moved && distToCup < 120) {
+              e.currentTarget.dataset.dropped = '1';
+              if ((enc008.sugarScoopsAdded ?? 0) === 0 && enc008.sweetenerChoice !== 'sweetened') {
+                onScoopSugar008?.();
+              } else {
+                onStirCoffee008?.();
+              }
+            }
+          }}
+          onClick={(e) => {
+            if (e.currentTarget.dataset.dropped === '1') {
+              e.currentTarget.dataset.dropped = '0';
+              return;
+            }
+            onStirCoffee008?.();
+          }}
+          title="Arrastar a colher do açucareiro até a xícara ou clicar para mexer o café"
+          className={`group absolute left-[924px] top-[562px] w-[72px] h-[44px] touch-none select-none z-[23] focus-visible:outline-2 rounded-sm ${
+            sugarSpoonDragging008 ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+          style={{
+            transform: `translate(${sugarSpoonOffset008.x}px, ${sugarSpoonOffset008.y}px) rotate(-14deg)`,
+            transition: sugarSpoonDragging008 ? 'none' : 'transform 340ms ease-out',
+          }}
+        >
+          <img
+            src={ASSETS.colherSprite}
+            alt="Colher de prata ao lado do açucareiro"
+            className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
+          />
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[10.5px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+            Arrastar à xícara / mexer
+          </span>
+        </button>
+
+        {/* Visible concentric coffee ripples on the player's cup when stirred */}
+        {stirRippleActive008 && (
+          <svg
+            data-testid="coffee-stir-ripple-008"
+            viewBox="0 0 120 48"
+            aria-hidden="true"
+            className="pointer-events-none absolute z-[24]"
+            style={{
+              left: `${cupStage008.x - 42}px`,
+              top: `${cupStage008.y - 36}px`,
+              width: '84px',
+              height: '34px',
+            }}
+          >
+            <ellipse
+              cx="60"
+              cy="24"
+              rx="22"
+              ry="7"
+              fill="none"
+              stroke="#E6C994"
+              strokeWidth="1.2"
+              opacity="0.72"
+              className="animate-ping"
+            />
+            <ellipse
+              cx="60"
+              cy="24"
+              rx="34"
+              ry="11"
+              fill="none"
+              stroke="#D8B579"
+              strokeWidth="0.9"
+              opacity="0.45"
+            />
+          </svg>
+        )}
+      </>
     );
   }
 
@@ -1074,7 +1574,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 
     return (
       <>
-        {/* Adult empty chair directly beside protagonist (NEVER cadeira_pequena!) */}
+        {/* Adult empty carved oak chair directly beside protagonist (NEVER cadeira_pequena!) */}
         <button
           type="button"
           data-testid="adult-empty-chair-009"
@@ -1082,10 +1582,19 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-creaked={enc009.chairCreaked ? 'true' : 'false'}
           onClick={onListenChairCreak009}
           title="Escutar a cadeira adulta vazia ao seu lado"
-          className={`group absolute left-[1214px] top-[324px] w-[178px] h-[272px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700 ${
-            enc009.chairCreaked ? 'translate-y-[2px] rotate-[0.8deg]' : ''
+          className={`group absolute left-[1208px] top-[318px] w-[186px] h-[284px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700 ${
+            enc009.chairCreaked ? 'translate-y-[2.5px] rotate-[0.9deg]' : ''
           }`}
         >
+          {enc009.chairCreaked && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-4 bottom-3 h-7 rounded-full blur-md opacity-45"
+              style={{
+                background: 'radial-gradient(circle, rgba(216,181,121,0.45) 0%, transparent 74%)',
+              }}
+            />
+          )}
           <AdultChairIllustration
             slotSrc={chairPlate}
             alt="Cadeira adulta vazia encostada à mesa ao seu lado"
@@ -1367,7 +1876,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           <ellipse cx="42" cy="20" rx="21" ry="7.2" fill="#9E8466" stroke="#5D4631" strokeWidth="1" />
           {enc010.doorCupServed ? (
             <>
-              {/* Visible dark coffee meniscus that drops in 3 clear physical stages */}
+              {/* Smoothly animated dark coffee meniscus dropping across 0.86 -> 0.52 -> 0.22 */}
               <ellipse
                 cx="42"
                 cy={floorMeniscusY}
@@ -1375,6 +1884,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 ry={floorMeniscusRy}
                 fill={enc010.doorCupReductionStage >= 2 ? '#2A150B' : '#180B05'}
                 opacity={enc010.doorCupReductionStage >= 2 ? 0.8 : 0.96}
+                className="transition-all duration-700 ease-out"
               />
               {/* Subtle warm glint on liquid */}
               <path
@@ -1383,6 +1893,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 stroke="#D8B579"
                 strokeWidth="0.9"
                 opacity={enc010.doorCupReductionStage >= 2 ? 0.25 : 0.52}
+                className="transition-all duration-700 ease-out"
               />
             </>
           ) : (

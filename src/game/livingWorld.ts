@@ -703,12 +703,19 @@ export function evaluateLightReflectionStudy002(
   const angle = ((world.tableObjects.colher.angle % 360) + 360) % 360;
   const shiftPx = Number((Math.sin((angle * Math.PI) / 180) * 12).toFixed(1));
   const surfaceStillness = isCoffeeRippling ? 0.35 : 1;
+  const rawCoverage =
+    typeof enc.clothCoverage === 'number'
+      ? Math.max(0, Math.min(1, enc.clothCoverage))
+      : enc.clothOnLamp
+        ? 1
+        : 0;
+  const effectiveFiltered = enc.clothOnLamp || rawCoverage >= 0.78;
 
   // Forgiving specular incidence curve centered on resting spoon angle (-24°):
   // tilting either left or right ~60°+ symmetrically deflects the direct overhead beam.
   const glareIncidence = Math.abs(Math.cos(((angle + 24) * Math.PI) / 180));
   const spoonDeflectsGlare =
-    !enc.clothOnLamp && enc.reflectionSmileState !== 'settled_true' && glareIncidence < 0.58;
+    !effectiveFiltered && enc.reflectionSmileState !== 'settled_true' && glareIncidence < 0.58;
 
   if (enc.reflectionSmileState === 'settled_true') {
     const glareOnSpoon = Number((0.26 + glareIncidence * 0.14).toFixed(2));
@@ -730,10 +737,10 @@ export function evaluateLightReflectionStudy002(
     };
   }
 
-  if (enc.clothOnLamp) {
+  if (effectiveFiltered) {
     const glareOnSpoon = Number((0.18 + glareIncidence * 0.14).toFixed(2));
     return {
-      glareLevel: 0.24,
+      glareLevel: Number((0.24 + (1 - rawCoverage) * 0.14).toFixed(2)),
       glareOnCoffee: isCoffeeRippling ? 0.36 : 0.22,
       glareOnSpoon,
       surfaceStillness,
@@ -750,8 +757,30 @@ export function evaluateLightReflectionStudy002(
     };
   }
 
-  const glareOnSpoon = Number((0.34 + glareIncidence * 0.62).toFixed(2));
-  const glareOnCoffee = Number(Math.min(0.98, Math.max(0.72, enc.lampHarshness)).toFixed(2));
+  // Partial continuous cloth shading (0 < rawCoverage < 0.78) progressively softens glare before full drape
+  const partialDamp = rawCoverage * 0.46;
+  const glareOnSpoon = Number(Math.max(0.24, 0.34 + glareIncidence * 0.62 - partialDamp * 0.5).toFixed(2));
+  const glareOnCoffee = Number(
+    Math.min(0.98, Math.max(0.38, enc.lampHarshness - partialDamp)).toFixed(2)
+  );
+
+  if (rawCoverage >= 0.28) {
+    return {
+      glareLevel: Number(Math.max(0.38, enc.lampHarshness - partialDamp).toFixed(2)),
+      glareOnCoffee,
+      glareOnSpoon,
+      surfaceStillness,
+      spoonDeflectsGlare,
+      contourClarity: 'glare_deflected',
+      expressionRead: 'tense_smile_exposed',
+      coffeeExpressionPlate: 'serene_glare',
+      spoonExpressionPlate: 'tense_smile_exposed',
+      spoonAngleNormalized: angle,
+      spoonReflectShiftPx: shiftPx,
+      opticalObservation:
+        'À medida que o pano bordô se aproxima da luminária, o clarão recua aos poucos e o contorno real começa a aparecer.',
+    };
+  }
 
   if (spoonDeflectsGlare) {
     return {
@@ -858,3 +887,298 @@ export function resolveMusicalMoodForEncounter(params: {
   }
   return 'convivencia';
 }
+
+// ============================================================================
+// SEQUENTIAL READING UNITS FOR REDESIGNED BOTTOM DIALOGUE BAND (§1)
+// ============================================================================
+
+export type DialogueUnitSpeakerRole =
+  | 'bode'
+  | 'protagonist'
+  | 'narrator'
+  | 'manifestation'
+  | 'door_voice';
+
+export interface DialogueReadingUnit {
+  id: string;
+  speakerRole: DialogueUnitSpeakerRole;
+  speakerLabel: string;
+  text: string;
+  isSensoryContext: boolean;
+}
+
+export interface DialogueStepInput {
+  stepId: string;
+  speaker: string | null;
+  voiceKind?: 'bode_speech' | 'protagonist_speech' | 'narration' | 'player_thought' | null;
+  sensoryProse?: string;
+  lines: string[];
+  lineSpeakers?: ReadonlyArray<DialogueUnitSpeakerRole>;
+}
+
+function labelForSpeakerRole(role: DialogueUnitSpeakerRole, fallbackSpeaker: string | null): string {
+  switch (role) {
+    case 'bode':
+      return 'O Bode';
+    case 'protagonist':
+      return 'Você';
+    case 'door_voice':
+    case 'manifestation':
+      return 'Atrás da porta';
+    case 'narrator':
+    default:
+      return fallbackSpeaker === 'Observação' ? 'Observação' : 'Na mesa';
+  }
+}
+
+function inferRoleFromLine(
+  line: string,
+  beat: DialogueStepInput,
+  index: number
+): DialogueUnitSpeakerRole {
+  const explicit = beat.lineSpeakers?.[index];
+  if (explicit) return explicit;
+  const trimmed = line.trim();
+  if (/^Você\s*:/i.test(trimmed)) return 'protagonist';
+  if (/^O Bode\s*:/i.test(trimmed)) return 'bode';
+  if (trimmed.startsWith('—')) {
+    if (beat.voiceKind === 'player_thought' || beat.voiceKind === 'protagonist_speech') {
+      return 'protagonist';
+    }
+    if (beat.speaker === 'Você') return 'protagonist';
+    return 'bode';
+  }
+  if (beat.voiceKind === 'player_thought' || beat.voiceKind === 'protagonist_speech') {
+    return 'protagonist';
+  }
+  if (beat.speaker === 'O Bode' && beat.voiceKind === 'bode_speech') return 'bode';
+  return 'narrator';
+}
+
+function stripRedundantSpeakerPrefix(text: string): string {
+  return text.replace(/^(?:Você|O Bode)\s*:\s*/i, '').trim();
+}
+
+/**
+ * Splits a narrative beat (`sensoryProse` + `lines`) into small, readable sequential units (§1),
+ * each carrying its exact speaker identity (`O Bode`, `Você`, `Na mesa`, `Atrás da porta`).
+ * Zero literary text is removed or shortened — long beats breathe cleanly one intervention at a time.
+ */
+export function buildDialogueUnits(beat: DialogueStepInput): DialogueReadingUnit[] {
+  const units: DialogueReadingUnit[] = [];
+  const trimmedSensory = beat.sensoryProse?.trim() ?? '';
+
+  if (trimmedSensory.length > 0) {
+    units.push({
+      id: `${beat.stepId}:sensory`,
+      speakerRole: 'narrator',
+      speakerLabel: 'Na mesa',
+      text: trimmedSensory,
+      isSensoryContext: true,
+    });
+  }
+
+  beat.lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+    const role = inferRoleFromLine(trimmed, beat, idx);
+    const cleaned = stripRedundantSpeakerPrefix(trimmed);
+    units.push({
+      id: `${beat.stepId}:line:${idx}`,
+      speakerRole: role,
+      speakerLabel: labelForSpeakerRole(role, beat.speaker),
+      text: cleaned || trimmed,
+      isSensoryContext: false,
+    });
+  });
+
+  if (units.length === 0) {
+    units.push({
+      id: `${beat.stepId}:empty`,
+      speakerRole: 'narrator',
+      speakerLabel: 'Na mesa',
+      text: 'A chuva segue calma nos vidros altos.',
+      isSensoryContext: true,
+    });
+  }
+
+  return units;
+}
+
+// ============================================================================
+// SHARED TABLETOP DRAG, CONTACT & FREE EVERYDAY COFFEE PREPARATION (§3 & §14)
+// ============================================================================
+
+export function isWithinTabletopContact(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  threshold = 72
+): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= threshold;
+}
+
+/**
+ * Moves the shared player cup continuously across the oak tabletop during any seated morning (§3 & §14),
+ * leaving a subtle coffee ring where the saucer lifted if the cup holds warm liquid.
+ */
+export function moveTabletopCupFreely(
+  world: WorldState,
+  logicalX: number,
+  logicalY: number
+): { world: WorldState; ringAdded: CoffeeRingMark | null; moved: boolean } {
+  const cup = world.tableObjects.xicara;
+  const nextX = Math.max(190, Math.min(820, Math.round(logicalX)));
+  const nextY = Math.max(250, Math.min(545, Math.round(logicalY)));
+  const dist = Math.hypot(nextX - cup.x, nextY - cup.y);
+  if (dist < 4) {
+    return { world, ringAdded: null, moved: false };
+  }
+
+  let nextRings = world.coffeeRings;
+  let ringAdded: CoffeeRingMark | null = null;
+  if (dist >= 22 && cup.fill > 0.14 && cup.heat > 0.25) {
+    const alreadyNear = world.coffeeRings.some(
+      (r) => Math.hypot(r.x - cup.x, r.y - cup.y) < 14
+    );
+    if (!alreadyNear) {
+      ringAdded = {
+        x: Math.round(cup.x),
+        y: Math.round(cup.y),
+        opacity: Number(Math.min(0.42, 0.15 + cup.heat * 0.16).toFixed(2)),
+      };
+      nextRings = [...world.coffeeRings, ringAdded].slice(-14);
+    }
+  }
+
+  return {
+    world: {
+      ...world,
+      coffeeRings: nextRings,
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: {
+          ...cup,
+          x: nextX,
+          y: nextY,
+        },
+      },
+    },
+    ringAdded,
+    moved: true,
+  };
+}
+
+/**
+ * Evaluates whether free everyday sugar addition is narratively permitted in the active morning (§14).
+ * Strictly honors each episode's narrative truth:
+ * - Cup 005: only after the sugar bowl returns (`sugarBowlPosition === 'returned'`)
+ * - Cup 007: blocked while black porcelain lid covers the cup
+ * - Cup 008: only after the sugar bowl arrives (`sugarBowlArrived === true`)
+ */
+export function canAddSugarFreelyInActiveEpisode(world: WorldState): boolean {
+  const ep = world.dramaturgia.activeEpisodeId;
+  if (isVesselCoveredForDrinking(world)) return false;
+  if (ep === '005') return world.encounter005.sugarBowlPosition === 'returned';
+  if (ep === '008') return world.encounter008.sugarBowlArrived;
+  // Sugar bowl is only narratively present on table in mornings where it exists (005 returned, 008 arrived, or free lingering 001–010 after 008)
+  if (ep === '009' || ep === '010') return true;
+  return false;
+}
+
+/**
+ * Free everyday coffee sweetening directly on the tabletop (§14):
+ * Zero scoring, zero mandatory recipes — requires real liquid in the cup and narrative availability of sugar.
+ */
+export function sweetenFreeCoffeeOnTable(world: WorldState): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  if (!canAddSugarFreelyInActiveEpisode(world)) {
+    return {
+      world,
+      changed: false,
+      impression: isVesselCoveredForDrinking(world)
+        ? 'A tampa preta ainda cobre a borda da xícara.'
+        : 'Não há açucareiro disponível sobre a mesa neste momento.',
+    };
+  }
+  const cup = world.tableObjects.xicara;
+  if (cup.fill < 0.08) {
+    return {
+      world,
+      changed: false,
+      impression: 'A xícara está vazia — não há café para dissolver o açúcar.',
+    };
+  }
+  const nextScoops = (cup.sugarScoops ?? 0) + 1;
+  return {
+    world: {
+      ...world,
+      lastObservation:
+        nextScoops === 1
+          ? 'Uma medida discreta de açúcar cai devagar no café escuro.'
+          : 'Mais uma pequena medida de açúcar assenta no fundo quente da porcelana.',
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: {
+          ...cup,
+          sugarScoops: nextScoops,
+          stirred: false,
+        },
+      },
+    },
+    changed: true,
+    impression:
+      nextScoops === 1
+        ? 'O açúcar desliza para o fundo quente da xícara.'
+        : 'Mais açúcar se deposita devagar na porcelana.',
+  };
+}
+
+/**
+ * Free everyday coffee stirring directly on the tabletop (§14):
+ * Dissolves any added sugar and creates calm ripples without altering narrative progression.
+ */
+export function stirFreeCoffeeOnTable(world: WorldState): {
+  world: WorldState;
+  changed: boolean;
+  impression: string;
+} {
+  if (isVesselCoveredForDrinking(world)) {
+    return {
+      world,
+      changed: false,
+      impression: 'A tampa preta cobre a xícara — retire-a antes de mexer o café.',
+    };
+  }
+  const cup = world.tableObjects.xicara;
+  if (cup.fill < 0.08) {
+    return {
+      world,
+      changed: false,
+      impression: 'A colher toca apenas a porcelana vazia.',
+    };
+  }
+  const hadSugar = (cup.sugarScoops ?? 0) > 0;
+  return {
+    world: {
+      ...world,
+      lastObservation: hadSugar
+        ? 'Você mexe devagar o café com a colher; o açúcar dissolve-se em círculos calmos.'
+        : 'Você gira devagar a superfície escura do café; anéis suaves sobem até a borda.',
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: {
+          ...cup,
+          stirred: true,
+        },
+      },
+    },
+    changed: true,
+    impression: hadSugar
+      ? 'A colher dissolve o açúcar em ondas quietas na superfície escura.'
+      : 'A colher desperta um leve redemoinho quente no café.',
+  };
+}
+
