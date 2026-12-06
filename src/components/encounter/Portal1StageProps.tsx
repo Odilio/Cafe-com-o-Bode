@@ -1151,34 +1151,64 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               />
             ) : (
               <svg viewBox="0 0 166 136" className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]">
-                {/* Saucer */}
-                <ellipse cx="83" cy="108" rx="64" ry="18" fill="#DCD6CA" stroke="#9F9788" strokeWidth="1.2" />
-                <ellipse cx="83" cy="106" rx="34" ry="9" fill="#BEB6A6" />
+                <defs>
+                  <linearGradient id="porcelainBody006" x1="0%" y1="15%" x2="100%" y2="85%">
+                    <stop offset="0%" stopColor="#9B907E" />
+                    <stop offset="32%" stopColor="#D7CEBC" />
+                    <stop offset="70%" stopColor="#EBE2D1" />
+                    <stop offset="100%" stopColor="#B8AC97" />
+                  </linearGradient>
+                  <radialGradient id="porcelainSaucer006" cx="56%" cy="46%" r="58%">
+                    <stop offset="0%" stopColor="#DDD4C3" />
+                    <stop offset="68%" stopColor="#B4AA98" />
+                    <stop offset="100%" stopColor="#7C7364" />
+                  </radialGradient>
+                  <radialGradient id="porcelainInterior006" cx="50%" cy="48%" r="54%">
+                    <stop offset="0%" stopColor="#140C08" />
+                    <stop offset="72%" stopColor="#22140D" />
+                    <stop offset="100%" stopColor="#0D0806" />
+                  </radialGradient>
+                </defs>
+                {/* Grounded tabletop contact shadow */}
+                <ellipse cx="83" cy="116" rx="60" ry="13" fill="rgba(0,0,0,0.68)" />
+                {/* Candle-lit antique white porcelain saucer */}
+                <ellipse cx="83" cy="108" rx="64" ry="18" fill="url(#porcelainSaucer006)" stroke="#756C5D" strokeWidth="1.1" />
+                <ellipse cx="83" cy="106" rx="36" ry="9.5" fill="#928878" opacity="0.65" />
+                {/* Ambient occlusion under cup base */}
+                <ellipse cx="83" cy="104" rx="28" ry="6.5" fill="rgba(18,12,8,0.52)" />
                 {/* Handle shifts side as the player rotates the porcelain */}
                 <path
                   d={cupHandleFlipped ? 'M46 56 C24 56, 22 82, 48 88' : 'M120 56 C142 56, 144 82, 118 88'}
                   fill="none"
-                  stroke="#E5DFD2"
+                  stroke="#CEC4B1"
                   strokeWidth="7"
                   strokeLinecap="round"
                 />
-                {/* Bright white porcelain exterior */}
+                <path
+                  d={cupHandleFlipped ? 'M45 56 C26 57, 25 80, 47 86' : 'M121 56 C140 57, 141 80, 119 86'}
+                  fill="none"
+                  stroke="#EFE7D8"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  opacity="0.55"
+                />
+                {/* Shaded ivory-white porcelain exterior */}
                 <path
                   d="M42 46 C42 86, 56 105, 83 105 C110 105, 124 86, 124 46 Z"
-                  fill="#ECE7DC"
-                  stroke="#A8A092"
+                  fill="url(#porcelainBody006)"
+                  stroke="#827868"
                   strokeWidth="1.1"
                 />
-                {/* Subtle porcelain sheen following cup rotation */}
+                {/* Subtle porcelain specular sheen following cup rotation */}
                 <path
-                  d={`M${62 + cupRimShiftX} 54 C${59 + cupRimShiftX} 72, ${62 + cupRimShiftX} 88, ${68 + cupRimShiftX} 98`}
+                  d={`M${68 + cupRimShiftX} 54 C${65 + cupRimShiftX} 72, ${68 + cupRimShiftX} 88, ${74 + cupRimShiftX} 98`}
                   fill="none"
-                  stroke="rgba(255,255,255,0.48)"
+                  stroke="rgba(255,248,236,0.44)"
                   strokeWidth="3.2"
                   strokeLinecap="round"
                 />
-                {/* Deep dark interior & coffee */}
-                <ellipse cx="83" cy="46" rx="41" ry="13" fill="#171210" stroke="#DDD6C8" strokeWidth="2.4" />
+                {/* Deep dark interior & coffee meniscus */}
+                <ellipse cx="83" cy="46" rx="41" ry="13" fill="url(#porcelainInterior006)" stroke="#D5CBB7" strokeWidth="2.2" />
                 <ellipse
                   cx="83"
                   cy="49"
@@ -1186,6 +1216,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   ry="8.5"
                   fill={cup.fill > 0.08 ? '#23130B' : '#14100E'}
                 />
+                {cup.fill > 0.08 && (
+                  <path
+                    d="M64 47 Q83 43 102 47"
+                    fill="none"
+                    stroke="rgba(216,174,118,0.22)"
+                    strokeWidth="1.1"
+                    strokeLinecap="round"
+                  />
+                )}
                 {/* Fine hairline crack appearing strictly after estalo (without breaking cup!) */}
                 {enc006.hairlineCrackHeard && (
                   <path
@@ -1455,8 +1494,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             { dx: -175, dy: 26 }
           );
           const lidStagePos = mapCupToStageCoords(lidLogical.x, lidLogical.y);
-          const lidLeftPx = enc007.blackLidOnCup ? cupPos007.x - 56 : lidStagePos.x - 52;
-          const lidTopPx = enc007.blackLidOnCup ? cupPos007.y - 54 : lidStagePos.y - 22;
+          const lidLeftPx = enc007.blackLidOnCup ? cupPos007.x - 53 : lidStagePos.x - 52;
+          const lidTopPx = enc007.blackLidOnCup ? cupPos007.y - 57 : lidStagePos.y - 22;
           return (
             <button
               type="button"
@@ -1532,10 +1571,38 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               {lidPlate ? (
                 <img src={lidPlate} alt="Tampa de porcelana preta" className="w-full h-full object-contain" />
               ) : (
-                <svg viewBox="0 0 104 44" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.88)]">
-                  <ellipse cx="52" cy="28" rx="46" ry="12" fill="#131418" stroke="#4D505A" strokeWidth="1" />
-                  <path d="M14 27 C28 11, 76 11, 90 27 Z" fill="#191B21" stroke="#5A5D68" strokeWidth="0.8" />
-                  <circle cx="52" cy="12" r="5" fill="#23262E" stroke="#7A7E8C" strokeWidth="0.8" />
+                <svg viewBox="0 0 104 44" className="w-full h-full drop-shadow-[0_9px_12px_rgba(0,0,0,0.92)]">
+                  <defs>
+                    <radialGradient id="obsidianLidDome007" cx="62%" cy="38%" r="60%">
+                      <stop offset="0%" stopColor="#35312E" />
+                      <stop offset="48%" stopColor="#1A1817" />
+                      <stop offset="100%" stopColor="#0C0B0B" />
+                    </radialGradient>
+                    <linearGradient id="obsidianLidRim007" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#141313" />
+                      <stop offset="58%" stopColor="#2B2622" />
+                      <stop offset="85%" stopColor="#5C4936" />
+                      <stop offset="100%" stopColor="#1B1817" />
+                    </linearGradient>
+                  </defs>
+                  {/* Contact rim shadow */}
+                  <ellipse cx="52" cy="31" rx="45" ry="10.5" fill="rgba(0,0,0,0.72)" />
+                  {/* Glazed obsidian porcelain rim */}
+                  <ellipse cx="52" cy="28" rx="45" ry="11.5" fill="url(#obsidianLidRim007)" stroke="#483D33" strokeWidth="0.9" />
+                  {/* Subtle curved dome */}
+                  <path d="M13 27 C27 11, 77 11, 91 27 Z" fill="url(#obsidianLidDome007)" stroke="#3D3630" strokeWidth="0.7" />
+                  {/* Warm candle catchlight along right dome slope */}
+                  <path
+                    d="M64 17 Q77 20 84 26"
+                    fill="none"
+                    stroke="rgba(222,182,126,0.34)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                  {/* Porcelain finial knob */}
+                  <ellipse cx="52" cy="14" rx="6.5" ry="3.2" fill="#0F0E0E" />
+                  <circle cx="52" cy="11.5" r="4.8" fill="url(#obsidianLidDome007)" stroke="#5E4D3D" strokeWidth="0.8" />
+                  <circle cx="53.6" cy="10.2" r="1.4" fill="rgba(232,196,144,0.45)" />
                 </svg>
               )}
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
@@ -1987,22 +2054,44 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             viewBox="0 0 178 278"
             className="w-full h-full drop-shadow-[0_16px_26px_rgba(0,0,0,0.88)]"
           >
+            <defs>
+              <linearGradient id="lowDoorFrame010" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#2A2019" />
+                <stop offset="50%" stopColor="#18120E" />
+                <stop offset="100%" stopColor="#0E0B09" />
+              </linearGradient>
+              <linearGradient id="lowDoorWood010" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#140F0C" />
+                <stop offset="45%" stopColor="#221913" />
+                <stop offset="85%" stopColor="#1A130F" />
+                <stop offset="100%" stopColor="#100C09" />
+              </linearGradient>
+            </defs>
             {/* Subtle warm threshold spill beneath closed low door */}
             <ellipse
               cx="89"
               cy="266"
               rx="68"
               ry="10"
-              fill={hasHeardDoorEvents ? 'rgba(216,181,121,0.22)' : 'rgba(216,181,121,0.1)'}
+              fill={hasHeardDoorEvents ? 'rgba(216,181,121,0.24)' : 'rgba(216,181,121,0.12)'}
             />
             {/* Dark low doorframe recessed behind the chair */}
-            <rect x="18" y="18" width="142" height="248" rx="3" fill="#14110F" stroke="#533E2F" strokeWidth="4" />
-            <rect x="28" y="28" width="122" height="228" fill="#1D1714" stroke="#3B2C21" strokeWidth="1.5" />
-            {/* Recessed wooden panels */}
-            <rect x="42" y="44" width="94" height="80" fill="#171210" stroke="#3E2E22" strokeWidth="1" />
-            <rect x="42" y="138" width="94" height="102" fill="#171210" stroke="#3E2E22" strokeWidth="1" />
-            {/* Subtle iron knob */}
-            <circle cx="132" cy="152" r="5.5" fill="#635142" stroke="#A68C70" strokeWidth="0.9" />
+            <rect x="18" y="18" width="142" height="248" rx="3" fill="url(#lowDoorFrame010)" stroke="#493527" strokeWidth="3.2" />
+            <rect x="28" y="28" width="122" height="228" fill="url(#lowDoorWood010)" stroke="#33251B" strokeWidth="1.2" />
+            {/* Subtle dark wood grain planks */}
+            <g stroke="#0D0907" strokeWidth="0.9" opacity="0.55">
+              <line x1="68" y1="29" x2="68" y2="255" />
+              <line x1="110" y1="29" x2="110" y2="255" />
+            </g>
+            {/* Recessed wooden panels with warm bevels */}
+            <rect x="42" y="44" width="94" height="80" fill="#15100D" stroke="#39291E" strokeWidth="1.1" />
+            <rect x="45" y="47" width="88" height="74" fill="none" stroke="rgba(168,132,96,0.12)" strokeWidth="0.7" />
+            <rect x="42" y="138" width="94" height="102" fill="#15100D" stroke="#39291E" strokeWidth="1.1" />
+            <rect x="45" y="141" width="88" height="96" fill="none" stroke="rgba(168,132,96,0.12)" strokeWidth="0.7" />
+            {/* Aged iron/brass knob with warm candle glint */}
+            <circle cx="132" cy="154" r="7" fill="rgba(0,0,0,0.45)" />
+            <circle cx="132" cy="152" r="5.2" fill="#544233" stroke="#9B7E5E" strokeWidth="0.9" />
+            <circle cx="133.5" cy="150.5" r="1.5" fill="rgba(232,196,144,0.55)" />
             {/* Faint horizontal scratch marks near lower panel once scratch is heard */}
             {enc010.heardEvents.includes('scratch') && (
               <g stroke="#8F7660" strokeWidth="1.15" opacity="0.68">
