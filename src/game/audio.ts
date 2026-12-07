@@ -1,4 +1,10 @@
 import {
+  AudioChannelKey,
+  computeEffectiveAudioLevels,
+  DEFAULT_GLOBAL_SETTINGS,
+  GlobalUserSettings,
+} from './settings';
+import {
   computeOrganicBlipParameters,
   shouldEmitTextSoundBlip,
   TextVoiceProfile,
@@ -11,11 +17,20 @@ import {
 } from './types';
 
 export interface AudioVolumes {
+  master?: number;
   ambience: number;
   music: number;
   sfx: number;
   voice: number;
   textSfx: number;
+}
+
+export interface AudioChannelEnabledMap {
+  ambience: boolean;
+  music: boolean;
+  sfx: boolean;
+  voice: boolean;
+  textSfx: boolean;
 }
 
 export type MorningAudioVariation =
@@ -122,6 +137,15 @@ class CafeAudioEngine {
   private ruptureMusicLayer: 0 | 1 | 2 = 0;
   private lastTextBlipMs = 0;
 
+  private masterVolume = DEFAULT_GLOBAL_SETTINGS.masterVolume;
+  private channelEnabled: AudioChannelEnabledMap = {
+    ambience: true,
+    music: true,
+    sfx: true,
+    voice: true,
+    textSfx: true,
+  };
+
   private volumes: AudioVolumes = {
     ambience: 0.75,
     music: 0.42,
@@ -129,6 +153,17 @@ class CafeAudioEngine {
     voice: 0.78,
     textSfx: 0.52,
   };
+
+  private getEffectiveMasterGain(): number {
+    if (this.isMuted || this.isPaused || this.masterVolume <= 0.001) return 0;
+    return this.masterVolume * 0.88;
+  }
+
+  private getEffectiveChannelGain(channel: AudioChannelKey): number {
+    if (!this.channelEnabled[channel]) return 0;
+    if (channel === 'textSfx' && this.isTextSfxMuted) return 0;
+    return this.volumes[channel];
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -140,27 +175,27 @@ class CafeAudioEngine {
       this.ctx = new AudioCtx();
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.isMuted || this.isPaused ? 0 : 0.78;
+      this.masterGain.gain.value = this.getEffectiveMasterGain();
       this.masterGain.connect(this.ctx.destination);
 
       this.ambienceGain = this.ctx.createGain();
-      this.ambienceGain.gain.value = this.volumes.ambience;
+      this.ambienceGain.gain.value = this.getEffectiveChannelGain('ambience');
       this.ambienceGain.connect(this.masterGain);
 
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.volumes.music;
+      this.musicGain.gain.value = this.getEffectiveChannelGain('music');
       this.musicGain.connect(this.masterGain);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = this.volumes.sfx;
+      this.sfxGain.gain.value = this.getEffectiveChannelGain('sfx');
       this.sfxGain.connect(this.masterGain);
 
       this.voiceGain = this.ctx.createGain();
-      this.voiceGain.gain.value = this.volumes.voice;
+      this.voiceGain.gain.value = this.getEffectiveChannelGain('voice');
       this.voiceGain.connect(this.masterGain);
 
       this.textSfxGain = this.ctx.createGain();
-      this.textSfxGain.gain.value = this.isTextSfxMuted ? 0 : this.volumes.textSfx;
+      this.textSfxGain.gain.value = this.getEffectiveChannelGain('textSfx');
       this.textSfxGain.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended' && !this.isPaused) {
@@ -170,7 +205,7 @@ class CafeAudioEngine {
   }
 
   private isAudioOutputBlocked(): boolean {
-    return this.isMuted || this.isPaused;
+    return this.isMuted || this.isPaused || this.masterVolume <= 0.001;
   }
 
   /**
@@ -205,8 +240,7 @@ class CafeAudioEngine {
       }
     }
     if (this.masterGain && this.ctx) {
-      const target = this.isMuted || this.isPaused ? 0 : 0.78;
-      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), this.ctx.currentTime, 0.06);
     }
     if (this.ctx) {
       if (paused && this.ctx.state === 'running') {
@@ -237,10 +271,18 @@ class CafeAudioEngine {
     const musicDuck = active ? (this.morningVariation === '010' ? 0.16 : 0.28) : 1.0;
     const ambDuck = active ? 0.72 : 1.0;
     if (this.musicGain) {
-      this.musicGain.gain.setTargetAtTime(this.volumes.music * musicDuck, now, 0.14);
+      this.musicGain.gain.setTargetAtTime(
+        this.getEffectiveChannelGain('music') * musicDuck,
+        now,
+        0.14
+      );
     }
     if (this.ambienceGain) {
-      this.ambienceGain.gain.setTargetAtTime(this.volumes.ambience * ambDuck, now, 0.14);
+      this.ambienceGain.gain.setTargetAtTime(
+        this.getEffectiveChannelGain('ambience') * ambDuck,
+        now,
+        0.14
+      );
     }
   }
 
@@ -250,9 +292,10 @@ class CafeAudioEngine {
 
   public setTextSfxMuted(muted: boolean): void {
     this.isTextSfxMuted = muted;
+    this.channelEnabled.textSfx = !muted;
     if (this.textSfxGain && this.ctx) {
       this.textSfxGain.gain.setTargetAtTime(
-        muted ? 0 : this.volumes.textSfx,
+        this.getEffectiveChannelGain('textSfx'),
         this.ctx.currentTime,
         0.05
       );
@@ -260,11 +303,116 @@ class CafeAudioEngine {
   }
 
   public getTextSfxMuted(): boolean {
-    return this.isTextSfxMuted;
+    return this.isTextSfxMuted || !this.channelEnabled.textSfx;
+  }
+
+  public getMasterVolume(): number {
+    return this.masterVolume;
+  }
+
+  public setMasterVolume(volume: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(
+        this.getEffectiveMasterGain(),
+        this.ctx.currentTime,
+        0.06
+      );
+    }
+  }
+
+  public getChannelEnabled(): AudioChannelEnabledMap {
+    return { ...this.channelEnabled };
+  }
+
+  public setChannelEnabled(next: Partial<AudioChannelEnabledMap>): void {
+    this.channelEnabled = {
+      ambience: next.ambience ?? this.channelEnabled.ambience,
+      music: next.music ?? this.channelEnabled.music,
+      sfx: next.sfx ?? this.channelEnabled.sfx,
+      voice: next.voice ?? this.channelEnabled.voice,
+      textSfx: next.textSfx ?? this.channelEnabled.textSfx,
+    };
+    this.isTextSfxMuted = !this.channelEnabled.textSfx;
+    if (!this.channelEnabled.voice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+    this.syncLiveGainNodes();
+  }
+
+  /**
+   * Applies all 6 independent audio categories (Master + 5 buses + per-channel toggles + global mute)
+   * immediately without requiring any restart.
+   */
+  public applyAudioSettings(settings: GlobalUserSettings): void {
+    this.isMuted = settings.muted;
+    this.masterVolume = Math.max(0, Math.min(1, settings.masterVolume));
+    this.volumes = {
+      ambience: Math.max(0, Math.min(1, settings.ambienceVolume)),
+      music: Math.max(0, Math.min(1, settings.musicVolume)),
+      sfx: Math.max(0, Math.min(1, settings.sfxVolume)),
+      voice: Math.max(0, Math.min(1, settings.voiceVolume)),
+      textSfx: Math.max(0, Math.min(1, settings.textSfxVolume)),
+    };
+    this.channelEnabled = {
+      ambience: settings.ambienceEnabled,
+      music: settings.musicEnabled,
+      sfx: settings.sfxEnabled,
+      voice: settings.voiceEnabled,
+      textSfx: settings.textSfxEnabled,
+    };
+    this.isTextSfxMuted = !settings.textSfxEnabled;
+
+    const effective = computeEffectiveAudioLevels(settings, this.isPaused);
+    if ((effective.master <= 0 || effective.voice <= 0) && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+    this.syncLiveGainNodes();
+  }
+
+  private syncLiveGainNodes(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const musicDuck = this.voiceDuckingActive ? (this.morningVariation === '010' ? 0.16 : 0.28) : 1.0;
+    const ambDuck = this.voiceDuckingActive ? 0.72 : 1.0;
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), now, 0.06);
+    }
+    if (this.ambienceGain) {
+      this.ambienceGain.gain.setTargetAtTime(
+        this.getEffectiveChannelGain('ambience') * ambDuck,
+        now,
+        0.08
+      );
+    }
+    if (this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(
+        this.getEffectiveChannelGain('music') * musicDuck,
+        now,
+        0.08
+      );
+    }
+    if (this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(this.getEffectiveChannelGain('sfx'), now, 0.08);
+    }
+    if (this.voiceGain) {
+      this.voiceGain.gain.setTargetAtTime(this.getEffectiveChannelGain('voice'), now, 0.08);
+    }
+    if (this.textSfxGain) {
+      this.textSfxGain.gain.setTargetAtTime(this.getEffectiveChannelGain('textSfx'), now, 0.08);
+    }
   }
 
   public getVolumes(): AudioVolumes {
-    return { ...this.volumes };
+    return { ...this.volumes, master: this.masterVolume };
   }
 
   /**
@@ -294,7 +442,12 @@ class CafeAudioEngine {
   }
 
   private playNigredoMotifPhrase(): void {
-    if (this.isAudioOutputBlocked() || !this.ctx || !this.musicGain || this.volumes.music <= 0.01) {
+    if (
+      this.isAudioOutputBlocked() ||
+      !this.ctx ||
+      !this.musicGain ||
+      this.getEffectiveChannelGain('music') <= 0.01
+    ) {
       return;
     }
     if (this.currentEnv === 'street' || this.currentEnv === 'desert') return;
@@ -756,6 +909,9 @@ class CafeAudioEngine {
   }
 
   public setVolumes(next: Partial<AudioVolumes>): void {
+    if (typeof next.master === 'number') {
+      this.masterVolume = Math.max(0, Math.min(1, next.master));
+    }
     this.volumes = {
       ambience: Math.max(0, Math.min(1, next.ambience ?? this.volumes.ambience)),
       music: Math.max(0, Math.min(1, next.music ?? this.volumes.music)),
@@ -763,29 +919,7 @@ class CafeAudioEngine {
       voice: Math.max(0, Math.min(1, next.voice ?? this.volumes.voice)),
       textSfx: Math.max(0, Math.min(1, next.textSfx ?? this.volumes.textSfx)),
     };
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const musicDuck = this.voiceDuckingActive ? (this.morningVariation === '010' ? 0.16 : 0.28) : 1.0;
-    const ambDuck = this.voiceDuckingActive ? 0.72 : 1.0;
-    if (this.ambienceGain) {
-      this.ambienceGain.gain.setTargetAtTime(this.volumes.ambience * ambDuck, now, 0.08);
-    }
-    if (this.musicGain) {
-      this.musicGain.gain.setTargetAtTime(this.volumes.music * musicDuck, now, 0.08);
-    }
-    if (this.sfxGain) {
-      this.sfxGain.gain.setTargetAtTime(this.volumes.sfx, now, 0.08);
-    }
-    if (this.voiceGain) {
-      this.voiceGain.gain.setTargetAtTime(this.volumes.voice, now, 0.08);
-    }
-    if (this.textSfxGain) {
-      this.textSfxGain.gain.setTargetAtTime(
-        this.isTextSfxMuted ? 0 : this.volumes.textSfx,
-        now,
-        0.08
-      );
-    }
+    this.syncLiveGainNodes();
   }
 
   public setMuted(muted: boolean): void {
@@ -797,27 +931,47 @@ class CafeAudioEngine {
         // Ignore
       }
     }
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        this.isMuted || this.isPaused ? 0 : 0.78,
-        this.ctx.currentTime,
-        0.08
-      );
-    }
+    this.syncLiveGainNodes();
   }
 
   private getSfxTarget(): GainNode | null {
-    if (this.isAudioOutputBlocked()) return null;
+    if (this.isAudioOutputBlocked() || this.getEffectiveChannelGain('sfx') <= 0.005) return null;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return null;
     return this.sfxGain;
   }
 
   private getVoiceTarget(): GainNode | null {
-    if (this.isAudioOutputBlocked()) return null;
+    if (this.isAudioOutputBlocked() || this.getEffectiveChannelGain('voice') <= 0.005) return null;
     const ctx = this.ensureContext();
     if (!ctx || !this.voiceGain) return null;
     return this.voiceGain;
+  }
+
+  /** Subtle warm mahogany/brass menu click usable even from Title Screen (never fires when muted or SFX off) */
+  public playUiTick(): void {
+    if (this.isMuted || this.masterVolume <= 0.001 || this.getEffectiveChannelGain('sfx') <= 0.005) {
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    if (ctx.state === 'suspended' && this.isPaused) {
+      // Allow delicate UI confirmation cue without resuming world ambience loops
+      return;
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.045);
+    g.gain.setValueAtTime(0.0006, now);
+    g.gain.exponentialRampToValueAtTime(0.026, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.055);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.065);
   }
 
   /**
@@ -1931,15 +2085,15 @@ class CafeAudioEngine {
       osc.stop(start + syl.dur + 0.04);
     }
 
-    // Gentle muffled Portuguese vocal intelligibility synced strictly to voiceVolume
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    const effectiveVoice = this.getEffectiveChannelGain('voice') * this.masterVolume;
+    if (effectiveVoice > 0.01 && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(DOOR_VOICE_010_TEXT[line]);
         utter.lang = 'pt-BR';
         utter.rate = line === 'nao' ? 0.72 : line === 'chega' ? 0.74 : 0.78;
         utter.pitch = 0.62;
-        utter.volume = Math.max(0.08, Math.min(0.68, this.volumes.voice * 0.58));
+        utter.volume = Math.max(0.08, Math.min(0.68, effectiveVoice * 0.58));
         utter.onend = () => this.setVoiceDucking(false);
         utter.onerror = () => this.setVoiceDucking(false);
         window.speechSynthesis.speak(utter);
@@ -1961,7 +2115,7 @@ class CafeAudioEngine {
     options?: { proximity?: 'table' | 'behind_chair_door' }
   ): void {
     const target = this.getVoiceTarget();
-    if (!this.ctx || !target || this.volumes.voice <= 0.01) return;
+    if (!this.ctx || !target || this.getEffectiveChannelGain('voice') <= 0.01) return;
 
     const releaseMs = line === 'nao' ? 1450 : line === 'chega' ? 1750 : 2150;
     this.setVoiceDucking(true);

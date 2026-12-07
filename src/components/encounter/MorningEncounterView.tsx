@@ -80,6 +80,7 @@ interface MorningEncounterViewProps {
   episodeId: SharedMorningEpisodeId;
   paused: boolean;
   isSandbox?: boolean;
+  subtitlesEnabled?: boolean;
   onAdvance: (choiceId: string) => void;
   onEnterSilence: () => void;
   onExitSilence: () => void;
@@ -151,6 +152,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   episodeId,
   paused,
   isSandbox = false,
+  subtitlesEnabled = true,
   onAdvance,
   onEnterSilence,
   onExitSilence,
@@ -825,34 +827,40 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       alpha: 0.08 + Math.random() * 0.16,
     }));
 
+    if (world.reducedMotion) {
+      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      return;
+    }
+    if (paused) {
+      return;
+    }
+
     let rafId = 0;
     let last = performance.now();
     const render = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-      if (!world.reducedMotion && !paused) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, 440, 740);
-        ctx.clip();
-        ctx.lineCap = 'round';
-        for (const d of drops) {
-          d.y += d.speed * dt;
-          d.x -= d.speed * 0.08 * dt;
-          if (d.y > 740) {
-            d.y = -24;
-            d.x = 24 + Math.random() * 420;
-          }
-          ctx.strokeStyle = `rgba(182, 198, 214, ${d.alpha})`;
-          ctx.lineWidth = 1.15;
-          ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
-          ctx.lineTo(d.x - 2.2, d.y + d.len);
-          ctx.stroke();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, 440, 740);
+      ctx.clip();
+      ctx.lineCap = 'round';
+      for (const d of drops) {
+        d.y += d.speed * dt;
+        d.x -= d.speed * 0.08 * dt;
+        if (d.y > 740) {
+          d.y = -24;
+          d.x = 24 + Math.random() * 420;
         }
-        ctx.restore();
+        ctx.strokeStyle = `rgba(182, 198, 214, ${d.alpha})`;
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 2.2, d.y + d.len);
+        ctx.stroke();
       }
+      ctx.restore();
       rafId = window.requestAnimationFrame(render);
     };
     rafId = window.requestAnimationFrame(render);
@@ -868,6 +876,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     canvas.width = STAGE_W;
     canvas.height = STAGE_H;
 
+    if (world.reducedMotion) {
+      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      return;
+    }
+    if (paused) {
+      return;
+    }
+
     const wideHallNow = episodeId !== '014' && encState.framing === 'plano_amplo';
     const cupX = episodeId === '014' ? 840 : episodeId === '006' ? 1068 : seatedCupStagePos.x;
     const cupY = episodeId === '014' ? 625 : episodeId === '006' ? 630 : seatedCupStagePos.y;
@@ -876,46 +892,44 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     const render = (now: number) => {
       const t = (now - start) / 1000;
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-      if (!paused && !world.reducedMotion) {
-        const drawWisps = (ox: number, oy: number, strength: number) => {
-          for (let i = 0; i < 4; i++) {
-            const phase = (t * 0.42 + i * 0.25) % 1;
-            const y = oy - phase * 110;
-            const x = ox + Math.sin(t * 1.1 + i * 1.9 + phase * 3.8) * (7 + phase * 14);
-            const alpha = Math.sin(phase * Math.PI) * 0.16 * strength;
-            const radius = 8 + phase * 18;
-            const grad = ctx.createRadialGradient(x, y, 1, x, y, radius);
-            grad.addColorStop(0, `rgba(224, 206, 178, ${alpha})`);
-            grad.addColorStop(1, 'rgba(224, 206, 178, 0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(x, y, radius, 0, Math.PI * 2);
-            ctx.fill();
+      const drawWisps = (ox: number, oy: number, strength: number) => {
+        for (let i = 0; i < 4; i++) {
+          const phase = (t * 0.42 + i * 0.25) % 1;
+          const y = oy - phase * 110;
+          const x = ox + Math.sin(t * 1.1 + i * 1.9 + phase * 3.8) * (7 + phase * 14);
+          const alpha = Math.sin(phase * Math.PI) * 0.16 * strength;
+          const radius = 8 + phase * 18;
+          const grad = ctx.createRadialGradient(x, y, 1, x, y, radius);
+          grad.addColorStop(0, `rgba(224, 206, 178, ${alpha})`);
+          grad.addColorStop(1, 'rgba(224, 206, 178, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+      if (wideHallNow) {
+        drawWisps(1210, 420, 0.46);
+        drawWisps(392, 610, 0.3);
+      } else {
+        if (cup.fill > 0.08 && cup.heat > 0.22) {
+          drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
+          if (episodeId !== '014') {
+            drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
           }
-        };
-        if (wideHallNow) {
-          drawWisps(1210, 420, 0.46);
-          drawWisps(392, 610, 0.3);
-        } else {
-          if (cup.fill > 0.08 && cup.heat > 0.22) {
-            drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
-            if (episodeId !== '014') {
-              drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
-            }
-          }
-          // Second cup steam in 004 and ONLY AFTER serving in 009 (empty cup emits ZERO steam!)
-          if (episodeId === '004') {
-            drawWisps(832, 554, 0.52);
-          } else if (episodeId === '009' && world.encounter009.secondCupServed) {
-            const pourBoost = isSilentPourAnimating009 ? 0.85 : 0.6;
-            drawWisps(875, 556, pourBoost);
-          } else if (
-            episodeId === '010' &&
-            world.encounter010.doorCupServed &&
-            world.encounter010.doorCupFill > 0.25
-          ) {
-            drawWisps(1306, 412, 0.42);
-          }
+        }
+        // Second cup steam in 004 and ONLY AFTER serving in 009 (empty cup emits ZERO steam!)
+        if (episodeId === '004') {
+          drawWisps(832, 554, 0.52);
+        } else if (episodeId === '009' && world.encounter009.secondCupServed) {
+          const pourBoost = isSilentPourAnimating009 ? 0.85 : 0.6;
+          drawWisps(875, 556, pourBoost);
+        } else if (
+          episodeId === '010' &&
+          world.encounter010.doorCupServed &&
+          world.encounter010.doorCupFill > 0.25
+        ) {
+          drawWisps(1306, 412, 0.42);
         }
       }
       rafId = window.requestAnimationFrame(render);
@@ -3006,7 +3020,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       )}
 
       {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 — anchored right above the low door, clear of Bode's horns */}
-      {episodeId === '010' && !isHallContemplation && world.encounter010.lastHeardCaption && (
+      {subtitlesEnabled &&
+        episodeId === '010' &&
+        !isHallContemplation &&
+        world.encounter010.lastHeardCaption && (
         <div
           role="status"
           aria-live="polite"
@@ -3049,7 +3066,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       )}
 
       {/* Fleeting Non-Blocking Tabletop Material Sensory Whisper (Mesa Viva tactile impression) */}
-      {materialWhisper && !isHallContemplation && (
+      {subtitlesEnabled && materialWhisper && !isHallContemplation && (
         <div
           role="status"
           aria-live="polite"
@@ -3084,6 +3101,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </button>
         <button
           type="button"
+          data-testid="open-pause-btn"
           onClick={onOpenPause}
           aria-label="Pausa e configurações (Esc)"
           title="Pausa (Esc)"

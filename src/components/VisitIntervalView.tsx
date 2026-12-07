@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getVisitDepartureScript } from '../game/visitLifecycle';
@@ -6,6 +7,8 @@ import { WorldState } from '../game/types';
 
 interface VisitIntervalViewProps {
   world: WorldState;
+  paused?: boolean;
+  onOpenPause?: () => void;
   onCompleteFarewell: () => void;
   onStayAtCafe: () => void;
   onReturnNextMorning: () => void;
@@ -14,14 +17,21 @@ interface VisitIntervalViewProps {
 
 export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   world,
+  paused = false,
+  onOpenPause,
   onCompleteFarewell,
   onStayAtCafe,
   onReturnNextMorning,
   onSaveAndExitToTitle,
 }) => {
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef<boolean>(paused);
   const script = getVisitDepartureScript(world);
   const isFarewell = !world.visit.farewellCompleted;
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   useEffect(() => {
     if (isFarewell) {
@@ -77,24 +87,26 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
 
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = pausedRef.current ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.lineWidth = 1;
-      for (const d of drops) {
-        d.y += d.speed * dt;
-        d.x -= d.speed * 0.12 * dt;
-        if (d.y > 1.05) {
-          d.y = -0.05;
-          d.x = Math.random() * 1.15;
+      if (!pausedRef.current) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.lineWidth = 1;
+        for (const d of drops) {
+          d.y += d.speed * dt;
+          d.x -= d.speed * 0.12 * dt;
+          if (d.y > 1.05) {
+            d.y = -0.05;
+            d.x = Math.random() * 1.15;
+          }
+          const px = d.x * canvas.width;
+          const py = d.y * canvas.height;
+          ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - d.len * 0.13, py + d.len);
+          ctx.stroke();
         }
-        const px = d.x * canvas.width;
-        const py = d.y * canvas.height;
-        ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha})`;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - d.len * 0.13, py + d.len);
-        ctx.stroke();
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -178,6 +190,22 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             : 'linear-gradient(to top, rgba(14, 16, 21, 0.94) 0%, rgba(14, 16, 21, 0.54) 52%, rgba(14, 16, 21, 0.28) 100%)',
         }}
       />
+
+      {/* Discreet corner pause button */}
+      {onOpenPause && (
+        <div className="fixed top-4 right-5 z-30">
+          <button
+            type="button"
+            data-testid="open-pause-btn"
+            onClick={onOpenPause}
+            aria-label="Menu de pausa (Esc)"
+            title="Pausa (Esc)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/76 hover:bg-[#15171D]/92 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Understated Farewell or Purely Sensory Street Break */}
       <section className="relative z-20 max-w-xl mx-auto w-[92%] mb-12 px-6 py-6 bg-[#15171D]/82 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)]">

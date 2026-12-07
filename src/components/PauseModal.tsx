@@ -1,401 +1,376 @@
 import React, { useState } from 'react';
-import { TextSpeedMode } from '../game/types';
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  LogOut,
+  Play,
+  Power,
+  Save,
+  Sliders,
+} from 'lucide-react';
+import { cafeAudio } from '../game/audio';
 
-interface PauseModalProps {
-  muted: boolean;
-  ambienceVolume: number;
-  musicVolume: number;
-  sfxVolume: number;
-  voiceVolume: number;
-  textSfxVolume: number;
-  textSfxMuted: boolean;
-  textSpeed: TextSpeedMode;
-  textAnimationEnabled: boolean;
-  largeText: boolean;
-  reducedMotion: boolean;
-  showCompanionAid: boolean;
+export interface PauseModalProps {
   activeEpisodeLabel: string;
+  activeSlotLabel: string;
   isSandbox: boolean;
+  canSaveNow: boolean;
+  hasUnsavedChanges: boolean;
+  unsavedDraftNotice?: string | null;
+  saveStatusMessage?: string | null;
+  saveErrorMessage?: string | null;
+  showCompanionAid: boolean;
+  canRestartScene: boolean;
   onResume: () => void;
-  onToggleMute: () => void;
-  onChangeVolumes: (next: {
-    ambience?: number;
-    music?: number;
-    sfx?: number;
-    voice?: number;
-    textSfx?: number;
-  }) => void;
-  onToggleTextSfxMuted: () => void;
-  onChangeTextSpeed: (speed: TextSpeedMode) => void;
-  onToggleTextAnimation: () => void;
-  onToggleLargeText: () => void;
-  onToggleReducedMotion: () => void;
+  onQuickSave: () => void;
+  onOpenSaveSlots: () => void;
+  onOpenOptions: () => void;
+  onReturnToMainMenu: (saveFirst: boolean) => void;
+  onExitGame: (saveFirst: boolean) => void;
   onToggleCompanionAid: () => void;
   onOpenPortalMap: () => void;
   onReplayPrologue?: () => void;
   onRestartCurrentScene: () => void;
-  onEndNight: () => void;
-  onStartNewGame: () => void;
   onExitSandbox?: () => void;
+  pendingLeaveAction?: 'main_menu' | 'exit_game' | null;
+  onChangePendingLeaveAction?: (next: 'main_menu' | 'exit_game' | null) => void;
 }
 
-const TEXT_SPEED_OPTIONS: readonly { id: TextSpeedMode; label: string }[] = [
-  { id: 'slow', label: 'Lenta' },
-  { id: 'normal', label: 'Padrão' },
-  { id: 'fast', label: 'Rápida' },
-  { id: 'instant', label: 'Imediata' },
-];
-
 export const PauseModal: React.FC<PauseModalProps> = ({
-  muted,
-  ambienceVolume,
-  musicVolume,
-  sfxVolume,
-  voiceVolume,
-  textSfxVolume,
-  textSfxMuted,
-  textSpeed,
-  textAnimationEnabled,
-  largeText,
-  reducedMotion,
-  showCompanionAid,
   activeEpisodeLabel,
+  activeSlotLabel,
   isSandbox,
+  canSaveNow,
+  hasUnsavedChanges,
+  unsavedDraftNotice,
+  saveStatusMessage,
+  saveErrorMessage,
+  showCompanionAid,
+  canRestartScene,
   onResume,
-  onToggleMute,
-  onChangeVolumes,
-  onToggleTextSfxMuted,
-  onChangeTextSpeed,
-  onToggleTextAnimation,
-  onToggleLargeText,
-  onToggleReducedMotion,
+  onQuickSave,
+  onOpenSaveSlots,
+  onOpenOptions,
+  onReturnToMainMenu,
+  onExitGame,
   onToggleCompanionAid,
   onOpenPortalMap,
   onReplayPrologue,
   onRestartCurrentScene,
-  onEndNight,
-  onStartNewGame,
   onExitSandbox,
+  pendingLeaveAction: controlledLeaveAction,
+  onChangePendingLeaveAction,
 }) => {
-  const [confirmNewGame, setConfirmNewGame] = useState<boolean>(false);
+  const [internalLeaveAction, setInternalLeaveAction] = useState<'main_menu' | 'exit_game' | null>(
+    null
+  );
+  const pendingLeaveAction =
+    controlledLeaveAction !== undefined ? controlledLeaveAction : internalLeaveAction;
+  const setPendingLeaveAction = (next: 'main_menu' | 'exit_game' | null) => {
+    if (onChangePendingLeaveAction) {
+      onChangePendingLeaveAction(next);
+    } else {
+      setInternalLeaveAction(next);
+    }
+  };
+  const [extrasOpen, setExtrasOpen] = useState<boolean>(false);
+
+  const handleRequestLeave = (target: 'main_menu' | 'exit_game') => {
+    cafeAudio.playUiTick();
+    if (hasUnsavedChanges || target === 'exit_game') {
+      setPendingLeaveAction(target);
+      return;
+    }
+    onReturnToMainMenu(true);
+  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Pausa da Cafeteria"
+      aria-label="Menu de Pausa"
       data-testid="pause-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#17191E]/86 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0E12]/84 backdrop-blur-[3px]"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto nigredo-scroll bg-[#1b1c21] border border-[#B17D43]/35 rounded-sm p-6 sm:p-7 shadow-[0_28px_70px_rgba(0,0,0,0.92)]">
-        <h2 className="font-display text-3xl font-semibold text-[#E0CCAC]">
-          Pausa na Noite
-        </h2>
-        <p className="mt-1.5 text-xs sm:text-sm text-[#a99b88] leading-relaxed">
-          {isSandbox
-            ? 'Você está em modo de revisita isolada. Sua campanha salva permanece intacta.'
-            : 'Sua mesa, o calor do café e o ponto exato da conversa permanecem guardados.'}
-        </p>
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto nigredo-scroll bg-[#15161B] border border-[#B17D43]/38 rounded-[3px] p-6 sm:p-7 shadow-[0_30px_84px_rgba(0,0,0,0.95)] text-[#E6D7BE]">
+        {/* Header */}
+        <div className="text-center pb-5 border-b border-[#B17D43]/22">
+          <p className="text-[10.5px] tracking-[0.22em] uppercase text-[#B9A487]">
+            {isSandbox ? 'Revisita Isolada' : activeSlotLabel} · {activeEpisodeLabel}
+          </p>
+          <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-semibold text-[#F2E5CE] tracking-[0.02em]">
+            Pausa na Cafeteria
+          </h2>
+          <p className="mt-2 text-xs text-[#A99B88] leading-relaxed">
+            {isSandbox
+              ? 'O tempo da revisita está suspenso. Sua campanha principal permanece intacta.'
+              : 'O café, os diálogos e o gesto da cena aguardam exatamente onde você parou.'}
+          </p>
+        </div>
 
-        {/* Independent 5-Channel Mixer (Ambience / Music / SFX / Voice / Text SFX) + Mute */}
-        <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] tracking-[0.18em] uppercase text-[#a99b88]">
-              Paisagem Sonora
-            </span>
-            <button
-              type="button"
-              data-testid="pause-mute-btn"
-              onClick={onToggleMute}
-              className="text-xs text-[#D8B579] hover:text-[#f0d8a8] cursor-pointer"
-            >
-              {muted ? 'Reativar som' : 'Silenciar tudo'}
-            </button>
+        {/* Save Feedback / Explicit Error Banner */}
+        {saveErrorMessage && (
+          <div
+            role="alert"
+            data-testid="pause-save-error"
+            className="mt-4 px-3.5 py-2.5 bg-[#2A171B] border border-[#B15B5B]/60 text-xs text-[#F5D3D3] rounded-sm leading-relaxed"
+          >
+            {saveErrorMessage}
           </div>
+        )}
 
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Ambiente (Chuva e Sala)</span>
-              <span className="text-[#a99b88] tabular-nums">{Math.round(ambienceVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(ambienceVolume * 100)}
-              onChange={(e) => onChangeVolumes({ ambience: Number(e.target.value) / 100 })}
-              aria-label="Volume do som ambiente"
-              data-testid="volume-ambience-slider"
-              className="w-full accent-[#D8B579] cursor-pointer"
-            />
-          </label>
+        {saveStatusMessage && !saveErrorMessage && (
+          <div
+            role="status"
+            data-testid="pause-save-status"
+            className="mt-4 px-3.5 py-2 bg-[#1F1C15] border border-[#D8B579]/40 text-xs text-[#F0DFBE] rounded-sm"
+          >
+            {saveStatusMessage}
+          </div>
+        )}
 
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Música Gótica da Nigredo</span>
-              <span className="text-[#a99b88] tabular-nums">{Math.round(musicVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(musicVolume * 100)}
-              onChange={(e) => onChangeVolumes({ music: Number(e.target.value) / 100 })}
-              aria-label="Volume da música da cafeteria"
-              data-testid="volume-music-slider"
-              className="w-full accent-[#D8B579] cursor-pointer"
-            />
-          </label>
+        {unsavedDraftNotice && (
+          <div
+            data-testid="pause-unsaved-draft-notice"
+            className="mt-4 px-3.5 py-2 bg-[#1C1B19] border border-[#B17D43]/32 text-[11.5px] italic text-[#DAC6A4] rounded-sm"
+          >
+            {unsavedDraftNotice}
+          </div>
+        )}
 
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Efeitos e Matéria (Xícara, Porta)</span>
-              <span className="text-[#a99b88] tabular-nums">{Math.round(sfxVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(sfxVolume * 100)}
-              onChange={(e) => onChangeVolumes({ sfx: Number(e.target.value) / 100 })}
-              aria-label="Volume dos efeitos sonoros e materiais"
-              data-testid="volume-sfx-slider"
-              className="w-full accent-[#D8B579] cursor-pointer"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Vozes e Narração</span>
-              <span className="text-[#a99b88] tabular-nums">{Math.round(voiceVolume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(voiceVolume * 100)}
-              onChange={(e) => onChangeVolumes({ voice: Number(e.target.value) / 100 })}
-              aria-label="Volume das vozes e narração"
-              data-testid="volume-voice-slider"
-              className="w-full accent-[#D8B579] cursor-pointer"
-            />
-          </label>
-
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#E0CCAC]/90">
-              <span>Sonoridade do Texto</span>
-              <div className="flex items-center gap-2.5">
+        {/* Unsaved Changes / Exit Confirmation View */}
+        {pendingLeaveAction ? (
+          <div
+            data-testid="pause-leave-confirm"
+            className="mt-5 p-4 bg-[#1C1819] border border-[#B17D43]/48 rounded-sm space-y-3.5"
+          >
+            <h3 className="font-display text-xl font-semibold text-[#F4E7CF]">
+              {pendingLeaveAction === 'exit_game'
+                ? 'Sair da Cafeteria?'
+                : 'Voltar ao menu principal?'}
+            </h3>
+            <p className="text-xs text-[#D6C7AF] leading-relaxed">
+              {hasUnsavedChanges
+                ? 'Há alterações ou escritos pessoais ainda não gravados no seu caderno. Deseja salvar antes de continuar?'
+                : 'Seu percurso, escritos pessoais, objetos persistentes e preferências serão preservados antes de encerrar.'}
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              {canSaveNow && (
                 <button
                   type="button"
-                  data-testid="pause-text-sfx-mute-btn"
-                  onClick={onToggleTextSfxMuted}
-                  className="text-[11px] text-[#D8B579] hover:text-[#f0d8a8] cursor-pointer"
+                  data-testid="pause-confirm-save-and-leave-btn"
+                  onClick={() => {
+                    cafeAudio.playPaperFold();
+                    const action = pendingLeaveAction;
+                    setPendingLeaveAction(null);
+                    if (action === 'exit_game') onExitGame(true);
+                    else onReturnToMainMenu(true);
+                  }}
+                  className="w-full py-2.5 px-4 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer"
                 >
-                  {textSfxMuted ? 'Silenciado' : 'Ativo'}
+                  {pendingLeaveAction === 'exit_game'
+                    ? 'Salvar e sair do jogo'
+                    : 'Salvar e voltar ao menu principal'}
                 </button>
-                <span className="text-[#a99b88] tabular-nums">
-                  {textSfxMuted ? '0%' : `${Math.round(textSfxVolume * 100)}%`}
-                </span>
-              </div>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(textSfxVolume * 100)}
-              onChange={(e) => onChangeVolumes({ textSfx: Number(e.target.value) / 100 })}
-              aria-label="Volume da sonoridade do texto"
-              data-testid="volume-text-sfx-slider"
-              disabled={textSfxMuted}
-              className="w-full accent-[#D8B579] cursor-pointer disabled:opacity-40"
-            />
-          </div>
-        </div>
-
-        {/* Reading Rhythm & Accessibility Options */}
-        <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-2.5">
-          <div className="space-y-1.5">
-            <span className="text-[11px] tracking-[0.18em] uppercase text-[#a99b88]">
-              Ritmo da Leitura
-            </span>
-            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Velocidade do texto">
-              {TEXT_SPEED_OPTIONS.map((opt) => {
-                const selected = textSpeed === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`text-speed-${opt.id}`}
-                    aria-pressed={selected}
-                    onClick={() => onChangeTextSpeed(opt.id)}
-                    className={`py-1.5 text-[11px] rounded-sm border transition-colors cursor-pointer ${
-                      selected
-                        ? 'bg-[#D8B579] text-[#15171C] border-[#E7C992] font-medium'
-                        : 'bg-[#22242a] hover:bg-[#2a2d35] text-[#E0CCAC] border-[#B17D43]/22'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+              )}
+              <button
+                type="button"
+                data-testid="pause-confirm-leave-without-save-btn"
+                onClick={() => {
+                  cafeAudio.playUiTick();
+                  const action = pendingLeaveAction;
+                  setPendingLeaveAction(null);
+                  if (action === 'exit_game') onExitGame(false);
+                  else onReturnToMainMenu(false);
+                }}
+                className="w-full py-2 px-4 text-xs text-[#E4D5BC] bg-[#242126] hover:bg-[#31292E] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer"
+              >
+                {pendingLeaveAction === 'exit_game'
+                  ? 'Sair sem salvar agora'
+                  : 'Voltar sem salvar agora'}
+              </button>
+              <button
+                type="button"
+                data-testid="pause-confirm-cancel-btn"
+                onClick={() => {
+                  cafeAudio.playUiTick();
+                  setPendingLeaveAction(null);
+                }}
+                className="w-full py-2 px-4 text-xs text-[#A99B88] hover:text-[#F0E2C8] cursor-pointer"
+              >
+                Cancelar
+              </button>
             </div>
           </div>
-
-          <button
-            type="button"
-            data-testid="pause-text-animation-btn"
-            onClick={onToggleTextAnimation}
-            className="w-full flex items-center justify-between px-3.5 py-2 text-xs sm:text-sm text-[#E0CCAC] bg-[#22242a] hover:bg-[#2a2d35] border border-[#B17D43]/22 rounded-sm cursor-pointer"
-          >
-            <span>Animação do Texto</span>
-            <span className="text-xs text-[#D8B579]">
-              {textAnimationEnabled ? 'Progressiva' : 'Imediata'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="pause-large-text-btn"
-            onClick={onToggleLargeText}
-            className="w-full flex items-center justify-between px-3.5 py-2 text-xs sm:text-sm text-[#E0CCAC] bg-[#22242a] hover:bg-[#2a2d35] border border-[#B17D43]/22 rounded-sm cursor-pointer"
-          >
-            <span>Tamanho do Texto</span>
-            <span className="text-xs text-[#D8B579]">{largeText ? 'Ampliado' : 'Padrão'}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="pause-reduced-motion-btn"
-            onClick={onToggleReducedMotion}
-            className="w-full flex items-center justify-between px-3.5 py-2 text-xs sm:text-sm text-[#E0CCAC] bg-[#22242a] hover:bg-[#2a2d35] border border-[#B17D43]/22 rounded-sm cursor-pointer"
-          >
-            <span>Movimento Reduzido</span>
-            <span className="text-xs text-[#D8B579]">{reducedMotion ? 'Ativo' : 'Suave'}</span>
-          </button>
-        </div>
-
-        {/* Optional Aid & Revisit Sandbox */}
-        <div className="mt-5 pt-4 border-t border-[#B17D43]/22 space-y-2">
-          <p className="text-[11px] tracking-[0.18em] uppercase text-[#a99b88]">
-            Auxílio Opcional e Revisita (Sandbox)
-          </p>
-          <button
-            type="button"
-            data-testid="toggle-companion-aid-btn"
-            onClick={onToggleCompanionAid}
-            className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#202228] hover:bg-[#282b33] border border-[#B17D43]/20 rounded-sm cursor-pointer"
-          >
-            <span>Auxílio de Cena (Referência)</span>
-            <span className="text-[#D8B579]">{showCompanionAid ? 'Visível' : 'Oculto'}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="open-test-map-btn"
-            onClick={onOpenPortalMap}
-            className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#202228] hover:bg-[#282b33] border border-[#B17D43]/20 rounded-sm cursor-pointer"
-          >
-            <span>Revisitar Xícara / Mapa de Testes</span>
-            <span className="text-[#D8B579]">Abrir Sandbox</span>
-          </button>
-          {onReplayPrologue && (
+        ) : (
+          /* Primary 5-Option Classical Vertical Pause Menu */
+          <nav aria-label="Opções de pausa" className="mt-5 flex flex-col gap-2.5">
             <button
               type="button"
-              data-testid="pause-replay-prologue-btn"
-              onClick={onReplayPrologue}
-              className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#202228] hover:bg-[#282b33] border border-[#B17D43]/20 rounded-sm cursor-pointer"
+              data-testid="pause-resume-btn"
+              onClick={() => {
+                cafeAudio.playUiTick();
+                onResume();
+              }}
+              className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium tracking-wide text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] active:bg-[#C39E60] rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.65)] transition-colors cursor-pointer"
             >
-              <span>Prólogo da Nigredo (O Bode no Deserto)</span>
-              <span className="text-[#D8B579]">Rever</span>
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+              Retomar
             </button>
-          )}
-          {isSandbox && onExitSandbox && (
+
+            <div className="flex items-stretch gap-2">
+              <button
+                type="button"
+                data-testid="pause-save-btn"
+                disabled={!canSaveNow}
+                onClick={() => {
+                  cafeAudio.playPaperFold();
+                  onQuickSave();
+                }}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#EFE3CE] bg-[#1E2028] hover:bg-[#272A34] disabled:opacity-45 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Save className="w-4 h-4 text-[#D8B579]" aria-hidden="true" />
+                Salvar partida
+              </button>
+
+              {canSaveNow && (
+                <button
+                  type="button"
+                  data-testid="pause-manage-saves-btn"
+                  onClick={() => {
+                    cafeAudio.playUiTick();
+                    onOpenSaveSlots();
+                  }}
+                  title="Escolher ou criar caderno salvo"
+                  aria-label="Escolher caderno para salvar partida"
+                  className="px-3 flex items-center justify-center text-[#D8B579] hover:text-[#F4E0B6] bg-[#1E2028] hover:bg-[#272A34] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer"
+                >
+                  <FolderOpen className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              data-testid="pause-exit-sandbox-btn"
-              onClick={onExitSandbox}
-              className="w-full flex items-center justify-between px-3.5 py-2 text-xs font-medium text-[#E0CCAC] bg-[#253D48]/60 hover:bg-[#253D48] border border-[#D8B579]/45 rounded-sm cursor-pointer"
+              data-testid="pause-options-btn"
+              onClick={() => {
+                cafeAudio.playUiTick();
+                onOpenOptions();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#EFE3CE] bg-[#1E2028] hover:bg-[#272A34] border border-[#B17D43]/28 rounded-sm transition-colors cursor-pointer"
             >
-              <span>Voltar à Campanha Salva</span>
-              <span className="text-[#D8B579]">Restaurar</span>
+              <Sliders className="w-4 h-4 text-[#D8B579]" aria-hidden="true" />
+              Opções
             </button>
-          )}
-        </div>
 
-        {/* Clearly Separated Session Controls */}
-        <div className="mt-6 flex flex-col gap-2.5">
-          <button
-            type="button"
-            data-testid="pause-resume-btn"
-            onClick={onResume}
-            className="w-full py-2.5 text-sm font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
-          >
-            Retomar
-          </button>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              data-testid="pause-restart-scene-btn"
-              onClick={onRestartCurrentScene}
-              className="py-2 px-2 text-xs text-[#E0CCAC] bg-[#22242a] hover:bg-[#2d3038] border border-[#B17D43]/25 rounded-sm cursor-pointer"
-              title={`Reinicia apenas ${activeEpisodeLabel} sem apagar sua campanha`}
-            >
-              Reiniciar Cena Atual
-            </button>
             <button
               type="button"
               data-testid="pause-end-night-btn"
-              onClick={onEndNight}
-              className="py-2 px-2 text-xs text-[#E0CCAC] bg-[#22242a] hover:bg-[#2d3038] border border-[#B17D43]/25 rounded-sm cursor-pointer"
-              title="Salva a noite atual e retorna à tela inicial"
+              onClick={() => handleRequestLeave('main_menu')}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#E4D5BC] bg-[#1A1C22] hover:bg-[#242730] border border-[#B17D43]/24 rounded-sm transition-colors cursor-pointer"
             >
-              Encerrar Noite
+              <LogOut className="w-4 h-4 text-[#C2A475]" aria-hidden="true" />
+              Voltar ao menu principal
             </button>
-          </div>
 
-          <div className="pt-2 border-t border-[#B17D43]/18">
-            {!confirmNewGame ? (
+            <button
+              type="button"
+              data-testid="pause-exit-game-btn"
+              onClick={() => handleRequestLeave('exit_game')}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#C7B79F] hover:text-[#F5E6CE] bg-transparent hover:bg-[#2A1C1F]/65 border border-[#B17D43]/18 hover:border-[#8E4B52]/55 rounded-sm transition-colors cursor-pointer"
+            >
+              <Power className="w-4 h-4 text-[#B6897E]" aria-hidden="true" />
+              Sair do jogo
+            </button>
+          </nav>
+        )}
+
+        {/* Discreet Collapsible Secondary Tools (Preserves Sandbox Map, Replay Prologue, Restart Scene, Aid) */}
+        <div className="mt-5 pt-3.5 border-t border-[#B17D43]/18">
+          <button
+            type="button"
+            data-testid="pause-toggle-extras-btn"
+            aria-expanded={extrasOpen}
+            onClick={() => {
+              cafeAudio.playUiTick();
+              setExtrasOpen((v) => !v);
+            }}
+            className="w-full flex items-center justify-between text-[11px] tracking-[0.18em] uppercase text-[#A99B88] hover:text-[#E0CCAC] transition-colors cursor-pointer"
+          >
+            <span>Mais da travessia</span>
+            {extrasOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          {extrasOpen && (
+            <div className="mt-3 space-y-2">
+              {isSandbox && onExitSandbox && (
+                <button
+                  type="button"
+                  data-testid="pause-exit-sandbox-btn"
+                  onClick={onExitSandbox}
+                  className="w-full flex items-center justify-between px-3.5 py-2 text-xs font-medium text-[#E0CCAC] bg-[#253D48]/60 hover:bg-[#253D48] border border-[#D8B579]/45 rounded-sm cursor-pointer"
+                >
+                  <span>Voltar à Campanha Salva</span>
+                  <span className="text-[#D8B579]">Restaurar</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                data-testid="pause-new-game-btn"
-                onClick={() => setConfirmNewGame(true)}
-                className="w-full py-2 text-xs text-[#a99b88] hover:text-[#E0CCAC] bg-transparent hover:bg-[#543036]/30 border border-[#543036]/45 rounded-sm cursor-pointer transition-colors"
+                data-testid="open-test-map-btn"
+                onClick={onOpenPortalMap}
+                className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#1B1D23] hover:bg-[#242730] border border-[#B17D43]/20 rounded-sm cursor-pointer"
               >
-                Começar Novo Jogo…
+                <span>Revisitar Xícara / Mapa de Portais</span>
+                <span className="text-[#D8B579]">Abrir</span>
               </button>
-            ) : (
-              <div
-                data-testid="pause-new-game-confirm"
-                className="p-3 bg-[#24181b] border border-[#B17D43]/50 rounded-sm space-y-2.5"
+
+              <button
+                type="button"
+                data-testid="toggle-companion-aid-btn"
+                onClick={onToggleCompanionAid}
+                className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#1B1D23] hover:bg-[#242730] border border-[#B17D43]/20 rounded-sm cursor-pointer"
               >
-                <p className="text-xs text-[#E0CCAC] leading-relaxed">
-                  Isso apaga os vestígios e anotações salvos desta noite e retorna à rua chuvosa da
-                  Xícara 001. Deseja prosseguir?
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    data-testid="pause-new-game-confirm-btn"
-                    onClick={() => {
-                      setConfirmNewGame(false);
-                      onStartNewGame();
-                    }}
-                    className="py-1.5 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
-                  >
-                    Confirmar Novo Jogo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmNewGame(false)}
-                    className="py-1.5 text-xs text-[#E0CCAC] bg-[#1b1c21] hover:bg-[#272930] border border-[#B17D43]/30 rounded-sm cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+                <span>Auxílio de Cena (Referência)</span>
+                <span className="text-[#D8B579]">{showCompanionAid ? 'Visível' : 'Oculto'}</span>
+              </button>
+
+              {onReplayPrologue && (
+                <button
+                  type="button"
+                  data-testid="pause-replay-prologue-btn"
+                  onClick={onReplayPrologue}
+                  className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#1B1D23] hover:bg-[#242730] border border-[#B17D43]/20 rounded-sm cursor-pointer"
+                >
+                  <span>Prólogo da Nigredo</span>
+                  <span className="text-[#D8B579]">Rever</span>
+                </button>
+              )}
+
+              {canRestartScene && (
+                <button
+                  type="button"
+                  data-testid="pause-restart-scene-btn"
+                  onClick={onRestartCurrentScene}
+                  className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-[#E0CCAC]/90 bg-[#1B1D23] hover:bg-[#242730] border border-[#B17D43]/20 rounded-sm cursor-pointer"
+                  title={`Reinicia apenas ${activeEpisodeLabel} sem apagar sua campanha`}
+                >
+                  <span>Reiniciar Cena Atual</span>
+                  <span className="text-[#C7B69B]">Recomeçar cena</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        <p className="mt-4 text-center text-[11px] text-[#8E8170]">
+          Esc retoma a cena sem perder o momento atual.
+        </p>
       </div>
     </div>
   );

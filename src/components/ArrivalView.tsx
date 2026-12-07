@@ -1,11 +1,14 @@
 import React, { useEffect, useRef } from 'react';
+import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 
 interface ArrivalViewProps {
   reducedMotion?: boolean;
+  paused?: boolean;
   contemplativeActive?: boolean;
   onEnterDoor: () => void;
+  onOpenPause?: () => void;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
   onCancelContemplative?: () => void;
@@ -13,13 +16,20 @@ interface ArrivalViewProps {
 
 export const ArrivalView: React.FC<ArrivalViewProps> = ({
   reducedMotion = false,
+  paused = false,
   contemplativeActive = false,
   onEnterDoor,
+  onOpenPause,
   onStartContemplative,
   onAdvanceContemplative,
   onCancelContemplative,
 }) => {
   const rainRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef<boolean>(paused);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   useEffect(() => {
     // Establish exterior rainy street acoustics as soon as arrival view mounts
@@ -72,25 +82,27 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
 
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = pausedRef.current ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.lineWidth = 1;
+      if (!pausedRef.current) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.lineWidth = 1;
 
-      for (const d of drops) {
-        d.y += d.speed * dt;
-        d.x -= d.speed * dt * 0.13;
-        if (d.y > 1.05) {
-          d.y = -0.05;
-          d.x = Math.random() * 1.15;
+        for (const d of drops) {
+          d.y += d.speed * dt;
+          d.x -= d.speed * dt * 0.13;
+          if (d.y > 1.05) {
+            d.y = -0.05;
+            d.x = Math.random() * 1.15;
+          }
+          const px = d.x * canvas.width;
+          const py = d.y * canvas.height;
+          ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - d.len * 0.14, py + d.len);
+          ctx.stroke();
         }
-        const px = d.x * canvas.width;
-        const py = d.y * canvas.height;
-        ctx.strokeStyle = `rgba(176, 204, 222, ${d.alpha})`;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - d.len * 0.14, py + d.len);
-        ctx.stroke();
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -157,6 +169,22 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
           }}
         />
       </button>
+
+      {/* Discreet corner pause button */}
+      {onOpenPause && (
+        <div className="fixed top-4 right-5 z-30">
+          <button
+            type="button"
+            data-testid="open-pause-btn"
+            onClick={onOpenPause}
+            aria-label="Menu de pausa (Esc)"
+            title="Pausa (Esc)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/76 hover:bg-[#15171D]/92 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Layer 3: Literary opening — minimal, borderless-feeling Nigredo presentation */}
       <div className="relative z-20 max-w-xl mx-auto w-[92%] mb-11 px-6 py-4 text-center">

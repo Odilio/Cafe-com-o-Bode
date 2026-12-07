@@ -16,11 +16,39 @@ import {
 import { computeDetachedLidPosition007 } from './livingWorld';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
+import { getEpisode } from './dramaturgia';
+import { StorageLike } from './settings';
 import { createInitialPersonalNotebookState } from './ultimoGole';
-import { SceneRuntimeState, WorldState } from './types';
+import { EpisodeId, SceneRuntimeState, VisitPhase, WorldState } from './types';
 
 export const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v4';
 export const LEGACY_STORAGE_KEY_V3 = 'cafe_com_o_bode_nigredo_v3';
+export const SAVE_SLOTS_INDEX_KEY = 'cafe_com_o_bode_save_slots_v1';
+export const SAVE_SLOT_PREFIX = 'cafe_com_o_bode_slot_';
+export const ACTIVE_SLOT_KEY = 'cafe_com_o_bode_active_slot_v1';
+export const MAX_SAVE_SLOTS = 6;
+
+export interface SaveSlotSummary {
+  slotId: string;
+  label: string;
+  episodeId: EpisodeId;
+  episodeLabel: string;
+  visitNumber: number;
+  savedAt: string;
+  writingsCount: number;
+  vestigesCount: number;
+  manifestationsCount: number;
+  completedCount: number;
+  phase: VisitPhase;
+}
+
+export interface SaveOperationResult {
+  ok: boolean;
+  slotId?: string;
+  savedAt?: string;
+  summary?: SaveSlotSummary;
+  error?: string;
+}
 
 export function createInitialSceneRuntime(): SceneRuntimeState {
   const objs = createInitialTableObjects();
@@ -595,3 +623,282 @@ export function clearWorldState(): void {
     // Ignore
   }
 }
+
+function resolveStorage(storage?: StorageLike | null): StorageLike | null {
+  if (storage) return storage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function formatDefaultSlotLabel(slotId: string): string {
+  const match = /^slot_(\d+)$/.exec(slotId);
+  if (match) {
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+    const idx = Number(match[1]) - 1;
+    if (idx >= 0 && idx < roman.length) {
+      return `Caderno ${roman[idx]}`;
+    }
+    return `Caderno ${match[1]}`;
+  }
+  return 'Caderno da Cafeteria';
+}
+
+export function summarizeWorldForSlot(
+  slotId: string,
+  state: WorldState,
+  label?: string,
+  savedAt = new Date().toISOString()
+): SaveSlotSummary {
+  const ep = getEpisode(state.dramaturgia.activeEpisodeId);
+  const nb = state.personalNotebook;
+  const writingsCount =
+    (nb?.writings?.length ?? 0) + (state.playerNotes.trim().length > 0 ? 1 : 0);
+  const vestigesCount = nb?.vestiges?.length ?? 0;
+  return {
+    slotId,
+    label: label?.trim() || formatDefaultSlotLabel(slotId),
+    episodeId: state.dramaturgia.activeEpisodeId,
+    episodeLabel: `${ep.codeLabel} — ${ep.title}`,
+    visitNumber: state.visit.visitNumber,
+    savedAt,
+    writingsCount,
+    vestigesCount,
+    manifestationsCount: state.journalEntries.length,
+    completedCount: state.dramaturgia.completedEpisodes.length,
+    phase: state.visit.phase,
+  };
+}
+
+function readRawSlotIndex(store: StorageLike): SaveSlotSummary[] {
+  try {
+    const raw = store.getItem(SAVE_SLOTS_INDEX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SaveSlotSummary =>
+        Boolean(item) &&
+        typeof (item as SaveSlotSummary).slotId === 'string' &&
+        typeof (item as SaveSlotSummary).episodeId === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function sortSlotsNewestFirst(slots: SaveSlotSummary[]): SaveSlotSummary[] {
+  return [...slots].sort((a, b) => {
+    const ta = Date.parse(a.savedAt) || 0;
+    const tb = Date.parse(b.savedAt) || 0;
+    return tb - ta;
+  });
+}
+
+/**
+ * Lists all saved sessions (newest first).
+ * Transparently migrates a pre-existing single-slot `cafe_com_o_bode_nigredo_v4` save into
+ * `slot_1` so no player progress is ever lost or silently overwritten.
+ */
+export function listSaveSlots(storage?: StorageLike | null): SaveSlotSummary[] {
+  const store = resolveStorage(storage);
+  if (!store) return [];
+
+  let slots = readRawSlotIndex(store);
+
+  if (slots.length === 0) {
+    try {
+      const legacyRaw =
+        store.getItem(STORAGE_KEY) ?? store.getItem(LEGACY_STORAGE_KEY_V3);
+      if (legacyRaw) {
+        const hydrated = hydrateWorldState(JSON.parse(legacyRaw) as Partial<WorldState>);
+        const summary = summarizeWorldForSlot('slot_1', hydrated, 'Caderno I');
+        store.setItem(`${SAVE_SLOT_PREFIX}slot_1`, JSON.stringify(hydrated));
+        store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify([summary]));
+        store.setItem(ACTIVE_SLOT_KEY, 'slot_1');
+        slots = [summary];
+      }
+    } catch {
+      // If legacy data is unreadable or storage fails, return empty safely
+    }
+  }
+
+  return sortSlotsNewestFirst(slots);
+}
+
+export function getActiveSlotId(storage?: StorageLike | null): string {
+  const store = resolveStorage(storage);
+  if (!store) return 'slot_1';
+  try {
+    const active = store.getItem(ACTIVE_SLOT_KEY);
+    if (active && active.trim()) return active;
+  } catch {
+    // Fallback
+  }
+  const slots = listSaveSlots(store);
+  return slots[0]?.slotId ?? 'slot_1';
+}
+
+export function setActiveSlotId(slotId: string, storage?: StorageLike | null): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(ACTIVE_SLOT_KEY, slotId);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getLatestSaveSlot(storage?: StorageLike | null): SaveSlotSummary | null {
+  const slots = listSaveSlots(storage);
+  return slots[0] ?? null;
+}
+
+/**
+ * Finds an unoccupied slot ID so starting a new game NEVER silently overwrites an earlier save.
+ */
+export function getNextAvailableSlotId(existingSlots: SaveSlotSummary[]): string {
+  const used = new Set(existingSlots.map((s) => s.slotId));
+  for (let i = 1; i <= MAX_SAVE_SLOTS; i++) {
+    const candidate = `slot_${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `slot_${existingSlots.length + 1}`;
+}
+
+export function saveWorldToSlot(
+  slotId: string,
+  state: WorldState,
+  options?: { label?: string; storage?: StorageLike | null; makeActive?: boolean }
+): SaveOperationResult {
+  const store = resolveStorage(options?.storage);
+  if (!store) {
+    return {
+      ok: false,
+      error: 'O armazenamento local não está disponível neste ambiente. Não foi possível salvar a partida.',
+    };
+  }
+
+  const savedAt = new Date().toISOString();
+  const existingSlots = readRawSlotIndex(store);
+  const existingMeta = existingSlots.find((s) => s.slotId === slotId);
+  const summary = summarizeWorldForSlot(
+    slotId,
+    state,
+    options?.label ?? existingMeta?.label,
+    savedAt
+  );
+
+  try {
+    const serialized = JSON.stringify(state);
+    store.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
+    const updatedIndex = sortSlotsNewestFirst([
+      ...existingSlots.filter((s) => s.slotId !== slotId),
+      summary,
+    ]);
+    store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify(updatedIndex));
+    if (options?.makeActive !== false) {
+      store.setItem(ACTIVE_SLOT_KEY, slotId);
+      // Mirror active slot into STORAGE_KEY so backward-compatible reloads always match
+      store.setItem(STORAGE_KEY, serialized);
+    }
+    return {
+      ok: true,
+      slotId,
+      savedAt,
+      summary,
+    };
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    return {
+      ok: false,
+      slotId,
+      error: `Falha ao salvar a partida no armazenamento local${detail}. Verifique o espaço disponível antes de sair.`,
+    };
+  }
+}
+
+export function loadWorldFromSlot(
+  slotId: string,
+  storage?: StorageLike | null
+): { ok: boolean; state?: WorldState; summary?: SaveSlotSummary; error?: string } {
+  const store = resolveStorage(storage);
+  if (!store) {
+    return {
+      ok: false,
+      error: 'Armazenamento local indisponível para carregar a partida.',
+    };
+  }
+
+  try {
+    const raw = store.getItem(`${SAVE_SLOT_PREFIX}${slotId}`);
+    if (!raw) {
+      return {
+        ok: false,
+        error: 'Este caderno salvo não foi encontrado no armazenamento local.',
+      };
+    }
+    const hydrated = hydrateWorldState(JSON.parse(raw) as Partial<WorldState>);
+    const slots = readRawSlotIndex(store);
+    const summary =
+      slots.find((s) => s.slotId === slotId) ?? summarizeWorldForSlot(slotId, hydrated);
+    store.setItem(ACTIVE_SLOT_KEY, slotId);
+    store.setItem(STORAGE_KEY, JSON.stringify(hydrated));
+    return { ok: true, state: hydrated, summary };
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    return {
+      ok: false,
+      error: `Não foi possível ler os dados desta partida salva${detail}.`,
+    };
+  }
+}
+
+export function deleteSaveSlot(
+  slotId: string,
+  storage?: StorageLike | null
+): { ok: boolean; remainingSlots: SaveSlotSummary[]; error?: string } {
+  const store = resolveStorage(storage);
+  if (!store) {
+    return {
+      ok: false,
+      remainingSlots: [],
+      error: 'Armazenamento local indisponível.',
+    };
+  }
+  try {
+    store.removeItem?.(`${SAVE_SLOT_PREFIX}${slotId}`);
+    const remaining = sortSlotsNewestFirst(
+      readRawSlotIndex(store).filter((s) => s.slotId !== slotId)
+    );
+    store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify(remaining));
+
+    const active = store.getItem(ACTIVE_SLOT_KEY);
+    if (active === slotId) {
+      const nextActive = remaining[0];
+      if (nextActive) {
+        store.setItem(ACTIVE_SLOT_KEY, nextActive.slotId);
+        const nextRaw = store.getItem(`${SAVE_SLOT_PREFIX}${nextActive.slotId}`);
+        if (nextRaw) {
+          store.setItem(STORAGE_KEY, nextRaw);
+        }
+      } else {
+        store.removeItem?.(ACTIVE_SLOT_KEY);
+        store.removeItem?.(STORAGE_KEY);
+        store.removeItem?.(LEGACY_STORAGE_KEY_V3);
+      }
+    }
+    return { ok: true, remainingSlots: remaining };
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    return {
+      ok: false,
+      remainingSlots: readRawSlotIndex(store),
+      error: `Não foi possível remover este caderno salvo${detail}.`,
+    };
+  }
+}
+

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import {
@@ -20,7 +20,9 @@ interface PrologueViewProps {
   textSpeed?: TextSpeedMode;
   textAnimationEnabled?: boolean;
   isReplay?: boolean;
+  paused?: boolean;
   onToggleMute: () => void;
+  onOpenPause?: () => void;
   onComplete: () => void;
   onSkip: () => void;
 }
@@ -32,7 +34,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   textSpeed = 'normal',
   textAnimationEnabled = true,
   isReplay = false,
+  paused = false,
   onToggleMute,
+  onOpenPause,
   onComplete,
   onSkip,
 }) => {
@@ -44,6 +48,11 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const [revealedChars, setRevealedChars] = useState<number>(0);
   const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef<boolean>(paused);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   const movement = getPrologueMovement(cursor.movementIndex);
   const activeFragment =
@@ -77,7 +86,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
   // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
   useEffect(() => {
-    if (cadence.immediate || revealedChars >= fullFragmentText.length) return;
+    if (paused || cadence.immediate || revealedChars >= fullFragmentText.length) return;
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
     const handle = window.setTimeout(() => {
@@ -89,7 +98,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       setRevealedChars(nextCount);
     }, delayMs);
     return () => window.clearTimeout(handle);
-  }, [cadence, revealedChars, fullFragmentText]);
+  }, [paused, cadence, revealedChars, fullFragmentText]);
 
   // Optional browser speech narration synced strictly to the CURRENT fragment only,
   // scaled to voiceVolume, ducking background music & text SFX cleanly while speaking.
@@ -97,7 +106,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     cafeAudio.setVoiceDucking(false);
-    if (!narrationEnabled || muted || voiceVolume <= 0.01) return;
+    if (paused || !narrationEnabled || muted || voiceVolume <= 0.01) return;
 
     const spoken =
       movement.visualKind === 'portal_title_card'
@@ -118,6 +127,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       cafeAudio.setVoiceDucking(false);
     };
   }, [
+    paused,
     narrationEnabled,
     muted,
     voiceVolume,
@@ -213,9 +223,11 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = pausedRef.current ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
-      drawFrame(dt);
+      if (!pausedRef.current) {
+        drawFrame(dt);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -257,6 +269,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
   // Player-controlled keyboard pacing (Space/Enter reveals cleanly without sound bursts, then advances)
   useEffect(() => {
+    if (paused) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -268,17 +281,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handlePrev();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        handleSkipClick();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fragmentFullyRevealed, revealFragmentImmediately, handleNext, handlePrev, handleSkipClick]);
+  }, [paused, fragmentFullyRevealed, revealFragmentImmediately, handleNext, handlePrev]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (reducedMotion) return;
+    if (reducedMotion || paused) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
@@ -654,6 +664,18 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           >
             {isReplay ? 'Fechar prólogo' : 'Pular introdução'}
           </button>
+          {onOpenPause && (
+            <button
+              type="button"
+              data-testid="open-pause-btn"
+              onClick={onOpenPause}
+              aria-label="Menu de pausa (Esc)"
+              title="Pausa (Esc)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#171513]/75 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer shrink-0"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 

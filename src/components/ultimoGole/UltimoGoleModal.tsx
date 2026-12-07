@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -51,9 +51,32 @@ import {
 import { GoleDeSilencioCard } from './GoleDeSilencioCard';
 import { InkDrawingCanvas } from './InkDrawingCanvas';
 
+export interface UltimoGoleDraftMap {
+  '001'?: { prompt001A: string; prompt001B: string; body001: string };
+  '002'?: { paper002: PaperSheetState };
+  '003'?: { jarLabel003: string; jarNote003: string; jarLoc003: StorageLocationId };
+  '004'?: { paper004: PaperSheetState };
+  '005'?: { simNao005: SimNaoCardComposition };
+  '006'?: { fire006: FireVesselComposition };
+  '007'?: { paper007: PaperSheetState; letterLoc007: StorageLocationId };
+  '008'?: {
+    coffeeName008: string;
+    coffeeRoast008: string;
+    coffeeTemp008: 'Quente' | 'Morno';
+    coffeeSugar008: number;
+    coffeeStirred008: boolean;
+    coffeeNote008: string;
+  };
+  '009'?: { chair009: ChairPlacement009 };
+  '010'?: { paper010: PaperSheetState; doorLoc010: StorageLocationId };
+}
+
 interface UltimoGoleModalProps {
   world: WorldState;
   episodeId: UltimoGoleEpisodeId;
+  drafts?: UltimoGoleDraftMap;
+  onDraftChange?: (episodeId: UltimoGoleEpisodeId, patch: Partial<UltimoGoleDraftMap>) => void;
+  onDraftSaved?: (episodeId: UltimoGoleEpisodeId) => void;
   onSaveWritingPage: (page: {
     id?: string;
     title: string;
@@ -90,6 +113,9 @@ const FIRE_VESSELS: FireVesselKind[] = ['aberto', 'lanterna', 'tigela_barro', 'r
 export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   world,
   episodeId,
+  drafts,
+  onDraftChange,
+  onDraftSaved,
   onSaveWritingPage,
   onSaveVestige,
   onSavePersonalJar003,
@@ -104,38 +130,47 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   const nb = world.personalNotebook;
   const [viewMode, setViewMode] = useState<'mesa' | 'cartao'>('mesa');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const didMountRef = useRef<boolean>(false);
 
   // ---- 001 State ----
   const existing001 = nb.writings.find((w) => w.episodeId === '001');
-  const [prompt001A, setPrompt001A] = useState(existing001?.promptValues?.[0] ?? '');
-  const [prompt001B, setPrompt001B] = useState(existing001?.promptValues?.[1] ?? '');
+  const [prompt001A, setPrompt001A] = useState(
+    drafts?.['001']?.prompt001A ?? existing001?.promptValues?.[0] ?? ''
+  );
+  const [prompt001B, setPrompt001B] = useState(
+    drafts?.['001']?.prompt001B ?? existing001?.promptValues?.[1] ?? ''
+  );
   const [body001, setBody001] = useState(
-    existing001?.body ?? world.encounter001.goleDeSilencioNote ?? ''
+    drafts?.['001']?.body001 ?? existing001?.body ?? world.encounter001.goleDeSilencioNote ?? ''
   );
 
   // ---- 002 State (Mask & Back Sheet) ----
   const existing002 = nb.vestiges.find((v) => v.id === 'vestigio_mascara_002')?.paper;
   const [paper002, setPaper002] = useState<PaperSheetState>(
-    () => existing002 ?? createBlankPaperSheet('A máscara e o rosto', 1, 1)
+    () => drafts?.['002']?.paper002 ?? existing002 ?? createBlankPaperSheet('A máscara e o rosto', 1, 1)
   );
 
   // ---- 003 State (Personal Labeled Vial) ----
-  const [jarLabel003, setJarLabel003] = useState(nb.personalJar003?.label ?? '');
-  const [jarNote003, setJarNote003] = useState(nb.personalJar003?.note ?? '');
+  const [jarLabel003, setJarLabel003] = useState(
+    drafts?.['003']?.jarLabel003 ?? nb.personalJar003?.label ?? ''
+  );
+  const [jarNote003, setJarNote003] = useState(
+    drafts?.['003']?.jarNote003 ?? nb.personalJar003?.note ?? ''
+  );
   const [jarLoc003, setJarLoc003] = useState<StorageLocationId>(
-    nb.personalJar003?.location ?? 'prateleira'
+    drafts?.['003']?.jarLoc003 ?? nb.personalJar003?.location ?? 'prateleira'
   );
 
   // ---- 004 State (Two Sides of Paper) ----
   const existing004 = nb.vestiges.find((v) => v.id === 'vestigio_papel_004')?.paper;
   const [paper004, setPaper004] = useState<PaperSheetState>(
-    () => existing004 ?? createBlankPaperSheet('Os dois lados do papel', 3, 1)
+    () => drafts?.['004']?.paper004 ?? existing004 ?? createBlankPaperSheet('Os dois lados do papel', 3, 1)
   );
 
   // ---- 005 State (Movable Sim & Não Cards) ----
   const existing005 = nb.vestiges.find((v) => v.id === 'vestigio_cartoes_005')?.simNao;
   const [simNao005, setSimNao005] = useState<SimNaoCardComposition>(
-    () => existing005 ?? createInitialSimNaoComposition()
+    () => drafts?.['005']?.simNao005 ?? existing005 ?? createInitialSimNaoComposition()
   );
   const cardStageRef = useRef<HTMLDivElement | null>(null);
   const draggingCardRef = useRef<'sim' | 'nao' | null>(null);
@@ -143,32 +178,41 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   // ---- 006 State (Candle Flame, Vessel & Freehand Drawing) ----
   const existing006 = nb.vestiges.find((v) => v.id === 'vestigio_fogo_006')?.fire;
   const [fire006, setFire006] = useState<FireVesselComposition>(
-    () => existing006 ?? createInitialFireComposition()
+    () => drafts?.['006']?.fire006 ?? existing006 ?? createInitialFireComposition()
   );
 
   // ---- 007 State (Sealed Letter) ----
   const existing007 = nb.sealedLetter007?.paper;
   const [paper007, setPaper007] = useState<PaperSheetState>(
-    () => existing007 ?? createBlankPaperSheet('A carta fechada', 2, 0)
+    () => drafts?.['007']?.paper007 ?? existing007 ?? createBlankPaperSheet('A carta fechada', 2, 0)
   );
   const [letterLoc007, setLetterLoc007] = useState<StorageLocationId>(
-    nb.sealedLetter007?.location ?? 'porta'
+    drafts?.['007']?.letterLoc007 ?? nb.sealedLetter007?.location ?? 'porta'
   );
 
   // ---- 008 State (The Coffee I Chose) ----
-  const [coffeeName008, setCoffeeName008] = useState('Meu Café da Oitava Manhã');
-  const [coffeeRoast008, setCoffeeRoast008] = useState('Torra escura de cedro');
-  const [coffeeTemp008, setCoffeeTemp008] = useState<'Quente' | 'Morno'>('Quente');
-  const [coffeeSugar008, setCoffeeSugar008] = useState<number>(
-    world.tableObjects.xicara.sugarScoops ?? 0
+  const [coffeeName008, setCoffeeName008] = useState(
+    drafts?.['008']?.coffeeName008 ?? 'Meu Café da Oitava Manhã'
   );
-  const [coffeeStirred008, setCoffeeStirred008] = useState<boolean>(true);
-  const [coffeeNote008, setCoffeeNote008] = useState('');
+  const [coffeeRoast008, setCoffeeRoast008] = useState(
+    drafts?.['008']?.coffeeRoast008 ?? 'Torra escura de cedro'
+  );
+  const [coffeeTemp008, setCoffeeTemp008] = useState<'Quente' | 'Morno'>(
+    drafts?.['008']?.coffeeTemp008 ?? 'Quente'
+  );
+  const [coffeeSugar008, setCoffeeSugar008] = useState<number>(
+    drafts?.['008']?.coffeeSugar008 ?? world.tableObjects.xicara.sugarScoops ?? 0
+  );
+  const [coffeeStirred008, setCoffeeStirred008] = useState<boolean>(
+    drafts?.['008']?.coffeeStirred008 ?? true
+  );
+  const [coffeeNote008, setCoffeeNote008] = useState(drafts?.['008']?.coffeeNote008 ?? '');
 
   // ---- 009 State (Empty Chair Placement) ----
   const existing009 = nb.vestiges.find((v) => v.id === 'vestigio_lugar_009')?.chair009;
   const [chair009, setChair009] = useState<ChairPlacement009>(
     () =>
+      drafts?.['009']?.chair009 ??
       existing009 ?? {
         position: 'junto_mesa',
         secondCupBeforeChair: true,
@@ -179,11 +223,85 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   // ---- 010 State (Witness Paper by Low Door) ----
   const existing010 = nb.doorPaper010?.paper;
   const [paper010, setPaper010] = useState<PaperSheetState>(
-    () => existing010 ?? createBlankPaperSheet('A testemunha', 3, 0)
+    () => drafts?.['010']?.paper010 ?? existing010 ?? createBlankPaperSheet('A testemunha', 3, 0)
   );
   const [doorLoc010, setDoorLoc010] = useState<StorageLocationId>(
-    nb.doorPaper010?.location ?? 'porta'
+    drafts?.['010']?.doorLoc010 ?? nb.doorPaper010?.location ?? 'porta'
   );
+
+  // Preserve in-progress personal drafts whenever the user edits, so closing via Esc never discards work
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    if (!onDraftChange) return;
+    switch (episodeId) {
+      case '001':
+        onDraftChange('001', { '001': { prompt001A, prompt001B, body001 } });
+        break;
+      case '002':
+        onDraftChange('002', { '002': { paper002 } });
+        break;
+      case '003':
+        onDraftChange('003', { '003': { jarLabel003, jarNote003, jarLoc003 } });
+        break;
+      case '004':
+        onDraftChange('004', { '004': { paper004 } });
+        break;
+      case '005':
+        onDraftChange('005', { '005': { simNao005 } });
+        break;
+      case '006':
+        onDraftChange('006', { '006': { fire006 } });
+        break;
+      case '007':
+        onDraftChange('007', { '007': { paper007, letterLoc007 } });
+        break;
+      case '008':
+        onDraftChange('008', {
+          '008': {
+            coffeeName008,
+            coffeeRoast008,
+            coffeeTemp008,
+            coffeeSugar008,
+            coffeeStirred008,
+            coffeeNote008,
+          },
+        });
+        break;
+      case '009':
+        onDraftChange('009', { '009': { chair009 } });
+        break;
+      case '010':
+        onDraftChange('010', { '010': { paper010, doorLoc010 } });
+        break;
+    }
+  }, [
+    episodeId,
+    onDraftChange,
+    prompt001A,
+    prompt001B,
+    body001,
+    paper002,
+    jarLabel003,
+    jarNote003,
+    jarLoc003,
+    paper004,
+    simNao005,
+    fire006,
+    paper007,
+    letterLoc007,
+    coffeeName008,
+    coffeeRoast008,
+    coffeeTemp008,
+    coffeeSugar008,
+    coffeeStirred008,
+    coffeeNote008,
+    chair009,
+    paper010,
+    doorLoc010,
+  ]);
 
   const flashNotice = (msg: string) => {
     setSavedNotice(msg);
@@ -412,6 +530,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                           promptValues: [prompt001A, prompt001B],
                           body: body001,
                         });
+                        onDraftSaved?.('001');
                         flashNotice('Página guardada no Caderno do Porão. Ela seguirá disponível nas próximas manhãs.');
                       }}
                       className="px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer whitespace-nowrap"
@@ -551,6 +670,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                           location: 'caderno',
                           paper: paper002,
                         });
+                        onDraftSaved?.('002');
                         flashNotice('Composição frente e verso conservada no Caderno do Porão.');
                       }}
                       className="px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer whitespace-nowrap"
@@ -686,6 +806,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                         onClick={() => {
                           cafeAudio.playMaterialTouch('brass_glass');
                           onSavePersonalJar003(jarLabel003, jarLoc003, jarNote003);
+                          onDraftSaved?.('003');
                           flashNotice(
                             `Frasco “${jarLabel003.trim()}” guardado ${STORAGE_LOCATION_LABELS[jarLoc003].toLowerCase()}. Ele permanecerá nas próximas visitas.`
                           );
@@ -862,6 +983,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                           location: 'caderno',
                           paper: paper004,
                         });
+                        onDraftSaved?.('004');
                         flashNotice('Papel conservado no Caderno do Porão.');
                       }}
                       className="px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer whitespace-nowrap"
@@ -989,6 +1111,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                             location: 'caderno',
                             simNao: simNao005,
                           });
+                          onDraftSaved?.('005');
                           flashNotice('Composição dos cartões conservada no Caderno.');
                         }}
                         className="px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
@@ -1170,6 +1293,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                             location: 'caderno',
                             fire: fire006,
                           });
+                          onDraftSaved?.('006');
                           flashNotice('Desenho e composição da chama conservados no Caderno.');
                         }}
                         className="px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
@@ -1319,6 +1443,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                             onClick={() => {
                               cafeAudio.playPaperFold();
                               onSaveSealedLetter007(paper007, letterLoc007);
+                              onDraftSaved?.('007');
                               flashNotice(
                                 letterLoc007 === 'porta'
                                   ? 'Carta conservada junto ao Limiar do Porão. Você poderá reencontrá-la ao se aproximar da escada.'
@@ -1601,6 +1726,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                           stirred: coffeeStirred008,
                           tastingReflection: coffeeNote008,
                         });
+                        onDraftSaved?.('008');
                         flashNotice(`“${coffeeName008.trim() || 'Café da Oitava Manhã'}” conservado nas Criações do Caderno.`);
                       }}
                       className="inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
@@ -1698,6 +1824,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                         onClick={() => {
                           cafeAudio.playWoodCreak();
                           onSaveChairPlacement009(chair009);
+                          onDraftSaved?.('009');
                           flashNotice('A cadeira permanece vazia no lugar escolhido. Nenhuma palavra é necessária.');
                         }}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#17120c] bg-[#d8b579] hover:bg-[#e6c790] rounded-[2px] cursor-pointer"
@@ -1790,6 +1917,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                       onClick={() => {
                         cafeAudio.playPaperFold();
                         onSaveDoorPaper010(paper010, doorLoc010);
+                        onDraftSaved?.('010');
                         flashNotice(
                           doorLoc010 === 'porta'
                             ? 'Folha pousada em silêncio junto à porta baixa. A porta permanece quieta.'

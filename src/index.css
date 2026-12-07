@@ -52,7 +52,15 @@ body,
   font-family: var(--font-body);
 }
 
+.font-serif-editorial {
+  font-family: var(--font-body);
+}
+
 /* Text scale accessibility modes */
+.text-scale-small {
+  font-size: 92%;
+}
+
 .text-scale-large {
   font-size: 112.5%;
 }
