@@ -144,6 +144,11 @@ const PortalMapModal = lazy(() =>
 const SalaView = lazy(() =>
   import('./components/SalaView').then((m) => ({ default: m.SalaView }))
 );
+const UltimoGoleModal = lazy(() =>
+  import('./components/ultimoGole/UltimoGoleModal').then((m) => ({
+    default: m.UltimoGoleModal,
+  }))
+);
 import {
   evaluateTableSimulation,
   MANIFESTATION_CATALOG,
@@ -172,15 +177,37 @@ import {
   routeCompanionAdvance,
 } from './game/visitLifecycle';
 import {
+  createFreeWritingPage,
+  deletePersonalVestige,
+  deletePersonalWritingPage,
+  relocatePersonalVestige,
+  reorderPersonalWritingPage,
+  reopenSealedLetter007AtLimiar,
+  saveChairPlacement009,
+  saveCup008PersonalCoffee,
+  saveDoorPaper010,
+  savePersonalJar003,
+  savePersonalVestige,
+  saveSealedLetter007,
+  toggleSavedSilenceCard,
+  upsertPersonalWritingPage,
+} from './game/ultimoGole';
+import {
   CameraFraming,
+  ChairPlacement009,
   CoffeeDrink,
   DialogueChoice,
   EpisodeId,
   GameScreenState,
+  InkStroke,
   JarId,
   ManifestationId,
+  PaperSheetState,
+  PersonalVestigeArtifact,
   PerspectiveId,
+  StorageLocationId,
   TableObjectId,
+  UltimoGoleEpisodeId,
   WorldState,
 } from './game/types';
 
@@ -294,6 +321,7 @@ export default function App() {
   const [prologueReturnScreen, setPrologueReturnScreen] = useState<GameScreenState | null>(null);
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
   const [portalMapOpen, setPortalMapOpen] = useState<boolean>(false);
+  const [ultimoGoleEpisode, setUltimoGoleEpisode] = useState<UltimoGoleEpisodeId | null>(null);
   const [freeCafeExplore, setFreeCafeExplore] = useState<boolean>(false);
 
   // Sandbox isolation: jumping via PortalMapModal snapshots the saved campaign and never overwrites localStorage
@@ -426,15 +454,18 @@ export default function App() {
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        if (e.key === 'Escape' && journalOpen) {
-          setJournalOpen(false);
+        if (e.key === 'Escape') {
+          if (ultimoGoleEpisode) setUltimoGoleEpisode(null);
+          else if (journalOpen) setJournalOpen(false);
         }
         return;
       }
 
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
         e.preventDefault();
-        if (portalMapOpen) {
+        if (ultimoGoleEpisode) {
+          setUltimoGoleEpisode(null);
+        } else if (portalMapOpen) {
           setPortalMapOpen(false);
         } else if (journalOpen) {
           setJournalOpen(false);
@@ -449,6 +480,7 @@ export default function App() {
       if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         setPortalMapOpen(false);
+        setUltimoGoleEpisode(null);
         setJournalOpen((prev) => !prev);
       } else if (e.key === 'g' || e.key === 'G') {
         e.preventDefault();
@@ -456,6 +488,7 @@ export default function App() {
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
         setJournalOpen(false);
+        setUltimoGoleEpisode(null);
         setPortalMapOpen((prev) => !prev);
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
@@ -463,6 +496,7 @@ export default function App() {
       } else if (
         !journalOpen &&
         !portalMapOpen &&
+        !ultimoGoleEpisode &&
         !isAnySeatedEncounterActive &&
         !isContextualTabletopLook
       ) {
@@ -479,6 +513,7 @@ export default function App() {
     screen,
     journalOpen,
     portalMapOpen,
+    ultimoGoleEpisode,
     isAnySeatedEncounterActive,
     isContextualTabletopLook,
     handleSelectPerspective,
@@ -491,6 +526,7 @@ export default function App() {
       }
       setJournalOpen(false);
       setPortalMapOpen(false);
+      setUltimoGoleEpisode(null);
       setSandboxCampaignBackup(null);
       setFreeCafeExplore(false);
       setPrologueReturnScreen(null);
@@ -610,6 +646,7 @@ export default function App() {
     if (!canDepartCurrentVisit(world)) return;
     setJournalOpen(false);
     setPortalMapOpen(false);
+    setUltimoGoleEpisode(null);
     setFreeCafeExplore(false);
     setWorld((prev) => {
       if (!canDepartCurrentVisit(prev)) return prev;
@@ -1472,16 +1509,17 @@ export default function App() {
   }, [screen, world, limiarResonance]);
 
   // Shared contemplative world time tick: cools coffee gently across BOTH frontal encounter and Mesa Viva,
-  // and freezes cleanly whenever Pause / Caderno / PortalMap overlay is active.
+  // and freezes cleanly whenever Pause / Caderno / PortalMap / UltimoGole overlay is active.
   useEffect(() => {
-    const isPausedOrOverlay = screen !== 'playing' || journalOpen || portalMapOpen;
+    const isPausedOrOverlay =
+      screen !== 'playing' || journalOpen || portalMapOpen || ultimoGoleEpisode !== null;
     if (isPausedOrOverlay) return;
     if (world.perspective === 'mesa') return;
     const handle = window.setInterval(() => {
       setWorld((prev) => stepEncounterWorldTime(prev, 1, limiarResonance));
     }, 1000);
     return () => window.clearInterval(handle);
-  }, [screen, journalOpen, portalMapOpen, world.perspective, limiarResonance]);
+  }, [screen, journalOpen, portalMapOpen, ultimoGoleEpisode, world.perspective, limiarResonance]);
 
   // Isolated Sandbox jump from PortalMapModal (NEVER corrupts or overwrites saved campaign)
   const handleJumpToEpisodeSandbox = useCallback(
@@ -1756,6 +1794,109 @@ export default function App() {
     [isSandbox]
   );
 
+  // O Último Gole & Transformed Caderno do Porão local personal memory handlers (§2–§7)
+  const handleOpenUltimoGole = useCallback((episodeId: UltimoGoleEpisodeId) => {
+    cafeAudio.playPaperRustle();
+    setJournalOpen(false);
+    setPortalMapOpen(false);
+    setUltimoGoleEpisode(episodeId);
+  }, []);
+
+  const handleUpsertWritingPage = useCallback(
+    (page: {
+      id?: string;
+      title: string;
+      episodeId?: UltimoGoleEpisodeId;
+      promptLabels?: string[];
+      promptValues?: string[];
+      body: string;
+      strokes?: InkStroke[];
+    }) => {
+      setWorld((prev) => upsertPersonalWritingPage(prev, page));
+    },
+    []
+  );
+
+  const handleCreateFreePage = useCallback(() => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => createFreeWritingPage(prev));
+  }, []);
+
+  const handleDeleteWritingPage = useCallback((pageId: string) => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => deletePersonalWritingPage(prev, pageId));
+  }, []);
+
+  const handleReorderWritingPage = useCallback((pageId: string, dir: 'up' | 'down') => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => reorderPersonalWritingPage(prev, pageId, dir));
+  }, []);
+
+  const handleSaveVestige = useCallback(
+    (artifact: Omit<PersonalVestigeArtifact, 'createdAt' | 'updatedAt'>) => {
+      setWorld((prev) => savePersonalVestige(prev, artifact));
+    },
+    []
+  );
+
+  const handleRelocateVestige = useCallback((artifactId: string, location: StorageLocationId) => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => relocatePersonalVestige(prev, artifactId, location));
+  }, []);
+
+  const handleDeleteVestige = useCallback((artifactId: string) => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => deletePersonalVestige(prev, artifactId));
+  }, []);
+
+  const handleSavePersonalJar003 = useCallback(
+    (label: string, location: StorageLocationId, note: string) => {
+      setWorld((prev) => savePersonalJar003(prev, label, location, note));
+    },
+    []
+  );
+
+  const handleSaveSealedLetter007 = useCallback(
+    (paper: PaperSheetState, location: StorageLocationId) => {
+      setWorld((prev) => saveSealedLetter007(prev, paper, location));
+    },
+    []
+  );
+
+  const handleReopenSealedLetter007 = useCallback(() => {
+    setWorld((prev) => reopenSealedLetter007AtLimiar(prev));
+  }, []);
+
+  const handleSaveCup008Coffee = useCallback(
+    (input: {
+      name: string;
+      roastNote: string;
+      sugarScoops: number;
+      temperatureLabel: string;
+      stirred: boolean;
+      tastingReflection: string;
+    }) => {
+      setWorld((prev) => saveCup008PersonalCoffee(prev, input));
+    },
+    []
+  );
+
+  const handleSaveChairPlacement009 = useCallback((placement: ChairPlacement009) => {
+    setWorld((prev) => saveChairPlacement009(prev, placement).world);
+  }, []);
+
+  const handleSaveDoorPaper010 = useCallback(
+    (paper: PaperSheetState, location: StorageLocationId) => {
+      setWorld((prev) => saveDoorPaper010(prev, paper, location));
+    },
+    []
+  );
+
+  const handleToggleSavedSilenceCard = useCallback((episodeId: UltimoGoleEpisodeId) => {
+    cafeAudio.playPaperRustle();
+    setWorld((prev) => toggleSavedSilenceCard(prev, episodeId));
+  }, []);
+
   const registeredIds = useMemo(
     () => world.journalEntries.map((e) => e.id),
     [world.journalEntries]
@@ -1828,7 +1969,8 @@ export default function App() {
       ? getEpisode(rt.contemplativeEpisodeId)
       : null;
   const currentBeat = contemplativeBeats[rt.contemplativeBeatIndex];
-  const anyOverlayPaused = portalMapOpen || journalOpen || screen === 'paused';
+  const anyOverlayPaused =
+    portalMapOpen || journalOpen || ultimoGoleEpisode !== null || screen === 'paused';
 
   return (
     <div
@@ -2003,10 +2145,12 @@ export default function App() {
             onInspectDoor={handleEncounterInspectDoor}
             onAskEverydayTopic={handleEncounterAskEverydayTopic}
             onOpenCaderno={() => {
-              cafeAudio.playMaterialTouch('paper');
+              cafeAudio.playPaperRustle();
               setPortalMapOpen(false);
+              setUltimoGoleEpisode(null);
               setJournalOpen(true);
             }}
+            onOpenUltimoGole={handleOpenUltimoGole}
             onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
             onOpenPause={() => setScreen('paused')}
             onExploreCafe={() => {
@@ -2081,10 +2225,12 @@ export default function App() {
             onNudgeCupOnTable={handleNudgeCupOnTable}
             onAskEverydayTopic={handleMorningEverydayTopic}
             onOpenCaderno={() => {
-              cafeAudio.playMaterialTouch('paper');
+              cafeAudio.playPaperRustle();
               setPortalMapOpen(false);
+              setUltimoGoleEpisode(null);
               setJournalOpen(true);
             }}
+            onOpenUltimoGole={handleOpenUltimoGole}
             onToggleMute={() => setWorld((prev) => ({ ...prev, muted: !prev.muted }))}
             onOpenPause={() => setScreen('paused')}
             onExploreCafe={() => {
@@ -2186,6 +2332,7 @@ export default function App() {
                 onSelectPerspective={handleSelectPerspective}
                 onSceneAction={handleSceneAction}
                 onAdvanceCampaignEpisode={handleAdvanceCampaignEpisode}
+                onReopenSealedLetter007={handleReopenSealedLetter007}
               />
             )}
           </Suspense>
@@ -2253,6 +2400,7 @@ export default function App() {
 
         {journalOpen && (
           <CadernoModal
+            world={world}
             entries={world.journalEntries}
             completedEpisodes={world.dramaturgia.completedEpisodes}
             episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
@@ -2268,7 +2416,38 @@ export default function App() {
               setWorld((prev) => setGoleDeSilencioNote(prev, note))
             }
             onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
-            onClose={() => setJournalOpen(false)}
+            onUpsertWritingPage={handleUpsertWritingPage}
+            onCreateFreePage={handleCreateFreePage}
+            onDeleteWritingPage={handleDeleteWritingPage}
+            onReorderWritingPage={handleReorderWritingPage}
+            onRelocateVestige={handleRelocateVestige}
+            onDeleteVestige={handleDeleteVestige}
+            onReopenSealedLetter007={handleReopenSealedLetter007}
+            onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
+            onOpenUltimoGole={handleOpenUltimoGole}
+            onClose={() => {
+              cafeAudio.playNotebookClose();
+              setJournalOpen(false);
+            }}
+          />
+        )}
+
+        {ultimoGoleEpisode && (
+          <UltimoGoleModal
+            world={world}
+            episodeId={ultimoGoleEpisode}
+            onSaveWritingPage={handleUpsertWritingPage}
+            onSaveVestige={handleSaveVestige}
+            onSavePersonalJar003={handleSavePersonalJar003}
+            onSaveSealedLetter007={handleSaveSealedLetter007}
+            onSaveCup008Coffee={handleSaveCup008Coffee}
+            onSaveChairPlacement009={handleSaveChairPlacement009}
+            onSaveDoorPaper010={handleSaveDoorPaper010}
+            onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
+            onClose={() => {
+              cafeAudio.playNotebookClose();
+              setUltimoGoleEpisode(null);
+            }}
           />
         )}
 

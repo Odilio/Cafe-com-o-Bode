@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronRight, Coffee, Eye, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
 import {
   buildDialogueUnits,
@@ -59,6 +59,8 @@ export interface DialogueBandProps {
   onExitSilence: () => void;
   onChangeFraming: (framing: CameraFraming) => void;
   onOpenCaderno?: () => void;
+  canOpenUltimoGole?: boolean;
+  onOpenUltimoGole?: () => void;
   onExploreCafe?: () => void;
   onDepartVisit?: () => void;
   canAskForCoffee?: boolean;
@@ -142,6 +144,8 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   onExitSilence,
   onChangeFraming,
   onOpenCaderno,
+  canOpenUltimoGole = false,
+  onOpenUltimoGole,
   onExploreCafe,
   onDepartVisit,
   canAskForCoffee = false,
@@ -486,6 +490,17 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
               >
                 <MessageSquare className="w-3 h-3" />
                 {everydayMenuOpen ? 'Fechar' : 'Conversar'}
+              </button>
+            )}
+            {canOpenUltimoGole && onOpenUltimoGole && (
+              <button
+                type="button"
+                data-testid="lingering-ultimo-gole-btn"
+                onClick={onOpenUltimoGole}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] text-[#E9CF9B] hover:text-[#FAF0DA] bg-[#211A14]/95 border border-[#C69553]/48 rounded-sm transition-colors cursor-pointer"
+              >
+                <Feather className="w-3 h-3" />
+                O Último Gole
               </button>
             )}
             {onOpenCaderno && (

@@ -1000,6 +1000,142 @@ export interface VisitEntrySnapshot {
   scene010DoorCupReductionStage: number;
 }
 
+export type UltimoGoleEpisodeId =
+  | '001'
+  | '002'
+  | '003'
+  | '004'
+  | '005'
+  | '006'
+  | '007'
+  | '008'
+  | '009'
+  | '010';
+
+export type StorageLocationId =
+  | 'caderno'
+  | 'prateleira'
+  | 'gaveta'
+  | 'mesa_lateral'
+  | 'porta'
+  | 'envelope';
+
+export type WaxSealColor = 'bordo' | 'ocre' | 'cinza';
+
+export interface InkPoint {
+  x: number;
+  y: number;
+}
+
+export interface InkStroke {
+  id: string;
+  color: string;
+  width: number;
+  points: InkPoint[];
+}
+
+export interface PaperSheetState {
+  frontTitle: string;
+  frontPromptValues: string[];
+  frontBody: string;
+  backPromptValues: string[];
+  backBody: string;
+  activeSide: 'front' | 'back';
+  strokes: InkStroke[];
+  foldLevel: 0 | 1 | 2;
+  torn: boolean;
+  keptHalf: 'both' | 'side_a' | 'side_b';
+  inEnvelope: boolean;
+  sealed: boolean;
+  waxColor: WaxSealColor;
+}
+
+export interface PersonalJarCreation {
+  id: string;
+  episodeId: '003';
+  label: string;
+  note: string;
+  location: StorageLocationId;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SimNaoCardComposition {
+  simPos: { x: number; y: number };
+  naoPos: { x: number; y: number };
+  topCard: 'sim' | 'nao';
+  phrase: string;
+}
+
+export type FireVesselKind = 'aberto' | 'lanterna' | 'tigela_barro' | 'redoma_vidro';
+
+export interface FireVesselComposition {
+  vessel: FireVesselKind;
+  phrase: string;
+  strokes: InkStroke[];
+}
+
+export type ChairPlacementKind009 = 'junto_mesa' | 'inclinada_janela' | 'afastada';
+
+export interface ChairPlacement009 {
+  position: ChairPlacementKind009;
+  secondCupBeforeChair: boolean;
+  dwelledInSilence: boolean;
+}
+
+export interface PersonalWritingPage {
+  id: string;
+  title: string;
+  episodeId?: UltimoGoleEpisodeId;
+  promptLabels?: string[];
+  promptValues?: string[];
+  body: string;
+  strokes?: InkStroke[];
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PersonalVestigeKind =
+  | 'mascara_002'
+  | 'frasco_003'
+  | 'papel_dobrado_004'
+  | 'cartoes_005'
+  | 'fogo_006'
+  | 'carta_lacrada_007'
+  | 'cafe_escolhido_008'
+  | 'lugar_009'
+  | 'papel_porta_010'
+  | 'folha_livre';
+
+export interface PersonalVestigeArtifact {
+  id: string;
+  kind: PersonalVestigeKind;
+  episodeId?: UltimoGoleEpisodeId;
+  title: string;
+  summary: string;
+  location: StorageLocationId;
+  paper?: PaperSheetState;
+  jarLabel?: string;
+  simNao?: SimNaoCardComposition;
+  fire?: FireVesselComposition;
+  chair009?: ChairPlacement009;
+  drinkId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonalNotebookState {
+  writings: PersonalWritingPage[];
+  vestiges: PersonalVestigeArtifact[];
+  savedSilenceCards: UltimoGoleEpisodeId[];
+  personalJar003: PersonalJarCreation | null;
+  sealedLetter007: PersonalVestigeArtifact | null;
+  doorPaper010: PersonalVestigeArtifact | null;
+  completedClosings: UltimoGoleEpisodeId[];
+  openedSealedLetterAtLimiar: boolean;
+}
+
 export interface WorldState {
   perspective: PerspectiveId;
   nightStage: number;
@@ -1052,4 +1188,6 @@ export interface WorldState {
   encounter014: Encounter014State;
   /** Optional everyday free kettle pour session state (§11) */
   kettleService?: KettleServiceState;
+  /** Personal private notebook, paper compositions, silence cards & persistent creations */
+  personalNotebook: PersonalNotebookState;
 }

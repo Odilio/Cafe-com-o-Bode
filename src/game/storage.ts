@@ -16,6 +16,7 @@ import {
 import { computeDetachedLidPosition007 } from './livingWorld';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
+import { createInitialPersonalNotebookState } from './ultimoGole';
 import { SceneRuntimeState, WorldState } from './types';
 
 export const STORAGE_KEY = 'cafe_com_o_bode_nigredo_v4';
@@ -192,6 +193,7 @@ export function createInitialWorldState(): WorldState {
     encounter009: createInitialEncounter009State(),
     encounter010: createInitialEncounter010State(),
     encounter014: createInitialEncounter014State(),
+    personalNotebook: createInitialPersonalNotebookState(),
   };
 }
 
@@ -507,6 +509,50 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.encounter014,
       ...(parsed.encounter014 ?? {}),
     },
+    personalNotebook: (() => {
+      const baseNb = createInitialPersonalNotebookState();
+      const rawNb = parsed.personalNotebook;
+      const writings = Array.isArray(rawNb?.writings) ? rawNb.writings : baseNb.writings;
+      const legacy001Note = parsed.encounter001?.goleDeSilencioNote?.trim() ?? '';
+      const has001Page = writings.some((w) => w.episodeId === '001');
+      const migratedWritings =
+        legacy001Note && !has001Page
+          ? [
+              ...writings,
+              {
+                id: 'ultimo_gole_writing_001',
+                title: 'A primeira página',
+                episodeId: '001' as const,
+                promptLabels: [
+                  'Eu escondo de mim…',
+                  'Talvez essa parte tenha tentado proteger…',
+                ],
+                promptValues: ['', ''],
+                body: legacy001Note,
+                strokes: [],
+                order: writings.length,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ]
+          : writings;
+      return {
+        ...baseNb,
+        ...(rawNb ?? {}),
+        writings: migratedWritings,
+        vestiges: Array.isArray(rawNb?.vestiges) ? rawNb.vestiges : baseNb.vestiges,
+        savedSilenceCards: Array.isArray(rawNb?.savedSilenceCards)
+          ? rawNb.savedSilenceCards
+          : baseNb.savedSilenceCards,
+        completedClosings: Array.isArray(rawNb?.completedClosings)
+          ? rawNb.completedClosings
+          : baseNb.completedClosings,
+        personalJar003: rawNb?.personalJar003 ?? null,
+        sealedLetter007: rawNb?.sealedLetter007 ?? null,
+        doorPaper010: rawNb?.doorPaper010 ?? null,
+        openedSealedLetterAtLimiar: Boolean(rawNb?.openedSealedLetterAtLimiar),
+      };
+    })(),
   };
 }
 

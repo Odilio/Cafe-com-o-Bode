@@ -2045,6 +2045,188 @@ class CafeAudioEngine {
     osc.stop(now + 0.25);
   }
 
+  private lastPenScratchAtMs = 0;
+
+  /** Delicate rag-paper rustle for flipping pages or opening loose sheets (§9) */
+  public playPaperRustle(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.24;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (0.65 + 0.35 * Math.sin(t * 14));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1650, now);
+    filter.frequency.exponentialRampToValueAtTime(980, now + dur);
+    filter.Q.value = 1.1;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.036, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Soft crisp crease whisper when folding a paper sheet or closing an envelope flap (§9) */
+  public playPaperFold(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.16;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.pow(Math.sin(t * Math.PI), 0.7) * (1 - t * 0.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2400, now);
+    filter.frequency.exponentialRampToValueAtTime(1350, now + dur);
+    filter.Q.value = 1.7;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.042, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Gentle fibrous cotton-paper tear for symbolic separation (§9) */
+  public playPaperTear(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.34;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const grain = 0.55 + 0.45 * Math.sin(t * 58) * Math.cos(t * 23);
+      const env = Math.sin(t * Math.PI) * grain;
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2750, now);
+    filter.frequency.exponentialRampToValueAtTime(1480, now + dur);
+    filter.Q.value = 1.25;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.046, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Quiet rate-limited nib/graphite scratch during writing or freehand drawing (§9) */
+  public playPenScratch(): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastPenScratchAtMs < 115) return;
+    this.lastPenScratchAtMs = nowMs;
+
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.065;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 3100 + Math.random() * 450;
+    filter.Q.value = 2.4;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.02, now);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
+  /** Warm muted press of a brass signet stamping warm sealing wax (§9) */
+  public playWaxSeal(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(76, now + 0.14);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.065, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+
+    osc.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
+  /** Soft leather-bound thump when closing the Caderno do Porão (§9) */
+  public playNotebookClose(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(124, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.18);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 380;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.072, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
   public playManifestationChime(): void {
     this.playSteamPresence();
   }

@@ -86,6 +86,12 @@ export const ASSETS = {
   facaAfiada007: null as string | null,
   acucareiro008: null as string | null,
   portaAtrasCadeira010: null as string | null,
+
+  // O Último Gole & Caderno do Porão painterly stationery plates
+  cadernoPoraoCouro: '/assets/runtime/ultimo_gole/caderno_porao_couro.jpg',
+  frascoPessoalVidro: '/assets/runtime/ultimo_gole/frasco_pessoal_vidro.jpg',
+  envelopeLacreCera: '/assets/runtime/ultimo_gole/envelope_lacre_cera.jpg',
+  mascaraFolha002: '/assets/runtime/ultimo_gole/mascara_folha_002.jpg',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;

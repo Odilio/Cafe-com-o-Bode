@@ -1,9 +1,10 @@
 import React from 'react';
-import { Compass, Eye, Feather, KeyRound } from 'lucide-react';
+import { Compass, Eye, Feather, KeyRound, Lock, Mail, Unlock } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode, RUPTURA1_OBJECTS } from '../game/dramaturgia';
 import { canEnterRuptura1Chamber } from '../game/scenes';
+import { STORAGE_LOCATION_LABELS } from '../game/ultimoGole';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 
 interface LimiarViewProps {
@@ -19,6 +20,7 @@ interface LimiarViewProps {
   onSelectPerspective: (p: PerspectiveId) => void;
   onSceneAction: (episodeId: '007', actionId: string, payload?: unknown) => void;
   onAdvanceCampaignEpisode?: () => void;
+  onReopenSealedLetter007?: () => void;
 }
 
 const RUPTURA1_SEAL =
@@ -37,6 +39,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   onSelectPerspective,
   onSceneAction,
   onAdvanceCampaignEpisode,
+  onReopenSealedLetter007,
 }) => {
   const alreadyRegistered = registeredIds.includes('espelho_porao');
   const chosenReflection = dramaturgia.ruptura1ChosenObject
@@ -366,6 +369,83 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             </>
           )}
         </div>
+
+        {/* Optional Rediscovery of Player's Cup 007 Sealed Letter (never mandatory, never blocks progression) */}
+        {world.personalNotebook?.sealedLetter007 && (!isScene007 || scene007Done) && (
+          <div
+            data-testid="limiar-sealed-letter-007"
+            className="max-w-xl bg-[#15100B]/92 border border-[#B17D43]/42 rounded-sm p-4 shadow-[0_14px_34px_rgba(0,0,0,0.8)] flex flex-col sm:flex-row items-start gap-4"
+          >
+            <img
+              src={ASSETS.envelopeLacreCera}
+              alt="Envelope de papel algodão com lacre de cera junto aos degraus do porão"
+              className="w-20 h-16 object-cover rounded-sm border border-[#B17D43]/35 shrink-0"
+            />
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-[#D8B579]">
+                  <Mail className="w-3.5 h-3.5" />
+                  Carta da Xícara 007 ·{' '}
+                  {STORAGE_LOCATION_LABELS[world.personalNotebook.sealedLetter007.location]}
+                </p>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#C9B79B]">
+                  {world.personalNotebook.sealedLetter007.paper?.sealed ? (
+                    <>
+                      <Lock className="w-3 h-3 text-[#C2864B]" />
+                      Lacrada
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3 h-3 text-[#9BB08A]" />
+                      Aberta por você
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {world.personalNotebook.sealedLetter007.paper?.sealed ? (
+                <>
+                  <p className="font-serif-editorial italic text-xs sm:text-[13px] text-[#DFD0B7] leading-relaxed">
+                    O envelope fechado que você deixou na sétima manhã segue intocado perto da pedra. Você pode deixá-lo lacrado ou romper a cera agora, se quiser reler o que escreveu.
+                  </p>
+                  {onReopenSealedLetter007 && (
+                    <button
+                      type="button"
+                      data-testid="limiar-reopen-letter-007-btn"
+                      onClick={() => {
+                        cafeAudio.playPaperRustle();
+                        onReopenSealedLetter007();
+                      }}
+                      className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#150E09] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium transition-colors cursor-pointer"
+                    >
+                      <Unlock className="w-3.5 h-3.5" />
+                      Romper o lacre agora
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div
+                  data-testid="limiar-opened-letter-007-content"
+                  className="pt-1 space-y-1 text-xs sm:text-[13px] font-serif-editorial text-[#EFE1C6] leading-relaxed"
+                >
+                  {world.personalNotebook.sealedLetter007.paper?.frontPromptValues?.map(
+                    (val, idx) =>
+                      val.trim() ? (
+                        <p key={idx} className="italic text-[#E5D4B6]">
+                          “{val.trim()}”
+                        </p>
+                      ) : null
+                  )}
+                  {world.personalNotebook.sealedLetter007.paper?.frontBody?.trim() && (
+                    <p className="whitespace-pre-line">
+                      {world.personalNotebook.sealedLetter007.paper.frontBody.trim()}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3 pb-2">
           <button

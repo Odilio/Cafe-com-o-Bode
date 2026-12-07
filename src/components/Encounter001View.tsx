@@ -8,7 +8,8 @@ import {
   resolveMusicalMoodForEncounter,
 } from '../game/livingWorld';
 import { evaluateTableSimulation } from '../game/simulation';
-import { BodePose, CameraFraming, WorldState } from '../game/types';
+import { canOpenUltimoGoleForEpisode } from '../game/ultimoGole';
+import { BodePose, CameraFraming, UltimoGoleEpisodeId, WorldState } from '../game/types';
 import { DialogueBand } from './encounter/DialogueBand';
 import { FreeKettleServiceProp } from './encounter/FreeKettleServiceProp';
 import {
@@ -47,6 +48,7 @@ interface Encounter001ViewProps {
   onInspectDoor: () => void;
   onAskEverydayTopic?: (topicId: string) => void;
   onOpenCaderno: () => void;
+  onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
   onExploreCafe?: () => void;
@@ -82,6 +84,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onInspectDoor,
   onAskEverydayTopic,
   onOpenCaderno,
+  onOpenUltimoGole,
   onToggleMute,
   onOpenPause,
   onExploreCafe,
@@ -1286,6 +1289,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         onExitSilence={onExitSilence}
         onChangeFraming={onChangeFraming}
         onOpenCaderno={onOpenCaderno}
+        canOpenUltimoGole={canOpenUltimoGoleForEpisode(world, '001')}
+        onOpenUltimoGole={onOpenUltimoGole ? () => onOpenUltimoGole('001') : undefined}
         onExploreCafe={onExploreCafe ?? (() => onChangeFraming('vista_superior'))}
         onDepartVisit={onDepartVisit ?? onStartNextMorning}
         canAskForCoffee={step.canAskForCoffee}

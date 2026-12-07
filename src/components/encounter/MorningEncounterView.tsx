@@ -56,7 +56,8 @@ import {
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
-import { CameraFraming, JarId, WorldState } from '../../game/types';
+import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
+import { CameraFraming, JarId, UltimoGoleEpisodeId, WorldState } from '../../game/types';
 import { DialogueBand } from './DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
@@ -133,6 +134,7 @@ interface MorningEncounterViewProps {
   onNudgeCupOnTable?: () => void;
   onAskEverydayTopic: (topicId: string) => void;
   onOpenCaderno: () => void;
+  onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
   onExploreCafe: () => void;
@@ -202,6 +204,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onNudgeCupOnTable,
   onAskEverydayTopic,
   onOpenCaderno,
+  onOpenUltimoGole,
   onToggleMute,
   onOpenPause,
   onExploreCafe,
@@ -2646,6 +2649,65 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           ) : null}
 
+          {/* Discreet Persistent Personal Vestiges on Stage (strictly distinct from authorial manifestations) */}
+          {!isHallContemplation &&
+            !isAwayFromTable007 &&
+            world.personalNotebook?.personalJar003?.location === 'prateleira' &&
+            (episodeId !== '003' || isCompleted) && (
+              <button
+                type="button"
+                data-testid="stage-personal-jar-003"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenUltimoGole) {
+                    onOpenUltimoGole('003');
+                  } else {
+                    onOpenCaderno();
+                  }
+                }}
+                aria-label={`Seu frasco pessoal rotulado “${world.personalNotebook.personalJar003.label}” na prateleira`}
+                title={`Seu frasco pessoal: ${world.personalNotebook.personalJar003.label}`}
+                style={{ left: '432px', top: '348px', width: '52px', height: '68px' }}
+                className="group absolute z-[14] flex flex-col items-center justify-end cursor-pointer focus-visible:outline-2 rounded-sm"
+              >
+                <img
+                  src={ASSETS.frascoPessoalVidro}
+                  alt={`Frasco pessoal de vidro âmbar rotulado “${world.personalNotebook.personalJar003.label}”`}
+                  draggable={false}
+                  className="w-11 h-14 object-cover rounded-sm border border-[#B17D43]/40 opacity-85 group-hover:opacity-100 shadow-[0_8px_16px_rgba(0,0,0,0.75)] transition-all duration-300"
+                />
+                <span className="mt-0.5 max-w-[82px] truncate px-1.5 py-0.5 text-[9px] font-serif-editorial text-[#EFE2C8] bg-[#14110D]/88 border border-[#B17D43]/35 rounded-xs opacity-75 group-hover:opacity-100 transition-opacity">
+                  {world.personalNotebook.personalJar003.label}
+                </span>
+              </button>
+            )}
+
+          {episodeId === '010' &&
+            !isHallContemplation &&
+            world.personalNotebook?.doorPaper010?.location === 'porta' && (
+              <button
+                type="button"
+                data-testid="stage-door-paper-010"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenUltimoGole) {
+                    onOpenUltimoGole('010');
+                  } else {
+                    onOpenCaderno();
+                  }
+                }}
+                aria-label="Folha dobrada deixada em silêncio junto à porta baixa"
+                title="Sua folha dobrada junto à porta (a porta permanece quieta)"
+                style={{ left: '1228px', top: '446px', width: '54px', height: '32px' }}
+                className="group absolute z-[18] flex items-center justify-center cursor-pointer focus-visible:outline-2"
+              >
+                <span className="block w-11 h-6 -rotate-6 bg-[#E6D7BC]/90 border border-[#7A5E3E]/65 rounded-[1px] shadow-[0_4px_10px_rgba(0,0,0,0.75)] group-hover:scale-105 transition-transform">
+                  <span className="block mx-1.5 mt-2 h-[1px] bg-[#6B5136]/45" />
+                  <span className="block mx-2 mt-1 h-[1px] bg-[#6B5136]/35" />
+                </span>
+              </button>
+            )}
+
           {/* Organic Steam Layer */}
           <canvas ref={steamCanvasRef} className="absolute inset-0 pointer-events-none z-20" />
         </div>
@@ -3063,6 +3125,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onExitSilence={onExitSilence}
         onChangeFraming={onChangeFraming}
         onOpenCaderno={onOpenCaderno}
+        canOpenUltimoGole={canOpenUltimoGoleForEpisode(world, episodeId)}
+        onOpenUltimoGole={
+          onOpenUltimoGole && isUltimoGoleEpisodeId(episodeId)
+            ? () => onOpenUltimoGole(episodeId)
+            : undefined
+        }
         onExploreCafe={onExploreCafe}
         onDepartVisit={onDepartVisit ?? onStartNextMorning}
         canSipNow={cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD}
