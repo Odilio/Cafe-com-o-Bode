@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Droplets, Feather, Flame, RotateCcw, RotateCw, Shield } from 'lucide-react';
+import { Droplets, Feather, Flame, Lamp, RotateCcw, RotateCw, Shield, X } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import {
+  DEFAULT_OPTICAL_LAB_STATE,
+  evaluateOpticalLab,
+  OPTICAL_LAB_PRESETS,
+  OpticalLabState,
+} from '../game/opticalLab';
 import {
   clampToTable,
   distanceBetween,
@@ -73,6 +79,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [opticalLabOpen, setOpticalLabOpen] = useState(false);
+  const [opticalState, setOpticalState] = useState<OpticalLabState>(DEFAULT_OPTICAL_LAB_STATE);
+  const opticalEval = useMemo(() => evaluateOpticalLab(opticalState), [opticalState]);
   const [selectedId, setSelectedId] = useState<TableObjectId>('colher');
   const [draggingId, setDraggingId] = useState<TableObjectId | null>(null);
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
@@ -1814,10 +1823,117 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                     : `Registrar: ${MANIFESTATION_CATALOG[registrableId].title}`}
                 </button>
               )}
+
+              <button
+                type="button"
+                data-testid="mesa-optical-lab-toggle"
+                onClick={() => {
+                  cafeAudio.playUiTick();
+                  setOpticalLabOpen((v) => !v);
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm border cursor-pointer whitespace-nowrap ${
+                  opticalLabOpen
+                    ? 'bg-[#d49b4b] text-[#150d08] border-[#d49b4b] font-medium'
+                    : 'text-[#e3d2b6] bg-[#1e1712] hover:bg-[#2b2119] border-[#c8964e]/35'
+                }`}
+              >
+                <Lamp className="w-3.5 h-3.5" />
+                Luz &amp; Sombra
+              </button>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Optional Free Optical Light & Shadow Lab Overlay (§8) */}
+      {opticalLabOpen && (
+        <aside
+          data-testid="mesa-optical-lab-panel"
+          aria-label="Estudo de Luz e Sombra"
+          className="fixed left-4 bottom-24 z-30 w-80 bg-[#140e0a]/96 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_18px_46px_rgba(0,0,0,0.88)] text-[#ead9bc] space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-base font-semibold text-[#f3e6cf]">
+              Estudo de Luz e Sombra
+            </h3>
+            <button
+              type="button"
+              aria-label="Fechar estudo de luz"
+              onClick={() => setOpticalLabOpen(false)}
+              className="p-1 text-[#cbb694] hover:text-[#f5e9d4] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-xs italic text-[#cbb694] leading-relaxed">
+            <strong className="not-italic text-[#f0dec0]">{opticalEval.atmosphereLabel}:</strong>{' '}
+            {opticalEval.sensoryObservation}
+          </p>
+          <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+            <label className="space-y-1">
+              <span>Chama ({opticalState.candleAngleDeg}°)</span>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                value={opticalState.candleAngleDeg}
+                onChange={(e) =>
+                  setOpticalState((s) => ({ ...s, candleAngleDeg: Number(e.target.value) }))
+                }
+                className="w-full accent-[#d49b4b]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Pano ({Math.round(opticalState.clothOcclusion * 100)}%)</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(opticalState.clothOcclusion * 100)}
+                onChange={(e) =>
+                  setOpticalState((s) => ({ ...s, clothOcclusion: Number(e.target.value) / 100 }))
+                }
+                className="w-full accent-[#d49b4b]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Colher ({opticalState.spoonAngleDeg}°)</span>
+              <input
+                type="range"
+                min={0}
+                max={359}
+                value={((opticalState.spoonAngleDeg % 360) + 360) % 360}
+                onChange={(e) =>
+                  setOpticalState((s) => ({ ...s, spoonAngleDeg: Number(e.target.value) }))
+                }
+                className="w-full accent-[#d49b4b]"
+              />
+            </label>
+            <label className="flex items-center gap-2 pt-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={opticalState.candleLit}
+                onChange={(e) =>
+                  setOpticalState((s) => ({ ...s, candleLit: e.target.checked }))
+                }
+              />
+              Vela acesa
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#c8964e]/25">
+            {OPTICAL_LAB_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setOpticalState(preset.state)}
+                className="px-2 py-1 text-[11px] text-[#e3d2b6] bg-[#241a12] hover:bg-[#342519] rounded-sm cursor-pointer"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
     </section>
   );
 };

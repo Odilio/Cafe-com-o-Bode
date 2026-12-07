@@ -9,11 +9,13 @@ export interface SaveLoadModalProps {
   activeSlotId: string;
   currentEpisodeLabel?: string;
   isSandbox?: boolean;
+  fullSlotsForNewGame?: boolean;
   errorMessage?: string | null;
   statusMessage?: string | null;
   onLoadSlot?: (slotId: string) => void;
   onSaveToSlot?: (slotId: string, customLabel?: string) => void;
   onCreateNewSlotSave?: (customLabel?: string) => void;
+  onStartNewGameInSlot?: (slotId: string) => void;
   onDeleteSlot?: (slotId: string) => void;
   onClose: () => void;
 }
@@ -39,11 +41,13 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   activeSlotId,
   currentEpisodeLabel,
   isSandbox = false,
+  fullSlotsForNewGame = false,
   errorMessage,
   statusMessage,
   onLoadSlot,
   onSaveToSlot,
   onCreateNewSlotSave,
+  onStartNewGameInSlot,
   onDeleteSlot,
   onClose,
 }) => {
@@ -52,7 +56,8 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [newLabel, setNewLabel] = useState<string>('');
 
   const isSaveMode = mode === 'save';
-  const canCreateNewSlot = isSaveMode && slots.length < MAX_SAVE_SLOTS && Boolean(onCreateNewSlotSave);
+  const slotsAreFull = slots.length >= MAX_SAVE_SLOTS;
+  const canCreateNewSlot = isSaveMode && !slotsAreFull && Boolean(onCreateNewSlotSave);
 
   return (
     <div
@@ -124,8 +129,20 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
             </div>
           )}
 
+          {slotsAreFull && (isSaveMode || fullSlotsForNewGame) && (
+            <div
+              data-testid="save-slots-full-notice"
+              className="px-4 py-3 bg-[#241C16] border border-[#D8B579]/45 text-xs sm:text-sm text-[#EFE0C3] rounded-sm leading-relaxed"
+            >
+              Todos os {MAX_SAVE_SLOTS} cadernos salvos estão ocupados.{' '}
+              {fullSlotsForNewGame
+                ? 'Para iniciar uma nova partida sem perder dados por engano, remova um caderno ou escolha explicitamente qual caderno deseja sobrescrever.'
+                : 'Escolha um caderno existente abaixo para sobrescrever ou remova um caderno antes de criar outro.'}
+            </div>
+          )}
+
           {/* Save Mode Quick-Create New Slot Row */}
-          {isSaveMode && onSaveToSlot && (
+          {isSaveMode && onSaveToSlot && !fullSlotsForNewGame && (
             <div className="p-4 bg-[#1B1A19] border border-[#B17D43]/34 rounded-sm space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -133,7 +150,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                     Manhã atual{currentEpisodeLabel ? ` · ${currentEpisodeLabel}` : ''}
                   </p>
                   <p className="text-xs text-[#A99B88]">
-                    Conserva a manhã em curso, manifestações, objetos persistentes e escritos do caderno.
+                    Conserva a manhã em curso, manifestações, objetos persistentes, rascunhos e escritos do caderno.
                   </p>
                 </div>
                 <button
@@ -246,7 +263,43 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {isSaveMode ? (
+                        {fullSlotsForNewGame && onStartNewGameInSlot ? (
+                          confirmingOverwrite ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`confirm-new-game-overwrite-${slot.slotId}`}
+                                onClick={() => {
+                                  cafeAudio.playPaperFold();
+                                  setConfirmOverwriteId(null);
+                                  onStartNewGameInSlot(slot.slotId);
+                                }}
+                                className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                              >
+                                Confirmar nova partida
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmOverwriteId(null)}
+                                className="px-2.5 py-1.5 text-xs text-[#C7B69B] hover:text-[#F4E7CF] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`new-game-overwrite-${slot.slotId}`}
+                              onClick={() => {
+                                cafeAudio.playUiTick();
+                                setConfirmOverwriteId(slot.slotId);
+                              }}
+                              className="px-3.5 py-1.5 text-xs font-medium text-[#E8DAC1] bg-[#242730] hover:bg-[#2F3340] border border-[#B17D43]/35 rounded-sm transition-colors cursor-pointer"
+                            >
+                              Usar este caderno
+                            </button>
+                          )
+                        ) : isSaveMode ? (
                           onSaveToSlot &&
                           (confirmingOverwrite ? (
                             <div className="flex items-center gap-1.5">

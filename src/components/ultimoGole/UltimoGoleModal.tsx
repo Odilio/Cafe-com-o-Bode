@@ -8,6 +8,7 @@ import {
   FoldVertical,
   Lock,
   Mail,
+  RotateCcw,
   Scissors,
   Sparkles,
   Stamp,
@@ -15,6 +16,15 @@ import {
 } from 'lucide-react';
 import { ASSETS } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
+import {
+  COFFEE_AROMA_LABELS,
+  COFFEE_GRAIN_LABELS,
+  COFFEE_VESSEL_LABELS,
+  CoffeeVesselChoice,
+  CoffeeWorkshopInput,
+  deriveCoffeeWorkshopFromCup,
+  describeHeatLevel,
+} from '../../game/coffeeWorkshop';
 import {
   addInkStrokeToPaper,
   clearInkStrokesOnPaper,
@@ -38,6 +48,8 @@ import {
 import {
   ChairPlacement009,
   ChairPlacementKind009,
+  CoffeeAromaId,
+  CoffeeGrainId,
   FireVesselComposition,
   FireVesselKind,
   PaperSheetState,
@@ -66,6 +78,10 @@ export interface UltimoGoleDraftMap {
     coffeeSugar008: number;
     coffeeStirred008: boolean;
     coffeeNote008: string;
+    coffeeGrain008?: CoffeeGrainId;
+    coffeeGrind008?: number;
+    coffeeAroma008?: CoffeeAromaId;
+    coffeeVessel008?: CoffeeVesselChoice;
   };
   '009'?: { chair009: ChairPlacement009 };
   '010'?: { paper010: PaperSheetState; doorLoc010: StorageLocationId };
@@ -75,8 +91,10 @@ interface UltimoGoleModalProps {
   world: WorldState;
   episodeId: UltimoGoleEpisodeId;
   drafts?: UltimoGoleDraftMap;
+  hasDraft?: boolean;
   onDraftChange?: (episodeId: UltimoGoleEpisodeId, patch: Partial<UltimoGoleDraftMap>) => void;
   onDraftSaved?: (episodeId: UltimoGoleEpisodeId) => void;
+  onDiscardDraft?: (episodeId: UltimoGoleEpisodeId) => void;
   onSaveWritingPage: (page: {
     id?: string;
     title: string;
@@ -96,6 +114,7 @@ interface UltimoGoleModalProps {
     stirred: boolean;
     tastingReflection: string;
   }) => void;
+  onBrewWorkshopCoffee008?: (input: CoffeeWorkshopInput) => void;
   onSaveChairPlacement009: (placement: ChairPlacement009) => void;
   onSaveDoorPaper010: (paper: PaperSheetState, location: StorageLocationId) => void;
   onToggleSavedSilenceCard: (episodeId: UltimoGoleEpisodeId) => void;
@@ -114,13 +133,16 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   world,
   episodeId,
   drafts,
+  hasDraft = false,
   onDraftChange,
   onDraftSaved,
+  onDiscardDraft,
   onSaveWritingPage,
   onSaveVestige,
   onSavePersonalJar003,
   onSaveSealedLetter007,
   onSaveCup008Coffee,
+  onBrewWorkshopCoffee008,
   onSaveChairPlacement009,
   onSaveDoorPaper010,
   onToggleSavedSilenceCard,
@@ -131,6 +153,7 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
   const [viewMode, setViewMode] = useState<'mesa' | 'cartao'>('mesa');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const didMountRef = useRef<boolean>(false);
+  const derivedWorkshop008 = useMemo(() => deriveCoffeeWorkshopFromCup(world), [world]);
 
   // ---- 001 State ----
   const existing001 = nb.writings.find((w) => w.episodeId === '001');
@@ -190,23 +213,36 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
     drafts?.['007']?.letterLoc007 ?? nb.sealedLetter007?.location ?? 'porta'
   );
 
-  // ---- 008 State (The Coffee I Chose) ----
+  // ---- 008 State (The Coffee I Chose — mirrors real cup state on the table §9) ----
   const [coffeeName008, setCoffeeName008] = useState(
-    drafts?.['008']?.coffeeName008 ?? 'Meu Café da Oitava Manhã'
+    drafts?.['008']?.coffeeName008 ?? derivedWorkshop008.name
   );
   const [coffeeRoast008, setCoffeeRoast008] = useState(
     drafts?.['008']?.coffeeRoast008 ?? 'Torra escura de cedro'
   );
-  const [coffeeTemp008, setCoffeeTemp008] = useState<'Quente' | 'Morno'>(
-    drafts?.['008']?.coffeeTemp008 ?? 'Quente'
-  );
+  const [coffeeTemp008, setCoffeeTemp008] = useState<'Quente' | 'Morno'>(() => {
+    if (drafts?.['008']?.coffeeTemp008) return drafts['008'].coffeeTemp008;
+    return describeHeatLevel(derivedWorkshop008.heat) === 'Quente' ? 'Quente' : 'Morno';
+  });
   const [coffeeSugar008, setCoffeeSugar008] = useState<number>(
-    drafts?.['008']?.coffeeSugar008 ?? world.tableObjects.xicara.sugarScoops ?? 0
+    drafts?.['008']?.coffeeSugar008 ?? derivedWorkshop008.sugarScoops
   );
   const [coffeeStirred008, setCoffeeStirred008] = useState<boolean>(
-    drafts?.['008']?.coffeeStirred008 ?? true
+    drafts?.['008']?.coffeeStirred008 ?? derivedWorkshop008.stirred
   );
   const [coffeeNote008, setCoffeeNote008] = useState(drafts?.['008']?.coffeeNote008 ?? '');
+  const [coffeeGrain008, setCoffeeGrain008] = useState<CoffeeGrainId>(
+    drafts?.['008']?.coffeeGrain008 ?? derivedWorkshop008.grain
+  );
+  const [coffeeGrind008, setCoffeeGrind008] = useState<number>(
+    drafts?.['008']?.coffeeGrind008 ?? derivedWorkshop008.grindFineness
+  );
+  const [coffeeAroma008, setCoffeeAroma008] = useState<CoffeeAromaId>(
+    drafts?.['008']?.coffeeAroma008 ?? derivedWorkshop008.aroma
+  );
+  const [coffeeVessel008, setCoffeeVessel008] = useState<CoffeeVesselChoice>(
+    drafts?.['008']?.coffeeVessel008 ?? derivedWorkshop008.vessel
+  );
 
   // ---- 009 State (Empty Chair Placement) ----
   const existing009 = nb.vestiges.find((v) => v.id === 'vestigio_lugar_009')?.chair009;
@@ -267,6 +303,10 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
             coffeeSugar008,
             coffeeStirred008,
             coffeeNote008,
+            coffeeGrain008,
+            coffeeGrind008,
+            coffeeAroma008,
+            coffeeVessel008,
           },
         });
         break;
@@ -298,6 +338,10 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
     coffeeSugar008,
     coffeeStirred008,
     coffeeNote008,
+    coffeeGrain008,
+    coffeeGrind008,
+    coffeeAroma008,
+    coffeeVessel008,
     chair009,
     paper010,
     doorLoc010,
@@ -345,15 +389,41 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
         {/* Top Close-Up Header */}
         <header className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-[#9c7442]/30 bg-[#140e0a]/85">
           <div>
-            <p className="text-xs text-[#c6af8b]">
-              O Último Gole · {spec.cupLabel}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-[#c6af8b]">
+                O Último Gole · {spec.cupLabel}
+              </p>
+              {hasDraft && (
+                <span
+                  data-testid="ultimo-gole-draft-badge"
+                  className="text-[11px] italic text-[#d8b579]"
+                >
+                  · Rascunho preservado
+                </span>
+              )}
+            </div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5ead4] leading-tight">
               {spec.closingTitle}
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
+            {hasDraft && onDiscardDraft && (
+              <button
+                type="button"
+                data-testid="ultimo-gole-discard-draft-btn"
+                onClick={() => {
+                  cafeAudio.playPaperTear();
+                  onDiscardDraft(episodeId);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#d8b8a8] hover:text-[#f8ede0] border border-[#8e5340]/45 hover:bg-[#3a1f1a] rounded-[2px] cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Descartar rascunho
+              </button>
+            )}
+
             <div className="flex items-center gap-1 p-0.5 bg-[#1e1610] border border-[#9c7442]/30 rounded-[2px]">
               <button
                 type="button"
@@ -1599,13 +1669,19 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                 </div>
               )}
 
-              {/* ================= XÍCARA 008 — O CAFÉ QUE ESCOLHI ================= */}
+              {/* ================= XÍCARA 008 — O CAFÉ QUE ESCOLHI (MATERIAL WORKSHOP §9) ================= */}
               {episodeId === '008' && (
                 <div
                   data-testid="ultimo-gole-008"
                   className="p-6 rounded-[2px] border border-[#8e6b3e]/55 text-[#25170c] shadow-[0_18px_46px_rgba(0,0,0,0.68)] space-y-4"
                   style={{ background: '#e5d6ba' }}
                 >
+                  <p className="text-xs italic text-[#564028] bg-[#efe5d0] border border-[#8e6b3e]/30 px-3 py-2 rounded-[2px]">
+                    Estado real da xícara na mesa: {Math.round((world.tableObjects.xicara.fill ?? 0) * 100)}% cheia ·{' '}
+                    {world.tableObjects.xicara.sugarScoops ?? 0} colher(es) de açúcar ·{' '}
+                    {(world.tableObjects.xicara.heat ?? 0) >= 0.52 ? 'quente' : 'morna'}.
+                  </p>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <label htmlFor="ug-008-name" className="block text-xs font-medium text-[#4a3520]">
@@ -1623,19 +1699,67 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                     </div>
 
                     <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-[#4a3520]">Nota da xícara</span>
+                      <span className="block text-xs font-medium text-[#4a3520]">Grão e torra</span>
                       <select
-                        aria-label="Nota do café"
-                        value={coffeeRoast008}
-                        onChange={(e) => setCoffeeRoast008(e.target.value)}
+                        aria-label="Grão e torra"
+                        value={coffeeGrain008}
+                        onChange={(e) => {
+                          const g = e.target.value as CoffeeGrainId;
+                          setCoffeeGrain008(g);
+                          setCoffeeRoast008(COFFEE_GRAIN_LABELS[g]);
+                        }}
                         className="w-full px-3 py-2 text-sm text-[#23150a] bg-[#f1e7d3] border border-[#8e6b3e]/45 rounded-[2px] cursor-pointer"
                       >
-                        <option value="Torra escura de cedro">Torra escura de cedro</option>
-                        <option value="Coado suave de cacau">Coado suave de cacau</option>
-                        <option value="Infusão densa de terra úmida">Infusão densa de terra úmida</option>
-                        <option value="Café claro com aroma de canela">Café claro com aroma de canela</option>
+                        {(Object.keys(COFFEE_GRAIN_LABELS) as CoffeeGrainId[]).map((g) => (
+                          <option key={g} value={g}>
+                            {COFFEE_GRAIN_LABELS[g]}
+                          </option>
+                        ))}
                       </select>
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <label className="space-y-1">
+                      <span className="block text-[#4a3520]">Moagem</span>
+                      <select
+                        value={coffeeGrind008 >= 72 ? '82' : coffeeGrind008 >= 44 ? '58' : '30'}
+                        onChange={(e) => setCoffeeGrind008(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 text-[#23150a] bg-[#f1e7d3] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                      >
+                        <option value="82">Fina (encorpada)</option>
+                        <option value="58">Média (equilibrada)</option>
+                        <option value="30">Grossa (leve)</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[#4a3520]">Aroma</span>
+                      <select
+                        value={coffeeAroma008}
+                        onChange={(e) => setCoffeeAroma008(e.target.value as CoffeeAromaId)}
+                        className="w-full px-2.5 py-1.5 text-[#23150a] bg-[#f1e7d3] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                      >
+                        {(Object.keys(COFFEE_AROMA_LABELS) as CoffeeAromaId[]).map((a) => (
+                          <option key={a} value={a}>
+                            {COFFEE_AROMA_LABELS[a]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[#4a3520]">Recipiente</span>
+                      <select
+                        value={coffeeVessel008}
+                        onChange={(e) => setCoffeeVessel008(e.target.value as CoffeeVesselChoice)}
+                        className="w-full px-2.5 py-1.5 text-[#23150a] bg-[#f1e7d3] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                      >
+                        {(Object.keys(COFFEE_VESSEL_LABELS) as CoffeeVesselChoice[]).map((v) => (
+                          <option key={v} value={v}>
+                            {COFFEE_VESSEL_LABELS[v]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
@@ -1718,21 +1842,37 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                       data-testid="ug-008-save-btn"
                       onClick={() => {
                         cafeAudio.playPour();
-                        onSaveCup008Coffee({
-                          name: coffeeName008,
-                          roastNote: coffeeRoast008,
-                          sugarScoops: coffeeSugar008,
-                          temperatureLabel: coffeeTemp008,
-                          stirred: coffeeStirred008,
-                          tastingReflection: coffeeNote008,
-                        });
+                        if (onBrewWorkshopCoffee008) {
+                          onBrewWorkshopCoffee008({
+                            name: coffeeName008,
+                            grain: coffeeGrain008,
+                            grindFineness: coffeeGrind008,
+                            aroma: coffeeAroma008,
+                            aromaInfusion: true,
+                            vessel: coffeeVessel008,
+                            fill: derivedWorkshop008.fill,
+                            heat: coffeeTemp008 === 'Quente' ? Math.max(0.84, derivedWorkshop008.heat) : 0.52,
+                            sugarScoops: coffeeSugar008,
+                            stirred: coffeeStirred008,
+                            tastingNote: coffeeNote008,
+                          });
+                        } else {
+                          onSaveCup008Coffee({
+                            name: coffeeName008,
+                            roastNote: coffeeRoast008,
+                            sugarScoops: coffeeSugar008,
+                            temperatureLabel: coffeeTemp008,
+                            stirred: coffeeStirred008,
+                            tastingReflection: coffeeNote008,
+                          });
+                        }
                         onDraftSaved?.('008');
-                        flashNotice(`“${coffeeName008.trim() || 'Café da Oitava Manhã'}” conservado nas Criações do Caderno.`);
+                        flashNotice(`“${coffeeName008.trim() || 'Café da Oitava Manhã'}” preparado sobre a mesa e conservado nas Criações do Caderno.`);
                       }}
                       className="inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
                     >
                       <Coffee className="w-4 h-4" />
-                      Preparar e conservar bebida
+                      Preparar na mesa e conservar bebida
                     </button>
                   </div>
                 </div>

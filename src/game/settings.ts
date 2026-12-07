@@ -257,6 +257,8 @@ export interface EscapeHierarchyInput {
   portalMapOpen: boolean;
   ultimoGoleOpen: boolean;
   journalOpen: boolean;
+  personalStorageOpen?: boolean;
+  anatomiaReaderOpen?: boolean;
   pauseOpen: boolean;
 }
 
@@ -269,6 +271,8 @@ export type EscapeHierarchyAction =
   | 'close_new_game_confirm'
   | 'close_portal_map'
   | 'close_ultimo_gole_preserve_draft'
+  | 'close_personal_storage'
+  | 'close_anatomia_reader'
   | 'close_journal_preserve_draft'
   | 'resume_from_pause'
   | 'open_pause'
@@ -286,7 +290,9 @@ export function resolveEscapeAction(input: EscapeHierarchyInput): EscapeHierarch
   if (input.saveLoadOpen) return 'close_save_load';
   if (input.creditsOpen) return 'close_credits';
   if (input.newGameConfirmOpen) return 'close_new_game_confirm';
+  if (input.anatomiaReaderOpen) return 'close_anatomia_reader';
   if (input.ultimoGoleOpen) return 'close_ultimo_gole_preserve_draft';
+  if (input.personalStorageOpen) return 'close_personal_storage';
   if (input.portalMapOpen) return 'close_portal_map';
   if (input.journalOpen) return 'close_journal_preserve_draft';
   if (input.pauseOpen) return 'resume_from_pause';
@@ -294,121 +300,13 @@ export function resolveEscapeAction(input: EscapeHierarchyInput): EscapeHierarch
   return 'none';
 }
 
-interface DesktopBridgeWindow {
-  electronAPI?: { quit?: () => void; closeApp?: () => void };
-  cafeDesktop?: { quit?: () => void };
-  __TAURI__?: {
-    process?: { exit?: (code?: number) => void };
-    core?: { invoke?: (cmd: string) => Promise<unknown> };
-  };
-  nw?: { App?: { quit?: () => void } };
-}
-
-export function isDesktopShellAvailable(win?: unknown): boolean {
-  const target = (win ?? (typeof window !== 'undefined' ? window : undefined)) as
-    | DesktopBridgeWindow
-    | undefined;
-  if (!target) return false;
-  return Boolean(
-    target.electronAPI?.quit ||
-      target.electronAPI?.closeApp ||
-      target.cafeDesktop?.quit ||
-      target.__TAURI__?.process?.exit ||
-      target.nw?.App?.quit
-  );
-}
-
-/**
- * Attempts a clean native desktop exit when hosted inside Electron / Tauri / NW.js.
- * In standard browser contexts, returns `{ exitedHost: false, fallbackAction: 'return_to_farewell' }`
- * so the app presents a calm saved-and-ready-to-close state instead of a broken blank page.
- */
-export function requestApplicationExit(win?: unknown): {
-  exitedHost: boolean;
-  fallbackAction: 'return_to_farewell' | 'none';
-} {
-  const target = (win ?? (typeof window !== 'undefined' ? window : undefined)) as
-    | DesktopBridgeWindow
-    | undefined;
-  try {
-    if (target?.electronAPI?.quit) {
-      target.electronAPI.quit();
-      return { exitedHost: true, fallbackAction: 'none' };
-    }
-    if (target?.electronAPI?.closeApp) {
-      target.electronAPI.closeApp();
-      return { exitedHost: true, fallbackAction: 'none' };
-    }
-    if (target?.cafeDesktop?.quit) {
-      target.cafeDesktop.quit();
-      return { exitedHost: true, fallbackAction: 'none' };
-    }
-    if (target?.__TAURI__?.process?.exit) {
-      target.__TAURI__.process.exit(0);
-      return { exitedHost: true, fallbackAction: 'none' };
-    }
-    if (target?.nw?.App?.quit) {
-      target.nw.App.quit();
-      return { exitedHost: true, fallbackAction: 'none' };
-    }
-  } catch {
-    // Fall through cleanly to browser fallback
-  }
-  return { exitedHost: false, fallbackAction: 'return_to_farewell' };
-}
-
-export function isFullscreenSupported(doc?: Document | null): boolean {
-  const target = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!target) return false;
-  return Boolean(
-    target.fullscreenEnabled &&
-      typeof target.documentElement?.requestFullscreen === 'function'
-  );
-}
-
-export function isFullscreenActive(doc?: Document | null): boolean {
-  const target = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!target) return false;
-  return Boolean(target.fullscreenElement);
-}
-
-export async function setFullscreenState(
-  wantFullscreen: boolean,
-  doc?: Document | null
-): Promise<{ ok: boolean; active: boolean; message?: string }> {
-  const target = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!target) {
-    return {
-      ok: false,
-      active: false,
-      message: 'Modo tela cheia indisponível neste ambiente.',
-    };
-  }
-  try {
-    if (wantFullscreen) {
-      if (!isFullscreenSupported(target)) {
-        return {
-          ok: false,
-          active: false,
-          message: 'O navegador ou janela atual não permite alternar para tela cheia.',
-        };
-      }
-      if (!target.fullscreenElement) {
-        await target.documentElement.requestFullscreen();
-      }
-      return { ok: true, active: Boolean(target.fullscreenElement) };
-    } else {
-      if (target.fullscreenElement && typeof target.exitFullscreen === 'function') {
-        await target.exitFullscreen();
-      }
-      return { ok: true, active: false };
-    }
-  } catch {
-    return {
-      ok: false,
-      active: Boolean(target.fullscreenElement),
-      message:
-        'A janela atual restringe a alternância automática para tela cheia. Você pode usar F11 no teclado.',
-    };
-  }
-}
+export {
+  detectDesktopHost,
+  getDesktopEnvironmentSummary,
+  isDesktopShellAvailable,
+  isFullscreenActive,
+  isFullscreenSupported,
+  requestApplicationExit,
+  setFullscreenState,
+} from './desktopBridge';
+export type { DesktopEnvironmentSummary, DesktopHostKind } from './desktopBridge';

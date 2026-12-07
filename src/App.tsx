@@ -120,6 +120,11 @@ import {
   syncScene014FromTable,
 } from './game/scenes';
 
+const AnatomiaInvisivelReader = lazy(() =>
+  import('./components/AnatomiaInvisivelReader').then((m) => ({
+    default: m.AnatomiaInvisivelReader,
+  }))
+);
 const BancadaView = lazy(() =>
   import('./components/BancadaView').then((m) => ({ default: m.BancadaView }))
 );
@@ -141,6 +146,11 @@ const OptionsModal = lazy(() =>
 const PauseModal = lazy(() =>
   import('./components/PauseModal').then((m) => ({ default: m.PauseModal }))
 );
+const PersonalStorageModal = lazy(() =>
+  import('./components/PersonalStorageModal').then((m) => ({
+    default: m.PersonalStorageModal,
+  }))
+);
 const PortalCupCompanion = lazy(() =>
   import('./components/PortalCupCompanion').then((m) => ({ default: m.PortalCupCompanion }))
 );
@@ -159,6 +169,22 @@ const UltimoGoleModal = lazy(() =>
   }))
 );
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
+import {
+  getAnatomiaUnveiling,
+  markAnatomiaUnveilingRead,
+} from './game/anatomiaInvisivel';
+import {
+  brewAndConserveCoffeeWorkshop,
+  CoffeeWorkshopInput,
+  getBodeMaterialCoffeeReaction,
+  rebrewSavedCoffeeOnTable,
+} from './game/coffeeWorkshop';
+import {
+  breakSealOnCorrespondence,
+  createPersonalCorrespondence,
+} from './game/correspondence';
+import { experienceClock } from './game/experienceClock';
+import { relocatePersistentObject } from './game/materialObjects';
 import {
   applySettingsToWorld,
   DEFAULT_AUDIO_SETTINGS,
@@ -206,9 +232,13 @@ import {
   routeCompanionAdvance,
 } from './game/visitLifecycle';
 import {
+  clearUltimoGoleDraft,
   createFreeWritingPage,
   deletePersonalVestige,
   deletePersonalWritingPage,
+  discardUltimoGoleDraft,
+  getDraftMapFromWorld,
+  getUnsavedDraftEpisodes,
   relocatePersonalVestige,
   reorderPersonalWritingPage,
   reopenSealedLetter007AtLimiar,
@@ -218,6 +248,7 @@ import {
   savePersonalJar003,
   savePersonalVestige,
   saveSealedLetter007,
+  setUltimoGoleDraft,
   toggleSavedSilenceCard,
   upsertPersonalWritingPage,
 } from './game/ultimoGole';
@@ -225,6 +256,7 @@ import {
   CameraFraming,
   ChairPlacement009,
   CoffeeDrink,
+  CreativeMicroPiece,
   DialogueChoice,
   EpisodeId,
   GameScreenState,
@@ -237,6 +269,7 @@ import {
   StorageLocationId,
   TableObjectId,
   UltimoGoleEpisodeId,
+  WaxSealColor,
   WorldState,
 } from './game/types';
 
@@ -383,6 +416,7 @@ export default function App() {
   const [pauseLeaveTarget, setPauseLeaveTarget] = useState<'main_menu' | 'exit_game' | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const [saveLoadMode, setSaveLoadMode] = useState<'load' | 'save' | null>(null);
+  const [fullSlotsForNewGame, setFullSlotsForNewGame] = useState<boolean>(false);
   const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
   const [newGameConfirmOpen, setNewGameConfirmOpen] = useState<boolean>(false);
   const [exitFarewellOpen, setExitFarewellOpen] = useState<boolean>(false);
@@ -390,15 +424,20 @@ export default function App() {
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
   const [hasUnsavedWorldChanges, setHasUnsavedWorldChanges] = useState<boolean>(false);
 
-  // Preserved in-progress personal drafts for O Último Gole (survives Esc & Pause without losing edits)
-  const [ultimoGoleDrafts, setUltimoGoleDrafts] = useState<UltimoGoleDraftMap>({});
-  const [dirtyDraftEpisodes, setDirtyDraftEpisodes] = useState<UltimoGoleEpisodeId[]>([]);
+  // Per-slot persisted personal drafts for O Último Gole (survives Esc, Pause, Save, Reload & isolated from sandbox §2)
+  const ultimoGoleDrafts = useMemo(
+    () => getDraftMapFromWorld(world) as UltimoGoleDraftMap,
+    [world]
+  );
+  const dirtyDraftEpisodes = useMemo(() => getUnsavedDraftEpisodes(world), [world]);
 
   // Tracks where a manual "Rever o Prólogo" replay should return without disturbing saved state
   const [prologueReturnScreen, setPrologueReturnScreen] = useState<
     Exclude<GameScreenState, 'paused'> | null
   >(null);
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [personalStorageOpen, setPersonalStorageOpen] = useState<boolean>(false);
+  const [activeAnatomiaId, setActiveAnatomiaId] = useState<string | null>(null);
   const [portalMapOpen, setPortalMapOpen] = useState<boolean>(false);
   const [ultimoGoleEpisode, setUltimoGoleEpisode] = useState<UltimoGoleEpisodeId | null>(null);
   const [freeCafeExplore, setFreeCafeExplore] = useState<boolean>(false);
@@ -578,6 +617,8 @@ export default function App() {
           newGameConfirmOpen,
           portalMapOpen,
           ultimoGoleOpen: ultimoGoleEpisode !== null,
+          personalStorageOpen,
+          anatomiaReaderOpen: activeAnatomiaId !== null,
           journalOpen,
           pauseOpen: isPaused,
         });
@@ -596,6 +637,7 @@ export default function App() {
             break;
           case 'close_save_load':
             cafeAudio.playUiTick();
+            setFullSlotsForNewGame(false);
             setSaveLoadMode(null);
             break;
           case 'close_credits':
@@ -609,6 +651,14 @@ export default function App() {
           case 'close_ultimo_gole_preserve_draft':
             cafeAudio.playNotebookClose();
             setUltimoGoleEpisode(null);
+            break;
+          case 'close_personal_storage':
+            cafeAudio.playWoodCreak();
+            setPersonalStorageOpen(false);
+            break;
+          case 'close_anatomia_reader':
+            cafeAudio.playNotebookClose();
+            setActiveAnatomiaId(null);
             break;
           case 'close_portal_map':
             setPortalMapOpen(false);
@@ -642,7 +692,9 @@ export default function App() {
         saveLoadMode !== null ||
         creditsOpen ||
         newGameConfirmOpen ||
-        exitFarewellOpen
+        exitFarewellOpen ||
+        personalStorageOpen ||
+        activeAnatomiaId !== null
       ) {
         return;
       }
@@ -710,6 +762,8 @@ export default function App() {
     newGameConfirmOpen,
     exitFarewellOpen,
     journalOpen,
+    personalStorageOpen,
+    activeAnatomiaId,
     portalMapOpen,
     ultimoGoleEpisode,
     isAnySeatedEncounterActive,
@@ -732,9 +786,9 @@ export default function App() {
       setActiveSlotId(slotId);
       setActiveSlotIdState(slotId);
       setHasUnsavedWorldChanges(false);
-      setUltimoGoleDrafts({});
-      setDirtyDraftEpisodes([]);
       setJournalOpen(false);
+      setPersonalStorageOpen(false);
+      setActiveAnatomiaId(null);
       setPortalMapOpen(false);
       setUltimoGoleEpisode(null);
       setSandboxCampaignBackup(null);
@@ -742,6 +796,7 @@ export default function App() {
       setPrologueReturnScreen(null);
       setIsPaused(false);
       setPauseLeaveTarget(null);
+      setFullSlotsForNewGame(false);
       setSaveLoadMode(null);
       setOptionsOpen(false);
       setCreditsOpen(false);
@@ -777,38 +832,56 @@ export default function App() {
     enterLoadedWorld(world, activeSlotId);
   }, [enterLoadedWorld, world, activeSlotId]);
 
-  // Non-destructive New Game: asks confirmation when prior saves exist, and ALWAYS creates a fresh slot without erasing prior progress
+  // Starts a fresh journey in a verified target slot (strictly obeying MAX_SAVE_SLOTS §2)
+  const startFreshGameInSlot = useCallback(
+    (targetSlotId: string) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const fresh = applySettingsToWorld(createInitialWorldState(), settings);
+      setActiveSlotId(targetSlotId);
+      setActiveSlotIdState(targetSlotId);
+      setWorld(fresh);
+      lastSavedWorldRef.current = fresh;
+      sceneEntrySnapshotRef.current = cloneWorldState(fresh);
+      lastTrackedEpisodeRef.current = fresh.dramaturgia.activeEpisodeId;
+      setHasUnsavedWorldChanges(false);
+      setJournalOpen(false);
+      setPersonalStorageOpen(false);
+      setActiveAnatomiaId(null);
+      setPortalMapOpen(false);
+      setUltimoGoleEpisode(null);
+      setSandboxCampaignBackup(null);
+      setFreeCafeExplore(false);
+      setPrologueReturnScreen(null);
+      setIsPaused(false);
+      setPauseLeaveTarget(null);
+      setNewGameConfirmOpen(false);
+      setFullSlotsForNewGame(false);
+      setSaveLoadMode(null);
+      setExitFarewellOpen(false);
+      setSaveStatusMessage(null);
+      setSaveErrorMessage(null);
+      cafeAudio.startAmbience('desert');
+      setScreen('prologue');
+    },
+    [settings]
+  );
+
+  // Non-destructive New Game: allocates an empty slot up to MAX_SAVE_SLOTS; if all 6 slots are full, asks player to pick a slot explicitly!
   const handleConfirmNewGame = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
     const existingSlots = listSaveSlots();
     const nextSlotId = getNextAvailableSlotId(existingSlots);
-    const fresh = applySettingsToWorld(createInitialWorldState(), settings);
-    setActiveSlotId(nextSlotId);
-    setActiveSlotIdState(nextSlotId);
-    setWorld(fresh);
-    lastSavedWorldRef.current = fresh;
-    sceneEntrySnapshotRef.current = cloneWorldState(fresh);
-    lastTrackedEpisodeRef.current = fresh.dramaturgia.activeEpisodeId;
-    setHasUnsavedWorldChanges(false);
-    setUltimoGoleDrafts({});
-    setDirtyDraftEpisodes([]);
-    setJournalOpen(false);
-    setPortalMapOpen(false);
-    setUltimoGoleEpisode(null);
-    setSandboxCampaignBackup(null);
-    setFreeCafeExplore(false);
-    setPrologueReturnScreen(null);
-    setIsPaused(false);
-    setPauseLeaveTarget(null);
-    setNewGameConfirmOpen(false);
-    setExitFarewellOpen(false);
-    setSaveStatusMessage(null);
-    setSaveErrorMessage(null);
-    cafeAudio.startAmbience('desert');
-    setScreen('prologue');
-  }, [settings]);
+    if (!nextSlotId) {
+      setNewGameConfirmOpen(false);
+      setSaveSlots(existingSlots);
+      setFullSlotsForNewGame(true);
+      setSaveErrorMessage(null);
+      setSaveLoadMode('save');
+      return;
+    }
+    startFreshGameInSlot(nextSlotId);
+  }, [startFreshGameInSlot]);
 
   const handleRequestNewGame = useCallback(() => {
     if (saveSlots.length > 0 || hasSavedSession) {
@@ -861,6 +934,12 @@ export default function App() {
     (customLabel?: string) => {
       if (isSandbox) return;
       const nextId = getNextAvailableSlotId(saveSlots);
+      if (!nextId) {
+        setSaveErrorMessage(
+          'Todos os 6 cadernos estão ocupados. Escolha um caderno existente para substituir ou apague um antes de criar outro.'
+        );
+        return;
+      }
       const ok = persistWorldToSlot(world, nextId, customLabel);
       if (ok) {
         setSaveStatusMessage(
@@ -1827,6 +1906,8 @@ export default function App() {
       optionsOpen ||
       saveLoadMode !== null ||
       journalOpen ||
+      personalStorageOpen ||
+      activeAnatomiaId !== null ||
       portalMapOpen ||
       ultimoGoleEpisode !== null;
     if (isPausedOrOverlay) return;
@@ -1841,6 +1922,8 @@ export default function App() {
     optionsOpen,
     saveLoadMode,
     journalOpen,
+    personalStorageOpen,
+    activeAnatomiaId,
     portalMapOpen,
     ultimoGoleEpisode,
     world.perspective,
@@ -1897,7 +1980,10 @@ export default function App() {
   const handleExitSandbox = useCallback(() => {
     if (!sandboxCampaignBackup) return;
     cafeAudio.playMaterialTouch('paper');
-    const restored = applySettingsToWorld(exitIsolatedRevisitSession(sandboxCampaignBackup), settings);
+    const restored = applySettingsToWorld(
+      exitIsolatedRevisitSession(sandboxCampaignBackup, world),
+      settings
+    );
     setWorld(restored);
     lastSavedWorldRef.current = restored;
     sceneEntrySnapshotRef.current = cloneWorldState(restored);
@@ -1905,9 +1991,11 @@ export default function App() {
     setSandboxCampaignBackup(null);
     setFreeCafeExplore(false);
     setPortalMapOpen(false);
+    setPersonalStorageOpen(false);
+    setActiveAnatomiaId(null);
     setIsPaused(false);
     setScreen('playing');
-  }, [sandboxCampaignBackup, settings]);
+  }, [sandboxCampaignBackup, world, settings]);
 
   const handleRestartCurrentScene = useCallback(() => {
     cafeAudio.playMaterialTouch('paper');
@@ -1928,17 +2016,23 @@ export default function App() {
           return;
         }
       } else if (isSandbox && sandboxCampaignBackup) {
-        const restored = applySettingsToWorld(cloneWorldState(sandboxCampaignBackup), settings);
+        const restored = applySettingsToWorld(
+          exitIsolatedRevisitSession(sandboxCampaignBackup, world),
+          settings
+        );
         setWorld(restored);
         lastSavedWorldRef.current = restored;
         setSandboxCampaignBackup(null);
       }
       setJournalOpen(false);
+      setPersonalStorageOpen(false);
+      setActiveAnatomiaId(null);
       setPortalMapOpen(false);
       setUltimoGoleEpisode(null);
       setIsPaused(false);
       setPauseLeaveTarget(null);
       setOptionsOpen(false);
+      setFullSlotsForNewGame(false);
       setSaveLoadMode(null);
       setScreen('title');
     },
@@ -1954,7 +2048,10 @@ export default function App() {
           return;
         }
       } else if (isSandbox && sandboxCampaignBackup) {
-        const restored = applySettingsToWorld(cloneWorldState(sandboxCampaignBackup), settings);
+        const restored = applySettingsToWorld(
+          exitIsolatedRevisitSession(sandboxCampaignBackup, world),
+          settings
+        );
         setWorld(restored);
         lastSavedWorldRef.current = restored;
         setSandboxCampaignBackup(null);
@@ -1962,11 +2059,14 @@ export default function App() {
       const exitRes = requestApplicationExit();
       if (!exitRes.exitedHost) {
         setJournalOpen(false);
+        setPersonalStorageOpen(false);
+        setActiveAnatomiaId(null);
         setPortalMapOpen(false);
         setUltimoGoleEpisode(null);
         setIsPaused(false);
         setPauseLeaveTarget(null);
         setOptionsOpen(false);
+        setFullSlotsForNewGame(false);
         setSaveLoadMode(null);
         setScreen('title');
         setExitFarewellOpen(true);
@@ -1977,14 +2077,19 @@ export default function App() {
 
   const handleUltimoGoleDraftChange = useCallback(
     (episodeId: UltimoGoleEpisodeId, patch: Partial<UltimoGoleDraftMap>) => {
-      setUltimoGoleDrafts((prev) => ({ ...prev, ...patch }));
-      setDirtyDraftEpisodes((prev) => (prev.includes(episodeId) ? prev : [...prev, episodeId]));
+      const payload = patch[episodeId];
+      if (!payload) return;
+      setWorld((prev) => setUltimoGoleDraft(prev, episodeId, payload as never));
     },
     []
   );
 
   const handleUltimoGoleDraftSaved = useCallback((episodeId: UltimoGoleEpisodeId) => {
-    setDirtyDraftEpisodes((prev) => prev.filter((id) => id !== episodeId));
+    setWorld((prev) => clearUltimoGoleDraft(prev, episodeId));
+  }, []);
+
+  const handleDiscardUltimoGoleDraft = useCallback((episodeId: UltimoGoleEpisodeId) => {
+    setWorld((prev) => discardUltimoGoleDraft(prev, episodeId));
   }, []);
 
   const handleEpisodeAction = useCallback(
@@ -2280,6 +2385,79 @@ export default function App() {
     setWorld((prev) => toggleSavedSilenceCard(prev, episodeId));
   }, []);
 
+  // Consolidated Material Object, Coffee Workshop, Correspondence, Creative Pieces & Anatomia handlers (§6–§14)
+  const handleRelocateMaterialObject = useCallback(
+    (objectId: string, location: StorageLocationId) => {
+      setWorld((prev) => relocatePersistentObject(prev, objectId, location));
+    },
+    []
+  );
+
+  const handleBreakLetterSeal = useCallback((letterId: string) => {
+    setWorld((prev) => breakSealOnCorrespondence(prev, letterId));
+  }, []);
+
+  const handleCreateCorrespondence = useCallback(
+    (input: {
+      title: string;
+      body: string;
+      location: StorageLocationId;
+      waxColor: WaxSealColor;
+      sealed: boolean;
+    }) => {
+      setWorld((prev) => createPersonalCorrespondence(prev, input).world);
+    },
+    []
+  );
+
+  const handleBrewWorkshopCoffee008 = useCallback((input: CoffeeWorkshopInput) => {
+    setWorld((prev) => brewAndConserveCoffeeWorkshop(prev, input).world);
+  }, []);
+
+  const handleRebrewSavedCoffee = useCallback((drinkId: string) => {
+    setWorld((prev) => rebrewSavedCoffeeOnTable(prev, drinkId).world);
+  }, []);
+
+  const handleOfferCoffeeToBode = useCallback((drink: CoffeeDrink): string => {
+    const reaction = getBodeMaterialCoffeeReaction(drink);
+    setWorld((prev) => ({
+      ...prev,
+      servedBodeCount: prev.servedBodeCount + 1,
+      lastObservation: `O Bode recebeu “${drink.name}”: ${reaction}`,
+    }));
+    return reaction;
+  }, []);
+
+  const handleSaveCreativePiece = useCallback(
+    (piece: Omit<CreativeMicroPiece, 'id' | 'createdAt' | 'updatedAt'>) => {
+      setWorld((prev) => {
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const nextPiece: CreativeMicroPiece = {
+          ...piece,
+          id: `criacao_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        return {
+          ...prev,
+          personalNotebook: {
+            ...prev.personalNotebook,
+            creativePieces: [nextPiece, ...(prev.personalNotebook.creativePieces ?? [])].slice(
+              0,
+              30
+            ),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleMarkAnatomiaRead = useCallback((unveilingId: string) => {
+    setWorld((prev) => markAnatomiaUnveilingRead(prev, unveilingId));
+  }, []);
+
   const registeredIds = useMemo(
     () => world.journalEntries.map((e) => e.id),
     [world.journalEntries]
@@ -2306,7 +2484,20 @@ export default function App() {
     saveLoadMode !== null ||
     portalMapOpen ||
     journalOpen ||
+    personalStorageOpen ||
+    activeAnatomiaId !== null ||
     ultimoGoleEpisode !== null;
+
+  // Sync integral pause state to shared experience clock (§1)
+  useEffect(() => {
+    experienceClock.setPaused(anyOverlayPaused);
+  }, [anyOverlayPaused]);
+
+  const activeAnatomiaSpec = useMemo(
+    () => (activeAnatomiaId ? getAnatomiaUnveiling(activeAnatomiaId) : null),
+    [activeAnatomiaId]
+  );
+
   const hasAnyUnsavedWork = hasUnsavedWorldChanges || dirtyDraftEpisodes.length > 0;
   const unsavedDraftNotice =
     dirtyDraftEpisodes.length > 0
@@ -2551,7 +2742,10 @@ export default function App() {
             )}
           </Suspense>
 
-          <main className="h-full w-full">
+          <main
+            aria-hidden={anyOverlayPaused}
+            className={`h-full w-full ${anyOverlayPaused ? 'pointer-events-none select-none' : ''}`}
+          >
             {isEncounter001Active ? (
               <Encounter001View
                 world={world}
@@ -2580,7 +2774,15 @@ export default function App() {
                   cafeAudio.playPaperRustle();
                   setPortalMapOpen(false);
                   setUltimoGoleEpisode(null);
+                  setPersonalStorageOpen(false);
                   setJournalOpen(true);
+                }}
+                onOpenPersonalStorage={() => {
+                  cafeAudio.playWoodCreak();
+                  setJournalOpen(false);
+                  setPortalMapOpen(false);
+                  setUltimoGoleEpisode(null);
+                  setPersonalStorageOpen(true);
                 }}
                 onOpenUltimoGole={handleOpenUltimoGole}
                 onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
@@ -2661,7 +2863,15 @@ export default function App() {
                   cafeAudio.playPaperRustle();
                   setPortalMapOpen(false);
                   setUltimoGoleEpisode(null);
+                  setPersonalStorageOpen(false);
                   setJournalOpen(true);
+                }}
+                onOpenPersonalStorage={() => {
+                  cafeAudio.playWoodCreak();
+                  setJournalOpen(false);
+                  setPortalMapOpen(false);
+                  setUltimoGoleEpisode(null);
+                  setPersonalStorageOpen(true);
                 }}
                 onOpenUltimoGole={handleOpenUltimoGole}
                 onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
@@ -2837,6 +3047,7 @@ export default function App() {
         {screen === 'playing' && journalOpen && (
           <CadernoModal
             world={world}
+            isSandbox={isSandbox}
             entries={world.journalEntries}
             completedEpisodes={world.dramaturgia.completedEpisodes}
             episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
@@ -2844,8 +3055,9 @@ export default function App() {
             savedDrinks={world.savedDrinks}
             playerNotes={world.playerNotes}
             showGoleDeSilencio={
-              world.encounter001.conversationFinished ||
-              world.dramaturgia.completedEpisodes.includes('001')
+              (world.encounter001.conversationFinished ||
+                world.dramaturgia.completedEpisodes.includes('001')) &&
+              !world.personalNotebook.deletedWritingIds?.includes('writing_001')
             }
             goleDeSilencioNote={world.encounter001.goleDeSilencioNote}
             onUpdateGoleDeSilencio={(note) =>
@@ -2861,10 +3073,45 @@ export default function App() {
             onReopenSealedLetter007={handleReopenSealedLetter007}
             onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
             onOpenUltimoGole={handleOpenUltimoGole}
+            onOpenPersonalStorage={() => {
+              setJournalOpen(false);
+              setPersonalStorageOpen(true);
+            }}
+            onRebrewCoffee={handleRebrewSavedCoffee}
+            onOfferCoffeeToBode={handleOfferCoffeeToBode}
+            onSaveCreativePiece={handleSaveCreativePiece}
+            onOpenAnatomiaUnveiling={(unveilingId) => {
+              setJournalOpen(false);
+              setActiveAnatomiaId(unveilingId);
+            }}
             onClose={() => {
               cafeAudio.playNotebookClose();
               setJournalOpen(false);
             }}
+          />
+        )}
+
+        {screen === 'playing' && personalStorageOpen && (
+          <PersonalStorageModal
+            world={world}
+            onRelocateObject={handleRelocateMaterialObject}
+            onBreakLetterSeal={handleBreakLetterSeal}
+            onCreateCorrespondence={handleCreateCorrespondence}
+            onClose={() => setPersonalStorageOpen(false)}
+          />
+        )}
+
+        {screen === 'playing' && activeAnatomiaSpec && (
+          <AnatomiaInvisivelReader
+            unveiling={activeAnatomiaSpec}
+            paused={isPaused || optionsOpen || saveLoadMode !== null}
+            muted={settings.muted}
+            isAlreadyRead={(world.personalNotebook.anatomiaReadIds ?? []).includes(
+              activeAnatomiaSpec.id
+            )}
+            onMarkRead={handleMarkAnatomiaRead}
+            onOpenPause={openPauseMenu}
+            onClose={() => setActiveAnatomiaId(null)}
           />
         )}
 
@@ -2873,13 +3120,16 @@ export default function App() {
             world={world}
             episodeId={ultimoGoleEpisode}
             drafts={ultimoGoleDrafts}
+            hasDraft={dirtyDraftEpisodes.includes(ultimoGoleEpisode)}
             onDraftChange={handleUltimoGoleDraftChange}
             onDraftSaved={handleUltimoGoleDraftSaved}
+            onDiscardDraft={handleDiscardUltimoGoleDraft}
             onSaveWritingPage={handleUpsertWritingPage}
             onSaveVestige={handleSaveVestige}
             onSavePersonalJar003={handleSavePersonalJar003}
             onSaveSealedLetter007={handleSaveSealedLetter007}
             onSaveCup008Coffee={handleSaveCup008Coffee}
+            onBrewWorkshopCoffee008={handleBrewWorkshopCoffee008}
             onSaveChairPlacement009={handleSaveChairPlacement009}
             onSaveDoorPaper010={handleSaveDoorPaper010}
             onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
@@ -2917,6 +3167,7 @@ export default function App() {
             onQuickSave={handleQuickSave}
             onOpenSaveSlots={() => {
               setSaveErrorMessage(null);
+              setFullSlotsForNewGame(false);
               setSaveSlots(listSaveSlots());
               setSaveLoadMode('save');
             }}
@@ -2930,6 +3181,7 @@ export default function App() {
               setIsPaused(false);
               setPauseLeaveTarget(null);
               setJournalOpen(false);
+              setPersonalStorageOpen(false);
               setPortalMapOpen(true);
             }}
             onReplayPrologue={
@@ -2947,13 +3199,18 @@ export default function App() {
             activeSlotId={activeSlotId}
             currentEpisodeLabel={activeEpisodeLabel}
             isSandbox={isSandbox}
+            fullSlotsForNewGame={fullSlotsForNewGame}
             errorMessage={saveErrorMessage}
             statusMessage={saveStatusMessage}
             onLoadSlot={handleLoadSlot}
             onSaveToSlot={handleSaveToSlot}
             onCreateNewSlotSave={handleCreateNewSlotSave}
+            onStartNewGameInSlot={startFreshGameInSlot}
             onDeleteSlot={handleDeleteSlot}
-            onClose={() => setSaveLoadMode(null)}
+            onClose={() => {
+              setFullSlotsForNewGame(false);
+              setSaveLoadMode(null);
+            }}
           />
         )}
 

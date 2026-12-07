@@ -219,37 +219,32 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               Retomar
             </button>
 
-            <div className="flex items-stretch gap-2">
-              <button
-                type="button"
-                data-testid="pause-save-btn"
-                disabled={!canSaveNow}
-                onClick={() => {
-                  cafeAudio.playPaperFold();
-                  onQuickSave();
-                }}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#EFE3CE] bg-[#1E2028] hover:bg-[#272A34] disabled:opacity-45 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Save className="w-4 h-4 text-[#D8B579]" aria-hidden="true" />
-                Salvar partida
-              </button>
+            <button
+              type="button"
+              data-testid="pause-save-btn"
+              disabled={!canSaveNow}
+              onClick={() => {
+                cafeAudio.playPaperFold();
+                onQuickSave();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#EFE3CE] bg-[#1E2028] hover:bg-[#272A34] disabled:opacity-45 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Save className="w-4 h-4 text-[#D8B579]" aria-hidden="true" />
+              Salvar partida
+            </button>
 
-              {canSaveNow && (
-                <button
-                  type="button"
-                  data-testid="pause-manage-saves-btn"
-                  onClick={() => {
-                    cafeAudio.playUiTick();
-                    onOpenSaveSlots();
-                  }}
-                  title="Escolher ou criar caderno salvo"
-                  aria-label="Escolher caderno para salvar partida"
-                  className="px-3 flex items-center justify-center text-[#D8B579] hover:text-[#F4E0B6] bg-[#1E2028] hover:bg-[#272A34] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer"
-                >
-                  <FolderOpen className="w-4 h-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              data-testid="pause-manage-saves-btn"
+              onClick={() => {
+                cafeAudio.playUiTick();
+                onOpenSaveSlots();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm text-[#EFE3CE] bg-[#1E2028] hover:bg-[#272A34] border border-[#B17D43]/28 rounded-sm transition-colors cursor-pointer"
+            >
+              <FolderOpen className="w-4 h-4 text-[#D8B579]" aria-hidden="true" />
+              Gerenciar partidas
+            </button>
 
             <button
               type="button"

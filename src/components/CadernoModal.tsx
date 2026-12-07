@@ -2,11 +2,16 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BookMarked,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Coffee,
   Download,
   Feather,
   Flame,
   FolderArchive,
+  Lamp,
   Lock,
   Plus,
   Sparkles,
@@ -18,15 +23,29 @@ import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode } from '../game/dramaturgia';
 import {
+  isAnatomiaUnveilingUnlocked,
+  NIGREDO_UNVEILINGS,
+  TOTAL_ANATOMIA_UNVEILINGS,
+} from '../game/anatomiaInvisivel';
+import {
+  DEFAULT_OPTICAL_LAB_STATE,
+  evaluateOpticalLab,
+  OPTICAL_LAB_PRESETS,
+  OpticalLabState,
+} from '../game/opticalLab';
+import {
+  exportFullPersonalBackupAsJson,
   exportPersonalWritingsAsJson,
   exportPersonalWritingsAsText,
   getCadernoPersonalityTraits,
-  GOLE_DE_SILENCIO_CARDS,
+  getUnlockedSilenceCardEpisodes,
+  isUltimoGoleEpisodeUnlocked,
+  SEALED_LETTER_PRIVACY_DISCLOSURE,
   STORAGE_LOCATION_LABELS,
-  ULTIMO_GOLE_EPISODES,
 } from '../game/ultimoGole';
 import {
   CoffeeDrink,
+  CreativeMicroPiece,
   EpisodeId,
   EpisodeOutcomeMode,
   InkStroke,
@@ -39,13 +58,25 @@ import {
   UltimoGoleEpisodeId,
   WorldState,
 } from '../game/types';
+import {
+  EnvelopePropArt,
+  LabeledJarPropArt,
+  LoosePaperPropArt,
+  NotebookPropArt,
+} from './PersonalObjectArt';
 import { GoleDeSilencioCard } from './ultimoGole/GoleDeSilencioCard';
 import { InkDrawingCanvas } from './ultimoGole/InkDrawingCanvas';
 
-type CadernoSectionId = 'memorias' | 'escritos' | 'vestigios' | 'criacoes';
+export type CadernoSectionId =
+  | 'memorias'
+  | 'escritos'
+  | 'vestigios'
+  | 'criacoes'
+  | 'anatomia';
 
 interface CadernoModalProps {
   world: WorldState;
+  isSandbox?: boolean;
   entries: JournalEntry[];
   completedEpisodes: EpisodeId[];
   episodeOutcomes: Partial<Record<EpisodeId, EpisodeOutcomeMode>>;
@@ -74,6 +105,11 @@ interface CadernoModalProps {
   onReopenSealedLetter007: () => void;
   onToggleSavedSilenceCard: (episodeId: UltimoGoleEpisodeId) => void;
   onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
+  onOpenPersonalStorage?: () => void;
+  onRebrewCoffee?: (drinkId: string) => void;
+  onOfferCoffeeToBode?: (drink: CoffeeDrink) => string;
+  onSaveCreativePiece?: (piece: Omit<CreativeMicroPiece, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onOpenAnatomiaUnveiling?: (unveilingId: string) => void;
   onClose: () => void;
 }
 
@@ -184,6 +220,7 @@ const SECTION_TABS: Array<{
   { id: 'escritos', label: 'Escritos pessoais', Icon: Feather },
   { id: 'vestigios', label: 'Vestígios', Icon: FolderArchive },
   { id: 'criacoes', label: 'Criações', Icon: Sparkles },
+  { id: 'anatomia', label: 'A Anatomia do Invisível', Icon: BookMarked },
 ];
 
 const RELOCATABLE_LOCATIONS: StorageLocationId[] = [
@@ -194,8 +231,35 @@ const RELOCATABLE_LOCATIONS: StorageLocationId[] = [
   'porta',
 ];
 
+const AROMA_NOTES = [
+  'Cedro seco',
+  'Chuva no tijolo',
+  'Cacau amargo',
+  'Fumaça de lenha',
+  'Canela antiga',
+  'Papel guardado',
+  'Cravo quente',
+  'Terra depois da tarde',
+];
+
+const WORD_TILES = [
+  'vapor',
+  'calma',
+  'xícara',
+  'chuva',
+  'pausa',
+  'madeira',
+  'sombra',
+  'manhã',
+  'cobre',
+  'silêncio',
+  'janela',
+  'passo',
+];
+
 export const CadernoModal: React.FC<CadernoModalProps> = ({
   world,
+  isSandbox = false,
   entries,
   completedEpisodes,
   episodeOutcomes,
@@ -216,9 +280,25 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   onReopenSealedLetter007,
   onToggleSavedSilenceCard,
   onOpenUltimoGole,
+  onOpenPersonalStorage,
+  onRebrewCoffee,
+  onOfferCoffeeToBode,
+  onSaveCreativePiece,
+  onOpenAnatomiaUnveiling,
   onClose,
 }) => {
   const [activeSection, setActiveSection] = useState<CadernoSectionId>(initialSection);
+  const [bookSpreadMode, setBookSpreadMode] = useState<boolean>(false);
+  const [spreadIndex, setSpreadIndex] = useState<number>(0);
+  const [confirmFullBackup, setConfirmFullBackup] = useState<boolean>(false);
+  const [coffeeFeedback, setCoffeeFeedback] = useState<string | null>(null);
+  const [creativeTool, setCreativeTool] = useState<'none' | 'luz' | 'aroma' | 'palavras'>('none');
+  const [opticalState, setOpticalState] = useState<OpticalLabState>(DEFAULT_OPTICAL_LAB_STATE);
+  const [selectedAromas, setSelectedAromas] = useState<string[]>(['Cedro seco', 'Chuva no tijolo']);
+  const [aromaTitle, setAromaTitle] = useState<string>('Mistura da tarde');
+  const [arrangedWords, setArrangedWords] = useState<string[]>(['vapor', 'madeira', 'pausa']);
+  const [creativeNotice, setCreativeNotice] = useState<string | null>(null);
+
   const nb = world.personalNotebook;
   const sortedWritings = useMemo(
     () => [...nb.writings].sort((a, b) => a.order - b.order),
@@ -228,12 +308,26 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
     sortedWritings[0]?.id ?? null
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Strict narrative availability gating (§13): never reveal future mornings' Silence Cards!
+  const unlockedSilenceCardEpisodes = useMemo(
+    () => getUnlockedSilenceCardEpisodes(world, { isSandbox }),
+    [world, isSandbox]
+  );
+
   const [selectedCardEpisode, setSelectedCardEpisode] = useState<UltimoGoleEpisodeId>(() => {
     const active = world.dramaturgia.activeEpisodeId;
-    return ULTIMO_GOLE_EPISODES.includes(active as UltimoGoleEpisodeId)
-      ? (active as UltimoGoleEpisodeId)
-      : '001';
+    if (unlockedSilenceCardEpisodes.includes(active as UltimoGoleEpisodeId)) {
+      return active as UltimoGoleEpisodeId;
+    }
+    return unlockedSilenceCardEpisodes[unlockedSilenceCardEpisodes.length - 1] ?? '001';
   });
+  const effectiveCardEpisode: UltimoGoleEpisodeId = unlockedSilenceCardEpisodes.includes(
+    selectedCardEpisode
+  )
+    ? selectedCardEpisode
+    : unlockedSilenceCardEpisodes[unlockedSilenceCardEpisodes.length - 1] ?? '001';
+
   const [locationFilter, setLocationFilter] = useState<'all' | StorageLocationId>('all');
   const [showSketchOnPage, setShowSketchOnPage] = useState(false);
 
@@ -242,6 +336,79 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
 
   const presentObjects = Object.values(narrativeObjects).filter((obj) => obj.present);
   const patina = useMemo(() => getCadernoPersonalityTraits(world), [world]);
+  const opticalResult = useMemo(() => evaluateOpticalLab(opticalState), [opticalState]);
+
+  // Two-page literary book spreads (Folheamento §7): quiet spreads that accept empty pages gracefully
+  const bookSpreads = useMemo(() => {
+    const spreads: Array<{
+      id: string;
+      leftLabel: string;
+      leftTitle: string;
+      leftBody: string;
+      leftSketchId?: ManifestationId;
+      rightLabel: string;
+      rightTitle: string;
+      rightBody: string;
+      rightStrokes?: InkStroke[];
+    }> = [];
+
+    // Spread 0: Cover leaf & current atmosphere
+    spreads.push({
+      id: 'spread-cover',
+      leftLabel: 'Folha de rosto',
+      leftTitle: 'Caderno do Porão',
+      leftBody: `${patina.patinaSubtitle} As páginas deste caderno não cobram preenchimento: páginas em branco também fazem parte da travessia.`,
+      rightLabel: 'Manhã atual',
+      rightTitle: `${getEpisode(world.dramaturgia.activeEpisodeId).codeLabel} — ${getEpisode(world.dramaturgia.activeEpisodeId).title}`,
+      rightBody:
+        completedEpisodes.length > 0
+          ? `${completedEpisodes.length} manhã(s) atravessada(s) até aqui. Folheie devagar para revisitar fragmentos, traços e escritos guardados.`
+          : 'A primeira manhã ainda está aberta sobre a mesa de carvalho. Nada precisa ser registrado antes da hora.',
+    });
+
+    // Spreads for completed episodes + matching personal writing or calm blank leaf
+    for (const epId of completedEpisodes) {
+      const ep = getEpisode(epId);
+      const writing = sortedWritings.find((w) => w.episodeId === epId);
+      const phenomenon = entries[0];
+      spreads.push({
+        id: `spread-ep-${epId}`,
+        leftLabel: `Memória · ${ep.codeLabel}`,
+        leftTitle: ep.vestigeTitle,
+        leftBody: ep.vestigeNote,
+        leftSketchId: epId === '001' ? phenomenon?.id : undefined,
+        rightLabel: writing ? 'Escrito pessoal' : 'Folha em silêncio',
+        rightTitle: writing ? writing.title : 'Espaço aberto',
+        rightBody:
+          writing?.body.trim() ||
+          writing?.promptValues?.filter((v) => v.trim()).join('\n\n') ||
+          'Nenhuma anotação foi escrita nesta página — o espaço permanece tranquilo caso você queira voltar um dia.',
+        rightStrokes: writing?.strokes,
+      });
+    }
+
+    // Spreads for free personal pages not tied to an episode
+    for (const page of sortedWritings.filter((w) => !w.episodeId)) {
+      spreads.push({
+        id: `spread-free-${page.id}`,
+        leftLabel: 'Folha livre',
+        leftTitle: page.title,
+        leftBody: page.body.trim() || 'Folha aberta aguardando palavras ou traços.',
+        rightLabel: 'Margem de contemplação',
+        rightTitle: 'Silêncio de papel',
+        rightBody:
+          page.strokes && page.strokes.length > 0
+            ? 'Desenho conservado à tinta nesta página.'
+            : 'Espaço reservado na folha oposta.',
+        rightStrokes: page.strokes,
+      });
+    }
+
+    return spreads;
+  }, [world.dramaturgia.activeEpisodeId, completedEpisodes, sortedWritings, entries, patina.patinaSubtitle]);
+
+  const safeSpreadIndex = Math.min(spreadIndex, Math.max(0, bookSpreads.length - 1));
+  const currentSpread = bookSpreads[safeSpreadIndex] ?? bookSpreads[0];
 
   const filteredVestiges = useMemo(() => {
     if (locationFilter === 'all') return nb.vestiges;
@@ -343,47 +510,161 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              data-testid="caderno-close-btn"
-              onClick={handleClose}
-              aria-label="Fechar Caderno do Porão"
-              className="flex items-center justify-center w-9 h-9 text-[#dccab0] hover:text-[#faf1df] hover:bg-[#38291e] rounded-[2px] transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenPersonalStorage && (
+                <button
+                  type="button"
+                  data-testid="caderno-open-storage-btn"
+                  onClick={() => {
+                    cafeAudio.playWoodCreak();
+                    onOpenPersonalStorage();
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#e6d5b8] hover:text-[#faf1df] bg-[#302218] hover:bg-[#3d2c20] border border-[#8c6738]/40 rounded-[2px] transition-colors cursor-pointer"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  Gaveta &amp; Prateleira
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="caderno-close-btn"
+                onClick={handleClose}
+                aria-label="Fechar Caderno do Porão"
+                className="flex items-center justify-center w-9 h-9 text-[#dccab0] hover:text-[#faf1df] hover:bg-[#38291e] rounded-[2px] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
-          {/* 4 Complementary Notebook Dimensions */}
+          {/* 5 Complementary Notebook Dimensions (clearly separating Memórias, Escritos, Vestígios, Criações & A Anatomia do Invisível) */}
           <nav
             aria-label="Dimensões do Caderno do Porão"
-            className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[#8c6738]/25 pt-3"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#8c6738]/25 pt-3"
           >
-            {SECTION_TABS.map(({ id, label, Icon }) => {
-              const active = activeSection === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`caderno-tab-${id}`}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => handleSelectTab(id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-[13px] rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#e3d5b9] text-[#22150b] font-semibold shadow-sm'
-                      : 'text-[#d4c2a4] hover:text-[#f6ebd7] hover:bg-[#32241a]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {label}
-                </button>
-              );
-            })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SECTION_TABS.map(({ id, label, Icon }) => {
+                const active = activeSection === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`caderno-tab-${id}`}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      setBookSpreadMode(false);
+                      handleSelectTab(id);
+                    }}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs sm:text-[13px] rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active && !bookSpreadMode
+                        ? 'bg-[#e3d5b9] text-[#22150b] font-semibold shadow-sm'
+                        : 'text-[#d4c2a4] hover:text-[#f6ebd7] hover:bg-[#32241a]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid="caderno-toggle-folheamento-btn"
+              onClick={() => {
+                cafeAudio.playPaperRustle();
+                setBookSpreadMode((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                bookSpreadMode
+                  ? 'bg-[#d8b579] text-[#1c130b] border-[#d8b579] font-semibold'
+                  : 'text-[#dfd0b8] border-[#8c6738]/40 hover:bg-[#32241a]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              {bookSpreadMode ? 'Voltar às abas' : 'Folhear páginas'}
+            </button>
           </nav>
         </header>
 
+        {/* LITERARY TWO-PAGE BOOK FLIP MODE (FOLHEAMENTO §7) */}
+        {bookSpreadMode && currentSpread && (
+          <div
+            data-testid="caderno-folheamento-view"
+            className="min-h-0 flex-1 flex flex-col overflow-hidden"
+          >
+            <div className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/35 overflow-y-auto nigredo-scroll">
+              <article className="p-7 sm:p-9 space-y-4">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-[#735636]">
+                  {currentSpread.leftLabel}
+                </p>
+                <h3 className="font-display text-2xl font-semibold text-[#23150a]">
+                  {currentSpread.leftTitle}
+                </h3>
+                {currentSpread.leftSketchId && (
+                  <div className="py-1">
+                    <InkSketch id={currentSpread.leftSketchId} />
+                  </div>
+                )}
+                <p className="font-serif-editorial text-[15px] leading-relaxed text-[#352414] whitespace-pre-line">
+                  {currentSpread.leftBody}
+                </p>
+              </article>
+
+              <article className="p-7 sm:p-9 space-y-4 bg-[#dfd0b1]/45">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-[#735636]">
+                  {currentSpread.rightLabel}
+                </p>
+                <h3 className="font-display text-2xl font-semibold text-[#23150a]">
+                  {currentSpread.rightTitle}
+                </h3>
+                <p className="font-serif-editorial text-[15px] leading-relaxed text-[#352414] whitespace-pre-line">
+                  {currentSpread.rightBody}
+                </p>
+                {currentSpread.rightStrokes && currentSpread.rightStrokes.length > 0 && (
+                  <div className="pt-2">{renderStrokePreviewSvg(currentSpread.rightStrokes, 130)}</div>
+                )}
+              </article>
+            </div>
+
+            <footer className="shrink-0 flex items-center justify-between gap-3 px-6 py-3 border-t border-[#8e6b3e]/30 bg-[#d5c3a0]">
+              <button
+                type="button"
+                data-testid="caderno-spread-prev-btn"
+                disabled={safeSpreadIndex <= 0}
+                onClick={() => {
+                  cafeAudio.playPaperRustle();
+                  setSpreadIndex((i) => Math.max(0, i - 1));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#2b1c0f] bg-[#e8dcc4] hover:bg-[#f0e5d0] border border-[#8e6b3e]/40 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Página anterior
+              </button>
+
+              <span className="text-xs text-[#4f3a24] tabular-nums">
+                Folha {safeSpreadIndex + 1} de {bookSpreads.length}
+              </span>
+
+              <button
+                type="button"
+                data-testid="caderno-spread-next-btn"
+                disabled={safeSpreadIndex >= bookSpreads.length - 1}
+                onClick={() => {
+                  cafeAudio.playPaperRustle();
+                  setSpreadIndex((i) => Math.min(bookSpreads.length - 1, i + 1));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#2b1c0f] bg-[#e8dcc4] hover:bg-[#f0e5d0] border border-[#8e6b3e]/40 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Próxima página
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </footer>
+          </div>
+        )}
+
         {/* SECTION 1: MEMÓRIAS (Authorial literary memories, phenomena & persistent house objects) */}
-        {activeSection === 'memorias' && (
+        {!bookSpreadMode && activeSection === 'memorias' && (
           <div
             data-testid="caderno-section-memorias"
             className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
@@ -532,7 +813,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
         )}
 
         {/* SECTION 2: ESCRITOS PESSOAIS (Private pages, edit, draw, reorder, delete, local export) */}
-        {activeSection === 'escritos' && (
+        {!bookSpreadMode && activeSection === 'escritos' && (
           <div
             data-testid="caderno-section-escritos"
             className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
@@ -631,12 +912,12 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 </ul>
               )}
 
-              {/* Private Local Export Controls (§3) */}
-              <div className="mt-auto pt-4 border-t border-[#8e6b3e]/30 space-y-2">
-                <span className="block text-[11px] text-[#5e472f]">
-                  Exportar caderno localmente
+              {/* Private Local Export Controls (§3): explicit separation between Open Export & Full Backup */}
+              <div className="mt-auto pt-4 border-t border-[#8e6b3e]/30 space-y-2.5">
+                <span className="block text-[11px] font-medium text-[#4d3720]">
+                  Exportação local do caderno
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     data-testid="caderno-export-txt-btn"
@@ -659,17 +940,61 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     onClick={() => {
                       cafeAudio.playPaperFold();
                       downloadLocalFile(
-                        'caderno-do-porao.json',
+                        'caderno-aberto.json',
                         exportPersonalWritingsAsJson(world),
                         'application/json;charset=utf-8'
                       );
                     }}
+                    title="Exporta seus escritos abertos omitindo o conteúdo de cartas lacradas"
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#2b1c0f] bg-[#e6d7bb] hover:bg-[#d7c39f] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Backup (.json)
+                    Aberto (.json)
                   </button>
                 </div>
+
+                {!confirmFullBackup ? (
+                  <button
+                    type="button"
+                    data-testid="caderno-export-full-backup-trigger"
+                    onClick={() => setConfirmFullBackup(true)}
+                    className="text-[11px] text-[#5e4429] hover:text-[#24160c] underline underline-offset-2 cursor-pointer"
+                  >
+                    Backup completo (inclui cartas lacradas)...
+                  </button>
+                ) : (
+                  <div
+                    data-testid="caderno-full-backup-confirm"
+                    className="p-2.5 rounded-[2px] bg-[#e8d9bc] border border-[#8e6b3e]/45 space-y-2 text-[11px] text-[#3b2716]"
+                  >
+                    <p className="leading-relaxed">{SEALED_LETTER_PRIVACY_DISCLOSURE}</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="caderno-export-full-backup-confirm-btn"
+                        onClick={() => {
+                          cafeAudio.playPaperFold();
+                          downloadLocalFile(
+                            'caderno-backup-completo.json',
+                            exportFullPersonalBackupAsJson(world),
+                            'application/json;charset=utf-8'
+                          );
+                          setConfirmFullBackup(false);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                      >
+                        Baixar backup completo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmFullBackup(false)}
+                        className="text-[11px] text-[#5e4429] hover:underline cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </aside>
 
@@ -860,21 +1185,35 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
         )}
 
         {/* SECTION 3: VESTÍGIOS (Personal kept papers, labeled jar, sealed envelope, storage space & Gole de Silêncio cards) */}
-        {activeSection === 'vestigios' && (
+        {!bookSpreadMode && activeSection === 'vestigios' && (
           <div
             data-testid="caderno-section-vestigios"
             className="min-h-0 flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
           >
             {/* Left: Personal Storage Space (Caderno, Prateleira, Gaveta, Porta) */}
             <div className="p-6 space-y-5">
-              <div className="space-y-1">
-                <h3 className="font-display text-xl font-semibold text-[#332113]">
-                  Vestígios Pessoais & Espaço de Conservação
-                </h3>
-                <p className="text-xs italic text-[#5f4830]">
-                  Papéis dobrados, cartas lacradas, rótulos e objetos pessoais — guardados sem
-                  sobrecarregar a mesa principal.
-                </p>
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="font-display text-xl font-semibold text-[#332113]">
+                    Vestígios Pessoais &amp; Espaço de Conservação
+                  </h3>
+                  <p className="text-xs italic text-[#5f4830]">
+                    Papéis dobrados, cartas lacradas, rótulos e objetos pessoais — guardados sem
+                    sobrecarregar a mesa principal.
+                  </p>
+                </div>
+                {onOpenPersonalStorage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cafeAudio.playWoodCreak();
+                      onOpenPersonalStorage();
+                    }}
+                    className="shrink-0 px-2.5 py-1 text-xs text-[#2b1c0f] bg-[#e6d7bb] hover:bg-[#d7c39f] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                  >
+                    Abrir Gaveta
+                  </button>
+                )}
               </div>
 
               {/* Filter by physical storage space */}
@@ -929,29 +1268,38 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          {artifact.kind === 'frasco_003' && (
-                            <img
-                              src={ASSETS.frascoPessoalVidro}
-                              alt="Pequeno frasco pessoal rotulado"
-                              referrerPolicy="no-referrer"
-                              className="w-12 h-12 rounded-[2px] object-cover border border-[#8e6b3e]/40 shrink-0"
+                          {artifact.kind === 'frasco_003' ? (
+                            <LabeledJarPropArt
+                              label={artifact.jarLabel}
+                              className="w-12 h-14 shrink-0"
                             />
-                          )}
-                          {artifact.kind === 'carta_lacrada_007' && (
-                            <img
-                              src={ASSETS.envelopeLacreCera}
-                              alt="Envelope fechado com lacre de cera"
-                              referrerPolicy="no-referrer"
-                              className="w-14 h-11 rounded-[2px] object-cover border border-[#8e6b3e]/40 shrink-0"
+                          ) : artifact.kind === 'carta_lacrada_007' ? (
+                            <EnvelopePropArt
+                              state={
+                                artifact.paper?.sealBroken
+                                  ? 'broken_seal'
+                                  : artifact.paper?.sealed
+                                    ? 'sealed'
+                                    : 'open'
+                              }
+                              waxColor={artifact.paper?.waxColor ?? 'bordo'}
+                              className="w-14 h-11 shrink-0"
                             />
-                          )}
-                          {artifact.kind === 'mascara_002' && (
+                          ) : artifact.kind === 'mascara_002' ? (
                             <img
                               src={ASSETS.mascaraFolha002}
                               alt="Folha da máscara e do rosto"
                               referrerPolicy="no-referrer"
                               className="w-10 h-13 rounded-[2px] object-cover border border-[#8e6b3e]/40 shrink-0"
                             />
+                          ) : artifact.paper ? (
+                            <LoosePaperPropArt
+                              foldLevel={artifact.paper.foldLevel ?? 0}
+                              torn={Boolean(artifact.paper.torn)}
+                              className="w-11 h-13 shrink-0"
+                            />
+                          ) : (
+                            <NotebookPropArt className="w-11 h-13 shrink-0" />
                           )}
                           <div className="min-w-0">
                             <h4 className="font-display text-base font-semibold text-[#23150b]">
@@ -1075,87 +1423,110 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
               )}
             </div>
 
-            {/* Right: Artistic Cartões do Gole de Silêncio (§7) */}
+            {/* Right: Artistic Cartões do Gole de Silêncio (§7 + §13 narrative gating) */}
             <div className="p-6 space-y-4">
               <div className="space-y-1">
                 <h3 className="font-display text-xl font-semibold text-[#332113]">
                   Cartões do Gole de Silêncio
                 </h3>
                 <p className="text-xs italic text-[#5f4830]">
-                  Práticas literárias livres para consultar, guardar no caderno, copiar ou exportar
-                  como imagem — dentro ou fora do jogo.
+                  Práticas literárias das manhãs já vividas, para consultar, guardar ou exportar
+                  como imagem — sem antecipar encontros futuros.
                 </p>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5">
-                {ULTIMO_GOLE_EPISODES.map((ep) => {
-                  const saved = nb.savedSilenceCards.includes(ep);
-                  const active = selectedCardEpisode === ep;
-                  return (
-                    <button
-                      key={ep}
-                      type="button"
-                      data-testid={`caderno-silence-card-selector-${ep}`}
-                      onClick={() => {
-                        cafeAudio.playPaperRustle();
-                        setSelectedCardEpisode(ep);
-                      }}
-                      className={`px-2 py-1.5 text-center text-xs rounded-[2px] border tabular-nums transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#362415] text-[#f3e6cf] border-[#362415] font-medium'
-                          : saved
-                            ? 'bg-[#e9dcc4] text-[#28190d] border-[#8c6738]/60'
-                            : 'bg-transparent text-[#5a442c] border-[#8c6738]/30 hover:bg-[#d8c6a6]'
-                      }`}
-                    >
-                      {ep}
-                    </button>
-                  );
-                })}
-              </div>
+              {unlockedSilenceCardEpisodes.length === 0 ? (
+                <p
+                  data-testid="caderno-silence-cards-locked"
+                  className="text-sm italic text-[#5c4832] py-4 leading-relaxed"
+                >
+                  O primeiro cartão do Gole de Silêncio se abre quando a conversa da manhã atual
+                  alcança sua pausa de permanência.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-1.5" data-testid="caderno-silence-card-list">
+                    {unlockedSilenceCardEpisodes.map((ep) => {
+                      const saved = nb.savedSilenceCards.includes(ep);
+                      const active = effectiveCardEpisode === ep;
+                      return (
+                        <button
+                          key={ep}
+                          type="button"
+                          data-testid={`caderno-silence-card-selector-${ep}`}
+                          onClick={() => {
+                            cafeAudio.playPaperRustle();
+                            setSelectedCardEpisode(ep);
+                          }}
+                          className={`px-3 py-1.5 text-center text-xs rounded-[2px] border tabular-nums transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#362415] text-[#f3e6cf] border-[#362415] font-medium'
+                              : saved
+                                ? 'bg-[#e9dcc4] text-[#28190d] border-[#8c6738]/60'
+                                : 'bg-transparent text-[#5a442c] border-[#8c6738]/30 hover:bg-[#d8c6a6]'
+                          }`}
+                        >
+                          {ep}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <GoleDeSilencioCard
-                episodeId={selectedCardEpisode}
-                isSaved={nb.savedSilenceCards.includes(selectedCardEpisode)}
-                onToggleSave={onToggleSavedSilenceCard}
-              />
+                  <GoleDeSilencioCard
+                    episodeId={effectiveCardEpisode}
+                    isSaved={nb.savedSilenceCards.includes(effectiveCardEpisode)}
+                    onToggleSave={onToggleSavedSilenceCard}
+                  />
 
-              {onOpenUltimoGole && (
-                <div className="pt-1 flex justify-end">
-                  <button
-                    type="button"
-                    data-testid="caderno-open-ultimo-gole-btn"
-                    onClick={() => {
-                      cafeAudio.playPaperRustle();
-                      onClose();
-                      onOpenUltimoGole(selectedCardEpisode);
-                    }}
-                    className="text-xs text-[#4a331d] hover:text-[#1f1208] underline underline-offset-4 cursor-pointer"
-                  >
-                    Abrir folha de composição da Xícara {selectedCardEpisode}
-                  </button>
-                </div>
+                  {onOpenUltimoGole &&
+                    isUltimoGoleEpisodeUnlocked(world, effectiveCardEpisode, { isSandbox }) && (
+                      <div className="pt-1 flex justify-end">
+                        <button
+                          type="button"
+                          data-testid="caderno-open-ultimo-gole-btn"
+                          onClick={() => {
+                            cafeAudio.playPaperRustle();
+                            onClose();
+                            onOpenUltimoGole(effectiveCardEpisode);
+                          }}
+                          className="text-xs text-[#4a331d] hover:text-[#1f1208] underline underline-offset-4 cursor-pointer"
+                        >
+                          Abrir folha de composição da Xícara {effectiveCardEpisode}
+                        </button>
+                      </div>
+                    )}
+                </>
               )}
             </div>
           </div>
         )}
 
-        {/* SECTION 4: CRIAÇÕES (Brewed drinks, drawings & compositions) */}
-        {activeSection === 'criacoes' && (
+        {/* SECTION 4: CRIAÇÕES (Brewed drinks + re-brew/offer, drawings, & calm non-introspective studio §9, §11) */}
+        {!bookSpreadMode && activeSection === 'criacoes' && (
           <div
             data-testid="caderno-section-criacoes"
             className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
           >
-            {/* Left: Personal Brewed Coffees */}
+            {/* Left: Personal Brewed Coffees with Re-brew & Offer to Bode */}
             <div className="p-6 space-y-4">
               <div className="space-y-1">
                 <h3 className="font-display text-xl font-semibold text-[#332113]">
                   Bebidas Preparadas na Cafeteria
                 </h3>
                 <p className="text-xs italic text-[#5f4830]">
-                  Cafés escolhidos e nomeados ao seu gosto — sem notas nem receita certa.
+                  Cafés escolhidos e nomeados ao seu gosto — você pode voltar a prepará-los na mesa
+                  ou oferecer uma xícara ao Bode.
                 </p>
               </div>
+
+              {coffeeFeedback && (
+                <p
+                  data-testid="caderno-coffee-feedback"
+                  className="text-xs italic text-[#382413] bg-[#efe3cb] border border-[#8e6b3e]/40 px-3 py-2 rounded-[2px] leading-relaxed"
+                >
+                  {coffeeFeedback}
+                </p>
+              )}
 
               {savedDrinks.length === 0 ? (
                 <p className="text-sm italic text-[#5c4832] leading-relaxed py-2">
@@ -1166,31 +1537,390 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   {savedDrinks.map((drink) => (
                     <li
                       key={drink.id}
-                      className="p-3.5 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/32 space-y-1"
+                      className="p-3.5 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/32 space-y-2"
                     >
-                      <div className="font-display text-lg font-semibold text-[#24160c]">
-                        {drink.name}
+                      <div>
+                        <div className="font-display text-lg font-semibold text-[#24160c]">
+                          {drink.name}
+                        </div>
+                        <p className="text-xs text-[#543f29]">{drink.description}</p>
+                        {drink.bodyNote && (
+                          <p className="text-xs italic text-[#6d5336] mt-0.5">“{drink.bodyNote}”</p>
+                        )}
                       </div>
-                      <p className="text-xs text-[#543f29]">{drink.description}</p>
-                      {drink.bodyNote && (
-                        <p className="text-xs italic text-[#6d5336]">“{drink.bodyNote}”</p>
-                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#8e6b3e]/20">
+                        {onRebrewCoffee && (
+                          <button
+                            type="button"
+                            data-testid={`caderno-rebrew-${drink.id}`}
+                            onClick={() => {
+                              cafeAudio.playPour();
+                              onRebrewCoffee(drink.id);
+                              setCoffeeFeedback(
+                                `“${drink.name}” foi preparado novamente sobre a mesa de carvalho.`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-[#2b1c0f] bg-[#f1e7d3] hover:bg-[#dfcfa8] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                          >
+                            <Coffee className="w-3.5 h-3.5" />
+                            Preparar novamente
+                          </button>
+                        )}
+                        {onOfferCoffeeToBode && (
+                          <button
+                            type="button"
+                            data-testid={`caderno-offer-bode-${drink.id}`}
+                            onClick={() => {
+                              cafeAudio.playMaterialTouch('ceramic');
+                              const reaction = onOfferCoffeeToBode(drink);
+                              setCoffeeFeedback(`O Bode observa a xícara: “${reaction}”`);
+                            }}
+                            className="px-2.5 py-1 text-xs text-[#4a331d] hover:text-[#23150a] border border-[#8e6b3e]/35 hover:bg-[#dfcfa8] rounded-[2px] cursor-pointer"
+                          >
+                            Oferecer ao Bode
+                          </button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
+
+              {/* Saved Calm Creative Pieces */}
+              {(nb.creativePieces?.length ?? 0) > 0 && (
+                <div className="pt-4 border-t border-[#8e6b3e]/28 space-y-2.5">
+                  <h4 className="font-display text-lg font-semibold text-[#332113]">
+                    Estudos Livres Guardados
+                  </h4>
+                  <ul className="space-y-2" data-testid="caderno-creative-pieces-list">
+                    {(nb.creativePieces ?? []).map((piece) => (
+                      <li
+                        key={piece.id}
+                        className="p-3 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/30 space-y-1"
+                      >
+                        <div className="font-display text-base font-semibold text-[#24160c]">
+                          {piece.title}
+                        </div>
+                        <p className="text-xs text-[#4d3823] leading-relaxed">{piece.summary}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
-            {/* Right: Freehand Drawings & Fire/Tabletop Compositions */}
-            <div className="p-6 space-y-4">
-              <div className="space-y-1">
-                <h3 className="font-display text-xl font-semibold text-[#332113]">
-                  Desenhos e Composições
-                </h3>
+            {/* Right: Drawings, Compositions & Optional Calm Micro-Studio (§11) */}
+            <div className="p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-xl font-semibold text-[#332113]">
+                    Oficina Livre &amp; Desenhos
+                  </h3>
+                </div>
                 <p className="text-xs italic text-[#5f4830]">
-                  Traços livres em tinta, estudos da chama e composições simbólicas da mesa.
+                  Atividades leves de criação, luz, aroma e palavras — totalmente opcionais e sem
+                  pontuação.
                 </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {(
+                    [
+                      ['luz', 'Estudo de luz e sombra'],
+                      ['aroma', 'Misturar aromas'],
+                      ['palavras', 'Arranjar palavras'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={`caderno-creative-tool-${id}`}
+                      onClick={() => {
+                        cafeAudio.playUiTick();
+                        setCreativeNotice(null);
+                        setCreativeTool((prev) => (prev === id ? 'none' : id));
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer ${
+                        creativeTool === id
+                          ? 'bg-[#362415] text-[#f4e8d2] border-[#362415]'
+                          : 'bg-[#eadec7] text-[#3a2716] border-[#8e6b3e]/40 hover:bg-[#dfcfa8]'
+                      }`}
+                    >
+                      {id === 'luz' && <Lamp className="w-3.5 h-3.5" />}
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {creativeNotice && (
+                <p className="text-xs italic text-[#382413] bg-[#efe3cb] border border-[#8e6b3e]/40 px-3 py-2 rounded-[2px]">
+                  {creativeNotice}
+                </p>
+              )}
+
+              {/* Calm Light & Shadow Lab (§8 & §11) */}
+              {creativeTool === 'luz' && (
+                <div
+                  data-testid="caderno-optical-lab"
+                  className="p-4 rounded-[2px] bg-[#1a140e] text-[#ebd9bc] border border-[#8e6b3e]/50 space-y-3"
+                >
+                  <div
+                    className="relative h-28 rounded-[2px] overflow-hidden border border-[#8e6b3e]/35 flex items-center justify-center"
+                    style={{
+                      background: `radial-gradient(circle at ${Math.round(((opticalState.candleAngleDeg + 180) / 360) * 80 + 10)}% 18%, rgba(235, 198, 128, ${(
+                        0.15 +
+                        opticalResult.warmthBalance * 0.45
+                      ).toFixed(2)}), rgba(16, 12, 9, 0.96) 72%)`,
+                    }}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="w-24 h-12 rounded-full border border-[#d8b579]/35 transition-transform duration-300"
+                      style={{
+                        transform: `rotate(${opticalState.spoonAngleDeg}deg) scale(${(
+                          0.85 +
+                          opticalResult.reflectionClarity * 0.25
+                        ).toFixed(2)})`,
+                        boxShadow: `0 ${Math.round(opticalResult.shadowLengthFactor * 12)}px ${Math.round(
+                          12 + opticalResult.shadowSoftness * 22
+                        )}px rgba(0,0,0,0.85)`,
+                        background: `linear-gradient(135deg, rgba(240,214,166,${(
+                          0.12 +
+                          opticalResult.glareIntensity * 0.65
+                        ).toFixed(2)}), rgba(58,40,24,0.4))`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs italic text-[#d5c2a3] leading-relaxed">
+                    <strong className="not-italic text-[#f0dec0]">
+                      {opticalResult.atmosphereLabel}:
+                    </strong>{' '}
+                    {opticalResult.sensoryObservation}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                    <label className="space-y-1">
+                      <span>Ângulo da chama ({opticalState.candleAngleDeg}°)</span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        value={opticalState.candleAngleDeg}
+                        onChange={(e) =>
+                          setOpticalState((s) => ({
+                            ...s,
+                            candleAngleDeg: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full accent-[#d8b579]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Pano ({Math.round(opticalState.clothOcclusion * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(opticalState.clothOcclusion * 100)}
+                        onChange={(e) =>
+                          setOpticalState((s) => ({
+                            ...s,
+                            clothOcclusion: Number(e.target.value) / 100,
+                          }))
+                        }
+                        className="w-full accent-[#d8b579]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Ângulo da colher ({opticalState.spoonAngleDeg}°)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={359}
+                        value={((opticalState.spoonAngleDeg % 360) + 360) % 360}
+                        onChange={(e) =>
+                          setOpticalState((s) => ({
+                            ...s,
+                            spoonAngleDeg: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full accent-[#d8b579]"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pt-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={opticalState.candleLit}
+                        onChange={(e) =>
+                          setOpticalState((s) => ({ ...s, candleLit: e.target.checked }))
+                        }
+                      />
+                      Vela acesa
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#8e6b3e]/30">
+                    <div className="flex flex-wrap gap-1">
+                      {OPTICAL_LAB_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setOpticalState(preset.state)}
+                          className="px-2 py-0.5 text-[11px] text-[#dfd0b8] bg-[#2a1f16] hover:bg-[#3a2b1f] rounded-[2px] cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    {onSaveCreativePiece && (
+                      <button
+                        type="button"
+                        data-testid="caderno-save-optical-study-btn"
+                        onClick={() => {
+                          cafeAudio.playPaperFold();
+                          onSaveCreativePiece({
+                            kind: 'luz_sombra',
+                            title: 'Estudo de Luz e Sombra',
+                            summary: `${opticalResult.atmosphereLabel} — ${opticalResult.sensoryObservation}`,
+                            location: 'caderno',
+                            params: {
+                              candleAngleDeg: opticalState.candleAngleDeg,
+                              clothOcclusion: opticalState.clothOcclusion,
+                              spoonAngleDeg: opticalState.spoonAngleDeg,
+                              candleLit: opticalState.candleLit,
+                            },
+                          });
+                          setCreativeNotice('Estudo de luz guardado entre suas criações.');
+                        }}
+                        className="px-3 py-1 text-xs font-medium text-[#1b120b] bg-[#d8b579] hover:bg-[#e7c994] rounded-[2px] cursor-pointer"
+                      >
+                        Guardar estudo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Calm Aroma Blending (§11) */}
+              {creativeTool === 'aroma' && (
+                <div
+                  data-testid="caderno-aroma-studio"
+                  className="p-4 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/40 space-y-3"
+                >
+                  <input
+                    type="text"
+                    aria-label="Nome da mistura de aromas"
+                    value={aromaTitle}
+                    onChange={(e) => setAromaTitle(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-sm font-display text-[#23150a] bg-[#f4ead7] border border-[#8e6b3e]/40 rounded-[2px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {AROMA_NOTES.map((note) => {
+                      const active = selectedAromas.includes(note);
+                      return (
+                        <button
+                          key={note}
+                          type="button"
+                          onClick={() =>
+                            setSelectedAromas((prev) =>
+                              prev.includes(note)
+                                ? prev.filter((n) => n !== note)
+                                : [...prev, note].slice(0, 4)
+                            )
+                          }
+                          className={`px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer ${
+                            active
+                              ? 'bg-[#362415] text-[#f4e8d2] border-[#362415]'
+                              : 'bg-[#f4ead7] text-[#3c2817] border-[#8e6b3e]/35'
+                          }`}
+                        >
+                          {note}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onSaveCreativePiece && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        data-testid="caderno-save-aroma-btn"
+                        onClick={() => {
+                          cafeAudio.playPaperFold();
+                          onSaveCreativePiece({
+                            kind: 'aroma',
+                            title: aromaTitle.trim() || 'Mistura de Aromas',
+                            summary:
+                              selectedAromas.length > 0
+                                ? `Notas escolhidas: ${selectedAromas.join(', ')}.`
+                                : 'Mistura silenciosa sem notas marcadas.',
+                            location: 'caderno',
+                            notes: selectedAromas.join(', '),
+                          });
+                          setCreativeNotice('Mistura de aromas guardada no caderno.');
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                      >
+                        Guardar mistura
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Calm Word Arrangement (§11) */}
+              {creativeTool === 'palavras' && (
+                <div
+                  data-testid="caderno-word-studio"
+                  className="p-4 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/40 space-y-3"
+                >
+                  <p className="font-serif-editorial italic text-sm text-[#2a1a0d] min-h-[36px] p-2.5 bg-[#f4ead7] border border-[#8e6b3e]/30 rounded-[2px]">
+                    {arrangedWords.length > 0 ? arrangedWords.join(' · ') : 'Escolha palavras soltas...'}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WORD_TILES.map((word) => {
+                      const active = arrangedWords.includes(word);
+                      return (
+                        <button
+                          key={word}
+                          type="button"
+                          onClick={() =>
+                            setArrangedWords((prev) =>
+                              prev.includes(word) ? prev.filter((w) => w !== word) : [...prev, word]
+                            )
+                          }
+                          className={`px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer ${
+                            active
+                              ? 'bg-[#362415] text-[#f4e8d2] border-[#362415]'
+                              : 'bg-[#f4ead7] text-[#3c2817] border-[#8e6b3e]/35'
+                          }`}
+                        >
+                          {word}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onSaveCreativePiece && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        data-testid="caderno-save-words-btn"
+                        onClick={() => {
+                          cafeAudio.playPaperFold();
+                          onSaveCreativePiece({
+                            kind: 'palavras',
+                            title: 'Arranjo de Palavras',
+                            summary: arrangedWords.join(' · ') || 'Pausa sem palavras.',
+                            location: 'caderno',
+                            notes: arrangedWords.join(' · '),
+                          });
+                          setCreativeNotice('Arranjo de palavras conservado no caderno.');
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                      >
+                        Guardar arranjo
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {drawingCreations.length === 0 &&
               !nb.vestiges.some((v) => v.kind === 'cartoes_005' || v.kind === 'lugar_009') ? (
@@ -1236,6 +1966,87 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     ))}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 5: A ANATOMIA DO INVISÍVEL (Distinct literary section — strictly gated after Rupturas §14) */}
+        {!bookSpreadMode && activeSection === 'anatomia' && (
+          <div
+            data-testid="caderno-section-anatomia"
+            className="min-h-0 flex-1 overflow-y-auto nigredo-scroll p-6 sm:p-8 space-y-6"
+          >
+            <div className="max-w-3xl space-y-2">
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#6d502e]">
+                Desvelamentos da Travessia · {TOTAL_ANATOMIA_UNVEILINGS} escritos ao longo da obra
+              </p>
+              <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#23150a]">
+                A Anatomia do Invisível
+              </h3>
+              <p className="text-xs sm:text-sm italic text-[#543f29] leading-relaxed">
+                Escritos literários distintos das suas anotações pessoais. Na Nigredo, cinco
+                desvelamentos tornam-se disponíveis apenas após cada uma das cinco rupturas.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {NIGREDO_UNVEILINGS.map((unveiling) => {
+                const unlocked = isAnatomiaUnveilingUnlocked(world, unveiling.id);
+                const read = (nb.anatomiaReadIds ?? []).includes(unveiling.id);
+                return (
+                  <article
+                    key={unveiling.id}
+                    data-testid={`anatomia-card-${unveiling.id}`}
+                    className={`p-5 rounded-[2px] border space-y-2.5 ${
+                      unlocked
+                        ? 'bg-[#efe4ce] border-[#7f5c32]/50'
+                        : 'bg-[#d8c7a7]/70 border-[#8e6b3e]/30 opacity-85'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] uppercase tracking-[0.18em] text-[#6d502e]">
+                          Desvelamento {unveiling.romanIndex} · {unveiling.phaseLabel}
+                        </p>
+                        <h4 className="font-display text-lg font-semibold text-[#23150a]">
+                          {unlocked ? unveiling.title : `${unveiling.romanIndex} — Ainda selado`}
+                        </h4>
+                      </div>
+                      {unlocked ? (
+                        <BookMarked className="w-4 h-4 text-[#6d502e] shrink-0" />
+                      ) : (
+                        <Lock className="w-4 h-4 text-[#755a3b] shrink-0" />
+                      )}
+                    </div>
+
+                    {unlocked ? (
+                      <>
+                        <p className="text-xs text-[#4b3621] leading-relaxed">
+                          {unveiling.thresholdNote}{' '}
+                          {read ? 'Já lido neste caderno.' : 'Aguardando leitura.'}
+                        </p>
+                        {onOpenAnatomiaUnveiling && (
+                          <button
+                            type="button"
+                            data-testid={`anatomia-open-${unveiling.id}`}
+                            onClick={() => {
+                              cafeAudio.playPaperRustle();
+                              onOpenAnatomiaUnveiling(unveiling.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                          >
+                            Ler desvelamento
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs italic text-[#5e472f] leading-relaxed">
+                        Este desvelamento não se antecipa às manhãs iniciais. {unveiling.thresholdNote}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           </div>
         )}

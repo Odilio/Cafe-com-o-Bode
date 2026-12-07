@@ -7,9 +7,11 @@ import {
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import {
+  accumulateIncrementalMotion,
   CUP004_SECOND_CUP_DEFAULT_POS,
   CUP005_CHALK_SEGMENTS_PER_LINE,
 } from '../../game/manipulationGrammar';
+import { getPersistedChair009Position } from '../../game/materialObjects';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 import { mapCupToStageCoords } from './encounterStageAssets';
@@ -754,12 +756,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           onPointerMove={(e) => {
             const drag = napkinDragRef.current;
             if (!drag || e.buttons === 0) return;
+            const prevPt = (drag as { lastX?: number; lastY?: number });
+            const stepCheck = accumulateIncrementalMotion(
+              0,
+              { x: prevPt.lastX ?? drag.startX, y: prevPt.lastY ?? drag.startY },
+              { x: e.clientX, y: e.clientY },
+              { inContactArea: true, distanceForFullProgress: 140, minStepPx: 2 }
+            );
+            prevPt.lastX = e.clientX;
+            prevPt.lastY = e.clientY;
             const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
             const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
             if (Math.hypot(dx, dy) > 8) {
               drag.moved = true;
             }
-            if (!drag.moved) return;
+            if (!drag.moved || !stepCheck.moved) return;
             const clampedX = Math.max(-140, Math.min(220, dx));
             const clampedY = Math.max(-120, Math.min(120, dy));
             setNapkinDragOffset({ x: clampedX, y: clampedY });
@@ -1861,6 +1872,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
     const isSilentPouring009 = Boolean(isSilentPourAnimating009);
+    const persistedChairPos = getPersistedChair009Position(world);
+    const chairPlacementTransform =
+      persistedChairPos === 'inclinada_janela'
+        ? 'translate(-44px, -6px) rotate(-5deg)'
+        : persistedChairPos === 'afastada'
+          ? 'translate(46px, 4px) rotate(3deg)'
+          : enc009.chairCreaked
+            ? 'translateY(2.5px) rotate(0.9deg)'
+            : 'none';
 
     return (
       <>
@@ -1870,11 +1890,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-testid="adult-empty-chair-009"
           data-art-slot="cadeiraAdulta004"
           data-creaked={enc009.chairCreaked ? 'true' : 'false'}
+          data-chair-position={persistedChairPos}
           onClick={onListenChairCreak009}
           title="Escutar a cadeira adulta vazia ao seu lado"
-          className={`group absolute left-[1208px] top-[318px] w-[186px] h-[284px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700 ${
-            enc009.chairCreaked ? 'translate-y-[2.5px] rotate-[0.9deg]' : ''
-          }`}
+          style={{ transform: chairPlacementTransform }}
+          className="group absolute left-[1208px] top-[318px] w-[186px] h-[284px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700"
         >
           {enc009.chairCreaked && (
             <span
@@ -1890,7 +1910,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             alt="Cadeira adulta vazia encostada à mesa ao seu lado"
           />
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc009.chairCreaked ? 'A madeira assentou devagar' : 'Cadeira vazia ao lado'}
+            {persistedChairPos === 'inclinada_janela'
+              ? 'Cadeira voltada à janela'
+              : persistedChairPos === 'afastada'
+                ? 'Cadeira a um passo da mesa'
+                : enc009.chairCreaked
+                  ? 'A madeira assentou devagar'
+                  : 'Cadeira vazia ao lado'}
           </span>
         </button>
 

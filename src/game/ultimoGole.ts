@@ -6,6 +6,9 @@ import {
   FireVesselKind,
   InkStroke,
   PaperSheetState,
+  PersonalDraftLifecycle,
+  PersonalDraftPayloadMap,
+  PersonalDraftRecord,
   PersonalJarCreation,
   PersonalNotebookState,
   PersonalVestigeArtifact,
@@ -50,6 +53,7 @@ export interface GoleDeSilencioCardSpec {
 }
 
 export const STORAGE_LOCATION_LABELS: Record<StorageLocationId, string> = {
+  mesa: 'Sobre a mesa principal',
   caderno: 'No Caderno do Porão',
   prateleira: 'Na prateleira da cafeteria',
   gaveta: 'Na gaveta pessoal',
@@ -204,6 +208,12 @@ export function createInitialPersonalNotebookState(): PersonalNotebookState {
     doorPaper010: null,
     completedClosings: [],
     openedSealedLetterAtLimiar: false,
+    legacy001NoteMigrated: false,
+    deletedWritingIds: [],
+    draftsByEpisode: {},
+    correspondence: [],
+    creativePieces: [],
+    anatomiaReadIds: [],
   };
 }
 
@@ -519,26 +529,32 @@ export function upsertPersonalWritingPage(
     ? nb.writings.map((w) => (w.id === targetId ? nextPage : w))
     : [...nb.writings, nextPage];
 
-  // Keep Encounter 001 legacy field softly synchronized if writing Cup 001's first page
-  const sync001Note =
+  const nextDeletedIds = (nb.deletedWritingIds ?? []).filter((id) => id !== targetId);
+  const nextDrafts = { ...(nb.draftsByEpisode ?? {}) };
+  if (pageInput.episodeId) {
+    delete nextDrafts[pageInput.episodeId];
+  }
+
+  const cup001MirrorText =
     pageInput.episodeId === '001'
-      ? [
-          ...(pageInput.promptValues ?? []).filter((v) => v.trim().length > 0),
-          pageInput.body.trim(),
-        ]
+      ? [...(nextPage.promptValues ?? []), nextPage.body]
+          .map((s) => s.trim())
           .filter(Boolean)
           .join('\n')
-      : world.encounter001.goleDeSilencioNote;
+      : null;
 
   return {
     ...world,
     encounter001:
-      pageInput.episodeId === '001'
-        ? { ...world.encounter001, goleDeSilencioNote: sync001Note }
+      cup001MirrorText !== null
+        ? { ...world.encounter001, goleDeSilencioNote: cup001MirrorText }
         : world.encounter001,
     personalNotebook: {
       ...nb,
       writings,
+      legacy001NoteMigrated: pageInput.episodeId === '001' ? true : nb.legacy001NoteMigrated,
+      deletedWritingIds: nextDeletedIds,
+      draftsByEpisode: nextDrafts,
       completedClosings: pageInput.episodeId
         ? markClosingRecorded(nb, pageInput.episodeId)
         : nb.completedClosings,
@@ -557,16 +573,131 @@ export function createFreeWritingPage(world: WorldState, title = 'Nova página l
 
 export function deletePersonalWritingPage(world: WorldState, pageId: string): WorldState {
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const removed = nb.writings.find((w) => w.id === pageId);
+  const isCup001Page =
+    removed?.episodeId === '001' ||
+    pageId === 'ultimo_gole_writing_001' ||
+    pageId === 'escrita_001';
   const remaining = nb.writings
     .filter((w) => w.id !== pageId)
     .map((w, index) => ({ ...w, order: index }));
+  const deletedWritingIds = Array.from(
+    new Set([
+      ...(nb.deletedWritingIds ?? []),
+      pageId,
+      ...(isCup001Page ? ['ultimo_gole_writing_001'] : []),
+    ])
+  );
+  const nextDrafts = { ...(nb.draftsByEpisode ?? {}) };
+  if (removed?.episodeId) {
+    delete nextDrafts[removed.episodeId];
+  } else if (isCup001Page) {
+    delete nextDrafts['001'];
+  }
+
+  return {
+    ...world,
+    // Permanently clear legacy Cup 001 note so deleted pages NEVER reappear after save/load (§3)
+    encounter001: isCup001Page
+      ? { ...world.encounter001, goleDeSilencioNote: '' }
+      : world.encounter001,
+    personalNotebook: {
+      ...nb,
+      writings: remaining,
+      legacy001NoteMigrated: isCup001Page ? true : nb.legacy001NoteMigrated,
+      deletedWritingIds,
+      draftsByEpisode: nextDrafts,
+    },
+  };
+}
+
+/**
+ * Per-slot persisted personal draft lifecycle helpers (§2).
+ * Keeps drafts bound strictly to the active WorldState (save slot), distinguishes
+ * `rascunho` vs `alteracao_nao_gravada`, survives Esc/save/exit, and supports explicit discard.
+ */
+export function hasSavedPersonalArtifactForEpisode(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId
+): boolean {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  if (episodeId === '001') return nb.writings.some((w) => w.episodeId === '001');
+  if (episodeId === '003') return Boolean(nb.personalJar003);
+  if (episodeId === '007') return Boolean(nb.sealedLetter007);
+  if (episodeId === '010') return Boolean(nb.doorPaper010);
+  return nb.vestiges.some((v) => v.episodeId === episodeId);
+}
+
+export function setUltimoGoleDraft<K extends UltimoGoleEpisodeId>(
+  world: WorldState,
+  episodeId: K,
+  data: PersonalDraftPayloadMap[K]
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const status: PersonalDraftLifecycle = hasSavedPersonalArtifactForEpisode(world, episodeId)
+    ? 'alteracao_nao_gravada'
+    : 'rascunho';
+  const entry: PersonalDraftRecord<K> = {
+    episodeId,
+    status,
+    data,
+    updatedAt: new Date().toISOString(),
+  };
   return {
     ...world,
     personalNotebook: {
       ...nb,
-      writings: remaining,
+      draftsByEpisode: {
+        ...(nb.draftsByEpisode ?? {}),
+        [episodeId]: entry,
+      },
     },
   };
+}
+
+export function clearUltimoGoleDraft(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  if (!nb.draftsByEpisode?.[episodeId]) return world;
+  const nextDrafts = { ...nb.draftsByEpisode };
+  delete nextDrafts[episodeId];
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      draftsByEpisode: nextDrafts,
+    },
+  };
+}
+
+export function discardUltimoGoleDraft(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId
+): WorldState {
+  return clearUltimoGoleDraft(world, episodeId);
+}
+
+export function getUnsavedDraftEpisodes(world: WorldState): UltimoGoleEpisodeId[] {
+  const drafts = world.personalNotebook?.draftsByEpisode;
+  if (!drafts) return [];
+  return (Object.keys(drafts) as UltimoGoleEpisodeId[]).filter((epId) => {
+    const rec = drafts[epId];
+    return Boolean(rec && (rec.status === 'rascunho' || rec.status === 'alteracao_nao_gravada'));
+  });
+}
+
+export function getDraftMapFromWorld(world: WorldState): PersonalDraftPayloadMap {
+  const drafts = world.personalNotebook?.draftsByEpisode ?? {};
+  const map: PersonalDraftPayloadMap = {};
+  for (const epId of ULTIMO_GOLE_EPISODES) {
+    const rec = drafts[epId];
+    if (rec && rec.data) {
+      (map as Record<string, unknown>)[epId] = rec.data;
+    }
+  }
+  return map;
 }
 
 export function reorderPersonalWritingPage(
@@ -981,6 +1112,56 @@ export function canOpenUltimoGoleForEpisode(
 }
 
 /**
+ * Centralized Narrative Availability Gating (§13).
+ * Guarantees that future mornings' O Último Gole activities and Gole de Silêncio cards
+ * NEVER leak prematurely in the Caderno or shortcuts, while preserving revisiting of
+ * already-known mornings and free personal pages at all times.
+ */
+export function isUltimoGoleEpisodeUnlocked(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId,
+  options?: { isSandbox?: boolean }
+): boolean {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  if (options?.isSandbox) {
+    return (
+      world.dramaturgia.activeEpisodeId === episodeId ||
+      world.dramaturgia.completedEpisodes.includes(episodeId)
+    );
+  }
+  if (world.dramaturgia.completedEpisodes.includes(episodeId)) return true;
+  if (nb.completedClosings.includes(episodeId)) return true;
+  if (world.dramaturgia.activeEpisodeId === episodeId && canOpenUltimoGoleForEpisode(world, episodeId)) {
+    return true;
+  }
+  return false;
+}
+
+export function isSilenceCardUnlocked(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId,
+  options?: { isSandbox?: boolean }
+): boolean {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  if (nb.savedSilenceCards.includes(episodeId)) return true;
+  return isUltimoGoleEpisodeUnlocked(world, episodeId, options);
+}
+
+export function getUnlockedUltimoGoleEpisodes(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): UltimoGoleEpisodeId[] {
+  return ULTIMO_GOLE_EPISODES.filter((epId) => isUltimoGoleEpisodeUnlocked(world, epId, options));
+}
+
+export function getUnlockedSilenceCardEpisodes(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): UltimoGoleEpisodeId[] {
+  return ULTIMO_GOLE_EPISODES.filter((epId) => isSilenceCardUnlocked(world, epId, options));
+}
+
+/**
  * Subtle physical patina of the player's Caderno do Porão (§2) — strictly visual/material,
  * NEVER diagnostic or evaluative.
  */
@@ -1142,21 +1323,65 @@ export function exportPersonalWritingsAsText(world: WorldState): string {
   return lines.join('\n').trim() + '\n';
 }
 
-export function exportPersonalWritingsAsJson(world: WorldState): string {
+export const SEALED_LETTER_PRIVACY_DISCLOSURE =
+  'O lacre de cera é uma convenção narrativa e de interface para proteger sua leitura cotidiana, e não criptografia forte. Os dados são conservados apenas localmente neste dispositivo e o armazenamento local não é inviolável.';
+
+function sanitizeVestigeForOpenExport(vestige: PersonalVestigeArtifact): Record<string, unknown> {
+  if (vestige.paper?.sealed) {
+    return {
+      id: vestige.id,
+      kind: vestige.kind,
+      episodeId: vestige.episodeId,
+      title: vestige.title,
+      summary: 'Carta conservada sob lacre de cera (conteúdo omitido na exportação comum).',
+      location: vestige.location,
+      sealed: true,
+      waxColor: vestige.paper.waxColor,
+      conteudoOmitidoPorLacre: true,
+      createdAt: vestige.createdAt,
+      updatedAt: vestige.updatedAt,
+    };
+  }
+  return { ...vestige };
+}
+
+/**
+ * Common private JSON export (§3): EXCLUDES sealed letter body text by default so sealed letters
+ * remain respected outside the game unless the player explicitly requests a full backup.
+ */
+export function exportPersonalWritingsAsJson(
+  world: WorldState,
+  options?: { includeSealedContent?: boolean }
+): string {
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const includeSealed = Boolean(options?.includeSealedContent);
   return JSON.stringify(
     {
       obra: 'Café com o Bode — Nigredo',
-      origem: 'exportacao_local_privada',
+      origem: includeSealed ? 'backup_completo_local_privado' : 'exportacao_local_privada',
+      modoExportacao: includeSealed ? 'backup_completo' : 'aberta_sem_lacres',
+      incluiCartasLacradas: includeSealed,
+      avisoPrivacidade: SEALED_LETTER_PRIVACY_DISCLOSURE,
       exportadoEm: new Date().toISOString(),
       anotacoesLivres: world.playerNotes,
       escritosPessoais: [...nb.writings].sort((a, b) => a.order - b.order),
-      vestigiosPessoais: nb.vestiges,
+      vestigiosPessoais: includeSealed
+        ? nb.vestiges
+        : nb.vestiges.map((v) => sanitizeVestigeForOpenExport(v)),
       cartoesGoleDeSilencioGuardados: nb.savedSilenceCards,
       frascoPessoal003: nb.personalJar003,
       bebidasConservadas: world.savedDrinks,
+      criacoesLivres: nb.creativePieces ?? [],
     },
     null,
     2
   );
+}
+
+/**
+ * Explicit full local backup export (§3): includes sealed letter contents ONLY when expressly
+ * chosen by the player, accompanied by a clear non-cryptographic privacy disclaimer.
+ */
+export function exportFullPersonalBackupAsJson(world: WorldState): string {
+  return exportPersonalWritingsAsJson(world, { includeSealedContent: true });
 }

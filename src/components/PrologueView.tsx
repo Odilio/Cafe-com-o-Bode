@@ -100,31 +100,20 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     return () => window.clearTimeout(handle);
   }, [paused, cadence, revealedChars, fullFragmentText]);
 
-  // Optional browser speech narration synced strictly to the CURRENT fragment only,
-  // scaled to voiceVolume, ducking background music & text SFX cleanly while speaking.
+  // Optional browser speech narration routed centrally through cafeAudio so masterVolume,
+  // voiceVolume, voiceEnabled, global mute, pause, and ducking are strictly honored (§1).
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    cafeAudio.setVoiceDucking(false);
+    cafeAudio.stopNarration();
     if (paused || !narrationEnabled || muted || voiceVolume <= 0.01) return;
 
     const spoken =
       movement.visualKind === 'portal_title_card'
         ? `${movement.title}. ${movement.subtitle ?? ''}. ${movement.portalLabel ?? ''}. ${activeFragment.join(' ')}`
         : activeFragment.join(' ');
-    const utterance = new SpeechSynthesisUtterance(spoken);
-    utterance.lang = 'pt-BR';
-    utterance.rate = 0.88;
-    utterance.pitch = 0.86;
-    utterance.volume = Math.max(0, Math.min(1, voiceVolume));
-    utterance.onstart = () => cafeAudio.setVoiceDucking(true);
-    utterance.onend = () => cafeAudio.setVoiceDucking(false);
-    utterance.onerror = () => cafeAudio.setVoiceDucking(false);
-    window.speechSynthesis.speak(utterance);
+    cafeAudio.speakNarration(spoken, { lang: 'pt-BR', rate: 0.88, pitch: 0.86 });
 
     return () => {
-      window.speechSynthesis.cancel();
-      cafeAudio.setVoiceDucking(false);
+      cafeAudio.stopNarration();
     };
   }, [
     paused,
@@ -216,18 +205,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
     };
 
-    if (reducedMotion) {
+    if (reducedMotion || paused) {
       drawFrame(0);
       return () => window.removeEventListener('resize', resize);
     }
 
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = pausedRef.current ? 0 : Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!pausedRef.current) {
-        drawFrame(dt);
-      }
+      drawFrame(dt);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -235,7 +222,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [movement.rainBlend, reducedMotion]);
+  }, [movement.rainBlend, reducedMotion, paused]);
 
   const revealFragmentImmediately = useCallback(() => {
     setRevealedChars(fullFragmentText.length);
@@ -244,10 +231,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const handleNext = useCallback(() => {
     const result = advancePrologueCursor(cursor);
     if (result.completed) {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      cafeAudio.setVoiceDucking(false);
+      cafeAudio.stopNarration();
       onComplete();
       return;
     }
@@ -260,10 +244,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }, [canGoBack]);
 
   const handleSkipClick = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    cafeAudio.setVoiceDucking(false);
+    cafeAudio.stopNarration();
     onSkip();
   }, [onSkip]);
 

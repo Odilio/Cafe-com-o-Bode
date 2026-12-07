@@ -209,6 +209,115 @@ class CafeAudioEngine {
   }
 
   /**
+   * Unified effective spoken-voice output level [0..1] honoring global mute, pause,
+   * masterVolume, voiceEnabled toggle, and voiceVolume slider across ALL narration & voice paths (§1).
+   */
+  public getEffectiveVoiceOutputLevel(): number {
+    if (this.isAudioOutputBlocked()) return 0;
+    const channelGain = this.getEffectiveChannelGain('voice');
+    if (channelGain <= 0.001) return 0;
+    return Math.max(0, Math.min(1, this.masterVolume * channelGain));
+  }
+
+  /**
+   * Audit snapshot of all effective channel levels for runtime diagnostics & unit tests (§1).
+   */
+  public getAudioAuditState(): {
+    paused: boolean;
+    muted: boolean;
+    masterEffective: number;
+    ambienceEffective: number;
+    musicEffective: number;
+    sfxEffective: number;
+    voiceEffective: number;
+    textSfxEffective: number;
+  } {
+    const master = this.getEffectiveMasterGain();
+    if (master <= 0.001) {
+      return {
+        paused: this.isPaused,
+        muted: this.isMuted,
+        masterEffective: 0,
+        ambienceEffective: 0,
+        musicEffective: 0,
+        sfxEffective: 0,
+        voiceEffective: 0,
+        textSfxEffective: 0,
+      };
+    }
+    return {
+      paused: this.isPaused,
+      muted: this.isMuted,
+      masterEffective: master,
+      ambienceEffective: master * this.getEffectiveChannelGain('ambience'),
+      musicEffective: master * this.getEffectiveChannelGain('music'),
+      sfxEffective: master * this.getEffectiveChannelGain('sfx'),
+      voiceEffective: master * this.getEffectiveChannelGain('voice'),
+      textSfxEffective: master * this.getEffectiveChannelGain('textSfx'),
+    };
+  }
+
+  /**
+   * Stops any active spoken narration cleanly and releases voice ducking.
+   */
+  public stopNarration(): void {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore restricted speechSynthesis environments
+      }
+    }
+    this.setVoiceDucking(false);
+  }
+
+  /**
+   * Centralized spoken narration channel (used by Prologue & Anatomia do Invisível reader).
+   * Strictly obeys pause, global mute, masterVolume, voiceEnabled, and voiceVolume.
+   */
+  public speakNarration(
+    text: string,
+    options?: {
+      lang?: string;
+      rate?: number;
+      pitch?: number;
+      onStart?: () => void;
+      onEnd?: () => void;
+    }
+  ): boolean {
+    this.stopNarration();
+    const effectiveVol = this.getEffectiveVoiceOutputLevel();
+    if (effectiveVol <= 0.01) return false;
+    const clean = text.trim();
+    if (!clean) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    try {
+      const utterance = new SpeechSynthesisUtterance(clean);
+      utterance.lang = options?.lang ?? 'pt-BR';
+      utterance.rate = options?.rate ?? 0.88;
+      utterance.pitch = options?.pitch ?? 0.86;
+      utterance.volume = Math.max(0, Math.min(1, effectiveVol));
+      utterance.onstart = () => {
+        this.setVoiceDucking(true);
+        options?.onStart?.();
+      };
+      utterance.onend = () => {
+        this.setVoiceDucking(false);
+        options?.onEnd?.();
+      };
+      utterance.onerror = () => {
+        this.setVoiceDucking(false);
+        options?.onEnd?.();
+      };
+      window.speechSynthesis.speak(utterance);
+      return true;
+    } catch {
+      this.setVoiceDucking(false);
+      return false;
+    }
+  }
+
+  /**
    * Architectural hook for future rupture score transformations (Nigredo campaign scope).
    */
   public setRuptureMusicLayer(level: 0 | 1 | 2): void {
@@ -2027,7 +2136,7 @@ class CafeAudioEngine {
    * Guaranteed to play whenever a studio drop-in recording is absent, unreadable, or fails decode.
    */
   private playSynthesizedDoorVoice010(line: DoorVoiceLine010, doorBus: AudioNode): void {
-    if (!this.ctx || this.isAudioOutputBlocked() || this.volumes.voice <= 0.01) return;
+    if (!this.ctx || this.getEffectiveVoiceOutputLevel() <= 0.01) return;
 
     const now = this.ctx.currentTime + 0.02;
     const contours: Record<

@@ -647,7 +647,14 @@ export function createIsolatedRevisitSession(
   if (targetEpisodeId === '014') {
     const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
     const prepared = prepareMorningVisitState(
-      working,
+      {
+        ...working,
+        playerNotes: '',
+        personalNotebook: {
+          ...working.personalNotebook,
+          draftsByEpisode: {},
+        },
+      },
       targetEpisodeId,
       authoredOpening.initialFraming
     );
@@ -696,6 +703,11 @@ export function createIsolatedRevisitSession(
   }
   const revisitWorld: WorldState = {
     ...entered,
+    playerNotes: '',
+    personalNotebook: {
+      ...entered.personalNotebook,
+      draftsByEpisode: {},
+    },
     perspective: ep.perspective,
     visit: {
       ...entered.visit,
@@ -720,10 +732,45 @@ export function createIsolatedRevisitSession(
 }
 
 /**
- * Restores the exact main campaign state after exiting an isolated revisit session.
+ * Restores the exact main campaign state (including campaign writings, drafts, vestiges,
+ * recipes, and notes) after exiting an isolated revisit session, while optionally keeping
+ * global audio/accessibility preferences adjusted during the revisit (§2).
  */
-export function exitIsolatedRevisitSession(campaignBackup: WorldState): WorldState {
-  return deepClone(campaignBackup);
+export function exitIsolatedRevisitSession(
+  campaignBackup: WorldState,
+  activePreferencesSource?: Pick<
+    WorldState,
+    | 'muted'
+    | 'ambienceVolume'
+    | 'musicVolume'
+    | 'sfxVolume'
+    | 'voiceVolume'
+    | 'textSfxVolume'
+    | 'textSfxMuted'
+    | 'textSpeed'
+    | 'textAnimationEnabled'
+    | 'largeText'
+    | 'reducedMotion'
+    | 'showCompanionAid'
+  >
+): WorldState {
+  const restored = deepClone(campaignBackup);
+  if (!activePreferencesSource) return restored;
+  return {
+    ...restored,
+    muted: activePreferencesSource.muted,
+    ambienceVolume: activePreferencesSource.ambienceVolume,
+    musicVolume: activePreferencesSource.musicVolume,
+    sfxVolume: activePreferencesSource.sfxVolume,
+    voiceVolume: activePreferencesSource.voiceVolume,
+    textSfxVolume: activePreferencesSource.textSfxVolume,
+    textSfxMuted: activePreferencesSource.textSfxMuted,
+    textSpeed: activePreferencesSource.textSpeed,
+    textAnimationEnabled: activePreferencesSource.textAnimationEnabled,
+    largeText: activePreferencesSource.largeText,
+    reducedMotion: activePreferencesSource.reducedMotion,
+    showCompanionAid: activePreferencesSource.showCompanionAid,
+  };
 }
 
 export interface CompanionAdvanceRouteResult {

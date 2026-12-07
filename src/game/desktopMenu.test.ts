@@ -226,6 +226,7 @@ describe('Section 10 — Multi-Slot Saves, Legacy Migration & Non-Destructive Ne
 
     const existing = listSaveSlots(storage);
     const nextSlotId = getNextAvailableSlotId(existing);
+    assert.ok(nextSlotId);
     assert.notEqual(nextSlotId, 'slot_1');
     assert.equal(nextSlotId, 'slot_2');
 

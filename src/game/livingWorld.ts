@@ -1095,6 +1095,22 @@ export function moveTabletopCupFreely(
     }
   }
 
+  const nextKettleService =
+    world.kettleService && world.kettleService.phase !== 'resting'
+      ? (() => {
+          const overCup = isKettleSpoutOverCup(
+            { x: world.kettleService.x, y: world.kettleService.y },
+            { x: nextX, y: nextY }
+          );
+          return {
+            ...world.kettleService,
+            overCup,
+            phase: overCup ? world.kettleService.phase : ('held' as const),
+            tiltDeg: overCup ? world.kettleService.tiltDeg : 0,
+          };
+        })()
+      : world.kettleService;
+
   return {
     world: {
       ...world,
@@ -1108,6 +1124,7 @@ export function moveTabletopCupFreely(
           liftedInDrag: nextLifted,
         },
       },
+      kettleService: nextKettleService,
     },
     ringAdded,
     moved: true,
@@ -1572,9 +1589,22 @@ export function tiltKettleForPour(
       impression: 'Você endireita o bule e interrompe o fio de café.',
     };
   }
-  if (!current.overCup) {
+  const realCup = world.tableObjects.xicara;
+  const actuallyOverCup = isKettleSpoutOverCup(
+    { x: current.x, y: current.y },
+    { x: realCup.x, y: realCup.y }
+  );
+  if (!actuallyOverCup) {
     return {
-      world,
+      world: {
+        ...world,
+        kettleService: {
+          ...current,
+          phase: 'held',
+          overCup: false,
+          tiltDeg: 0,
+        },
+      },
       pouring: false,
       impression: 'Aproxime o bico do bule acima da xícara antes de inclinar.',
     };
@@ -1583,17 +1613,17 @@ export function tiltKettleForPour(
     return {
       world: {
         ...world,
-        kettleService: { ...current, phase: 'held', tiltDeg: 10 },
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10 },
       },
       pouring: false,
       impression: 'O bule está vazio — não resta café para despejar.',
     };
   }
-  if (world.tableObjects.xicara.fill >= 0.99) {
+  if (realCup.fill >= 0.99) {
     return {
       world: {
         ...world,
-        kettleService: { ...current, phase: 'held', tiltDeg: 10 },
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10 },
       },
       pouring: false,
       impression: 'A xícara já está cheia até a borda.',
@@ -1605,6 +1635,7 @@ export function tiltKettleForPour(
       kettleService: {
         ...current,
         phase: 'pouring',
+        overCup: true,
         tiltDeg: 36,
       },
     },
@@ -1614,9 +1645,9 @@ export function tiltKettleForPour(
 }
 
 /**
- * Progressive, strictly volume-conserving kettle-to-cup pour step (§11):
- * Transfers `rate * dtSec` clamped by available `bule.fill` and remaining cup space `1 - xicara.fill`.
- * Never fabricates coffee, blends heat realistically, and auto-stops pouring when cup is full or kettle empty.
+ * Progressive, strictly volume-conserving kettle-to-cup pour step (§11 & §5):
+ * Re-verifies real cup (x, y) coordinates on every tick so moving the cup out from under
+ * the spout stops the pour cleanly without phantom filling.
  */
 export function stepFreeKettlePour(
   world: WorldState,
@@ -1627,11 +1658,24 @@ export function stepFreeKettlePour(
   stoppedReason: 'none' | 'cup_full' | 'kettle_empty' | 'not_pouring';
 } {
   const service = world.kettleService;
-  if (!service || service.phase !== 'pouring' || !service.overCup || !canUseFreeKettleService(world)) {
+  const cup = world.tableObjects.xicara;
+  const actuallyOverCup =
+    Boolean(service) &&
+    isKettleSpoutOverCup({ x: service!.x, y: service!.y }, { x: cup.x, y: cup.y });
+  if (!service || service.phase !== 'pouring' || !actuallyOverCup || !canUseFreeKettleService(world)) {
+    if (service && service.phase === 'pouring' && !actuallyOverCup) {
+      return {
+        world: {
+          ...world,
+          kettleService: { ...service, phase: 'held', overCup: false, tiltDeg: 0 },
+        },
+        transferred: 0,
+        stoppedReason: 'not_pouring',
+      };
+    }
     return { world, transferred: 0, stoppedReason: 'not_pouring' };
   }
   const bule = world.tableObjects.bule;
-  const cup = world.tableObjects.xicara;
 
   if (bule.fill <= 0.005) {
     return {

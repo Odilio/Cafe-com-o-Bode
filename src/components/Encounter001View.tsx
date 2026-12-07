@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, FolderArchive, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
@@ -10,6 +10,7 @@ import {
 import { evaluateTableSimulation } from '../game/simulation';
 import { canOpenUltimoGoleForEpisode } from '../game/ultimoGole';
 import { BodePose, CameraFraming, UltimoGoleEpisodeId, WorldState } from '../game/types';
+import { NotebookPropArt } from './PersonalObjectArt';
 import { DialogueBand } from './encounter/DialogueBand';
 import { FreeKettleServiceProp } from './encounter/FreeKettleServiceProp';
 import {
@@ -48,6 +49,7 @@ interface Encounter001ViewProps {
   onInspectDoor: () => void;
   onAskEverydayTopic?: (topicId: string) => void;
   onOpenCaderno: () => void;
+  onOpenPersonalStorage?: () => void;
   onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
@@ -84,6 +86,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onInspectDoor,
   onAskEverydayTopic,
   onOpenCaderno,
+  onOpenPersonalStorage,
   onOpenUltimoGole,
   onToggleMute,
   onOpenPause,
@@ -1217,8 +1220,40 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           )}
       </div>
 
+      {/* Diegetic Caderno prop on the oak table when Cup 001 Último Gole is available (§5) */}
+      {!isSalonContemplation &&
+        onOpenUltimoGole &&
+        canOpenUltimoGoleForEpisode(world, '001') && (
+          <button
+            type="button"
+            data-testid="diegetic-ultimo-gole-prop-001"
+            onClick={() => onOpenUltimoGole('001')}
+            aria-label="Caderno aberto na primeira página — Abrir O Último Gole da Xícara 001"
+            title="Caderno aberto na primeira página · O Último Gole"
+            className="group fixed left-6 bottom-28 z-[22] flex flex-col items-center cursor-pointer focus-visible:outline-2 rounded-sm"
+          >
+            <NotebookPropArt className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1" />
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 mt-1 px-2 py-0.5 bg-[#15171D]/92 text-[10px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+              Caderno aberto · Primeira página
+            </span>
+          </button>
+        )}
+
       {/* MINIMAL ESSENTIAL CORNER CONTROLS — Zero permanent camera/region switcher */}
       <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1.5">
+        {onOpenPersonalStorage && (
+          <button
+            type="button"
+            data-testid="encounter-storage-btn"
+            onClick={onOpenPersonalStorage}
+            aria-label="Abrir Gaveta Pessoal e Prateleira"
+            title="Gaveta & Prateleira"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            <FolderArchive className="w-4 h-4" />
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="encounter-caderno-btn"

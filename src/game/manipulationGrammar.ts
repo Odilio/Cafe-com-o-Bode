@@ -243,3 +243,55 @@ export function cancelManipulationGesture(gesture: ManipulationGesture): Manipul
     contactOverlapRatio: 0,
   };
 }
+
+export interface IncrementalMotionResult {
+  nextProgress: number;
+  deltaAdded: number;
+  stepDistance: number;
+  moved: boolean;
+  completed: boolean;
+}
+
+/**
+ * Accumulates motion-based gestures (napkin wiping, chalk erasing, spoon stirring) across
+ * multiple small incremental drags while strictly refusing to advance when holding still (§5).
+ */
+export function accumulateIncrementalMotion(
+  currentProgress: number,
+  prevPos: LogicalPoint,
+  nextPos: LogicalPoint,
+  options: {
+    inContactArea: boolean;
+    distanceForFullProgress: number;
+    minStepPx?: number;
+    maxSingleStepProgress?: number;
+  }
+): IncrementalMotionResult {
+  const safeCurrent = Math.max(0, Math.min(1, Number.isFinite(currentProgress) ? currentProgress : 0));
+  const stepDistance = Math.hypot(nextPos.x - prevPos.x, nextPos.y - prevPos.y);
+  const minStep = options.minStepPx ?? 1.5;
+
+  if (!options.inContactArea || stepDistance < minStep) {
+    return {
+      nextProgress: safeCurrent,
+      deltaAdded: 0,
+      stepDistance,
+      moved: false,
+      completed: safeCurrent >= 1,
+    };
+  }
+
+  const fullDist = Math.max(10, options.distanceForFullProgress);
+  const rawDelta = stepDistance / fullDist;
+  const maxStep = options.maxSingleStepProgress ?? 0.35;
+  const deltaAdded = Math.min(maxStep, rawDelta);
+  const nextProgress = Math.min(1, Number((safeCurrent + deltaAdded).toFixed(4)));
+
+  return {
+    nextProgress,
+    deltaAdded,
+    stepDistance,
+    moved: true,
+    completed: nextProgress >= 0.999,
+  };
+}

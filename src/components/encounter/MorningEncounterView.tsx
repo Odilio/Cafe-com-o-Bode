@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BookOpen,
   Coffee,
+  FolderArchive,
   Pause,
   RotateCcw,
   RotateCw,
@@ -56,8 +57,18 @@ import {
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
+import {
+  getDiegeticUltimoGolePropForEpisode,
+  isDoorPaper010VisibleAtDoor,
+} from '../../game/materialObjects';
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import { CameraFraming, JarId, UltimoGoleEpisodeId, WorldState } from '../../game/types';
+import {
+  EnvelopePropArt,
+  LabeledJarPropArt,
+  LoosePaperPropArt,
+  NotebookPropArt,
+} from '../PersonalObjectArt';
 import { DialogueBand } from './DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
@@ -135,6 +146,7 @@ interface MorningEncounterViewProps {
   onNudgeCupOnTable?: () => void;
   onAskEverydayTopic: (topicId: string) => void;
   onOpenCaderno: () => void;
+  onOpenPersonalStorage?: () => void;
   onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
   onToggleMute: () => void;
   onOpenPause: () => void;
@@ -206,6 +218,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onNudgeCupOnTable,
   onAskEverydayTopic,
   onOpenCaderno,
+  onOpenPersonalStorage,
   onOpenUltimoGole,
   onToggleMute,
   onOpenPause,
@@ -2696,9 +2709,63 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </button>
             )}
 
+          {/* Diegetic tabletop prop for O Último Gole when available on the current morning (§5) */}
+          {!isHallContemplation &&
+            !isAwayFromTable007 &&
+            onOpenUltimoGole &&
+            isUltimoGoleEpisodeId(episodeId) &&
+            canOpenUltimoGoleForEpisode(world, episodeId) &&
+            (() => {
+              const propSpec = getDiegeticUltimoGolePropForEpisode(world, episodeId);
+              if (!propSpec || !propSpec.available) return null;
+              return (
+                <button
+                  type="button"
+                  data-testid={`diegetic-ultimo-gole-prop-${episodeId}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenUltimoGole(episodeId);
+                  }}
+                  aria-label={`${propSpec.label} — ${propSpec.subtleHint}`}
+                  title={`${propSpec.label} — ${propSpec.subtleHint}`}
+                  style={{ left: '256px', top: '574px', width: '92px', height: '72px' }}
+                  className="group absolute z-[21] flex flex-col items-center justify-end cursor-pointer focus-visible:outline-2 rounded-sm"
+                >
+                  {propSpec.propKind === 'frasco_rotulo' ? (
+                    <LabeledJarPropArt
+                      label={world.personalNotebook?.personalJar003?.label}
+                      className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1"
+                    />
+                  ) : propSpec.propKind === 'envelope_cera' ? (
+                    <EnvelopePropArt
+                      state={
+                        world.personalNotebook?.sealedLetter007?.paper?.sealBroken
+                          ? 'broken_seal'
+                          : world.personalNotebook?.sealedLetter007?.paper?.sealed
+                            ? 'sealed'
+                            : 'open'
+                      }
+                      waxColor={world.personalNotebook?.sealedLetter007?.paper?.waxColor ?? 'bordo'}
+                      className="w-16 h-12 transition-transform duration-300 group-hover:-translate-y-1"
+                    />
+                  ) : propSpec.propKind === 'caderno_aberto' ? (
+                    <NotebookPropArt className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1" />
+                  ) : (
+                    <LoosePaperPropArt
+                      foldLevel={0}
+                      className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1"
+                    />
+                  )}
+                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 mt-0.5 px-2 py-0.5 bg-[#15171D]/92 text-[10px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                    {propSpec.label}
+                  </span>
+                </button>
+              );
+            })()}
+
           {episodeId === '010' &&
             !isHallContemplation &&
-            world.personalNotebook?.doorPaper010?.location === 'porta' && (
+            isDoorPaper010VisibleAtDoor(world) && (
               <button
                 type="button"
                 data-testid="stage-door-paper-010"
@@ -3081,6 +3148,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
       {/* Minimal Essential Top-Right Controls — Zero permanent Mesa Viva or region switcher */}
       <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
+        {onOpenPersonalStorage && (
+          <button
+            type="button"
+            data-testid="encounter-storage-btn"
+            onClick={onOpenPersonalStorage}
+            aria-label="Abrir Gaveta Pessoal e Prateleira"
+            title="Gaveta & Prateleira"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
+          >
+            <FolderArchive className="w-4 h-4" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenCaderno}

@@ -74,6 +74,10 @@ export interface CoffeeDrink {
   initialFill: number; // 0.55..0.98
   initialHeat: number; // 0.7..0.98
   bodyNote: string;
+  /** Optional real sugar scoops recorded by the material coffee workshop */
+  sugarScoops?: number;
+  /** Optional vessel choice recorded by the material coffee workshop */
+  vessel?: string;
 }
 
 export interface TableObjectState {
@@ -1013,6 +1017,7 @@ export type UltimoGoleEpisodeId =
   | '010';
 
 export type StorageLocationId =
+  | 'mesa'
   | 'caderno'
   | 'prateleira'
   | 'gaveta'
@@ -1021,6 +1026,70 @@ export type StorageLocationId =
   | 'envelope';
 
 export type WaxSealColor = 'bordo' | 'ocre' | 'cinza';
+
+export type PersonalDraftLifecycle =
+  | 'rascunho'
+  | 'conservada'
+  | 'alteracao_nao_gravada'
+  | 'excluida';
+
+export interface PersonalDraftPayloadMap {
+  '001'?: { prompt001A: string; prompt001B: string; body001: string };
+  '002'?: { paper002: PaperSheetState };
+  '003'?: { jarLabel003: string; jarNote003: string; jarLoc003: StorageLocationId };
+  '004'?: { paper004: PaperSheetState };
+  '005'?: { simNao005: SimNaoCardComposition };
+  '006'?: { fire006: FireVesselComposition };
+  '007'?: { paper007: PaperSheetState; letterLoc007: StorageLocationId };
+  '008'?: {
+    coffeeName008: string;
+    coffeeRoast008: string;
+    coffeeTemp008: 'Quente' | 'Morno';
+    coffeeSugar008: number;
+    coffeeStirred008: boolean;
+    coffeeNote008: string;
+    coffeeFill008?: number;
+    coffeeGrind008?: number;
+    coffeeAroma008?: string;
+  };
+  '009'?: { chair009: ChairPlacement009 };
+  '010'?: { paper010: PaperSheetState; doorLoc010: StorageLocationId };
+}
+
+export interface PersonalDraftRecord<K extends UltimoGoleEpisodeId = UltimoGoleEpisodeId> {
+  episodeId: K;
+  status: PersonalDraftLifecycle;
+  data: PersonalDraftPayloadMap[K];
+  updatedAt: string;
+}
+
+export interface CreativeMicroPiece {
+  id: string;
+  kind: 'aroma' | 'luz_sombra' | 'esboco' | 'palavras' | 'arranjo_mesa';
+  title: string;
+  summary: string;
+  location: StorageLocationId;
+  notes?: string;
+  strokes?: InkStroke[];
+  params?: Record<string, string | number | boolean>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CorrespondenceItem {
+  id: string;
+  author: 'jogador' | 'bode';
+  originEpisodeId?: EpisodeId;
+  title: string;
+  location: StorageLocationId;
+  paper: PaperSheetState;
+  sealed: boolean;
+  sealBroken: boolean;
+  delivered: boolean;
+  openedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface InkPoint {
   x: number;
@@ -1047,6 +1116,7 @@ export interface PaperSheetState {
   keptHalf: 'both' | 'side_a' | 'side_b';
   inEnvelope: boolean;
   sealed: boolean;
+  sealBroken?: boolean;
   waxColor: WaxSealColor;
 }
 
@@ -1134,6 +1204,18 @@ export interface PersonalNotebookState {
   doorPaper010: PersonalVestigeArtifact | null;
   completedClosings: UltimoGoleEpisodeId[];
   openedSealedLetterAtLimiar: boolean;
+  /** Prevents legacy encounter001.goleDeSilencioNote from resurrecting a deleted Cup 001 page (§3) */
+  legacy001NoteMigrated?: boolean;
+  /** Explicit tombstones for permanently deleted personal writing pages (§3) */
+  deletedWritingIds?: string[];
+  /** Per-slot persisted personal drafts with explicit lifecycle state (§2) */
+  draftsByEpisode?: Partial<Record<UltimoGoleEpisodeId, PersonalDraftRecord>>;
+  /** Unified silent correspondence records (player + future authorial Bode letters) (§10) */
+  correspondence?: CorrespondenceItem[];
+  /** Optional non-introspective creative studio pieces (aroma, light/shadow, sketches, words) (§11) */
+  creativePieces?: CreativeMicroPiece[];
+  /** Completed readings in A Anatomia do Invisível (§14) */
+  anatomiaReadIds?: string[];
 }
 
 export interface WorldState {

@@ -4,6 +4,7 @@ import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode, RUPTURA1_OBJECTS } from '../game/dramaturgia';
 import { canEnterRuptura1Chamber } from '../game/scenes';
+import { isSealedLetter007VisibleAtLimiar } from '../game/materialObjects';
 import { STORAGE_LOCATION_LABELS } from '../game/ultimoGole';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 
@@ -370,8 +371,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           )}
         </div>
 
-        {/* Optional Rediscovery of Player's Cup 007 Sealed Letter (never mandatory, never blocks progression) */}
-        {world.personalNotebook?.sealedLetter007 && (!isScene007 || scene007Done) && (
+        {/* Optional Rediscovery of Player's Cup 007 Sealed Letter — visible at Limiar ONLY when physically left at 'porta' (§6) */}
+        {isSealedLetter007VisibleAtLimiar(world) && world.personalNotebook?.sealedLetter007 && (!isScene007 || scene007Done) && (
           <div
             data-testid="limiar-sealed-letter-007"
             className="max-w-xl bg-[#15100B]/92 border border-[#B17D43]/42 rounded-sm p-4 shadow-[0_14px_34px_rgba(0,0,0,0.8)] flex flex-col sm:flex-row items-start gap-4"

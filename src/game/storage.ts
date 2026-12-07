@@ -47,7 +47,26 @@ export interface SaveOperationResult {
   slotId?: string;
   savedAt?: string;
   summary?: SaveSlotSummary;
+  code?: 'SLOTS_FULL' | 'STORAGE_UNAVAILABLE' | 'WRITE_FAILED';
   error?: string;
+}
+
+const SAVE_BACKUP_SUFFIX = '__backup';
+const SAVE_INDEX_BACKUP_KEY = `${SAVE_SLOTS_INDEX_KEY}${SAVE_BACKUP_SUFFIX}`;
+
+interface ActiveSlotPointer {
+  __slotPointer: true;
+  slotId: string;
+  savedAt: string;
+}
+
+function isActiveSlotPointer(raw: unknown): raw is ActiveSlotPointer {
+  return (
+    Boolean(raw) &&
+    typeof raw === 'object' &&
+    (raw as ActiveSlotPointer).__slotPointer === true &&
+    typeof (raw as ActiveSlotPointer).slotId === 'string'
+  );
 }
 
 export function createInitialSceneRuntime(): SceneRuntimeState {
@@ -541,29 +560,37 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       const baseNb = createInitialPersonalNotebookState();
       const rawNb = parsed.personalNotebook;
       const writings = Array.isArray(rawNb?.writings) ? rawNb.writings : baseNb.writings;
+      const deletedWritingIds = Array.isArray(rawNb?.deletedWritingIds)
+        ? rawNb.deletedWritingIds.filter((id): id is string => typeof id === 'string')
+        : [];
       const legacy001Note = parsed.encounter001?.goleDeSilencioNote?.trim() ?? '';
       const has001Page = writings.some((w) => w.episodeId === '001');
-      const migratedWritings =
-        legacy001Note && !has001Page
-          ? [
-              ...writings,
-              {
-                id: 'ultimo_gole_writing_001',
-                title: 'A primeira página',
-                episodeId: '001' as const,
-                promptLabels: [
-                  'Eu escondo de mim…',
-                  'Talvez essa parte tenha tentado proteger…',
-                ],
-                promptValues: ['', ''],
-                body: legacy001Note,
-                strokes: [],
-                order: writings.length,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-            ]
-          : writings;
+      const was001ExplicitlyDeleted =
+        deletedWritingIds.includes('ultimo_gole_writing_001') ||
+        deletedWritingIds.includes('escrita_001');
+      const alreadyMigrated = Boolean(rawNb?.legacy001NoteMigrated);
+      const shouldMigrateLegacy001 =
+        !alreadyMigrated && !was001ExplicitlyDeleted && Boolean(legacy001Note) && !has001Page;
+      const migratedWritings = shouldMigrateLegacy001
+        ? [
+            ...writings,
+            {
+              id: 'ultimo_gole_writing_001',
+              title: 'A primeira página',
+              episodeId: '001' as const,
+              promptLabels: [
+                'Eu escondo de mim…',
+                'Talvez essa parte tenha tentado proteger…',
+              ],
+              promptValues: ['', ''],
+              body: legacy001Note,
+              strokes: [],
+              order: writings.length,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ]
+        : writings;
       return {
         ...baseNb,
         ...(rawNb ?? {}),
@@ -579,28 +606,63 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         sealedLetter007: rawNb?.sealedLetter007 ?? null,
         doorPaper010: rawNb?.doorPaper010 ?? null,
         openedSealedLetterAtLimiar: Boolean(rawNb?.openedSealedLetterAtLimiar),
+        legacy001NoteMigrated: alreadyMigrated || shouldMigrateLegacy001 || has001Page || was001ExplicitlyDeleted,
+        deletedWritingIds,
+        draftsByEpisode:
+          rawNb?.draftsByEpisode && typeof rawNb.draftsByEpisode === 'object'
+            ? rawNb.draftsByEpisode
+            : {},
+        correspondence: Array.isArray(rawNb?.correspondence) ? rawNb.correspondence : [],
+        creativePieces: Array.isArray(rawNb?.creativePieces) ? rawNb.creativePieces : [],
+        anatomiaReadIds: Array.isArray(rawNb?.anatomiaReadIds) ? rawNb.anatomiaReadIds : [],
       };
     })(),
   };
 }
 
-export function loadWorldState(): { state: WorldState; hasSavedSession: boolean } {
-  if (typeof window === 'undefined') {
+export function loadWorldState(storage?: StorageLike | null): {
+  state: WorldState;
+  hasSavedSession: boolean;
+} {
+  const store = resolveStorage(storage);
+  if (!store) {
     return { state: createInitialWorldState(), hasSavedSession: false };
   }
   try {
-    const rawV4 = window.localStorage.getItem(STORAGE_KEY);
-    const raw = rawV4 ?? window.localStorage.getItem(LEGACY_STORAGE_KEY_V3);
-    if (!raw) {
-      return { state: createInitialWorldState(), hasSavedSession: false };
+    const rawV4 = store.getItem(STORAGE_KEY);
+    if (rawV4) {
+      const parsed = JSON.parse(rawV4) as unknown;
+      if (isActiveSlotPointer(parsed)) {
+        const loaded = loadWorldFromSlot(parsed.slotId, store);
+        if (loaded.ok && loaded.state) {
+          return { state: loaded.state, hasSavedSession: true };
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        const hydrated = hydrateWorldState(parsed as Partial<WorldState>);
+        return { state: hydrated, hasSavedSession: true };
+      }
     }
-    const parsed = JSON.parse(raw) as Partial<WorldState>;
-    const hydrated = hydrateWorldState(parsed);
-    if (!rawV4) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated));
+    const latest = getLatestSaveSlot(store);
+    if (latest) {
+      const loaded = loadWorldFromSlot(latest.slotId, store);
+      if (loaded.ok && loaded.state) {
+        return { state: loaded.state, hasSavedSession: true };
+      }
     }
-    return { state: hydrated, hasSavedSession: true };
+    const rawV3 = store.getItem(LEGACY_STORAGE_KEY_V3);
+    if (rawV3) {
+      const hydrated = hydrateWorldState(JSON.parse(rawV3) as Partial<WorldState>);
+      return { state: hydrated, hasSavedSession: true };
+    }
+    return { state: createInitialWorldState(), hasSavedSession: false };
   } catch {
+    const latest = getLatestSaveSlot(store);
+    if (latest) {
+      const loaded = loadWorldFromSlot(latest.slotId, store);
+      if (loaded.ok && loaded.state) {
+        return { state: loaded.state, hasSavedSession: true };
+      }
+    }
     return { state: createInitialWorldState(), hasSavedSession: false };
   }
 }
@@ -673,12 +735,11 @@ export function summarizeWorldForSlot(
   };
 }
 
-function readRawSlotIndex(store: StorageLike): SaveSlotSummary[] {
+function parseSlotIndex(raw: string | null): SaveSlotSummary[] | null {
+  if (!raw) return null;
   try {
-    const raw = store.getItem(SAVE_SLOTS_INDEX_KEY);
-    if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return null;
     return parsed.filter(
       (item): item is SaveSlotSummary =>
         Boolean(item) &&
@@ -686,8 +747,16 @@ function readRawSlotIndex(store: StorageLike): SaveSlotSummary[] {
         typeof (item as SaveSlotSummary).episodeId === 'string'
     );
   } catch {
-    return [];
+    return null;
   }
+}
+
+function readRawSlotIndex(store: StorageLike): SaveSlotSummary[] {
+  const primary = parseSlotIndex(store.getItem(SAVE_SLOTS_INDEX_KEY));
+  if (primary !== null) return primary;
+  const backup = parseSlotIndex(store.getItem(SAVE_INDEX_BACKUP_KEY));
+  if (backup !== null) return backup;
+  return [];
 }
 
 function sortSlotsNewestFirst(slots: SaveSlotSummary[]): SaveSlotSummary[] {
@@ -714,12 +783,18 @@ export function listSaveSlots(storage?: StorageLike | null): SaveSlotSummary[] {
       const legacyRaw =
         store.getItem(STORAGE_KEY) ?? store.getItem(LEGACY_STORAGE_KEY_V3);
       if (legacyRaw) {
-        const hydrated = hydrateWorldState(JSON.parse(legacyRaw) as Partial<WorldState>);
-        const summary = summarizeWorldForSlot('slot_1', hydrated, 'Caderno I');
-        store.setItem(`${SAVE_SLOT_PREFIX}slot_1`, JSON.stringify(hydrated));
-        store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify([summary]));
-        store.setItem(ACTIVE_SLOT_KEY, 'slot_1');
-        slots = [summary];
+        const parsedLegacy = JSON.parse(legacyRaw) as unknown;
+        if (!isActiveSlotPointer(parsedLegacy) && parsedLegacy && typeof parsedLegacy === 'object') {
+          const hydrated = hydrateWorldState(parsedLegacy as Partial<WorldState>);
+          const savedAt = new Date().toISOString();
+          const summary = summarizeWorldForSlot('slot_1', hydrated, 'Caderno I', savedAt);
+          store.setItem(`${SAVE_SLOT_PREFIX}slot_1`, JSON.stringify(hydrated));
+          store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify([summary]));
+          store.setItem(ACTIVE_SLOT_KEY, 'slot_1');
+          const pointer: ActiveSlotPointer = { __slotPointer: true, slotId: 'slot_1', savedAt };
+          store.setItem(STORAGE_KEY, JSON.stringify(pointer));
+          slots = [summary];
+        }
       }
     } catch {
       // If legacy data is unreadable or storage fails, return empty safely
@@ -758,15 +833,25 @@ export function getLatestSaveSlot(storage?: StorageLike | null): SaveSlotSummary
 }
 
 /**
- * Finds an unoccupied slot ID so starting a new game NEVER silently overwrites an earlier save.
+ * Finds an unoccupied slot ID within `1..MAX_SAVE_SLOTS`.
+ * Strictly enforces `MAX_SAVE_SLOTS`: returns `null` when all slots are occupied so the UI
+ * MUST ask the player to choose a slot to overwrite or delete rather than creating `slot_7+`
+ * or silently overwriting an existing campaign (§2).
  */
-export function getNextAvailableSlotId(existingSlots: SaveSlotSummary[]): string {
+export function getNextAvailableSlotId(existingSlots: SaveSlotSummary[]): string | null {
   const used = new Set(existingSlots.map((s) => s.slotId));
+  if (used.size >= MAX_SAVE_SLOTS) {
+    return null;
+  }
   for (let i = 1; i <= MAX_SAVE_SLOTS; i++) {
     const candidate = `slot_${i}`;
     if (!used.has(candidate)) return candidate;
   }
-  return `slot_${existingSlots.length + 1}`;
+  return null;
+}
+
+export function isSaveSlotsFull(existingSlots: SaveSlotSummary[]): boolean {
+  return getNextAvailableSlotId(existingSlots) === null;
 }
 
 export function saveWorldToSlot(
@@ -778,6 +863,7 @@ export function saveWorldToSlot(
   if (!store) {
     return {
       ok: false,
+      code: 'STORAGE_UNAVAILABLE',
       error: 'O armazenamento local não está disponível neste ambiente. Não foi possível salvar a partida.',
     };
   }
@@ -785,6 +871,17 @@ export function saveWorldToSlot(
   const savedAt = new Date().toISOString();
   const existingSlots = readRawSlotIndex(store);
   const existingMeta = existingSlots.find((s) => s.slotId === slotId);
+
+  // Strict domain enforcement of MAX_SAVE_SLOTS (§2): never silently create a 7th slot
+  if (!existingMeta && existingSlots.length >= MAX_SAVE_SLOTS) {
+    return {
+      ok: false,
+      slotId,
+      code: 'SLOTS_FULL',
+      error: `Todos os ${MAX_SAVE_SLOTS} cadernos salvos estão ocupados. Escolha um caderno para sobrescrever ou remova um caderno antes de criar outro.`,
+    };
+  }
+
   const summary = summarizeWorldForSlot(
     slotId,
     state,
@@ -792,19 +889,43 @@ export function saveWorldToSlot(
     savedAt
   );
 
+  const slotKey = `${SAVE_SLOT_PREFIX}${slotId}`;
+  const slotBackupKey = `${slotKey}${SAVE_BACKUP_SUFFIX}`;
+  const prevSlotRaw = store.getItem(slotKey);
+  const prevIndexRaw = store.getItem(SAVE_SLOTS_INDEX_KEY);
+
   try {
     const serialized = JSON.stringify(state);
-    store.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
+    // Preserve intact prior backup before touching the primary slot key (§2)
+    if (prevSlotRaw) {
+      try {
+        store.setItem(slotBackupKey, prevSlotRaw);
+      } catch {
+        // Backup best-effort when storage is near quota; primary rollback still uses prevSlotRaw in memory
+      }
+    }
+    if (prevIndexRaw) {
+      try {
+        store.setItem(SAVE_INDEX_BACKUP_KEY, prevIndexRaw);
+      } catch {
+        // Best-effort index backup
+      }
+    }
+
+    store.setItem(slotKey, serialized);
     const updatedIndex = sortSlotsNewestFirst([
       ...existingSlots.filter((s) => s.slotId !== slotId),
       summary,
     ]);
     store.setItem(SAVE_SLOTS_INDEX_KEY, JSON.stringify(updatedIndex));
+
     if (options?.makeActive !== false) {
       store.setItem(ACTIVE_SLOT_KEY, slotId);
-      // Mirror active slot into STORAGE_KEY so backward-compatible reloads always match
-      store.setItem(STORAGE_KEY, serialized);
+      // Store compact pointer in STORAGE_KEY instead of duplicating the entire WorldState JSON (§2)
+      const pointer: ActiveSlotPointer = { __slotPointer: true, slotId, savedAt };
+      store.setItem(STORAGE_KEY, JSON.stringify(pointer));
     }
+
     return {
       ok: true,
       slotId,
@@ -812,11 +933,23 @@ export function saveWorldToSlot(
       summary,
     };
   } catch (err) {
+    // Atomic rollback: restore previous intact slot & index if a partial write failed
+    try {
+      if (prevSlotRaw !== null) {
+        store.setItem(slotKey, prevSlotRaw);
+      }
+      if (prevIndexRaw !== null) {
+        store.setItem(SAVE_SLOTS_INDEX_KEY, prevIndexRaw);
+      }
+    } catch {
+      // If rollback also hits quota, the prior __backup key remains intact for recovery on next load
+    }
     const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     return {
       ok: false,
       slotId,
-      error: `Falha ao salvar a partida no armazenamento local${detail}. Verifique o espaço disponível antes de sair.`,
+      code: 'WRITE_FAILED',
+      error: `Falha ao salvar a partida no armazenamento local${detail}. O último salvamento íntegro foi preservado.`,
     };
   }
 }
@@ -824,7 +957,7 @@ export function saveWorldToSlot(
 export function loadWorldFromSlot(
   slotId: string,
   storage?: StorageLike | null
-): { ok: boolean; state?: WorldState; summary?: SaveSlotSummary; error?: string } {
+): { ok: boolean; state?: WorldState; summary?: SaveSlotSummary; recoveredFromBackup?: boolean; error?: string } {
   const store = resolveStorage(storage);
   if (!store) {
     return {
@@ -833,28 +966,58 @@ export function loadWorldFromSlot(
     };
   }
 
-  try {
-    const raw = store.getItem(`${SAVE_SLOT_PREFIX}${slotId}`);
-    if (!raw) {
-      return {
-        ok: false,
-        error: 'Este caderno salvo não foi encontrado no armazenamento local.',
-      };
+  const slotKey = `${SAVE_SLOT_PREFIX}${slotId}`;
+  const slotBackupKey = `${slotKey}${SAVE_BACKUP_SUFFIX}`;
+
+  const tryHydrate = (raw: string | null): WorldState | null => {
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || isActiveSlotPointer(parsed)) return null;
+      return hydrateWorldState(parsed as Partial<WorldState>);
+    } catch {
+      return null;
     }
-    const hydrated = hydrateWorldState(JSON.parse(raw) as Partial<WorldState>);
-    const slots = readRawSlotIndex(store);
-    const summary =
-      slots.find((s) => s.slotId === slotId) ?? summarizeWorldForSlot(slotId, hydrated);
-    store.setItem(ACTIVE_SLOT_KEY, slotId);
-    store.setItem(STORAGE_KEY, JSON.stringify(hydrated));
-    return { ok: true, state: hydrated, summary };
-  } catch (err) {
-    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+  };
+
+  let recoveredFromBackup = false;
+  let hydrated = tryHydrate(store.getItem(slotKey));
+
+  if (!hydrated) {
+    const backupHydrated = tryHydrate(store.getItem(slotBackupKey));
+    if (backupHydrated) {
+      hydrated = backupHydrated;
+      recoveredFromBackup = true;
+      try {
+        store.setItem(slotKey, JSON.stringify(backupHydrated));
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
+
+  if (!hydrated) {
     return {
       ok: false,
-      error: `Não foi possível ler os dados desta partida salva${detail}.`,
+      error: 'Este caderno salvo não pôde ser lido ou está corrompido no armazenamento local.',
     };
   }
+
+  const slots = readRawSlotIndex(store);
+  const summary =
+    slots.find((s) => s.slotId === slotId) ?? summarizeWorldForSlot(slotId, hydrated);
+  try {
+    store.setItem(ACTIVE_SLOT_KEY, slotId);
+    const pointer: ActiveSlotPointer = {
+      __slotPointer: true,
+      slotId,
+      savedAt: summary.savedAt,
+    };
+    store.setItem(STORAGE_KEY, JSON.stringify(pointer));
+  } catch {
+    // Non-fatal pointer refresh
+  }
+  return { ok: true, state: hydrated, summary, recoveredFromBackup };
 }
 
 export function deleteSaveSlot(
@@ -871,6 +1034,7 @@ export function deleteSaveSlot(
   }
   try {
     store.removeItem?.(`${SAVE_SLOT_PREFIX}${slotId}`);
+    store.removeItem?.(`${SAVE_SLOT_PREFIX}${slotId}${SAVE_BACKUP_SUFFIX}`);
     const remaining = sortSlotsNewestFirst(
       readRawSlotIndex(store).filter((s) => s.slotId !== slotId)
     );
@@ -881,10 +1045,12 @@ export function deleteSaveSlot(
       const nextActive = remaining[0];
       if (nextActive) {
         store.setItem(ACTIVE_SLOT_KEY, nextActive.slotId);
-        const nextRaw = store.getItem(`${SAVE_SLOT_PREFIX}${nextActive.slotId}`);
-        if (nextRaw) {
-          store.setItem(STORAGE_KEY, nextRaw);
-        }
+        const pointer: ActiveSlotPointer = {
+          __slotPointer: true,
+          slotId: nextActive.slotId,
+          savedAt: nextActive.savedAt,
+        };
+        store.setItem(STORAGE_KEY, JSON.stringify(pointer));
       } else {
         store.removeItem?.(ACTIVE_SLOT_KEY);
         store.removeItem?.(STORAGE_KEY);
