@@ -1775,4 +1775,202 @@ export function setDownKettle(world: WorldState): WorldState {
   };
 }
 
+// ============================================================================
+// SPONTANEOUS LIVING CAFÉ PRESENCE MOMENTS (§5)
+// ============================================================================
+
+export type LivingCafeMomentId =
+  | 'beber_juntos'
+  | 'olhar_chuva_juntos'
+  | 'brincar_sombras'
+  | 'aproximar_objetos'
+  | 'examinar_desenhos'
+  | 'permanecer_chama'
+  | 'presenca_gato';
+
+export interface LivingCafeMomentOption {
+  id: LivingCafeMomentId;
+  label: string;
+  subtleCue: string;
+}
+
+export interface LivingCafeMomentOutcome {
+  id: LivingCafeMomentId;
+  impression: string;
+  bodePose: BodePose;
+  catNote: string | null;
+  audioCue: 'ceramic' | 'paper' | 'flame' | 'none';
+}
+
+function isBlackCatPresentInCafe(world: WorldState): boolean {
+  const epNum = Number.parseInt(world.dramaturgia.activeEpisodeId, 10);
+  return (
+    world.encounter004.saucerDropsPoured ||
+    world.dramaturgia.activeEpisodeId === '004' ||
+    world.dramaturgia.completedEpisodes.includes('004') ||
+    (Number.isFinite(epNum) && epNum >= 4)
+  );
+}
+
+/**
+ * Returns spontaneous, zero-pressure, unscripted moments available between dialogues
+ * based strictly on what physically exists in the café right now (§5).
+ */
+export function getAvailableLivingCafeMoments(world: WorldState): LivingCafeMomentOption[] {
+  const moments: LivingCafeMomentOption[] = [];
+  const cup = world.tableObjects.xicara;
+  const vela = world.tableObjects.vela;
+  const nb = world.personalNotebook;
+
+  if (cup.fill > 0.1) {
+    moments.push({
+      id: 'beber_juntos',
+      label: 'Beber em companhia',
+      subtleCue: 'Tomar um gole calmo enquanto o Bode ergue a própria xícara',
+    });
+  }
+
+  moments.push({
+    id: 'olhar_chuva_juntos',
+    label: 'Acompanhar a chuva',
+    subtleCue: 'Ficar em silêncio diante das gotas nos vidros altos',
+  });
+
+  if (vela.active) {
+    moments.push({
+      id: 'brincar_sombras',
+      label: 'Observar as sombras',
+      subtleCue: 'Inclinar os objetos sob a vela e ver a madeira responder',
+    });
+    moments.push({
+      id: 'permanecer_chama',
+      label: 'Demorar diante da chama',
+      subtleCue: 'Permanecer sem tarefa diante da luz baixa da vela',
+    });
+  }
+
+  moments.push({
+    id: 'aproximar_objetos',
+    label: 'Aproximar objetos',
+    subtleCue: 'Pousar xícara, colher e espelho em conversa silenciosa',
+  });
+
+  const hasDrawings =
+    world.journalEntries.length > 0 ||
+    (nb?.writings ?? []).some((w) => (w.strokes?.length ?? 0) > 0) ||
+    (nb?.creativePieces ?? []).length > 0;
+  if (hasDrawings) {
+    moments.push({
+      id: 'examinar_desenhos',
+      label: 'Rever traços no caderno',
+      subtleCue: 'Folhear um desenho guardado enquanto a sala respira',
+    });
+  }
+
+  if (isBlackCatPresentInCafe(world)) {
+    moments.push({
+      id: 'presenca_gato',
+      label: 'Acompanhar o gato preto',
+      subtleCue: 'Observar o gato rondar a madeira morna sem chamá-lo',
+    });
+  }
+
+  return moments;
+}
+
+/**
+ * Evaluates a quiet living café moment with intrinsic atmospheric value (zero score,
+ * zero diagnostic commentary, zero mandatory progression) (§5).
+ */
+export function evaluateLivingCafeMoment(
+  world: WorldState,
+  momentId: LivingCafeMomentId
+): LivingCafeMomentOutcome {
+  const catPresent = isBlackCatPresentInCafe(world);
+  const cup = world.tableObjects.xicara;
+  const vela = world.tableObjects.vela;
+
+  switch (momentId) {
+    case 'beber_juntos':
+      return {
+        id: momentId,
+        impression:
+          cup.heat >= 0.55
+            ? 'Vocês erguem as xícaras quase ao mesmo tempo; o calor desce devagar enquanto a chuva sustenta o silêncio.'
+            : 'O café já está morno; o Bode bebe no seu ritmo e devolve a porcelana ao pires sem ruído.',
+        bodePose: 'beber',
+        catNote: catPresent
+          ? 'O gato preto fecha os olhos por um segundo ao ouvir a porcelana tocar o carvalho.'
+          : null,
+        audioCue: 'ceramic',
+      };
+    case 'olhar_chuva_juntos':
+      return {
+        id: momentId,
+        impression:
+          'O Bode volta o olhar para as janelas altas. Fios lentos de chuva escorrem pelo vidro escuro sem pressa alguma.',
+        bodePose: 'olhar_janela',
+        catNote: catPresent
+          ? 'O gato acompanha uma gota mais larga pela vidraça antes de se encolher junto ao pé da cadeira.'
+          : null,
+        audioCue: 'none',
+      };
+    case 'brincar_sombras':
+      return {
+        id: momentId,
+        impression:
+          'A chama oscila de leve e as sombras da xícara e da colher se alongam juntas pelo tampo de carvalho.',
+        bodePose: 'olhar_xicara',
+        catNote: catPresent
+          ? 'O gato preto ergue a pata devagar diante da sombra comprida da colher sobre o chão.'
+          : null,
+        audioCue: 'flame',
+      };
+    case 'aproximar_objetos':
+      return {
+        id: momentId,
+        impression:
+          'Os objetos sobre a madeira parecem conversar por distância: o metal, a porcelana e o vidro guardam o mesmo calor baixo.',
+        bodePose: 'inclinacao_cabeca',
+        catNote: catPresent
+          ? 'O gato fareja a borda da mesa onde a porcelana encostou perto do pano bordô.'
+          : null,
+        audioCue: 'ceramic',
+      };
+    case 'examinar_desenhos':
+      return {
+        id: momentId,
+        impression:
+          'Você abre uma folha marcada pelos seus traços; o Bode não comenta nem julga — apenas respeita o tempo do papel aberto.',
+        bodePose: 'escuta',
+        catNote: catPresent
+          ? 'O gato inclina as orelhas ao som seco da folha de algodão virando.'
+          : null,
+        audioCue: 'paper',
+      };
+    case 'presenca_gato':
+      return {
+        id: momentId,
+        impression:
+          'O gato preto atravessa o halo de luz da mesa, roça o flanco na perna da cadeira vazia e se deita em silêncio.',
+        bodePose: 'sorriso_discreto',
+        catNote: 'O gato repousa sereno, respirando no compasso lento da cafeteria.',
+        audioCue: 'none',
+      };
+    case 'permanecer_chama':
+    default:
+      return {
+        id: 'permanecer_chama',
+        impression: vela.active
+          ? 'A chama pequena queima firme no ar úmido; por alguns instantes, não existe nenhuma tarefa além de permanecer.'
+          : 'A penumbra fria da chuva ocupa a sala inteira; o silêncio não pede nada em troca.',
+        bodePose: 'repouso',
+        catNote: catPresent
+          ? 'Os olhos âmbar do gato refletem a chama pequena sem piscar.'
+          : null,
+        audioCue: vela.active ? 'flame' : 'none',
+      };
+  }
+}
+
 

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, FolderArchive, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { experienceClock } from '../game/experienceClock';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
 import {
   canAddSugarFreelyInActiveEpisode,
@@ -176,41 +177,38 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
-  // Trigger realistic cup drinking animation when sipAnimationNonce increments
+  // Trigger realistic cup drinking animation when sipAnimationNonce increments (governed by experienceClock)
   useEffect(() => {
     if (enc.sipAnimationNonce > prevSipNonceRef.current) {
       prevSipNonceRef.current = enc.sipAnimationNonce;
       if (!world.reducedMotion) {
         setIsSippingAnim(true);
-        const t = window.setTimeout(() => setIsSippingAnim(false), 1180);
-        return () => window.clearTimeout(t);
+        return experienceClock.setTimeout(() => setIsSippingAnim(false), 1180);
       }
     }
   }, [enc.sipAnimationNonce, world.reducedMotion]);
 
-  // Trigger visible copper-kettle coffee pour stream when pourEventCount increments
+  // Trigger visible copper-kettle coffee pour stream when pourEventCount increments (governed by experienceClock)
   useEffect(() => {
     if (enc.pourEventCount > prevPourCountRef.current) {
       prevPourCountRef.current = enc.pourEventCount;
       if (!world.reducedMotion) {
         setIsPouringAnim(true);
-        const t = window.setTimeout(() => setIsPouringAnim(false), 1080);
-        return () => window.clearTimeout(t);
+        return experienceClock.setTimeout(() => setIsPouringAnim(false), 1080);
       }
     }
   }, [enc.pourEventCount, world.reducedMotion]);
 
   // Living Café Idle Cycle: while dwelling in silence or lingering, O Bode calmly sips, glances at rain, and rests
-  // NEVER advances dialogue, NEVER imposes urgency or timers!
+  // Governed by experienceClock so pause freezes remaining elapsed cadence cleanly.
   useEffect(() => {
     if (paused) return;
     const shouldLiveIdle = enc.isDwellingInSilence || step.isFreeLingering;
     if (!shouldLiveIdle) return;
 
-    const handle = window.setInterval(() => {
+    return experienceClock.setInterval(() => {
       onCycleBodeIdle();
     }, 6500);
-    return () => window.clearInterval(handle);
   }, [paused, enc.isDwellingInSilence, step.isFreeLingering, onCycleBodeIdle]);
 
   // Animated cold morning rain streaking strictly over the left arched café window inside 1600x900 stage
@@ -510,7 +508,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     } else if (start && !start.moved) {
       onTouchCup();
       setWarmthPulse(true);
-      window.setTimeout(() => setWarmthPulse(false), 900);
+      experienceClock.setTimeout(() => setWarmthPulse(false), 900);
       setCupMenuOpen((prev) => !prev);
     }
     try {
@@ -1089,7 +1087,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   onClick={() => {
                     onTouchCup();
                     setWarmthPulse(true);
-                    window.setTimeout(() => setWarmthPulse(false), 900);
+                    experienceClock.setTimeout(() => setWarmthPulse(false), 900);
                   }}
                   className="text-left text-xs text-[#E0CCAC] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
                 >
@@ -1114,7 +1112,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                         onClick={() => {
                           onStirCup();
                           setIsStirringAnim(true);
-                          window.setTimeout(() => setIsStirringAnim(false), 780);
+                          experienceClock.setTimeout(() => setIsStirringAnim(false), 780);
                         }}
                         className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
                       >
@@ -1128,7 +1126,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                         onClick={() => {
                           onSweetenCup();
                           setIsStirringAnim(true);
-                          window.setTimeout(() => setIsStirringAnim(false), 780);
+                          experienceClock.setTimeout(() => setIsStirringAnim(false), 780);
                         }}
                         className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
                       >

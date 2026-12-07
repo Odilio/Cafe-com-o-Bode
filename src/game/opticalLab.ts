@@ -209,3 +209,196 @@ export const OPTICAL_LAB_PRESETS: ReadonlyArray<{
     },
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Unified Scene <-> Notebook Optical Bridge & Visual Discoveries (§2)
+// ---------------------------------------------------------------------------
+
+import type { WorldState } from './types';
+
+export type OpticalVisualDiscoveryId =
+  | 'brilho_prata_raso'
+  | 'halo_bordo'
+  | 'espelho_dupla_chama'
+  | 'penumbra_silenciosa';
+
+export interface OpticalVisualDiscovery {
+  id: OpticalVisualDiscoveryId;
+  title: string;
+  poeticCue: string;
+  accentHex: string;
+}
+
+/**
+ * Derives the live OpticalLabState directly from the real physical objects on the café tabletop
+ * (`vela`, `pano`, `espelho`, `colher`, `xicara`, and overhead lamp controls), guaranteeing
+ * ONE single source of truth shared between the scene and the Caderno (§2).
+ */
+export function deriveOpticalLabFromTable(world: WorldState): OpticalLabState {
+  const vela = world.tableObjects.vela;
+  const xicara = world.tableObjects.xicara;
+  const espelho = world.tableObjects.espelho;
+  const colher = world.tableObjects.colher;
+  const pano = world.tableObjects.pano;
+
+  const dx = vela.x - xicara.x;
+  const dy = vela.y - xicara.y;
+  const dist = Math.hypot(dx, dy);
+  const candleAngleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+  const porcelainProximity = Number(
+    clamp01((dist - 90) / 360).toFixed(2)
+  );
+
+  // Cloth occlusion combines explicit overhead drape with real cloth placement near center/candle
+  const clothDistToCandle = Math.hypot(pano.x - vela.x, pano.y - vela.y);
+  const clothFromTable =
+    pano.active || clothDistToCandle < 140
+      ? Number(clamp01(1 - clothDistToCandle / 260).toFixed(2))
+      : 0;
+  const baseOcclusion =
+    typeof world.opticalControls?.clothOcclusion === 'number'
+      ? world.opticalControls.clothOcclusion
+      : world.dramaturgia.activeEpisodeId === '002'
+        ? (world.encounter002.clothCoverage ?? (world.encounter002.clothOnLamp ? 1 : 0))
+        : 0.35;
+  const clothOcclusion = Number(clamp01(Math.max(baseOcclusion, clothFromTable * 0.85)).toFixed(2));
+  const overheadOn =
+    typeof world.opticalControls?.overheadOn === 'boolean'
+      ? world.opticalControls.overheadOn
+      : true;
+
+  return {
+    overheadOn,
+    clothOcclusion,
+    candleLit: Boolean(vela.active),
+    candleAngleDeg,
+    mirrorAngleDeg: Math.round(norm360(espelho.angle)),
+    spoonAngleDeg: Math.round(norm360(colher.angle)),
+    porcelainProximity,
+  };
+}
+
+/**
+ * Applies any optical change (from tabletop drag/controls OR from the Caderno study)
+ * directly back onto the real tabletop objects (`vela`, `espelho`, `colher`, `pano`)
+ * and `world.opticalControls` so scene and notebook stay 100% synchronized (§2).
+ */
+export function applyOpticalLabToTable(
+  world: WorldState,
+  patch: Partial<OpticalLabState>
+): WorldState {
+  const current = deriveOpticalLabFromTable(world);
+  const next: OpticalLabState = { ...current, ...patch };
+  const xicara = world.tableObjects.xicara;
+  const vela = world.tableObjects.vela;
+  const espelho = world.tableObjects.espelho;
+  const colher = world.tableObjects.colher;
+  const pano = world.tableObjects.pano;
+
+  let nextVelaX = vela.x;
+  let nextVelaY = vela.y;
+  if (
+    typeof patch.candleAngleDeg === 'number' ||
+    typeof patch.porcelainProximity === 'number'
+  ) {
+    const rad = (next.candleAngleDeg * Math.PI) / 180;
+    const radius = 90 + clamp01(next.porcelainProximity) * 340;
+    nextVelaX = Math.max(150, Math.min(850, Math.round(xicara.x + Math.cos(rad) * radius)));
+    nextVelaY = Math.max(195, Math.min(600, Math.round(xicara.y + Math.sin(rad) * radius)));
+  }
+
+  const clothOcclusion = Number(clamp01(next.clothOcclusion).toFixed(2));
+  const nextPanoActive =
+    typeof patch.clothOcclusion === 'number' ? clothOcclusion >= 0.55 : pano.active;
+
+  return {
+    ...world,
+    opticalControls: {
+      overheadOn: Boolean(next.overheadOn),
+      clothOcclusion,
+    },
+    tableObjects: {
+      ...world.tableObjects,
+      vela: {
+        ...vela,
+        active: Boolean(next.candleLit),
+        x: nextVelaX,
+        y: nextVelaY,
+      },
+      espelho: {
+        ...espelho,
+        angle: Math.round(norm360(next.mirrorAngleDeg)),
+      },
+      colher: {
+        ...colher,
+        angle: Math.round(norm360(next.spoonAngleDeg)),
+      },
+      pano: {
+        ...pano,
+        active: nextPanoActive,
+      },
+    },
+    encounter002:
+      world.dramaturgia.activeEpisodeId === '002' && typeof patch.clothOcclusion === 'number'
+        ? {
+            ...world.encounter002,
+            clothCoverage: clothOcclusion,
+            clothOnLamp: clothOcclusion >= 0.78,
+          }
+        : world.encounter002,
+  };
+}
+
+/**
+ * Purely visual discoveries emerging naturally from real spatial/optical relations
+ * between candle, burgundy cloth, brass mirror, silver spoon, and porcelain (§2).
+ */
+export function detectOpticalVisualDiscoveries(
+  state: OpticalLabState,
+  evaluation?: OpticalLabEvaluation
+): OpticalVisualDiscovery[] {
+  const ev = evaluation ?? evaluateOpticalLab(state);
+  const discoveries: OpticalVisualDiscovery[] = [];
+
+  if (state.candleLit && state.clothOcclusion >= 0.65) {
+    discoveries.push({
+      id: 'halo_bordo',
+      title: 'Halo bordô na madeira',
+      poeticCue:
+        'O pano suaviza o branco do teto e a chama desenha uma borda quente sobre o veio escuro da mesa.',
+      accentHex: '#b85a4a',
+    });
+  }
+
+  if (ev.reflectionClarity >= 0.6 && state.candleLit) {
+    discoveries.push({
+      id: 'espelho_dupla_chama',
+      title: 'Dupla chama no latão',
+      poeticCue:
+        'O ângulo do espelho devolve um segundo brilho tênue sobre a superfície escura do café.',
+      accentHex: '#e3b868',
+    });
+  }
+
+  if (ev.spoonGlint >= 0.52) {
+    discoveries.push({
+      id: 'brilho_prata_raso',
+      title: 'Fio raso na prata',
+      poeticCue:
+        'Um risco nítido de luz percorre a concha da colher e projeta um reflexo fino sobre a porcelana.',
+      accentHex: '#dce4ef',
+    });
+  }
+
+  if (!state.overheadOn && state.candleLit && state.porcelainProximity <= 0.45) {
+    discoveries.push({
+      id: 'penumbra_silenciosa',
+      title: 'Vigília rasa da vela',
+      poeticCue:
+        'Sem o clarão do teto, a chama próxima alonga a sombra da xícara até a borda do carvalho.',
+      accentHex: '#d59b52',
+    });
+  }
+
+  return discoveries;
+}

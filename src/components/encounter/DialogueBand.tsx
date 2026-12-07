@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
+import { experienceClock } from '../../game/experienceClock';
 import {
   buildDialogueUnits,
   DialogueReadingUnit,
@@ -279,7 +280,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     }
   }, [activeEverydayReply, dismissedReplyText]);
 
-  // Progressive typewriter reveal with per-unit interlocutor timbre & punctuation pauses
+  // Progressive typewriter reveal with per-unit interlocutor timbre & punctuation pauses (governed by experienceClock §6)
   useEffect(() => {
     if (paused || textCadence.immediate || isDwellingInSilence || isFreeLingering || isHallContemplation) {
       return;
@@ -287,7 +288,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     if (!currentUnit || revealedChars >= currentText.length) return;
     const prevChar = revealedChars > 0 ? currentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, textCadence.intervalMs);
-    const handle = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       const nextCount = Math.min(currentText.length, revealedChars + textCadence.stepChars);
       const ch = currentText[revealedChars] ?? '';
       if (ch) {
@@ -296,7 +297,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       }
       setRevealedChars(nextCount);
     }, delayMs);
-    return () => window.clearTimeout(handle);
   }, [
     paused,
     textCadence,

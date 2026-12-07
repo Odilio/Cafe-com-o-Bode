@@ -612,11 +612,29 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
           rawNb?.draftsByEpisode && typeof rawNb.draftsByEpisode === 'object'
             ? rawNb.draftsByEpisode
             : {},
+        correspondenceDraft:
+          rawNb?.correspondenceDraft && typeof rawNb.correspondenceDraft === 'object'
+            ? rawNb.correspondenceDraft
+            : null,
         correspondence: Array.isArray(rawNb?.correspondence) ? rawNb.correspondence : [],
         creativePieces: Array.isArray(rawNb?.creativePieces) ? rawNb.creativePieces : [],
         anatomiaReadIds: Array.isArray(rawNb?.anatomiaReadIds) ? rawNb.anatomiaReadIds : [],
       };
     })(),
+    opticalControls:
+      parsed.opticalControls && typeof parsed.opticalControls === 'object'
+        ? {
+            overheadOn: Boolean(parsed.opticalControls.overheadOn),
+            clothOcclusion: Math.max(
+              0,
+              Math.min(1, Number(parsed.opticalControls.clothOcclusion ?? 0.35))
+            ),
+          }
+        : base.opticalControls,
+    coffeeWorkshopTable:
+      parsed.coffeeWorkshopTable && typeof parsed.coffeeWorkshopTable === 'object'
+        ? parsed.coffeeWorkshopTable
+        : base.coffeeWorkshopTable,
   };
 }
 
@@ -893,6 +911,20 @@ export function saveWorldToSlot(
   const slotBackupKey = `${slotKey}${SAVE_BACKUP_SUFFIX}`;
   const prevSlotRaw = store.getItem(slotKey);
   const prevIndexRaw = store.getItem(SAVE_SLOTS_INDEX_KEY);
+  const prevActiveRaw = store.getItem(ACTIVE_SLOT_KEY);
+  const prevPointerRaw = store.getItem(STORAGE_KEY);
+
+  const restoreKey = (key: string, prevRaw: string | null) => {
+    try {
+      if (prevRaw !== null) {
+        store.setItem(key, prevRaw);
+      } else {
+        store.removeItem?.(key);
+      }
+    } catch {
+      // Best-effort per-key rollback even if quota remains tight
+    }
+  };
 
   try {
     const serialized = JSON.stringify(state);
@@ -933,17 +965,12 @@ export function saveWorldToSlot(
       summary,
     };
   } catch (err) {
-    // Atomic rollback: restore previous intact slot & index if a partial write failed
-    try {
-      if (prevSlotRaw !== null) {
-        store.setItem(slotKey, prevSlotRaw);
-      }
-      if (prevIndexRaw !== null) {
-        store.setItem(SAVE_SLOTS_INDEX_KEY, prevIndexRaw);
-      }
-    } catch {
-      // If rollback also hits quota, the prior __backup key remains intact for recovery on next load
-    }
+    // Complete atomic rollback across slot payload, index, active slot, and root pointer:
+    // removes newly created orphan keys when previous value was null, restoring 100% coherence.
+    restoreKey(STORAGE_KEY, prevPointerRaw);
+    restoreKey(ACTIVE_SLOT_KEY, prevActiveRaw);
+    restoreKey(SAVE_SLOTS_INDEX_KEY, prevIndexRaw);
+    restoreKey(slotKey, prevSlotRaw);
     const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     return {
       ok: false,

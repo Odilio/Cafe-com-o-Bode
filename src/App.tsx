@@ -174,17 +174,32 @@ import {
   markAnatomiaUnveilingRead,
 } from './game/anatomiaInvisivel';
 import {
+  addSugarOnWorkshopTable,
+  BodeCupOfferingResult,
   brewAndConserveCoffeeWorkshop,
+  CoffeeVesselChoice,
   CoffeeWorkshopInput,
+  conserveTabletopCoffeeRecipe,
+  crankGrinderOnTable,
   getBodeMaterialCoffeeReaction,
+  offerTabletopCupToBode,
+  pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
+  selectWorkshopGrainOnTable,
+  selectWorkshopVesselOnTable,
+  setWorkshopAromaOnTable,
+  stirCupOnWorkshopTable,
 } from './game/coffeeWorkshop';
 import {
   breakSealOnCorrespondence,
+  clearCorrespondenceDraft,
   createPersonalCorrespondence,
+  saveCorrespondenceDraft,
+  updateCorrespondencePaperState,
 } from './game/correspondence';
 import { experienceClock } from './game/experienceClock';
 import { relocatePersistentObject } from './game/materialObjects';
+import { applyOpticalLabToTable, OpticalLabState } from './game/opticalLab';
 import {
   applySettingsToWorld,
   DEFAULT_AUDIO_SETTINGS,
@@ -239,6 +254,7 @@ import {
   discardUltimoGoleDraft,
   getDraftMapFromWorld,
   getUnsavedDraftEpisodes,
+  isUltimoGoleEpisodeUnlocked,
   relocatePersonalVestige,
   reorderPersonalWritingPage,
   reopenSealedLetter007AtLimiar,
@@ -255,7 +271,10 @@ import {
 import {
   CameraFraming,
   ChairPlacement009,
+  CoffeeAromaId,
   CoffeeDrink,
+  CoffeeGrainId,
+  CorrespondenceDraftState,
   CreativeMicroPiece,
   DialogueChoice,
   EpisodeId,
@@ -397,6 +416,8 @@ export default function App() {
   const [settings, setSettings] = useState<GlobalUserSettings>(bootstrap.settings);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [world, setWorld] = useState<WorldState>(() => bootstrap.world);
+  const worldRef = useRef<WorldState>(world);
+  worldRef.current = world;
   const [screen, setScreen] = useState<Exclude<GameScreenState, 'paused'>>(() => {
     if (!shouldAutostart()) return 'title';
     if (bootstrap.hasSavedSession && bootstrap.world.visit.phase === 'departed') {
@@ -437,6 +458,9 @@ export default function App() {
   >(null);
   const [journalOpen, setJournalOpen] = useState<boolean>(false);
   const [personalStorageOpen, setPersonalStorageOpen] = useState<boolean>(false);
+  const [personalStorageView, setPersonalStorageView] = useState<
+    'gaveta' | 'prateleira' | 'correspondencia'
+  >('gaveta');
   const [activeAnatomiaId, setActiveAnatomiaId] = useState<string | null>(null);
   const [portalMapOpen, setPortalMapOpen] = useState<boolean>(false);
   const [ultimoGoleEpisode, setUltimoGoleEpisode] = useState<UltimoGoleEpisodeId | null>(null);
@@ -1912,10 +1936,10 @@ export default function App() {
       ultimoGoleEpisode !== null;
     if (isPausedOrOverlay) return;
     if (world.perspective === 'mesa') return;
-    const handle = window.setInterval(() => {
+    const cancel = experienceClock.setInterval(() => {
       setWorld((prev) => stepEncounterWorldTime(prev, 1, limiarResonance));
     }, 1000);
-    return () => window.clearInterval(handle);
+    return () => cancel();
   }, [
     screen,
     isPaused,
@@ -2282,13 +2306,19 @@ export default function App() {
     [isSandbox]
   );
 
-  // O Último Gole & Transformed Caderno do Porão local personal memory handlers (§2–§7)
-  const handleOpenUltimoGole = useCallback((episodeId: UltimoGoleEpisodeId) => {
-    cafeAudio.playPaperRustle();
-    setJournalOpen(false);
-    setPortalMapOpen(false);
-    setUltimoGoleEpisode(episodeId);
-  }, []);
+  // O Último Gole & Transformed Caderno do Porão local personal memory handlers (§2–§8)
+  const handleOpenUltimoGole = useCallback(
+    (episodeId: UltimoGoleEpisodeId) => {
+      if (!isUltimoGoleEpisodeUnlocked(worldRef.current, episodeId, { isSandbox })) {
+        return;
+      }
+      cafeAudio.playPaperRustle();
+      setJournalOpen(false);
+      setPortalMapOpen(false);
+      setUltimoGoleEpisode(episodeId);
+    },
+    [isSandbox]
+  );
 
   const handleUpsertWritingPage = useCallback(
     (page: {
@@ -2404,11 +2434,83 @@ export default function App() {
       location: StorageLocationId;
       waxColor: WaxSealColor;
       sealed: boolean;
+      foldLevel?: 0 | 1 | 2;
     }) => {
       setWorld((prev) => createPersonalCorrespondence(prev, input).world);
     },
     []
   );
+
+  const handleUpdateCorrespondencePaper = useCallback(
+    (
+      letterId: string,
+      action: 'fold' | 'unfold' | 'envelope' | 'seal',
+      waxColor?: WaxSealColor
+    ) => {
+      setWorld((prev) => updateCorrespondencePaperState(prev, letterId, action, waxColor));
+    },
+    []
+  );
+
+  const handleSaveCorrespondenceDraft = useCallback(
+    (draft: Omit<CorrespondenceDraftState, 'updatedAt'>) => {
+      setWorld((prev) => saveCorrespondenceDraft(prev, draft));
+    },
+    []
+  );
+
+  const handleClearCorrespondenceDraft = useCallback(() => {
+    setWorld((prev) => clearCorrespondenceDraft(prev));
+  }, []);
+
+  const handleUpdateOpticalTable = useCallback((patch: Partial<OpticalLabState>) => {
+    setWorld((prev) => applyOpticalLabToTable(prev, patch));
+  }, []);
+
+  const handleSelectWorkshopGrain = useCallback((grain: CoffeeGrainId) => {
+    setWorld((prev) => selectWorkshopGrainOnTable(prev, grain).world);
+  }, []);
+
+  const handleCrankGrinder = useCallback((mode: 'finer' | 'coarser' | 'turn' = 'turn') => {
+    setWorld((prev) => crankGrinderOnTable(prev, mode).world);
+  }, []);
+
+  const handleSelectWorkshopVessel = useCallback((vessel: CoffeeVesselChoice) => {
+    setWorld((prev) => selectWorkshopVesselOnTable(prev, vessel).world);
+  }, []);
+
+  const handleSetWorkshopAroma = useCallback((aroma: CoffeeAromaId, infused: boolean) => {
+    setWorld((prev) => setWorkshopAromaOnTable(prev, aroma, infused).world);
+  }, []);
+
+  const handlePourWorkshopCup = useCallback(() => {
+    setWorld((prev) => pourKettleIntoWorkshopCup(prev).world);
+  }, []);
+
+  const handleAddWorkshopSugar = useCallback(() => {
+    setWorld((prev) => addSugarOnWorkshopTable(prev).world);
+  }, []);
+
+  const handleStirWorkshopCup = useCallback(() => {
+    setWorld((prev) => stirCupOnWorkshopTable(prev).world);
+  }, []);
+
+  const handleConserveWorkshopRecipe = useCallback(
+    (name?: string, note?: string): CoffeeDrink | null => {
+      const res = conserveTabletopCoffeeRecipe(worldRef.current, name, note);
+      setWorld(res.world);
+      return res.drink;
+    },
+    []
+  );
+
+  const handleOfferWorkshopCupToBode = useCallback((): BodeCupOfferingResult => {
+    const res = offerTabletopCupToBode(worldRef.current);
+    if (res.accepted) {
+      setWorld(res.world);
+    }
+    return res;
+  }, []);
 
   const handleBrewWorkshopCoffee008 = useCallback((input: CoffeeWorkshopInput) => {
     setWorld((prev) => brewAndConserveCoffeeWorkshop(prev, input).world);
@@ -2443,10 +2545,7 @@ export default function App() {
           ...prev,
           personalNotebook: {
             ...prev.personalNotebook,
-            creativePieces: [nextPiece, ...(prev.personalNotebook.creativePieces ?? [])].slice(
-              0,
-              30
-            ),
+            creativePieces: [nextPiece, ...(prev.personalNotebook.creativePieces ?? [])],
           },
         };
       });
@@ -2925,6 +3024,7 @@ export default function App() {
 
                 {world.perspective === 'mesa' && (
                   <MesaVivaView
+                    world={world}
                     objects={world.tableObjects}
                     coffeeRings={world.coffeeRings}
                     limiarResonance={limiarResonance}
@@ -2946,6 +3046,20 @@ export default function App() {
                     onSelectPerspective={handleSelectPerspective}
                     onSceneAction={handleSceneAction}
                     onAdvanceCampaignEpisode={handleAdvanceCampaignEpisode}
+                    onUpdateOpticalTable={handleUpdateOpticalTable}
+                    onSelectWorkshopGrain={handleSelectWorkshopGrain}
+                    onCrankGrinder={handleCrankGrinder}
+                    onSelectWorkshopVessel={handleSelectWorkshopVessel}
+                    onSetWorkshopAroma={handleSetWorkshopAroma}
+                    onPourWorkshopCup={handlePourWorkshopCup}
+                    onAddWorkshopSugar={handleAddWorkshopSugar}
+                    onStirWorkshopCup={handleStirWorkshopCup}
+                    onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
+                    onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
+                    onOpenPersonalStorage={(initialView = 'gaveta') => {
+                      setPersonalStorageView(initialView);
+                      setPersonalStorageOpen(true);
+                    }}
                   />
                 )}
 
@@ -3075,11 +3189,13 @@ export default function App() {
             onOpenUltimoGole={handleOpenUltimoGole}
             onOpenPersonalStorage={() => {
               setJournalOpen(false);
+              setPersonalStorageView('gaveta');
               setPersonalStorageOpen(true);
             }}
             onRebrewCoffee={handleRebrewSavedCoffee}
             onOfferCoffeeToBode={handleOfferCoffeeToBode}
             onSaveCreativePiece={handleSaveCreativePiece}
+            onUpdateOpticalTable={handleUpdateOpticalTable}
             onOpenAnatomiaUnveiling={(unveilingId) => {
               setJournalOpen(false);
               setActiveAnatomiaId(unveilingId);
@@ -3094,8 +3210,12 @@ export default function App() {
         {screen === 'playing' && personalStorageOpen && (
           <PersonalStorageModal
             world={world}
+            initialView={personalStorageView}
             onRelocateObject={handleRelocateMaterialObject}
             onBreakLetterSeal={handleBreakLetterSeal}
+            onUpdateCorrespondencePaper={handleUpdateCorrespondencePaper}
+            onSaveCorrespondenceDraft={handleSaveCorrespondenceDraft}
+            onClearCorrespondenceDraft={handleClearCorrespondenceDraft}
             onCreateCorrespondence={handleCreateCorrespondence}
             onClose={() => setPersonalStorageOpen(false)}
           />

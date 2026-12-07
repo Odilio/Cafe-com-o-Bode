@@ -17,6 +17,7 @@ import {
   resolveReflection002Asset,
 } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
+import { experienceClock } from '../../game/experienceClock';
 import {
   EVERYDAY_TOPICS_002,
   EVERYDAY_TOPICS_003,
@@ -483,8 +484,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     if (!isSilentPourAnimating009) return;
-    const t = window.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
-    return () => window.clearTimeout(t);
+    return experienceClock.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
   }, [isSilentPourAnimating009]);
 
   useEffect(() => {
@@ -501,8 +501,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     if (!isSippingAnim) return;
-    const t = window.setTimeout(() => setIsSippingAnim(false), 1100);
-    return () => window.clearTimeout(t);
+    return experienceClock.setTimeout(() => setIsSippingAnim(false), 1100);
   }, [isSippingAnim]);
 
   useEffect(() => {
@@ -519,8 +518,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     if (!isPouringAnim) return;
-    const t = window.setTimeout(() => setIsPouringAnim(false), 980);
-    return () => window.clearTimeout(t);
+    return experienceClock.setTimeout(() => setIsPouringAnim(false), 980);
   }, [isPouringAnim]);
 
   const prevLampFlickeredRef = useRef<boolean>(world.encounter002.lampFlickered);
@@ -539,8 +537,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     if (!isLampFlickering) return;
-    const t = window.setTimeout(() => setIsLampFlickering(false), 680);
-    return () => window.clearTimeout(t);
+    return experienceClock.setTimeout(() => setIsLampFlickering(false), 680);
   }, [isLampFlickering]);
 
   // Persisted 3-stage chalkboard progression in Morning 003:
@@ -554,10 +551,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       world.encounter003.stepId === 'm003_quadro_palavras' &&
       world.encounter003.chalkBoardStage === 'written'
     ) {
-      const timer = window.setTimeout(() => {
+      return experienceClock.setTimeout(() => {
         onAdvanceChalkboardErase003();
       }, 3200);
-      return () => window.clearTimeout(timer);
     }
   }, [
     paused,
@@ -579,8 +575,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   useEffect(() => {
     if (coffeeRippleNonce === 0) return;
     setIsCoffeeRippling(true);
-    const t = window.setTimeout(() => setIsCoffeeRippling(false), 950);
-    return () => window.clearTimeout(t);
+    return experienceClock.setTimeout(() => setIsCoffeeRippling(false), 950);
   }, [coffeeRippleNonce]);
 
   const triggerCoffeeRipple = () => {
@@ -598,13 +593,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setMaterialWhisper(null);
   }, [episodeId]);
 
-  // Auto-fade quiet tabletop sensory whisper after 4.4s
+  // Auto-fade quiet tabletop sensory whisper after 4.4s (pauses cleanly with experienceClock)
   useEffect(() => {
     if (!materialWhisper) return;
-    const t = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       setMaterialWhisper((cur) => (cur && cur.id === materialWhisper.id ? null : cur));
     }, 4400);
-    return () => window.clearTimeout(t);
   }, [materialWhisper]);
 
   // Direct Mesa Viva tabletop tactile feedback (zero narrative reward, zero scoring;
@@ -664,13 +658,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setMaterialWhisper({ id: whisperNonceRef.current, text: replay.caption });
   };
 
-  // Single unified contextual Bode acting coordinator (§8 — replaces competing idle/living timers)
+  // Single unified contextual Bode acting coordinator (§6 & §8 — pauses cleanly on experienceClock)
   const basePoseForActing = encState.bodePose ?? step.bodePose;
   const isPouringAny = isPouringAnim || isSilentPourAnimating009;
   useEffect(() => {
     if (paused || world.reducedMotion || isPouringAny) return;
     const cadenceMs = encState.isDwellingInSilence || step.isFreeLingering ? 7200 : 8400;
-    const handle = window.setInterval(() => {
+    return experienceClock.setInterval(() => {
       setBodeLivingActivity((prev) => {
         const next = selectUnifiedBodeActing({
           episodeId,
@@ -693,7 +687,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         return next;
       });
     }, cadenceMs);
-    return () => window.clearInterval(handle);
   }, [
     paused,
     world.reducedMotion,
@@ -709,8 +702,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   ]);
 
   // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno` -> completion)
-  // Tracks accumulated elapsed time so pausing mid-gesture resumes cleanly from the prior point
-  // and clears `bodeLivingActivity` to `null` once `retorno` finishes (§3 & §5).
+  // Driven via experienceClock so pausing mid-gesture freezes remaining ms and resumes seamlessly (§6).
   useEffect(() => {
     if (!bodeLivingActivity || world.reducedMotion) {
       actingElapsedMsRef.current = 0;
@@ -728,8 +720,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     if (paused) return;
 
     let cancelled = false;
-    let timerId: number | null = null;
-    let segmentStartedAt = performance.now();
+    let cancelTimer: (() => void) | null = null;
+    let segmentStartedAt = experienceClock.nowMs();
 
     const stepTimeline = () => {
       if (cancelled) return;
@@ -746,9 +738,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       }
       setBodeActingPhase(status.phase);
       if (status.nextTransitionInMs !== null) {
-        segmentStartedAt = performance.now();
-        timerId = window.setTimeout(() => {
-          actingElapsedMsRef.current += Math.max(0, performance.now() - segmentStartedAt);
+        segmentStartedAt = experienceClock.nowMs();
+        cancelTimer = experienceClock.setTimeout(() => {
+          actingElapsedMsRef.current += Math.max(0, experienceClock.nowMs() - segmentStartedAt);
           stepTimeline();
         }, Math.max(16, Math.round(status.nextTransitionInMs)));
       }
@@ -758,21 +750,20 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
     return () => {
       cancelled = true;
-      if (timerId !== null) {
-        window.clearTimeout(timerId);
-        actingElapsedMsRef.current += Math.max(0, performance.now() - segmentStartedAt);
+      if (cancelTimer !== null) {
+        cancelTimer();
+        actingElapsedMsRef.current += Math.max(0, experienceClock.nowMs() - segmentStartedAt);
       }
     };
   }, [bodeLivingActivity, world.reducedMotion, paused]);
 
-  // Cup 009 autonomous iron-kettle silent pour on arrival (Bode naturally serves without awaiting verbal permission)
+  // Cup 009 autonomous iron-kettle silent pour on arrival (governed by experienceClock)
   const eligibleForAutonomousPour009 = shouldTriggerAutonomousSilentPourIn009(world, paused);
   useEffect(() => {
     if (!eligibleForAutonomousPour009 || !textFullyRevealed || !onAutonomousSilentPour009) return;
-    const timer = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       onAutonomousSilentPour009();
     }, 4200);
-    return () => window.clearTimeout(timer);
   }, [
     eligibleForAutonomousPour009,
     textFullyRevealed,
@@ -784,15 +775,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAutonomousSilentPour009,
   ]);
 
-  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY so 1s cooling ticks never reset timer (§11)
+  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY & governed by experienceClock (§6 & §11)
   const eligibleForChairCreak009 = shouldTriggerAutonomousChairCreakIn009(world);
   useEffect(() => {
     if (paused || !onListenChairCreak009 || !eligibleForChairCreak009) return;
     const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5200;
-    const timer = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       onListenChairCreak009();
     }, delayMs);
-    return () => window.clearTimeout(timer);
   }, [
     paused,
     episodeId,
@@ -804,14 +794,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onListenChairCreak009,
   ]);
 
-  // Cup 010 autonomous calm listening session once engaged at the low door (§12 — pauses cleanly on pause/silence)
+  // Cup 010 autonomous calm listening session once engaged at the low door (governed by experienceClock §6)
   const nextAutonomousListen010 = getNextAutonomousListeningChoice010(world, paused);
   useEffect(() => {
     if (!nextAutonomousListen010 || !textFullyRevealed) return;
-    const timer = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       onAdvance(nextAutonomousListen010);
     }, 3800);
-    return () => window.clearTimeout(timer);
   }, [
     nextAutonomousListen010,
     textFullyRevealed,

@@ -1,4 +1,5 @@
 import {
+  CorrespondenceDraftState,
   CorrespondenceItem,
   EpisodeId,
   PaperSheetState,
@@ -85,9 +86,96 @@ export function createPersonalCorrespondence(
       personalNotebook: {
         ...nb,
         correspondence: nextCorrespondence,
+        correspondenceDraft: null,
       },
     },
     letter,
+  };
+}
+
+/**
+ * Persists the player's in-progress letter draft inside the active save slot so closing
+ * the personal drawer or switching views never discards unfinished writing (§4).
+ */
+export function saveCorrespondenceDraft(
+  world: WorldState,
+  draft: Omit<CorrespondenceDraftState, 'updatedAt'>
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const hasContent =
+    draft.title.trim().length > 0 ||
+    draft.body.trim().length > 0 ||
+    draft.foldLevel > 0 ||
+    draft.inEnvelope ||
+    draft.sealed;
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      correspondenceDraft: hasContent
+        ? {
+            ...draft,
+            updatedAt: new Date().toISOString(),
+          }
+        : null,
+    },
+  };
+}
+
+export function clearCorrespondenceDraft(world: WorldState): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  if (!nb.correspondenceDraft) return world;
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      correspondenceDraft: null,
+    },
+  };
+}
+
+/**
+ * Tactile letter manipulation on an existing correspondence item: fold, place in envelope,
+ * or seal with warm wax without altering intimate content (§4).
+ */
+export function updateCorrespondencePaperState(
+  world: WorldState,
+  letterId: string,
+  action: 'fold' | 'unfold' | 'envelope' | 'seal',
+  waxColor?: WaxSealColor
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const list = nb.correspondence ?? [];
+  if (!list.some((c) => c.id === letterId)) return world;
+  const now = new Date().toISOString();
+
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      correspondence: list.map((c) => {
+        if (c.id !== letterId) return c;
+        let nextPaper = c.paper;
+        let nextSealed = c.sealed;
+        if (action === 'fold' && !c.sealed) {
+          nextPaper = foldPaperSheet(c.paper);
+        } else if (action === 'unfold' && !c.sealed) {
+          nextPaper = { ...c.paper, foldLevel: 0, inEnvelope: false };
+        } else if (action === 'envelope' && !c.sealed) {
+          nextPaper = placePaperInEnvelope(c.paper);
+        } else if (action === 'seal') {
+          nextPaper = sealEnvelopeWithWax(placePaperInEnvelope(c.paper), waxColor ?? c.paper.waxColor);
+          nextSealed = true;
+        }
+        return {
+          ...c,
+          paper: nextPaper,
+          sealed: nextSealed,
+          sealBroken: nextSealed ? false : c.sealBroken,
+          updatedAt: now,
+        };
+      }),
+    },
   };
 }
 

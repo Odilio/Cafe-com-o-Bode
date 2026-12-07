@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { experienceClock } from '../game/experienceClock';
 import {
   advancePrologueCursor,
   getPrologueMovement,
@@ -84,12 +85,12 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setRevealedChars(0);
   }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
 
-  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
+  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses (experienceClock §6)
   useEffect(() => {
     if (paused || cadence.immediate || revealedChars >= fullFragmentText.length) return;
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
-    const handle = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       const nextCount = Math.min(fullFragmentText.length, revealedChars + cadence.stepChars);
       const revealedChar = fullFragmentText[revealedChars] ?? '';
       if (revealedChar) {
@@ -97,7 +98,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
       setRevealedChars(nextCount);
     }, delayMs);
-    return () => window.clearTimeout(handle);
   }, [paused, cadence, revealedChars, fullFragmentText]);
 
   // Optional browser speech narration routed centrally through cafeAudio so masterVolume,

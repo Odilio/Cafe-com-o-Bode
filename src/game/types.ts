@@ -76,6 +76,8 @@ export interface CoffeeDrink {
   bodyNote: string;
   /** Optional real sugar scoops recorded by the material coffee workshop */
   sugarScoops?: number;
+  /** Optional stirred state preserved when conserving and re-brewing recipes */
+  stirred?: boolean;
   /** Optional vessel choice recorded by the material coffee workshop */
   vessel?: string;
 }
@@ -1195,6 +1197,34 @@ export interface PersonalVestigeArtifact {
   updatedAt: string;
 }
 
+export interface CorrespondenceDraftState {
+  title: string;
+  body: string;
+  location: StorageLocationId;
+  waxColor: WaxSealColor;
+  sealed: boolean;
+  foldLevel: 0 | 1 | 2;
+  inEnvelope: boolean;
+  updatedAt: string;
+}
+
+export interface TabletopOpticalControlState {
+  overheadOn: boolean;
+  clothOcclusion: number; // 0..1
+}
+
+export interface TabletopWorkshopDraftState {
+  grain: CoffeeGrainId;
+  grindFineness: number; // 20..90
+  grindTurns: number;
+  aroma: CoffeeAromaId;
+  aromaInfusion: boolean;
+  vessel: 'porcelana_branca' | 'porcelana_trincada' | 'vidro_espesso' | 'barro_escuro';
+  recipeName: string;
+  tastingNote: string;
+  lastGestureNote: string;
+}
+
 export interface PersonalNotebookState {
   writings: PersonalWritingPage[];
   vestiges: PersonalVestigeArtifact[];
@@ -1210,6 +1240,8 @@ export interface PersonalNotebookState {
   deletedWritingIds?: string[];
   /** Per-slot persisted personal drafts with explicit lifecycle state (§2) */
   draftsByEpisode?: Partial<Record<UltimoGoleEpisodeId, PersonalDraftRecord>>;
+  /** Persisted in-progress correspondence draft inside the personal drawer so closing never drops text */
+  correspondenceDraft?: CorrespondenceDraftState | null;
   /** Unified silent correspondence records (player + future authorial Bode letters) (§10) */
   correspondence?: CorrespondenceItem[];
   /** Optional non-introspective creative studio pieces (aroma, light/shadow, sketches, words) (§11) */
@@ -1270,6 +1302,10 @@ export interface WorldState {
   encounter014: Encounter014State;
   /** Optional everyday free kettle pour session state (§11) */
   kettleService?: KettleServiceState;
+  /** Shared overhead light & burgundy cloth occlusion synced between live tabletop and Caderno optical study */
+  opticalControls?: TabletopOpticalControlState;
+  /** Live tabletop artisanal coffee workshop state directly tied to physical gestures */
+  coffeeWorkshopTable?: TabletopWorkshopDraftState;
   /** Personal private notebook, paper compositions, silence cards & persistent creations */
   personalNotebook: PersonalNotebookState;
 }

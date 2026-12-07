@@ -1312,6 +1312,23 @@ export function exportPersonalWritingsAsText(world: WorldState): string {
     lines.push('');
   }
 
+  if ((nb.correspondence ?? []).length > 0) {
+    lines.push('CORRESPONDÊNCIAS E CARTAS', '-------------------------');
+    for (const letter of nb.correspondence ?? []) {
+      const originLabel = letter.author === 'bode' ? 'O Bode' : 'Você';
+      lines.push(
+        `\n• ${letter.title} (${originLabel} · ${STORAGE_LOCATION_LABELS[letter.location]})`
+      );
+      if (letter.sealed) {
+        lines.push('  (Conteúdo permanece lacrado sob cera.)');
+      } else {
+        const bodyText = letter.paper.frontBody.trim();
+        lines.push(bodyText ? `  ${bodyText}` : '  (Folha silenciosa em aberto.)');
+      }
+    }
+    lines.push('');
+  }
+
   if (world.savedDrinks.length > 0) {
     lines.push('BEBIDAS CONSERVADAS', '-------------------');
     for (const drink of world.savedDrinks) {
@@ -1345,8 +1362,29 @@ function sanitizeVestigeForOpenExport(vestige: PersonalVestigeArtifact): Record<
   return { ...vestige };
 }
 
+function sanitizeCorrespondenceForOpenExport(
+  letter: NonNullable<PersonalNotebookState['correspondence']>[number]
+): Record<string, unknown> {
+  if (letter.sealed) {
+    return {
+      id: letter.id,
+      author: letter.author,
+      originEpisodeId: letter.originEpisodeId,
+      title: letter.title,
+      location: letter.location,
+      sealed: true,
+      sealBroken: letter.sealBroken,
+      waxColor: letter.paper.waxColor,
+      conteudoOmitidoPorLacre: true,
+      createdAt: letter.createdAt,
+      updatedAt: letter.updatedAt,
+    };
+  }
+  return { ...letter };
+}
+
 /**
- * Common private JSON export (§3): EXCLUDES sealed letter body text by default so sealed letters
+ * Common private JSON export (§3 & §4): EXCLUDES sealed letter body text by default so sealed letters
  * remain respected outside the game unless the player explicitly requests a full backup.
  */
 export function exportPersonalWritingsAsJson(
@@ -1355,6 +1393,7 @@ export function exportPersonalWritingsAsJson(
 ): string {
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
   const includeSealed = Boolean(options?.includeSealedContent);
+  const correspondenceList = nb.correspondence ?? [];
   return JSON.stringify(
     {
       obra: 'Café com o Bode — Nigredo',
@@ -1368,6 +1407,9 @@ export function exportPersonalWritingsAsJson(
       vestigiosPessoais: includeSealed
         ? nb.vestiges
         : nb.vestiges.map((v) => sanitizeVestigeForOpenExport(v)),
+      correspondenciasPessoais: includeSealed
+        ? correspondenceList
+        : correspondenceList.map((c) => sanitizeCorrespondenceForOpenExport(c)),
       cartoesGoleDeSilencioGuardados: nb.savedSilenceCards,
       frascoPessoal003: nb.personalJar003,
       bebidasConservadas: world.savedDrinks,

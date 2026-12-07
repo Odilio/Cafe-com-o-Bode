@@ -1,7 +1,9 @@
 import {
+  BodePose,
   CoffeeAromaId,
   CoffeeDrink,
   CoffeeGrainId,
+  TabletopWorkshopDraftState,
   WorldState,
 } from './types';
 import { createInitialPersonalNotebookState } from './ultimoGole';
@@ -163,6 +165,7 @@ export function brewAndConserveCoffeeWorkshop(
       input.tastingNote.trim() ||
       `Preparado conscientemente (${tempLabel.toLowerCase()}, ${sugarText}, ${Math.round(safeFill * 100)}% cheio).`,
     sugarScoops: safeSugar,
+    stirred: Boolean(input.stirred),
     vessel: input.vessel,
   };
 
@@ -240,7 +243,12 @@ export function rebrewSavedCoffeeOnTable(
   const safeFill = Number(Math.max(0.2, Math.min(1, drink.initialFill || 0.85)).toFixed(2));
   const safeHeat = Number(Math.max(0.25, Math.min(0.96, drink.initialHeat || 0.88)).toFixed(2));
   const safeSugar = Math.max(0, Math.min(4, Math.round(drink.sugarScoops ?? 0)));
+  const preservedStirred = typeof drink.stirred === 'boolean' ? drink.stirred : true;
   const tempLabel = describeHeatLevel(safeHeat);
+  const sugarLabel =
+    safeSugar === 0
+      ? 'sem açúcar'
+      : `${safeSugar} colh.${preservedStirred ? ' · mexido' : ' · no fundo'}`;
 
   const nextWorld: WorldState = {
     ...world,
@@ -250,17 +258,28 @@ export function rebrewSavedCoffeeOnTable(
       xicara: {
         ...world.tableObjects.xicara,
         name: drink.name,
-        subtitle: `${tempLabel} · ${safeSugar === 0 ? 'sem açúcar' : `${safeSugar} colh.`}`,
+        subtitle: `${tempLabel} · ${sugarLabel}`,
         fill: safeFill,
         heat: safeHeat,
         active: true,
         sugarScoops: safeSugar,
-        stirred: true,
+        stirred: preservedStirred,
       },
       bule: {
         ...world.tableObjects.bule,
         heat: Math.max(world.tableObjects.bule.heat, safeHeat),
       },
+    },
+    coffeeWorkshopTable: {
+      ...getTabletopWorkshopState(world),
+      grain: drink.grain,
+      grindFineness: drink.grindFineness,
+      aroma: drink.aroma,
+      aromaInfusion: drink.aromaInfusion,
+      vessel: (drink.vessel as CoffeeVesselChoice | undefined) ?? 'porcelana_branca',
+      recipeName: drink.name,
+      tastingNote: drink.bodyNote,
+      lastGestureNote: `Receita “${drink.name}” preparada novamente sobre o carvalho.`,
     },
     lastObservation: `Você preparou novamente “${drink.name}” sobre a mesa.`,
   };
@@ -315,4 +334,437 @@ export function getBodeMaterialCoffeeReaction(
   const fillNote = fill <= 0.35 ? ' Uma medida curta e concentrada.' : '';
 
   return `O Bode cheira a xícara, prova um gole calmo e devolve o olhar sereno: “${tempDesc} ${flavorDesc} ${sugarDesc}${aromaNote}${fillNote}”`;
+}
+
+// ---------------------------------------------------------------------------
+// Direct Tabletop Artisanal Coffee Workshop Gestures (§1)
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_TABLETOP_WORKSHOP: TabletopWorkshopDraftState = {
+  grain: 'cinza_antiga',
+  grindFineness: 56,
+  grindTurns: 2,
+  aroma: 'cedro_fumaca',
+  aromaInfusion: false,
+  vessel: 'porcelana_branca',
+  recipeName: '',
+  tastingNote: '',
+  lastGestureNote: 'Grãos, moedor de latão, água quente e porcelana descansam sobre o carvalho.',
+};
+
+export function getTabletopWorkshopState(world: WorldState): TabletopWorkshopDraftState {
+  if (world.coffeeWorkshopTable) {
+    return world.coffeeWorkshopTable;
+  }
+  const cur = world.currentDrink;
+  return {
+    ...DEFAULT_TABLETOP_WORKSHOP,
+    grain: cur?.grain ?? DEFAULT_TABLETOP_WORKSHOP.grain,
+    grindFineness: cur?.grindFineness ?? DEFAULT_TABLETOP_WORKSHOP.grindFineness,
+    aroma: cur?.aroma ?? DEFAULT_TABLETOP_WORKSHOP.aroma,
+    aromaInfusion: cur?.aromaInfusion ?? DEFAULT_TABLETOP_WORKSHOP.aromaInfusion,
+    vessel: (cur?.vessel as CoffeeVesselChoice | undefined) ?? DEFAULT_TABLETOP_WORKSHOP.vessel,
+  };
+}
+
+function buildActiveDraftDrink(world: WorldState, ws: TabletopWorkshopDraftState): CoffeeDrink {
+  const cup = world.tableObjects.xicara;
+  const safeFill = Number(Math.max(0.2, Math.min(1, cup.fill || 0.72)).toFixed(2));
+  const safeHeat = Number(Math.max(0.2, Math.min(0.98, cup.heat || 0.85)).toFixed(2));
+  const safeSugar = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? 0)));
+  const stirred = Boolean(cup.stirred);
+  const tempLabel = describeHeatLevel(safeHeat);
+  const grindLabel = describeGrindLevel(ws.grindFineness);
+  const sugarText =
+    safeSugar === 0
+      ? 'sem açúcar'
+      : `${safeSugar} ${safeSugar === 1 ? 'colher de açúcar' : 'colheres de açúcar'}${stirred ? ' bem mexido' : ' no fundo'}`;
+  const aromaText = ws.aromaInfusion
+    ? COFFEE_AROMA_LABELS[ws.aroma].toLowerCase()
+    : 'aroma puro de café';
+  const name = ws.recipeName.trim() || `${COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]} da Mesa`;
+
+  return {
+    id: world.currentDrink?.id ?? 'cafe_mesa_atual',
+    name,
+    grain: ws.grain,
+    aroma: ws.aroma,
+    method: ws.grindFineness >= 72 ? 'bule_cobre' : ws.grindFineness >= 44 ? 'sifao' : 'prensa',
+    colorHex: GRAIN_COLOR_MAP[ws.grain],
+    steamStrength: Number(Math.max(0.45, Math.min(1, safeHeat)).toFixed(2)),
+    resonanceTag: GRAIN_RESONANCE_MAP[ws.grain],
+    description: `${COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]}, ${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}, ${aromaText}, em ${COFFEE_VESSEL_LABELS[ws.vessel].toLowerCase()}.`,
+    createdAt: Date.now(),
+    prepMode: 'artesanal',
+    grindFineness: ws.grindFineness,
+    pourRhythm: safeHeat >= 0.72 ? 52 : 70,
+    aromaInfusion: ws.aromaInfusion,
+    initialFill: safeFill,
+    initialHeat: safeHeat,
+    bodyNote:
+      ws.tastingNote.trim() ||
+      `Preparado à mão sobre o carvalho (${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}).`,
+    sugarScoops: safeSugar,
+    stirred,
+    vessel: ws.vessel,
+  };
+}
+
+export function selectWorkshopGrainOnTable(
+  world: WorldState,
+  grain: CoffeeGrainId
+): { world: WorldState; note: string } {
+  const prev = getTabletopWorkshopState(world);
+  const note = `Você escolhe os grãos de ${COFFEE_GRAIN_LABELS[grain].split(' (')[0]} e os deposita no funil do moedor.`;
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    grain,
+    lastGestureNote: note,
+  };
+  return {
+    world: {
+      ...world,
+      coffeeWorkshopTable: nextWs,
+      currentDrink: buildActiveDraftDrink(world, nextWs),
+      lastObservation: note,
+    },
+    note,
+  };
+}
+
+export function crankGrinderOnTable(
+  world: WorldState,
+  mode: 'finer' | 'coarser' | 'turn' = 'turn'
+): { world: WorldState; grindFineness: number; grindTurns: number; note: string } {
+  const prev = getTabletopWorkshopState(world);
+  let nextFineness = prev.grindFineness;
+  let nextTurns = prev.grindTurns + 1;
+  if (mode === 'coarser') {
+    nextFineness = Math.max(24, prev.grindFineness - 14);
+  } else if (mode === 'finer') {
+    nextFineness = Math.min(88, prev.grindFineness + 14);
+  } else {
+    nextFineness = prev.grindFineness >= 84 ? 28 : Math.min(88, prev.grindFineness + 12);
+  }
+  const grindLabel = describeGrindLevel(nextFineness);
+  const note = `A manivela de latão gira devagar; o pó escuro cai fresco em ${grindLabel} (${nextFineness}%).`;
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    grindFineness: nextFineness,
+    grindTurns: nextTurns,
+    lastGestureNote: note,
+  };
+  return {
+    world: {
+      ...world,
+      coffeeWorkshopTable: nextWs,
+      currentDrink: buildActiveDraftDrink(world, nextWs),
+      lastObservation: note,
+    },
+    grindFineness: nextFineness,
+    grindTurns: nextTurns,
+    note,
+  };
+}
+
+export function selectWorkshopVesselOnTable(
+  world: WorldState,
+  vessel: CoffeeVesselChoice
+): { world: WorldState; note: string } {
+  const prev = getTabletopWorkshopState(world);
+  const note = `Você assenta ${COFFEE_VESSEL_LABELS[vessel].toLowerCase()} sobre o carvalho.`;
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    vessel,
+    lastGestureNote: note,
+  };
+  return {
+    world: {
+      ...world,
+      coffeeWorkshopTable: nextWs,
+      currentDrink: buildActiveDraftDrink(world, nextWs),
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: {
+          ...world.tableObjects.xicara,
+          subtitle: `${COFFEE_VESSEL_LABELS[vessel]}`,
+        },
+      },
+      lastObservation: note,
+    },
+    note,
+  };
+}
+
+export function setWorkshopAromaOnTable(
+  world: WorldState,
+  aroma: CoffeeAromaId,
+  infused: boolean
+): { world: WorldState; note: string } {
+  const prev = getTabletopWorkshopState(world);
+  const note = infused
+    ? `Você acrescenta um toque leve de ${COFFEE_AROMA_LABELS[aroma].toLowerCase()} junto ao pó.`
+    : 'Você prefere deixar o grão falar sozinho, sem infusão aromática.';
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    aroma,
+    aromaInfusion: infused,
+    lastGestureNote: note,
+  };
+  return {
+    world: {
+      ...world,
+      coffeeWorkshopTable: nextWs,
+      currentDrink: buildActiveDraftDrink(world, nextWs),
+      lastObservation: note,
+    },
+    note,
+  };
+}
+
+export function pourKettleIntoWorkshopCup(
+  world: WorldState,
+  amount = 0.28,
+  waterHeat = 0.92
+): { world: WorldState; fill: number; heat: number; note: string } {
+  const prev = getTabletopWorkshopState(world);
+  const cup = world.tableObjects.xicara;
+  const bule = world.tableObjects.bule;
+  const nextFill = Number(Math.min(1, Math.max(0.2, cup.fill + amount)).toFixed(2));
+  const nextHeat = Number(
+    Math.min(
+      0.98,
+      cup.fill > 0.05
+        ? (cup.fill * cup.heat + amount * waterHeat) / (cup.fill + amount)
+        : waterHeat
+    ).toFixed(2)
+  );
+  const tempLabel = describeHeatLevel(nextHeat);
+  const note = `A água quente desce do bule sobre o pó de ${describeGrindLevel(prev.grindFineness)} — a xícara chega a ${Math.round(nextFill * 100)}% (${tempLabel.toLowerCase()}).`;
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    lastGestureNote: note,
+  };
+  const updatedWorld: WorldState = {
+    ...world,
+    coffeeWorkshopTable: nextWs,
+    tableObjects: {
+      ...world.tableObjects,
+      bule: {
+        ...bule,
+        heat: Math.max(bule.heat, waterHeat),
+        fill: Math.max(0.15, Number((bule.fill - amount * 0.35).toFixed(2))),
+      },
+      xicara: {
+        ...cup,
+        fill: nextFill,
+        heat: nextHeat,
+        active: true,
+        subtitle: `${tempLabel} · ${COFFEE_GRAIN_LABELS[prev.grain].split(' (')[0]}`,
+      },
+    },
+    lastObservation: note,
+  };
+  return {
+    world: {
+      ...updatedWorld,
+      currentDrink: buildActiveDraftDrink(updatedWorld, nextWs),
+    },
+    fill: nextFill,
+    heat: nextHeat,
+    note,
+  };
+}
+
+export function addSugarOnWorkshopTable(world: WorldState): {
+  world: WorldState;
+  sugarScoops: number;
+  note: string;
+} {
+  const prev = getTabletopWorkshopState(world);
+  const cup = world.tableObjects.xicara;
+  const nextSugar = Math.min(4, Math.max(0, Math.round((cup.sugarScoops ?? 0) + 1)));
+  const note =
+    nextSugar === 1
+      ? 'Uma medida de açúcar cai devagar no fundo da xícara (ainda sem mexer).'
+      : `Agora repousam ${nextSugar} colheres de açúcar no fundo da xícara (ainda sem mexer).`;
+  const nextWs: TabletopWorkshopDraftState = { ...prev, lastGestureNote: note };
+  const updatedWorld: WorldState = {
+    ...world,
+    coffeeWorkshopTable: nextWs,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        sugarScoops: nextSugar,
+        stirred: false,
+      },
+    },
+    lastObservation: note,
+  };
+  return {
+    world: {
+      ...updatedWorld,
+      currentDrink: buildActiveDraftDrink(updatedWorld, nextWs),
+    },
+    sugarScoops: nextSugar,
+    note,
+  };
+}
+
+export function stirCupOnWorkshopTable(world: WorldState): {
+  world: WorldState;
+  note: string;
+} {
+  const prev = getTabletopWorkshopState(world);
+  const cup = world.tableObjects.xicara;
+  const colher = world.tableObjects.colher;
+  const hasSugar = (cup.sugarScoops ?? 0) > 0;
+  const note = hasSugar
+    ? 'A colher gira em silêncio e dissolve o açúcar de modo uniforme no café quente.'
+    : 'A colher desenha um redemoinho discreto na superfície escura e levanta um fio de aroma.';
+  const nextWs: TabletopWorkshopDraftState = { ...prev, lastGestureNote: note };
+  const updatedWorld: WorldState = {
+    ...world,
+    coffeeWorkshopTable: nextWs,
+    tableObjects: {
+      ...world.tableObjects,
+      colher: {
+        ...colher,
+        angle: (colher.angle + 28) % 360,
+      },
+      xicara: {
+        ...cup,
+        stirred: true,
+      },
+    },
+    lastObservation: note,
+  };
+  return {
+    world: {
+      ...updatedWorld,
+      currentDrink: buildActiveDraftDrink(updatedWorld, nextWs),
+    },
+    note,
+  };
+}
+
+/**
+ * Generates and conserves a full recipe strictly from the gestures performed on the table (§1).
+ */
+export function conserveTabletopCoffeeRecipe(
+  world: WorldState,
+  customName?: string,
+  customNote?: string
+): { world: WorldState; drink: CoffeeDrink } {
+  const ws = getTabletopWorkshopState(world);
+  const cup = world.tableObjects.xicara;
+  const fill = cup.fill > 0.05 ? cup.fill : 0.78;
+  const heat = cup.fill > 0.05 ? cup.heat : 0.86;
+  const sugarScoops = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? 0)));
+  const stirred = Boolean(cup.stirred);
+  const name =
+    customName?.trim() ||
+    ws.recipeName.trim() ||
+    `${COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]} (${describeGrindLevel(ws.grindFineness)})`;
+
+  const result = brewAndConserveCoffeeWorkshop(world, {
+    name,
+    grain: ws.grain,
+    grindFineness: ws.grindFineness,
+    aroma: ws.aroma,
+    aromaInfusion: ws.aromaInfusion,
+    vessel: ws.vessel,
+    fill,
+    heat,
+    sugarScoops,
+    stirred,
+    tastingNote: customNote?.trim() || ws.tastingNote,
+  });
+
+  return {
+    drink: result.drink,
+    world: {
+      ...result.world,
+      coffeeWorkshopTable: {
+        ...ws,
+        recipeName: name,
+        tastingNote: customNote?.trim() || ws.tastingNote,
+        lastGestureNote: `Receita “${result.drink.name}” gerada e guardada a partir do seu preparo real.`,
+      },
+    },
+  };
+}
+
+export interface BodeCupOfferingResult {
+  world: WorldState;
+  accepted: boolean;
+  reaction: string;
+  bodePoseSequence: readonly BodePose[];
+  drinkUsed: CoffeeDrink | null;
+}
+
+/**
+ * Physically hands/offers the prepared cup on the table to O Bode (§1).
+ * Stages a clear physical sequence (`servir_cafe` -> `beber` -> `sorriso_discreto`),
+ * consumes a calm sip from the real cup, and responds purely to material properties.
+ */
+export function offerTabletopCupToBode(world: WorldState): BodeCupOfferingResult {
+  const cup = world.tableObjects.xicara;
+  if (cup.fill < 0.12) {
+    return {
+      world,
+      accepted: false,
+      reaction:
+        'O Bode inclina o olhar para a porcelana quase seca: “Sirva ao menos um pequeno gole antes de me passar a xícara.”',
+      bodePoseSequence: ['olhar_xicara', 'repouso'],
+      drinkUsed: null,
+    };
+  }
+
+  const ws = getTabletopWorkshopState(world);
+  const drink = world.currentDrink
+    ? {
+        ...world.currentDrink,
+        grain: ws.grain,
+        aroma: ws.aroma,
+        aromaInfusion: ws.aromaInfusion,
+        grindFineness: ws.grindFineness,
+        sugarScoops: Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? world.currentDrink.sugarScoops ?? 0))),
+        stirred: Boolean(cup.stirred),
+      }
+    : buildActiveDraftDrink(world, ws);
+
+  const reaction = getBodeMaterialCoffeeReaction(drink, {
+    heat: cup.heat,
+    sugarScoops: cup.sugarScoops ?? 0,
+    stirred: Boolean(cup.stirred),
+    fill: cup.fill,
+  });
+
+  const nextFill = Number(Math.max(0.08, cup.fill - 0.14).toFixed(2));
+  const nextWorld: WorldState = {
+    ...world,
+    servedBodeCount: world.servedBodeCount + 1,
+    lastObservation: reaction,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        fill: nextFill,
+      },
+    },
+    coffeeWorkshopTable: {
+      ...ws,
+      lastGestureNote: 'Você deslizou a xícara pela madeira até as mãos do Bode.',
+    },
+  };
+
+  return {
+    world: nextWorld,
+    accepted: true,
+    reaction,
+    bodePoseSequence: ['servir_cafe', 'beber', 'sorriso_discreto'],
+    drinkUsed: drink,
+  };
 }

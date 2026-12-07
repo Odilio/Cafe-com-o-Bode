@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -27,8 +27,11 @@ import {
   NIGREDO_UNVEILINGS,
   TOTAL_ANATOMIA_UNVEILINGS,
 } from '../game/anatomiaInvisivel';
+import { getAllCorrespondenceItems } from '../game/correspondence';
+import { NEXT_STAGE_ASSETS } from '../game/nextStageAssets';
 import {
-  DEFAULT_OPTICAL_LAB_STATE,
+  deriveOpticalLabFromTable,
+  detectOpticalVisualDiscoveries,
   evaluateOpticalLab,
   OPTICAL_LAB_PRESETS,
   OpticalLabState,
@@ -109,6 +112,7 @@ interface CadernoModalProps {
   onRebrewCoffee?: (drinkId: string) => void;
   onOfferCoffeeToBode?: (drink: CoffeeDrink) => string;
   onSaveCreativePiece?: (piece: Omit<CreativeMicroPiece, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onUpdateOpticalTable?: (patch: Partial<OpticalLabState>) => void;
   onOpenAnatomiaUnveiling?: (unveilingId: string) => void;
   onClose: () => void;
 }
@@ -284,6 +288,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   onRebrewCoffee,
   onOfferCoffeeToBode,
   onSaveCreativePiece,
+  onUpdateOpticalTable,
   onOpenAnatomiaUnveiling,
   onClose,
 }) => {
@@ -293,7 +298,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   const [confirmFullBackup, setConfirmFullBackup] = useState<boolean>(false);
   const [coffeeFeedback, setCoffeeFeedback] = useState<string | null>(null);
   const [creativeTool, setCreativeTool] = useState<'none' | 'luz' | 'aroma' | 'palavras'>('none');
-  const [opticalState, setOpticalState] = useState<OpticalLabState>(DEFAULT_OPTICAL_LAB_STATE);
+  const [localOpticalFallback, setLocalOpticalFallback] = useState<Partial<OpticalLabState>>({});
   const [selectedAromas, setSelectedAromas] = useState<string[]>(['Cedro seco', 'Chuva no tijolo']);
   const [aromaTitle, setAromaTitle] = useState<string>('Mistura da tarde');
   const [arrangedWords, setArrangedWords] = useState<string[]>(['vapor', 'madeira', 'pausa']);
@@ -336,19 +341,43 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
 
   const presentObjects = Object.values(narrativeObjects).filter((obj) => obj.present);
   const patina = useMemo(() => getCadernoPersonalityTraits(world), [world]);
-  const opticalResult = useMemo(() => evaluateOpticalLab(opticalState), [opticalState]);
+  const correspondenceItems = useMemo(() => getAllCorrespondenceItems(world), [world]);
 
-  // Two-page literary book spreads (Folheamento §7): quiet spreads that accept empty pages gracefully
+  // Unified Optical State derived directly from real tabletop objects (§2)
+  const opticalState: OpticalLabState = useMemo(() => {
+    const base = deriveOpticalLabFromTable(world);
+    return onUpdateOpticalTable ? base : { ...base, ...localOpticalFallback };
+  }, [world, onUpdateOpticalTable, localOpticalFallback]);
+
+  const handlePatchOptical = (patch: Partial<OpticalLabState>) => {
+    if (onUpdateOpticalTable) {
+      onUpdateOpticalTable(patch);
+    } else {
+      setLocalOpticalFallback((prev) => ({ ...prev, ...patch }));
+    }
+  };
+
+  const opticalResult = useMemo(() => evaluateOpticalLab(opticalState), [opticalState]);
+  const opticalDiscoveries = useMemo(
+    () => detectOpticalVisualDiscoveries(opticalState, opticalResult),
+    [opticalState, opticalResult]
+  );
+
+  // Two-page physical open-book spreads (Folheamento §4): illustrated margins, literary fragments,
+  // lived mornings, vestiges, correspondence, and serene blank leaves.
   const bookSpreads = useMemo(() => {
     const spreads: Array<{
       id: string;
       leftLabel: string;
       leftTitle: string;
       leftBody: string;
+      leftImage?: string;
+      leftCaption?: string;
       leftSketchId?: ManifestationId;
       rightLabel: string;
       rightTitle: string;
       rightBody: string;
+      rightImage?: string;
       rightStrokes?: InkStroke[];
     }> = [];
 
@@ -357,33 +386,67 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
       id: 'spread-cover',
       leftLabel: 'Folha de rosto',
       leftTitle: 'Caderno do Porão',
-      leftBody: `${patina.patinaSubtitle} As páginas deste caderno não cobram preenchimento: páginas em branco também fazem parte da travessia.`,
-      rightLabel: 'Manhã atual',
+      leftImage: ASSETS.cadernoPoraoCouro,
+      leftCaption: 'Encadernação gasta pela umidade e pelo calor das manhãs.',
+      leftBody: `${patina.patinaSubtitle} As páginas deste caderno não cobram preenchimento: páginas em branco também pertencem à travessia.`,
+      rightLabel: 'Manhã presente',
       rightTitle: `${getEpisode(world.dramaturgia.activeEpisodeId).codeLabel} — ${getEpisode(world.dramaturgia.activeEpisodeId).title}`,
+      rightImage: ASSETS.cafeteriaHabitada,
       rightBody:
         completedEpisodes.length > 0
-          ? `${completedEpisodes.length} manhã(s) atravessada(s) até aqui. Folheie devagar para revisitar fragmentos, traços e escritos guardados.`
+          ? `${completedEpisodes.length} manhã(s) atravessada(s) até aqui. Use as setas ou os botões abaixo para virar as folhas de algodão e revisitar fragmentos, traços, cartas e receitas guardadas.`
           : 'A primeira manhã ainda está aberta sobre a mesa de carvalho. Nada precisa ser registrado antes da hora.',
     });
 
     // Spreads for completed episodes + matching personal writing or calm blank leaf
+    const epArtworkMap: Partial<Record<EpisodeId, string>> = {
+      '001': ASSETS.mesaFrontal,
+      '002': ASSETS.reflexoAssentado002,
+      '003': ASSETS.cenarioManha003,
+      '004': ASSETS.cafeteriaHabitada,
+      '007': ASSETS.envelopeLacreCera,
+    };
+
     for (const epId of completedEpisodes) {
       const ep = getEpisode(epId);
       const writing = sortedWritings.find((w) => w.episodeId === epId);
+      const vestige = nb.vestiges.find((v) => v.episodeId === epId);
       const phenomenon = entries[0];
       spreads.push({
         id: `spread-ep-${epId}`,
         leftLabel: `Memória · ${ep.codeLabel}`,
         leftTitle: ep.vestigeTitle,
+        leftImage: epArtworkMap[epId],
+        leftCaption: vestige ? `Vestígio conservado: ${vestige.title}` : ep.title,
         leftBody: ep.vestigeNote,
         leftSketchId: epId === '001' ? phenomenon?.id : undefined,
-        rightLabel: writing ? 'Escrito pessoal' : 'Folha em silêncio',
-        rightTitle: writing ? writing.title : 'Espaço aberto',
+        rightLabel: writing ? 'Escrito pessoal' : vestige ? 'Vestígio da manhã' : 'Folha em silêncio',
+        rightTitle: writing ? writing.title : vestige ? vestige.title : 'Espaço aberto',
         rightBody:
           writing?.body.trim() ||
           writing?.promptValues?.filter((v) => v.trim()).join('\n\n') ||
+          vestige?.summary ||
           'Nenhuma anotação foi escrita nesta página — o espaço permanece tranquilo caso você queira voltar um dia.',
-        rightStrokes: writing?.strokes,
+        rightStrokes: writing?.strokes ?? vestige?.paper?.strokes,
+      });
+    }
+
+    // Spreads for correspondence items (respecting wax seals!)
+    for (const letter of correspondenceItems) {
+      spreads.push({
+        id: `spread-letter-${letter.id}`,
+        leftLabel: letter.author === 'bode' ? 'Correspondência do Bode' : 'Carta silenciosa',
+        leftTitle: letter.title,
+        leftImage: ASSETS.envelopeLacreCera,
+        leftCaption: `${STORAGE_LOCATION_LABELS[letter.location]} · ${letter.sealed ? 'Lacrada em cera' : 'Aberta'}`,
+        leftBody: letter.sealed
+          ? 'Esta carta repousa lacrada sob cera. O caderno conserva apenas a lembrança da sua existência até que você escolha romper o lacre na gaveta.'
+          : letter.paper.frontBody.trim() || 'Folha silenciosa conservada em aberto.',
+        rightLabel: 'Margem de correspondência',
+        rightTitle: letter.sealed ? 'Selo intacto' : 'Folha desdobrada',
+        rightBody: letter.sealed
+          ? 'Nenhuma resposta automática ocupa esta margem.'
+          : 'Conservada localmente no ritmo da cafeteria, sem pressa nem avaliação.',
       });
     }
 
@@ -405,10 +468,40 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
     }
 
     return spreads;
-  }, [world.dramaturgia.activeEpisodeId, completedEpisodes, sortedWritings, entries, patina.patinaSubtitle]);
+  }, [
+    world.dramaturgia.activeEpisodeId,
+    completedEpisodes,
+    sortedWritings,
+    entries,
+    patina.patinaSubtitle,
+    nb.vestiges,
+    correspondenceItems,
+  ]);
 
   const safeSpreadIndex = Math.min(spreadIndex, Math.max(0, bookSpreads.length - 1));
   const currentSpread = bookSpreads[safeSpreadIndex] ?? bookSpreads[0];
+
+  // Keyboard page turning while in open-book Folheamento mode (§4)
+  useEffect(() => {
+    if (!bookSpreadMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        setSpreadIndex((i) => {
+          const next = Math.min(bookSpreads.length - 1, i + 1);
+          if (next !== i) cafeAudio.playPaperRustle();
+          return next;
+        });
+      } else if (e.key === 'ArrowLeft') {
+        setSpreadIndex((i) => {
+          const next = Math.max(0, i - 1);
+          if (next !== i) cafeAudio.playPaperRustle();
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bookSpreadMode, bookSpreads.length]);
 
   const filteredVestiges = useMemo(() => {
     if (locationFilter === 'all') return nb.vestiges;
@@ -587,47 +680,109 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
           </nav>
         </header>
 
-        {/* LITERARY TWO-PAGE BOOK FLIP MODE (FOLHEAMENTO §7) */}
+        {/* PHYSICAL TWO-PAGE OPEN-BOOK FOLHEAMENTO MODE (§4) */}
         {bookSpreadMode && currentSpread && (
           <div
             data-testid="caderno-folheamento-view"
-            className="min-h-0 flex-1 flex flex-col overflow-hidden"
+            className="min-h-0 flex-1 flex flex-col overflow-hidden bg-[#1a130d]"
           >
-            <div className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/35 overflow-y-auto nigredo-scroll">
-              <article className="p-7 sm:p-9 space-y-4">
-                <p className="text-[11px] uppercase tracking-[0.2em] text-[#735636]">
-                  {currentSpread.leftLabel}
-                </p>
-                <h3 className="font-display text-2xl font-semibold text-[#23150a]">
-                  {currentSpread.leftTitle}
-                </h3>
-                {currentSpread.leftSketchId && (
-                  <div className="py-1">
-                    <InkSketch id={currentSpread.leftSketchId} />
-                  </div>
-                )}
-                <p className="font-serif-editorial text-[15px] leading-relaxed text-[#352414] whitespace-pre-line">
-                  {currentSpread.leftBody}
-                </p>
-              </article>
+            <div className="relative min-h-0 flex-1 overflow-y-auto nigredo-scroll p-3 sm:p-5 flex items-stretch justify-center">
+              <div
+                className="relative w-full max-w-4xl min-h-[430px] rounded-[3px] overflow-hidden border border-[#5f4324]/75 shadow-[0_24px_64px_rgba(0,0,0,0.92)] grid grid-cols-1 md:grid-cols-2"
+                style={{
+                  backgroundImage: `url(${NEXT_STAGE_ASSETS.bookParchmentSpread})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }}
+              >
+                {/* Soft parchment readability wash & realistic central stitched spine shadow */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[#eadbc0]/76"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-12"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, rgba(42,26,12,0) 0%, rgba(42,26,12,0.22) 46%, rgba(28,16,7,0.42) 50%, rgba(42,26,12,0.2) 54%, rgba(42,26,12,0) 100%)',
+                  }}
+                />
 
-              <article className="p-7 sm:p-9 space-y-4 bg-[#dfd0b1]/45">
-                <p className="text-[11px] uppercase tracking-[0.2em] text-[#735636]">
-                  {currentSpread.rightLabel}
-                </p>
-                <h3 className="font-display text-2xl font-semibold text-[#23150a]">
-                  {currentSpread.rightTitle}
-                </h3>
-                <p className="font-serif-editorial text-[15px] leading-relaxed text-[#352414] whitespace-pre-line">
-                  {currentSpread.rightBody}
-                </p>
-                {currentSpread.rightStrokes && currentSpread.rightStrokes.length > 0 && (
-                  <div className="pt-2">{renderStrokePreviewSvg(currentSpread.rightStrokes, 130)}</div>
-                )}
-              </article>
+                {/* Left physical page */}
+                <article className="relative z-10 p-7 sm:p-10 md:pr-11 flex flex-col justify-between gap-4 border-b md:border-b-0 border-[#7a5a32]/30">
+                  <div className="space-y-3.5">
+                    <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.2em] text-[#6d4e2d]">
+                      <span>{currentSpread.leftLabel}</span>
+                      <span className="tabular-nums opacity-75">p. {safeSpreadIndex * 2 + 1}</span>
+                    </div>
+                    <h3 className="font-display text-2xl sm:text-[26px] font-semibold text-[#23150a] leading-snug">
+                      {currentSpread.leftTitle}
+                    </h3>
+                    {currentSpread.leftImage && (
+                      <figure className="space-y-1.5">
+                        <div className="rounded-[2px] overflow-hidden border border-[#75542d]/45 shadow-sm bg-[#1a130e] max-h-40">
+                          <img
+                            src={currentSpread.leftImage}
+                            alt={currentSpread.leftTitle}
+                            className="w-full h-36 object-cover sepia-[0.22] contrast-[0.96]"
+                          />
+                        </div>
+                        {currentSpread.leftCaption && (
+                          <figcaption className="text-[11px] italic text-[#5c4328]">
+                            {currentSpread.leftCaption}
+                          </figcaption>
+                        )}
+                      </figure>
+                    )}
+                    {currentSpread.leftSketchId && (
+                      <div className="py-1">
+                        <InkSketch id={currentSpread.leftSketchId} />
+                      </div>
+                    )}
+                    <p className="font-serif-editorial text-[14.5px] leading-relaxed text-[#2f1e10] whitespace-pre-line">
+                      {currentSpread.leftBody}
+                    </p>
+                  </div>
+                  <p className="text-[10.5px] italic text-[#6d5336]/80 border-t border-[#7a5a32]/20 pt-2">
+                    Café com o Bode · Nigredo
+                  </p>
+                </article>
+
+                {/* Right physical page */}
+                <article className="relative z-10 p-7 sm:p-10 md:pl-11 flex flex-col justify-between gap-4">
+                  <div className="space-y-3.5">
+                    <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.2em] text-[#6d4e2d]">
+                      <span>{currentSpread.rightLabel}</span>
+                      <span className="tabular-nums opacity-75">p. {safeSpreadIndex * 2 + 2}</span>
+                    </div>
+                    <h3 className="font-display text-2xl sm:text-[26px] font-semibold text-[#23150a] leading-snug">
+                      {currentSpread.rightTitle}
+                    </h3>
+                    {currentSpread.rightImage && (
+                      <div className="rounded-[2px] overflow-hidden border border-[#75542d]/45 shadow-sm bg-[#1a130e] max-h-36">
+                        <img
+                          src={currentSpread.rightImage}
+                          alt={currentSpread.rightTitle}
+                          className="w-full h-32 object-cover sepia-[0.18]"
+                        />
+                      </div>
+                    )}
+                    <p className="font-serif-editorial text-[14.5px] leading-relaxed text-[#2f1e10] whitespace-pre-line">
+                      {currentSpread.rightBody}
+                    </p>
+                    {currentSpread.rightStrokes && currentSpread.rightStrokes.length > 0 && (
+                      <div className="pt-2">{renderStrokePreviewSvg(currentSpread.rightStrokes, 130)}</div>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] italic text-[#6d5336]/80 border-t border-[#7a5a32]/20 pt-2 text-right">
+                    Use ← e → ou os botões para virar as folhas
+                  </p>
+                </article>
+              </div>
             </div>
 
-            <footer className="shrink-0 flex items-center justify-between gap-3 px-6 py-3 border-t border-[#8e6b3e]/30 bg-[#d5c3a0]">
+            <footer className="shrink-0 flex items-center justify-between gap-3 px-6 py-3 border-t border-[#8e6b3e]/35 bg-[#231912] text-[#e6d5b8]">
               <button
                 type="button"
                 data-testid="caderno-spread-prev-btn"
@@ -636,14 +791,14 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   cafeAudio.playPaperRustle();
                   setSpreadIndex((i) => Math.max(0, i - 1));
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#2b1c0f] bg-[#e8dcc4] hover:bg-[#f0e5d0] border border-[#8e6b3e]/40 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#f2e4ca] bg-[#332419] hover:bg-[#433022] border border-[#8e6b3e]/45 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Página anterior
               </button>
 
-              <span className="text-xs text-[#4f3a24] tabular-nums">
-                Folha {safeSpreadIndex + 1} de {bookSpreads.length}
+              <span className="text-xs text-[#d6c2a0] tabular-nums">
+                Folha dupla {safeSpreadIndex + 1} de {bookSpreads.length}
               </span>
 
               <button
@@ -654,7 +809,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   cafeAudio.playPaperRustle();
                   setSpreadIndex((i) => Math.min(bookSpreads.length - 1, i + 1));
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#2b1c0f] bg-[#e8dcc4] hover:bg-[#f0e5d0] border border-[#8e6b3e]/40 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#f2e4ca] bg-[#332419] hover:bg-[#433022] border border-[#8e6b3e]/45 rounded-[2px] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
               >
                 Próxima página
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -1697,6 +1852,22 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     </strong>{' '}
                     {opticalResult.sensoryObservation}
                   </p>
+                  {opticalDiscoveries.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {opticalDiscoveries.map((disc) => (
+                        <span
+                          key={disc.id}
+                          className="text-[11px] px-2 py-0.5 rounded-[2px] border border-[#d8b579]/35 bg-[#251b13] text-[#efd8b0]"
+                          title={disc.poeticCue}
+                        >
+                          {disc.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[10.5px] text-[#b69f7d]">
+                    Sincronizado em tempo real com a vela, o pano, o espelho e a colher sobre a mesa da cafeteria.
+                  </p>
                   <div className="grid grid-cols-2 gap-2.5 text-[11px]">
                     <label className="space-y-1">
                       <span>Ângulo da chama ({opticalState.candleAngleDeg}°)</span>
@@ -1706,10 +1877,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         max={180}
                         value={opticalState.candleAngleDeg}
                         onChange={(e) =>
-                          setOpticalState((s) => ({
-                            ...s,
-                            candleAngleDeg: Number(e.target.value),
-                          }))
+                          handlePatchOptical({ candleAngleDeg: Number(e.target.value) })
                         }
                         className="w-full accent-[#d8b579]"
                       />
@@ -1722,10 +1890,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         max={100}
                         value={Math.round(opticalState.clothOcclusion * 100)}
                         onChange={(e) =>
-                          setOpticalState((s) => ({
-                            ...s,
-                            clothOcclusion: Number(e.target.value) / 100,
-                          }))
+                          handlePatchOptical({ clothOcclusion: Number(e.target.value) / 100 })
                         }
                         className="w-full accent-[#d8b579]"
                       />
@@ -1738,24 +1903,29 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         max={359}
                         value={((opticalState.spoonAngleDeg % 360) + 360) % 360}
                         onChange={(e) =>
-                          setOpticalState((s) => ({
-                            ...s,
-                            spoonAngleDeg: Number(e.target.value),
-                          }))
+                          handlePatchOptical({ spoonAngleDeg: Number(e.target.value) })
                         }
                         className="w-full accent-[#d8b579]"
                       />
                     </label>
-                    <label className="flex items-center gap-2 pt-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={opticalState.candleLit}
-                        onChange={(e) =>
-                          setOpticalState((s) => ({ ...s, candleLit: e.target.checked }))
-                        }
-                      />
-                      Vela acesa
-                    </label>
+                    <div className="flex flex-wrap items-center gap-3 pt-3">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={opticalState.candleLit}
+                          onChange={(e) => handlePatchOptical({ candleLit: e.target.checked })}
+                        />
+                        Vela acesa
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={opticalState.overheadOn}
+                          onChange={(e) => handlePatchOptical({ overheadOn: e.target.checked })}
+                        />
+                        Luminária
+                      </label>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#8e6b3e]/30">
                     <div className="flex flex-wrap gap-1">
@@ -1763,7 +1933,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         <button
                           key={preset.id}
                           type="button"
-                          onClick={() => setOpticalState(preset.state)}
+                          onClick={() => handlePatchOptical(preset.state)}
                           className="px-2 py-0.5 text-[11px] text-[#dfd0b8] bg-[#2a1f16] hover:bg-[#3a2b1f] rounded-[2px] cursor-pointer"
                         >
                           {preset.label}

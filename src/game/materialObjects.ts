@@ -146,6 +146,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
   if (nb.personalJar003) {
     const jar = nb.personalJar003;
     seenIds.add('vestigio_frasco_003');
+    seenIds.add('vestigio_frasco_pessoal_003');
     seenIds.add(jar.id);
     items.push({
       id: 'vestigio_frasco_003',
@@ -385,8 +386,16 @@ export function relocatePersistentObject(
   const now = new Date().toISOString();
   let changed = false;
 
+  const isJarTarget =
+    objectId === 'vestigio_frasco_003' ||
+    objectId === 'vestigio_frasco_pessoal_003' ||
+    (nb.personalJar003 !== null && objectId === nb.personalJar003.id);
+
   const updateVestige = (v: PersonalVestigeArtifact): PersonalVestigeArtifact => {
-    if (v.id !== objectId) return v;
+    const matches =
+      v.id === objectId ||
+      (isJarTarget && (v.id === 'vestigio_frasco_003' || v.id === 'vestigio_frasco_pessoal_003'));
+    if (!matches) return v;
     if (v.location === newLocation) return v;
     changed = true;
     return {
@@ -399,7 +408,7 @@ export function relocatePersistentObject(
   const nextVestiges = nb.vestiges.map(updateVestige);
 
   let nextJar = nb.personalJar003;
-  if (nextJar && (objectId === 'vestigio_frasco_003' || objectId === nextJar.id)) {
+  if (nextJar && isJarTarget) {
     if (nextJar.location !== newLocation) {
       changed = true;
       nextJar = { ...nextJar, location: newLocation, updatedAt: now };

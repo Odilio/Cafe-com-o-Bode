@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { ASSETS } from '../../game/assets';
+import { experienceClock } from '../../game/experienceClock';
 import { canUseFreeKettleService, createRestingKettleService } from '../../game/livingWorld';
 import { WorldState } from '../../game/types';
 import { mapCupToStageCoords } from './encounterStageAssets';
@@ -41,13 +42,12 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   const cup = world.tableObjects.xicara;
   const bule = world.tableObjects.bule;
 
-  // Progressive volume-conserving pour loop while tilted over cup
+  // Progressive volume-conserving pour loop while tilted over cup (governed by experienceClock §6)
   useEffect(() => {
     if (!allowed || paused || service.phase !== 'pouring') return;
-    const handle = window.setInterval(() => {
+    return experienceClock.setInterval(() => {
       onStepKettlePour(0.15);
     }, 150);
-    return () => window.clearInterval(handle);
   }, [allowed, paused, service.phase, onStepKettlePour]);
 
   if (!allowed) return null;

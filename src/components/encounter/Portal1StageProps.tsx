@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS, resolveArtSlot, resolveReflection002Asset } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
+import { experienceClock } from '../../game/experienceClock';
 import {
   evaluatePerspectiveStudy006,
   resolveSupportedObjectPosition,
@@ -214,16 +215,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       setVinylGroovePulse(false);
       return;
     }
-    let clearTimer: number | null = null;
+    let cancelTimer: (() => void) | null = null;
     const unsub = cafeAudio.subscribeVinylGrooveTick(() => {
       if (world.reducedMotion) return;
       setVinylGroovePulse(true);
-      if (clearTimer !== null) window.clearTimeout(clearTimer);
-      clearTimer = window.setTimeout(() => setVinylGroovePulse(false), 180);
+      if (cancelTimer !== null) cancelTimer();
+      cancelTimer = experienceClock.setTimeout(() => setVinylGroovePulse(false), 180);
     });
     return () => {
       unsub();
-      if (clearTimer !== null) window.clearTimeout(clearTimer);
+      if (cancelTimer !== null) cancelTimer();
     };
   }, [episodeId, world.reducedMotion]);
 
@@ -233,8 +234,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       prevStirCount008Ref.current = nextStir;
       if (!world.reducedMotion) {
         setStirRippleActive008(true);
-        const t = window.setTimeout(() => setStirRippleActive008(false), 1150);
-        return () => window.clearTimeout(t);
+        return experienceClock.setTimeout(() => setStirRippleActive008(false), 1150);
       }
     }
     prevStirCount008Ref.current = nextStir;
