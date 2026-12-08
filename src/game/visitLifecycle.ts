@@ -7,6 +7,7 @@ import {
 } from './dramaturgia';
 import { resetEncounter001ForSandbox } from './encounter001';
 import { createInitialNarrativeObjects, updateNarrativeObject } from './narrativeObjects';
+import { cancelBodeCoffeeService } from './coffeeWorkshop';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
 import { createInitialWorldState } from './storage';
 import {
@@ -930,12 +931,13 @@ export function departCurrentVisit(world: WorldState): WorldState {
   if (!canDepartCurrentVisit(world)) {
     return world;
   }
-  const nextEp = resolveNextAvailableMorning(world);
+  const normalized = cancelBodeCoffeeService(world);
+  const nextEp = resolveNextAvailableMorning(normalized);
   return {
-    ...world,
+    ...normalized,
     visit: {
-      ...world.visit,
-      episodeId: world.dramaturgia.activeEpisodeId,
+      ...normalized.visit,
+      episodeId: normalized.dramaturgia.activeEpisodeId,
       phase: 'departed',
       lingeredAfterConclusion: true,
       pendingNextEpisodeId: nextEp,

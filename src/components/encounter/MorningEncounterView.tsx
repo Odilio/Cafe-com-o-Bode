@@ -67,7 +67,9 @@ import {
   BodeCupOfferingResult,
   CoffeeVesselChoice,
   ConserveCoffeeRecipeResult,
+  getCoffeeWorkshopAvailability,
 } from '../../game/coffeeWorkshop';
+import { KettlePourMaterialContext } from '../../game/kettlePourCommand';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
 import {
   getDiegeticUltimoGolePropForEpisode,
@@ -158,8 +160,8 @@ interface MorningEncounterViewProps {
   onUseSpoonOnCup?: () => void;
   onPickUpKettle?: () => void;
   onMoveHeldKettle?: (logicalX: number, logicalY: number) => void;
-  onTiltKettle?: (pouring: boolean) => void;
-  onStepKettlePour?: (amount?: number) => void;
+  onTiltKettle?: (pouring: boolean, context?: KettlePourMaterialContext) => void;
+  onStepKettlePour?: (amount?: number, context?: KettlePourMaterialContext) => void;
   onSetDownKettle?: () => void;
   onListenChairCreak009?: () => void;
   onAutonomousSilentPour009?: () => void;
@@ -179,6 +181,7 @@ interface MorningEncounterViewProps {
   onToggleHudHidden?: () => void;
   onSelectWorkshopGrain?: (grain: CoffeeGrainId) => void;
   onCrankGrinder?: (mode: 'finer' | 'coarser' | 'turn') => void;
+  onClearGroundBatch?: () => void;
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
@@ -264,6 +267,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onToggleHudHidden,
   onSelectWorkshopGrain,
   onCrankGrinder,
+  onClearGroundBatch,
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
@@ -278,6 +282,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onCancelContemplative,
 }) => {
   const isPortal1 = isPortal1MorningId(episodeId);
+  const workshopAvailability = getCoffeeWorkshopAvailability(world);
 
   const step = useMemo(() => {
     if (isPortal1MorningId(episodeId)) return getPortal1MorningStep(world, episodeId);
@@ -358,10 +363,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [paused]);
 
   useEffect(() => {
-    if (workshopRequestNonce > 0) {
+    if (workshopRequestNonce > 0 && workshopAvailability.allowed) {
       setWorkshopOpen(true);
     }
-  }, [workshopRequestNonce]);
+  }, [workshopRequestNonce, workshopAvailability.allowed]);
+
+  useEffect(() => {
+    if (!workshopAvailability.allowed && workshopOpen) {
+      setWorkshopOpen(false);
+    }
+  }, [workshopAvailability.allowed, workshopOpen]);
   const spoonDragRef = useRef<{
     pointerId: number;
     lastAngleDeg: number;
@@ -2466,6 +2477,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 world={world}
                 stageScale={stageScale}
                 paused={paused}
+                workshopBrewMode={workshopOpen}
                 onPickUpKettle={onPickUpKettle}
                 onMoveHeldKettle={onMoveHeldKettle}
                 onTiltKettle={onTiltKettle}
@@ -3341,9 +3353,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* Tactile Tabletop Coffee Workshop inside the Main Experience (§4 — keeps Bode & cup live in scene) */}
+      {/* Tactile Tabletop Coffee Workshop inside the Main Experience (§4 & §5) */}
       {!hudHidden &&
         workshopOpen &&
+        workshopAvailability.allowed &&
         !isHallContemplation &&
         !isAwayFromTable007 &&
         onSelectWorkshopGrain &&
@@ -3358,13 +3371,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           <div
             data-testid="scene-coffee-workshop-dock"
             onClick={(e) => e.stopPropagation()}
-            className="fixed left-4 top-14 z-[32] w-[min(92vw,375px)] max-h-[calc(100vh-10rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
+            className="fixed right-4 top-14 z-[32] w-[min(92vw,356px)] max-h-[calc(100vh-10rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
           >
             <TabletopCoffeeWorkshop
               world={world}
               compact
               onSelectGrain={onSelectWorkshopGrain}
               onCrankGrinder={onCrankGrinder}
+              onClearGroundBatch={onClearGroundBatch}
               onSelectVessel={onSelectWorkshopVessel}
               onSetAroma={onSetWorkshopAroma}
               onPourKettle={onPourWorkshopCup}
@@ -3383,6 +3397,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
           {!isHallContemplation &&
             !isAwayFromTable007 &&
+            workshopAvailability.allowed &&
             onPourWorkshopCup &&
             onOfferWorkshopCupToBode && (
               <button

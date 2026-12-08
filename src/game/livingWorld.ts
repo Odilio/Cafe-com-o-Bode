@@ -12,6 +12,8 @@ import { transferKettleLiquidToCup } from './liquidTransfer';
 import {
   applyWorkshopBrewIdentityAndDose,
   checkWorkshopBrewDose,
+  getCoffeeWorkshopAvailability,
+  isWorkshopBrewActive,
 } from './coffeeWorkshop';
 
 /**
@@ -1509,15 +1511,7 @@ export function createRestingKettleService(world: WorldState): KettleServiceStat
  * - Non-table spatial zones (007 cellar threshold, 010 behind-chair door): blocked
  */
 export function canUseFreeKettleService(world: WorldState): boolean {
-  const ep = world.dramaturgia.activeEpisodeId;
-  if (ep === '001' && !world.encounter001.coffeeServedInEncounter) return false;
-  if (ep === '007') {
-    if (world.encounter007.spatialZone === 'cellar_threshold') return false;
-    if (world.encounter007.blackLidOnCup) return false;
-  }
-  if (ep === '009' && !world.encounter009.silentPourOccurred) return false;
-  if (ep === '010' && world.encounter010.spatialZone === 'behind_chair_door') return false;
-  return true;
+  return getCoffeeWorkshopAvailability(world).allowed;
 }
 
 export function isKettleSpoutOverCup(
@@ -1586,6 +1580,7 @@ export function moveHeldKettle(
         y: nextY,
         overCup,
         tiltDeg: nextPhase === 'pouring' ? 36 : overCup ? 14 : 0,
+        pourMode: nextPhase === 'pouring' ? current.pourMode : undefined,
       },
     },
     overCup,
@@ -1594,14 +1589,20 @@ export function moveHeldKettle(
 
 export function tiltKettleForPour(
   world: WorldState,
-  pouring: boolean
+  pouring: boolean,
+  options?: { workshopBrewMode?: boolean }
 ): { world: WorldState; pouring: boolean; impression: string } {
   const current = world.kettleService ?? createRestingKettleService(world);
   if (world.bodeCoffeeService?.active) {
     return {
       world: {
         ...world,
-        kettleService: { ...current, phase: current.phase === 'pouring' ? 'held' : current.phase, tiltDeg: 0 },
+        kettleService: {
+          ...current,
+          phase: current.phase === 'pouring' ? 'held' : current.phase,
+          tiltDeg: 0,
+          pourMode: undefined,
+        },
       },
       pouring: false,
       impression: 'O Bode está segurando a xícara; aguarde ela voltar à madeira.',
@@ -1618,6 +1619,7 @@ export function tiltKettleForPour(
           ...current,
           phase: 'held',
           tiltDeg: current.overCup ? 12 : 0,
+          pourMode: undefined,
         },
       },
       pouring: false,
@@ -1638,6 +1640,7 @@ export function tiltKettleForPour(
           phase: 'held',
           overCup: false,
           tiltDeg: 0,
+          pourMode: undefined,
         },
       },
       pouring: false,
@@ -1648,7 +1651,7 @@ export function tiltKettleForPour(
     return {
       world: {
         ...world,
-        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10 },
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10, pourMode: undefined },
       },
       pouring: false,
       impression: 'O bule está vazio — não resta café para despejar.',
@@ -1658,12 +1661,17 @@ export function tiltKettleForPour(
     return {
       world: {
         ...world,
-        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10 },
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10, pourMode: undefined },
       },
       pouring: false,
       impression: 'A xícara já está cheia até a borda.',
     };
   }
+
+  const nextPourMode: 'serve_brewed' | 'workshop_brew' = options?.workshopBrewMode
+    ? 'workshop_brew'
+    : 'serve_brewed';
+
   return {
     world: {
       ...world,
@@ -1672,10 +1680,14 @@ export function tiltKettleForPour(
         phase: 'pouring',
         overCup: true,
         tiltDeg: 36,
+        pourMode: nextPourMode,
       },
     },
     pouring: true,
-    impression: 'Um fio escuro e morno começa a cair do bule para a xícara.',
+    impression:
+      nextPourMode === 'workshop_brew'
+        ? 'A água quente começa a descer do bule para a infusão na xícara.'
+        : 'Um fio escuro e morno começa a cair do bule para a xícara.',
   };
 }
 
@@ -1738,17 +1750,20 @@ export function stepFreeKettlePour(
     return { world, transferred: 0, stoppedReason: 'none' };
   }
 
-  const workshopBrewMode = Boolean(options?.workshopBrewMode);
-  const cupWasEmpty = cup.fill <= 0.02 || !world.currentDrink;
+  const workshopBrewMode =
+    typeof options?.workshopBrewMode === 'boolean'
+      ? options.workshopBrewMode
+      : service.pourMode === 'workshop_brew';
+  const needsNewBrew = !isWorkshopBrewActive(world);
 
-  if (workshopBrewMode && cupWasEmpty) {
+  if (workshopBrewMode && needsNewBrew) {
     const doseCheck = checkWorkshopBrewDose(world);
     if (!doseCheck.ok) {
       return {
         world: {
           ...world,
           lastObservation: doseCheck.note,
-          kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+          kettleService: { ...service, phase: 'held', tiltDeg: 8, pourMode: undefined },
         },
         transferred: 0,
         stoppedReason: 'insufficient_grounds',
@@ -1772,7 +1787,7 @@ export function stepFreeKettlePour(
     return {
       world: {
         ...world,
-        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+        kettleService: { ...service, phase: 'held', tiltDeg: 8, pourMode: undefined },
       },
       transferred: 0,
       stoppedReason: transfer.stoppedReason === 'none' ? 'not_pouring' : transfer.stoppedReason,
@@ -1785,7 +1800,7 @@ export function stepFreeKettlePour(
 
   const brewUpdate = workshopBrewMode
     ? applyWorkshopBrewIdentityAndDose(world, {
-        cupWasEmpty,
+        cupWasEmpty: needsNewBrew,
         nextCupFill: transfer.nextCupFill,
         nextCupHeat: transfer.nextCupHeat,
       })
@@ -1823,7 +1838,7 @@ export function stepFreeKettlePour(
           ...cup,
           fill: transfer.nextCupFill,
           heat: transfer.nextCupHeat,
-          active: transfer.nextCupFill > 0.01,
+          active: transfer.nextCupFill > 0.001,
           subtitle: brewUpdate ? brewUpdate.cupSubtitle : cup.subtitle,
         },
       },
@@ -1831,6 +1846,12 @@ export function stepFreeKettlePour(
         ...service,
         phase: stoppedReason === 'none' ? 'pouring' : 'held',
         tiltDeg: stoppedReason === 'none' ? 36 : 10,
+        pourMode:
+          stoppedReason === 'none'
+            ? workshopBrewMode
+              ? 'workshop_brew'
+              : 'serve_brewed'
+            : undefined,
       },
     },
     transferred: transfer.transferredCupFraction,
@@ -1848,6 +1869,7 @@ export function setDownKettle(world: WorldState): WorldState {
       y: bule.y,
       overCup: false,
       tiltDeg: 0,
+      pourMode: undefined,
     },
   };
 }

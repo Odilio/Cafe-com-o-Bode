@@ -4,6 +4,8 @@ import {
   CoffeeAromaId,
   CoffeeDrink,
   CoffeeGrainId,
+  TabletopActiveBrewState,
+  TabletopGroundBatchState,
   TabletopWorkshopDraftState,
   WorldState,
 } from './types';
@@ -14,11 +16,12 @@ import {
 import { createInitialPersonalNotebookState } from './ultimoGole';
 
 /**
- * Real Material Coffee Workshop (§9).
+ * Real Material Coffee Workshop (§1–§6).
  *
- * Ensures every conserved personal coffee strictly reflects actual physical cup state
- * (fill, heat, sugar scoops, stirred state, roast, grind, aroma, vessel), supports
- * re-brewing in later mornings, and offers purely material, non-diagnostic Bode reactions.
+ * Ensures every conserved personal coffee strictly reflects an authorially prepared cup
+ * (fill, heat, sugar scoops, stirred state, actual ground batch grain/fineness, aroma, vessel),
+ * enforces narrative manifestation protections, tracks active brew sessions across progressive
+ * small pours, and offers purely material, non-diagnostic Bode reactions.
  */
 
 export type CoffeeVesselChoice =
@@ -88,8 +91,71 @@ export function describeGrindLevel(grindFineness: number): string {
   return 'moagem grossa';
 }
 
+export type CoffeeWorkshopBlockCode =
+  | '001_before_service'
+  | '007_black_lid'
+  | '007_cellar_threshold'
+  | '009_before_silent_pour'
+  | '010_behind_chair_door';
+
+export interface CoffeeWorkshopAvailability {
+  allowed: boolean;
+  code?: CoffeeWorkshopBlockCode;
+  reason?: string;
+}
+
 /**
- * Extracts truthful initial workshop defaults from the player's actual cup on the table (§9).
+ * §5: Single shared narrative-protection guard for the tabletop coffee workshop and
+ * free kettle service. Preserves authorial manifestations without altering literary scripts:
+ * - Cup 001 before Bode serves the first coffee
+ * - Cup 007 while the black porcelain lid covers the cup or at the cellar threshold
+ * - Cup 009 before Bode's silent iron-kettle pour
+ * - Cup 010 while focused on the low door behind the adult chair
+ */
+export function getCoffeeWorkshopAvailability(world: WorldState): CoffeeWorkshopAvailability {
+  const ep = world.dramaturgia.activeEpisodeId;
+  if (ep === '001' && !world.encounter001.coffeeServedInEncounter) {
+    return {
+      allowed: false,
+      code: '001_before_service',
+      reason: 'Aguarde o primeiro serviço do Bode antes de preparar café na mesa.',
+    };
+  }
+  if (ep === '007') {
+    if (world.encounter007.spatialZone === 'cellar_threshold') {
+      return {
+        allowed: false,
+        code: '007_cellar_threshold',
+        reason: 'Retorne à mesa antes de manipular os utensílios de café.',
+      };
+    }
+    if (world.encounter007.blackLidOnCup) {
+      return {
+        allowed: false,
+        code: '007_black_lid',
+        reason: 'A tampa preta cobre a xícara — retire-a antes de manipular o café.',
+      };
+    }
+  }
+  if (ep === '009' && !world.encounter009.silentPourOccurred) {
+    return {
+      allowed: false,
+      code: '009_before_silent_pour',
+      reason: 'Aguarde o serviço silencioso do bule de ferro antes de usar a oficina.',
+    };
+  }
+  if (ep === '010' && world.encounter010.spatialZone === 'behind_chair_door') {
+    return {
+      allowed: false,
+      code: '010_behind_chair_door',
+      reason: 'Volte à mesa antes de manipular os utensílios de café.',
+    };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Extracts truthful initial workshop defaults from the player's actual cup on the table.
  */
 export function deriveCoffeeWorkshopFromCup(world: WorldState): CoffeeWorkshopInput {
   const cup = world.tableObjects.xicara;
@@ -121,119 +187,10 @@ export function deriveCoffeeWorkshopFromCup(world: WorldState): CoffeeWorkshopIn
 }
 
 /**
- * Builds a conserved CoffeeDrink strictly from real material parameters and synchronizes
- * the cup on the café table (`fill`, `heat`, `sugarScoops`, `stirred`) + savedDrinks + vestige (§9).
- */
-export function brewAndConserveCoffeeWorkshop(
-  world: WorldState,
-  input: CoffeeWorkshopInput
-): { world: WorldState; drink: CoffeeDrink } {
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const safeFill = Number(Math.max(0.2, Math.min(1, input.fill)).toFixed(2));
-  const safeHeat = Number(Math.max(0.2, Math.min(0.98, input.heat)).toFixed(2));
-  const safeGrind = Math.round(Math.max(20, Math.min(90, input.grindFineness)));
-  const safeSugar = Math.max(0, Math.min(4, Math.round(input.sugarScoops)));
-  const cleanName = input.name.trim() || 'Café do meu gosto';
-  const tempLabel = describeHeatLevel(safeHeat);
-  const grindLabel = describeGrindLevel(safeGrind);
-  const withAroma = input.aromaInfusion ?? true;
-
-  const sugarText =
-    safeSugar === 0
-      ? 'sem açúcar'
-      : `${safeSugar} ${safeSugar === 1 ? 'colher de açúcar' : 'colheres de açúcar'}${input.stirred ? ' bem mexido' : ' descansando no fundo'}`;
-
-  const aromaText = withAroma
-    ? COFFEE_AROMA_LABELS[input.aroma].toLowerCase()
-    : 'aroma puro de café';
-
-  const drinkId = `cafe_oficina_${nowMs}`;
-  const drink: CoffeeDrink = {
-    id: drinkId,
-    name: cleanName,
-    grain: input.grain,
-    aroma: input.aroma,
-    method: safeGrind >= 72 ? 'bule_cobre' : safeGrind >= 44 ? 'sifao' : 'prensa',
-    colorHex: GRAIN_COLOR_MAP[input.grain],
-    steamStrength: Number(Math.max(0.45, Math.min(1, safeHeat)).toFixed(2)),
-    resonanceTag: GRAIN_RESONANCE_MAP[input.grain],
-    description: `${COFFEE_GRAIN_LABELS[input.grain].split(' (')[0]}, ${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}, ${aromaText}, em ${COFFEE_VESSEL_LABELS[input.vessel].toLowerCase()} (${Math.round(safeFill * 100)}% da xícara).`,
-    createdAt: nowMs,
-    prepMode: 'artesanal',
-    grindFineness: safeGrind,
-    pourRhythm: safeHeat >= 0.72 ? 52 : 70,
-    aromaInfusion: withAroma,
-    initialFill: safeFill,
-    initialHeat: safeHeat,
-    bodyNote:
-      input.tastingNote.trim() ||
-      `Preparado conscientemente (${tempLabel.toLowerCase()}, ${sugarText}, ${Math.round(safeFill * 100)}% cheio).`,
-    sugarScoops: safeSugar,
-    stirred: Boolean(input.stirred),
-    vessel: input.vessel,
-  };
-
-  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
-  const vestigeId = 'vestigio_cafe_008';
-  const existingVestige = nb.vestiges.find((v) => v.id === vestigeId);
-  const nextVestige = {
-    id: vestigeId,
-    kind: 'cafe_escolhido_008' as const,
-    episodeId: '008' as const,
-    title: cleanName,
-    summary: drink.description,
-    location: existingVestige?.location ?? ('caderno' as const),
-    drinkId,
-    createdAt: existingVestige?.createdAt ?? nowIso,
-    updatedAt: nowIso,
-  };
-
-  const nextDrafts = { ...(nb.draftsByEpisode ?? {}) };
-  delete nextDrafts['008'];
-
-  const nextWorld: WorldState = {
-    ...world,
-    currentDrink: drink,
-    savedDrinks: [drink, ...world.savedDrinks.filter((d) => d.id !== drinkId)],
-    tableObjects: {
-      ...world.tableObjects,
-      xicara: {
-        ...world.tableObjects.xicara,
-        name: cleanName,
-        subtitle: `${tempLabel} · ${sugarText}`,
-        fill: safeFill,
-        heat: safeHeat,
-        active: safeFill > 0.02,
-        sugarScoops: safeSugar,
-        stirred: input.stirred,
-      },
-    },
-    encounter008: {
-      ...world.encounter008,
-      sugarScoopsAdded: safeSugar,
-      stirCount: input.stirred ? Math.max(1, world.encounter008.stirCount ?? 0) : 0,
-      sweetenerChoice: safeSugar > 0 ? 'sweetened' : 'pure',
-    },
-    personalNotebook: {
-      ...nb,
-      vestiges: existingVestige
-        ? nb.vestiges.map((v) => (v.id === vestigeId ? nextVestige : v))
-        : [...nb.vestiges, nextVestige],
-      completedClosings: nb.completedClosings.includes('008')
-        ? nb.completedClosings
-        : [...nb.completedClosings, '008'],
-      draftsByEpisode: nextDrafts,
-    },
-  };
-
-  return { world: nextWorld, drink };
-}
-
-/**
  * §2: Selects a conserved recipe to prepare in the coffee workshop.
  * Configures ONLY `coffeeWorkshopTable` (grain, grind, aroma, vessel, name, note)
- * WITHOUT modifying `tableObjects.xicara`, `tableObjects.bule`, or `currentDrink`.
+ * WITHOUT modifying `tableObjects.xicara`, `tableObjects.bule`, or `currentDrink`,
+ * and WITHOUT retroactively altering any already-ground coffee batch in the funnel.
  */
 export function selectSavedCoffeeRecipeForWorkshop(
   world: WorldState,
@@ -275,7 +232,7 @@ export function selectSavedCoffeeRecipeForWorkshop(
 }
 
 /**
- * Compatibility alias that delegates strictly to `selectSavedCoffeeRecipeForWorkshop` (§2).
+ * Compatibility alias that delegates strictly to `selectSavedCoffeeRecipeForWorkshop`.
  * Never fills the cup, never alters kettle heat/fill, and never overwrites `currentDrink`.
  */
 export function rebrewSavedCoffeeOnTable(
@@ -286,13 +243,100 @@ export function rebrewSavedCoffeeOnTable(
 }
 
 /**
- * Purely material, sensory, non-diagnostic reaction when the player offers a prepared cup to O Bode (§9).
+ * Checks whether a CoffeeDrink carries genuine authorial preparation identity
+ * (as opposed to null or neutral narrative coffee served by O Bode).
+ */
+export function hasAuthorialDrinkIdentity(drink: CoffeeDrink | null | undefined): drink is CoffeeDrink {
+  return Boolean(drink && drink.origin !== 'narrative_bode');
+}
+
+/**
+ * Neutral sensory reaction when the player offers narrative coffee served by Bode
+ * (without authorial workshop identity). Comments ONLY on live cup warmth, sugar,
+ * stirring, and measure — NEVER borrowing un-brewed `coffeeWorkshopTable` selections (§4).
+ */
+export function getNeutralBodeServedCoffeeReaction(cup: {
+  heat?: number;
+  sugarScoops?: number;
+  stirred?: boolean;
+  fill?: number;
+}): string {
+  const heat = cup.heat ?? 0.78;
+  const sugar = cup.sugarScoops ?? 0;
+  const stirred = cup.stirred ?? true;
+  const fill = cup.fill ?? 0.75;
+
+  const tempDesc =
+    heat >= 0.72
+      ? 'O vapor ainda sobe calmo da borda.'
+      : heat >= 0.4
+        ? 'Está morno na medida de segurar com as duas mãos.'
+        : 'Já perdeu o calor vivo; o cheiro ficou mais quieto.';
+
+  const sugarDesc =
+    sugar === 0
+      ? 'Sem açúcar, direto e escuro.'
+      : stirred
+        ? 'O açúcar assentou no líquido de modo uniforme.'
+        : 'Um pouco do açúcar ainda descansa no fundo da porcelana.';
+
+  const fillNote = fill <= 0.35 ? ' Uma medida curta.' : '';
+
+  return `O Bode recebe a xícara com calma, prova um gole do café da casa e devolve o olhar sereno: “${tempDesc} ${sugarDesc}${fillNote}”`;
+}
+
+function createNeutralBodeServedDrink(cup: {
+  fill: number;
+  heat: number;
+  sugarScoops?: number;
+  stirred?: boolean;
+}): CoffeeDrink {
+  const safeFill = Number(Math.max(0, Math.min(1, cup.fill)).toFixed(4));
+  const safeHeat = Number(Math.max(0, Math.min(1, cup.heat)).toFixed(4));
+  const safeSugar = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? 0)));
+  const stirred = Boolean(cup.stirred);
+  return {
+    id: `cafe_casa_${Date.now()}`,
+    name: 'Café servido à mesa',
+    grain: 'cinza_antiga',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    colorHex: '#25170e',
+    steamStrength: Number(Math.max(0, Math.min(1, safeHeat)).toFixed(2)),
+    resonanceTag: 'vapor',
+    description: 'Café escuro servido à mesa pelo Bode.',
+    createdAt: Date.now(),
+    prepMode: 'rapido',
+    grindFineness: 56,
+    pourRhythm: 60,
+    aromaInfusion: false,
+    initialFill: safeFill,
+    initialHeat: safeHeat,
+    bodyNote: 'Café da casa servido à mesa.',
+    sugarScoops: safeSugar,
+    stirred,
+    vessel: 'porcelana_branca',
+    origin: 'narrative_bode',
+  };
+}
+
+/**
+ * Purely material, sensory, non-diagnostic reaction when the player offers a prepared cup to O Bode.
  * NEVER diagnoses, scores, or interprets the player's psychology.
  */
 export function getBodeMaterialCoffeeReaction(
   drink: CoffeeDrink,
   cup?: { heat?: number; sugarScoops?: number; stirred?: boolean; fill?: number }
 ): string {
+  if (drink.origin === 'narrative_bode') {
+    return getNeutralBodeServedCoffeeReaction({
+      heat: cup?.heat ?? drink.initialHeat,
+      sugarScoops: cup?.sugarScoops ?? drink.sugarScoops,
+      stirred: cup?.stirred ?? drink.stirred,
+      fill: cup?.fill ?? drink.initialFill,
+    });
+  }
+
   const heat = cup?.heat ?? drink.initialHeat ?? 0.85;
   const sugar = cup?.sugarScoops ?? drink.sugarScoops ?? 0;
   const stirred = cup?.stirred ?? true;
@@ -331,7 +375,7 @@ export function getBodeMaterialCoffeeReaction(
 }
 
 // ---------------------------------------------------------------------------
-// Direct Tabletop Artisanal Coffee Workshop Gestures (§1)
+// Direct Tabletop Artisanal Coffee Workshop Gestures (§1–§5)
 // ---------------------------------------------------------------------------
 
 export const REQUIRED_BREW_DOSE_GRAMS = 8;
@@ -341,6 +385,8 @@ export const DEFAULT_TABLETOP_WORKSHOP: TabletopWorkshopDraftState = {
   grindFineness: 56,
   grindTurns: 0,
   groundCoffeeGrams: 0,
+  groundBatch: null,
+  activeBrew: null,
   aroma: 'cedro_fumaca',
   aromaInfusion: false,
   vessel: 'porcelana_branca',
@@ -349,19 +395,61 @@ export const DEFAULT_TABLETOP_WORKSHOP: TabletopWorkshopDraftState = {
   lastGestureNote: 'Grãos, moedor de latão, água quente e porcelana descansam sobre o carvalho.',
 };
 
-export function getTabletopWorkshopState(world: WorldState): TabletopWorkshopDraftState {
-  if (world.coffeeWorkshopTable) {
+/**
+ * Resolves the actual ground coffee batch resting in the funnel, maintaining full
+ * backward compatibility with legacy saves that only stored `groundCoffeeGrams`.
+ */
+export function resolveWorkshopGroundBatch(
+  ws: TabletopWorkshopDraftState
+): TabletopGroundBatchState | null {
+  if (ws.groundBatch && typeof ws.groundBatch === 'object') {
+    const grams =
+      typeof ws.groundBatch.grams === 'number' && Number.isFinite(ws.groundBatch.grams)
+        ? Math.max(0, Number(ws.groundBatch.grams.toFixed(1)))
+        : 0;
+    if (grams <= 0) return null;
     return {
-      ...DEFAULT_TABLETOP_WORKSHOP,
-      ...world.coffeeWorkshopTable,
-      groundCoffeeGrams:
-        typeof world.coffeeWorkshopTable.groundCoffeeGrams === 'number' &&
-        Number.isFinite(world.coffeeWorkshopTable.groundCoffeeGrams)
-          ? Math.max(0, world.coffeeWorkshopTable.groundCoffeeGrams)
-          : DEFAULT_TABLETOP_WORKSHOP.groundCoffeeGrams,
+      grain: ws.groundBatch.grain,
+      grindFineness: Math.round(Math.max(20, Math.min(90, ws.groundBatch.grindFineness))),
+      grams,
     };
   }
-  const cur = world.currentDrink;
+  if (ws.groundBatch === null) {
+    return null;
+  }
+  const legacyGrams =
+    typeof ws.groundCoffeeGrams === 'number' && Number.isFinite(ws.groundCoffeeGrams)
+      ? Math.max(0, Number(ws.groundCoffeeGrams.toFixed(1)))
+      : 0;
+  if (legacyGrams <= 0) return null;
+  return {
+    grain: ws.grain,
+    grindFineness: Math.round(Math.max(20, Math.min(90, ws.grindFineness))),
+    grams: legacyGrams,
+  };
+}
+
+export function isGroundBatchCompatibleWithSelection(ws: TabletopWorkshopDraftState): boolean {
+  const batch = resolveWorkshopGroundBatch(ws);
+  if (!batch || batch.grams <= 0) return true;
+  return batch.grain === ws.grain && batch.grindFineness === ws.grindFineness;
+}
+
+export function getTabletopWorkshopState(world: WorldState): TabletopWorkshopDraftState {
+  if (world.coffeeWorkshopTable) {
+    const merged: TabletopWorkshopDraftState = {
+      ...DEFAULT_TABLETOP_WORKSHOP,
+      ...world.coffeeWorkshopTable,
+    };
+    const batch = resolveWorkshopGroundBatch(merged);
+    return {
+      ...merged,
+      groundBatch: batch,
+      groundCoffeeGrams: batch ? batch.grams : 0,
+      activeBrew: merged.activeBrew ?? null,
+    };
+  }
+  const cur = hasAuthorialDrinkIdentity(world.currentDrink) ? world.currentDrink : null;
   return {
     ...DEFAULT_TABLETOP_WORKSHOP,
     grain: cur?.grain ?? DEFAULT_TABLETOP_WORKSHOP.grain,
@@ -372,19 +460,48 @@ export function getTabletopWorkshopState(world: WorldState): TabletopWorkshopDra
   };
 }
 
+/**
+ * §2: Returns true ONLY when an authorial workshop brew is currently ongoing in the cup.
+ * Relies on the explicit `activeBrew` session rather than `cup.fill > 0.02`, so progressive
+ * tiny pours (e.g. 20 x 0.01) consume the 8 g dose strictly ONCE and never stall mid-brew.
+ */
+export function isWorkshopBrewActive(world: WorldState): boolean {
+  const cup = world.tableObjects.xicara;
+  const rawWs = world.coffeeWorkshopTable;
+  if (rawWs?.activeBrew?.doseConsumed) {
+    return (
+      cup.fill > 0.001 &&
+      Boolean(world.currentDrink) &&
+      world.currentDrink?.id === rawWs.activeBrew.drinkId
+    );
+  }
+  // Backward compatibility for legacy saves that predated explicit activeBrew tracking
+  if (
+    rawWs?.activeBrew === undefined &&
+    cup.fill > 0.02 &&
+    hasAuthorialDrinkIdentity(world.currentDrink)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function buildBrewedDrinkFromTable(
   world: WorldState,
   ws: TabletopWorkshopDraftState,
   realFill: number,
-  realHeat: number
+  realHeat: number,
+  batchOverride?: TabletopGroundBatchState | null
 ): CoffeeDrink {
   const cup = world.tableObjects.xicara;
   const safeFill = Number(Math.max(0, Math.min(1, realFill)).toFixed(4));
   const safeHeat = Number(Math.max(0, Math.min(1, realHeat)).toFixed(4));
   const safeSugar = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? 0)));
   const stirred = Boolean(cup.stirred);
+  const effectiveGrain = batchOverride?.grain ?? ws.grain;
+  const effectiveFineness = batchOverride?.grindFineness ?? ws.grindFineness;
   const tempLabel = describeHeatLevel(safeHeat);
-  const grindLabel = describeGrindLevel(ws.grindFineness);
+  const grindLabel = describeGrindLevel(effectiveFineness);
   const sugarText =
     safeSugar === 0
       ? 'sem açúcar'
@@ -392,21 +509,22 @@ function buildBrewedDrinkFromTable(
   const aromaText = ws.aromaInfusion
     ? COFFEE_AROMA_LABELS[ws.aroma].toLowerCase()
     : 'aroma puro de café';
-  const name = ws.recipeName.trim() || `${COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]} da Mesa`;
+  const name =
+    ws.recipeName.trim() || `${COFFEE_GRAIN_LABELS[effectiveGrain].split(' (')[0]} da Mesa`;
 
   return {
-    id: `cafe_mesa_${Date.now()}`,
+    id: `cafe_mesa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name,
-    grain: ws.grain,
+    grain: effectiveGrain,
     aroma: ws.aroma,
-    method: ws.grindFineness >= 72 ? 'bule_cobre' : ws.grindFineness >= 44 ? 'sifao' : 'prensa',
-    colorHex: GRAIN_COLOR_MAP[ws.grain],
+    method: effectiveFineness >= 72 ? 'bule_cobre' : effectiveFineness >= 44 ? 'sifao' : 'prensa',
+    colorHex: GRAIN_COLOR_MAP[effectiveGrain],
     steamStrength: Number(Math.max(0, Math.min(1, safeHeat)).toFixed(2)),
-    resonanceTag: GRAIN_RESONANCE_MAP[ws.grain],
-    description: `${COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]}, ${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}, ${aromaText}, em ${COFFEE_VESSEL_LABELS[ws.vessel].toLowerCase()}.`,
+    resonanceTag: GRAIN_RESONANCE_MAP[effectiveGrain],
+    description: `${COFFEE_GRAIN_LABELS[effectiveGrain].split(' (')[0]}, ${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}, ${aromaText}, em ${COFFEE_VESSEL_LABELS[ws.vessel].toLowerCase()}.`,
     createdAt: Date.now(),
     prepMode: 'artesanal',
-    grindFineness: ws.grindFineness,
+    grindFineness: effectiveFineness,
     pourRhythm: safeHeat >= 0.72 ? 52 : 70,
     aromaInfusion: ws.aromaInfusion,
     initialFill: safeFill,
@@ -417,21 +535,64 @@ function buildBrewedDrinkFromTable(
     sugarScoops: safeSugar,
     stirred,
     vessel: ws.vessel,
+    origin: 'workshop',
   };
 }
 
 /**
- * §2: Selects grain for the NEXT brew — NEVER retroactively mutates `world.currentDrink`.
+ * §3: Consciously empties the ground coffee batch currently resting in the funnel so
+ * the player can grind a newly selected grain or fineness without silent mixing.
+ */
+export function clearGroundCoffeeBatchOnTable(world: WorldState): {
+  world: WorldState;
+  clearedGrams: number;
+  note: string;
+} {
+  const prev = getTabletopWorkshopState(world);
+  const existing = resolveWorkshopGroundBatch(prev);
+  const clearedGrams = existing?.grams ?? 0;
+  const note =
+    clearedGrams > 0
+      ? `Você esvazia o funil (${clearedGrams} g de ${COFFEE_GRAIN_LABELS[existing!.grain].split(' (')[0]}) para moer o novo preparo.`
+      : 'O funil do moedor já está vazio.';
+
+  const nextWs: TabletopWorkshopDraftState = {
+    ...prev,
+    groundBatch: null,
+    groundCoffeeGrams: 0,
+    lastGestureNote: note,
+  };
+  return {
+    world: {
+      ...world,
+      coffeeWorkshopTable: nextWs,
+      lastObservation: note,
+    },
+    clearedGrams,
+    note,
+  };
+}
+
+/**
+ * §3: Selects grain for the NEXT grind — NEVER retroactively mutates `world.currentDrink`
+ * AND NEVER retroactively alters an already-ground batch (`groundBatch`).
  */
 export function selectWorkshopGrainOnTable(
   world: WorldState,
   grain: CoffeeGrainId
 ): { world: WorldState; note: string } {
   const prev = getTabletopWorkshopState(world);
-  const note = `Você separa os grãos de ${COFFEE_GRAIN_LABELS[grain].split(' (')[0]} no funil para o próximo preparo.`;
+  const existingBatch = resolveWorkshopGroundBatch(prev);
+  const hasMismatch = Boolean(existingBatch && existingBatch.grain !== grain);
+  const note = hasMismatch
+    ? `Grão selecionado: ${COFFEE_GRAIN_LABELS[grain].split(' (')[0]}. Ainda há ${existingBatch!.grams} g de ${COFFEE_GRAIN_LABELS[existingBatch!.grain].split(' (')[0]} moído no funil — use esse lote ou esvazie o funil antes de moer o novo grão.`
+    : `Você separa os grãos de ${COFFEE_GRAIN_LABELS[grain].split(' (')[0]} para o próximo preparo.`;
+
   const nextWs: TabletopWorkshopDraftState = {
     ...prev,
     grain,
+    groundBatch: existingBatch,
+    groundCoffeeGrams: existingBatch ? existingBatch.grams : 0,
     lastGestureNote: note,
   };
   return {
@@ -445,19 +606,27 @@ export function selectWorkshopGrainOnTable(
 }
 
 /**
- * §2: Adjusts grinder fineness independently of grinding turns and without altering any existing drink.
+ * §3: Adjusts grinder fineness independently of grinding turns, without altering any existing
+ * drink AND without retroactively changing the fineness of an already-ground batch.
  */
 export function adjustGrinderFinenessOnTable(
   world: WorldState,
   fineness: number
 ): { world: WorldState; grindFineness: number; note: string } {
   const prev = getTabletopWorkshopState(world);
+  const existingBatch = resolveWorkshopGroundBatch(prev);
   const nextFineness = Math.round(Math.max(20, Math.min(90, fineness)));
   const grindLabel = describeGrindLevel(nextFineness);
-  const note = `Você regula o parafuso do moedor para ${grindLabel} (${nextFineness}%).`;
+  const hasMismatch = Boolean(existingBatch && existingBatch.grindFineness !== nextFineness);
+  const note = hasMismatch
+    ? `Regulagem ajustada para ${grindLabel} (${nextFineness}%). O lote já moído no funil (${existingBatch!.grams} g) mantém ${describeGrindLevel(existingBatch!.grindFineness)} (${existingBatch!.grindFineness}%) até ser usado ou esvaziado.`
+    : `Você regula o parafuso do moedor para ${grindLabel} (${nextFineness}%).`;
+
   const nextWs: TabletopWorkshopDraftState = {
     ...prev,
     grindFineness: nextFineness,
+    groundBatch: existingBatch,
+    groundCoffeeGrams: existingBatch ? existingBatch.grams : 0,
     lastGestureNote: note,
   };
   return {
@@ -472,9 +641,10 @@ export function adjustGrinderFinenessOnTable(
 }
 
 /**
- * §2: Separates grinder fineness adjustment (`finer` / `coarser`) from continuous cranking (`turn`).
- * Turning the crank continuously produces more ground coffee and increments `grindTurns`
- * WITHOUT wrapping `grindFineness` back down and WITHOUT mutating `world.currentDrink`.
+ * §3: Separates grinder fineness adjustment (`finer` / `coarser`) from continuous cranking (`turn`).
+ * - Turning the crank associates the ground powder with the currently selected grain & fineness.
+ * - If an incompatible ground batch is already resting in the funnel, refuses silent mixing
+ *   (`blockedReason: 'batch_mismatch'`) until the player uses or empties that batch.
  */
 export function crankGrinderOnTable(
   world: WorldState,
@@ -484,32 +654,70 @@ export function crankGrinderOnTable(
   grindFineness: number;
   grindTurns: number;
   groundCoffeeGrams: number;
+  blockedReason?: 'batch_mismatch';
   note: string;
 } {
   const prev = getTabletopWorkshopState(world);
-  let nextFineness = prev.grindFineness;
-  let nextTurns = prev.grindTurns;
-  let nextGrams = prev.groundCoffeeGrams ?? 0;
+  const existingBatch = resolveWorkshopGroundBatch(prev);
 
   if (mode === 'coarser') {
-    nextFineness = Math.max(20, prev.grindFineness - 12);
-  } else if (mode === 'finer') {
-    nextFineness = Math.min(90, prev.grindFineness + 12);
-  } else {
-    nextTurns = prev.grindTurns + 1;
-    nextGrams = Math.min(48, Number((nextGrams + 4).toFixed(1)));
+    const res = adjustGrinderFinenessOnTable(world, prev.grindFineness - 12);
+    return {
+      world: res.world,
+      grindFineness: res.grindFineness,
+      grindTurns: prev.grindTurns,
+      groundCoffeeGrams: existingBatch ? existingBatch.grams : 0,
+      note: res.note,
+    };
+  }
+  if (mode === 'finer') {
+    const res = adjustGrinderFinenessOnTable(world, prev.grindFineness + 12);
+    return {
+      world: res.world,
+      grindFineness: res.grindFineness,
+      grindTurns: prev.grindTurns,
+      groundCoffeeGrams: existingBatch ? existingBatch.grams : 0,
+      note: res.note,
+    };
   }
 
-  const grindLabel = describeGrindLevel(nextFineness);
-  const note =
-    mode === 'turn'
-      ? `A manivela de latão completa uma volta; o pó fresco acumula (${nextGrams} g em ${grindLabel}).`
-      : `O ajuste do moedor passa para ${grindLabel} (${nextFineness}%) para o próximo preparo.`;
+  // mode === 'turn': guard against silently mixing incompatible ground batches
+  if (
+    existingBatch &&
+    (existingBatch.grain !== prev.grain || existingBatch.grindFineness !== prev.grindFineness)
+  ) {
+    const note = `O funil já contém ${existingBatch.grams} g de ${COFFEE_GRAIN_LABELS[existingBatch.grain].split(' (')[0]} (${describeGrindLevel(existingBatch.grindFineness)}). Use este lote ou esvazie o funil antes de moer ${COFFEE_GRAIN_LABELS[prev.grain].split(' (')[0]} (${describeGrindLevel(prev.grindFineness)}).`;
+    return {
+      world: {
+        ...world,
+        coffeeWorkshopTable: {
+          ...prev,
+          lastGestureNote: note,
+        },
+        lastObservation: note,
+      },
+      grindFineness: prev.grindFineness,
+      grindTurns: prev.grindTurns,
+      groundCoffeeGrams: existingBatch.grams,
+      blockedReason: 'batch_mismatch',
+      note,
+    };
+  }
+
+  const nextTurns = prev.grindTurns + 1;
+  const nextGrams = Math.min(48, Number(((existingBatch?.grams ?? 0) + 4).toFixed(1)));
+  const nextBatch: TabletopGroundBatchState = {
+    grain: prev.grain,
+    grindFineness: prev.grindFineness,
+    grams: nextGrams,
+  };
+  const grindLabel = describeGrindLevel(prev.grindFineness);
+  const note = `A manivela de latão completa uma volta; o pó fresco acumula (${nextGrams} g de ${COFFEE_GRAIN_LABELS[prev.grain].split(' (')[0]} em ${grindLabel}).`;
 
   const nextWs: TabletopWorkshopDraftState = {
     ...prev,
-    grindFineness: nextFineness,
     grindTurns: nextTurns,
+    groundBatch: nextBatch,
     groundCoffeeGrams: nextGrams,
     lastGestureNote: note,
   };
@@ -519,7 +727,7 @@ export function crankGrinderOnTable(
       coffeeWorkshopTable: nextWs,
       lastObservation: note,
     },
-    grindFineness: nextFineness,
+    grindFineness: prev.grindFineness,
     grindTurns: nextTurns,
     groundCoffeeGrams: nextGrams,
     note,
@@ -527,7 +735,7 @@ export function crankGrinderOnTable(
 }
 
 /**
- * §2: Selects vessel for the NEXT brew — does NOT silently overwrite an existing prepared drink.
+ * Selects vessel for the NEXT brew — does NOT silently overwrite an existing prepared drink.
  */
 export function selectWorkshopVesselOnTable(
   world: WorldState,
@@ -564,7 +772,7 @@ export function selectWorkshopVesselOnTable(
 }
 
 /**
- * §2: Selects aroma for the NEXT brew — NEVER retroactively mutates `world.currentDrink`.
+ * Selects aroma for the NEXT brew — NEVER retroactively mutates `world.currentDrink`.
  */
 export function setWorkshopAromaOnTable(
   world: WorldState,
@@ -594,29 +802,30 @@ export function setWorkshopAromaOnTable(
 export type WorkshopPourStopReason =
   | LiquidTransferStopReason
   | 'insufficient_grounds'
-  | 'service_active';
+  | 'service_active'
+  | 'narrative_protected';
 
 /**
- * §3: Verifies whether enough freshly ground coffee (`>= REQUIRED_BREW_DOSE_GRAMS`)
- * is available in the workshop mill before initiating a new brew.
+ * Verifies whether enough freshly ground coffee (`>= REQUIRED_BREW_DOSE_GRAMS`)
+ * is available in the workshop funnel before initiating a new brew.
  */
 export function checkWorkshopBrewDose(world: WorldState): {
   ok: boolean;
   availableGrams: number;
   requiredGrams: number;
+  batch: TabletopGroundBatchState | null;
   note: string;
 } {
   const ws = getTabletopWorkshopState(world);
-  const availableGrams =
-    typeof ws.groundCoffeeGrams === 'number' && Number.isFinite(ws.groundCoffeeGrams)
-      ? Math.max(0, ws.groundCoffeeGrams)
-      : 0;
+  const batch = resolveWorkshopGroundBatch(ws);
+  const availableGrams = batch?.grams ?? 0;
   if (availableGrams < REQUIRED_BREW_DOSE_GRAMS) {
     const missing = Math.max(0, Number((REQUIRED_BREW_DOSE_GRAMS - availableGrams).toFixed(1)));
     return {
       ok: false,
       availableGrams,
       requiredGrams: REQUIRED_BREW_DOSE_GRAMS,
+      batch,
       note: `Pó insuficiente no funil (${availableGrams} g). Moa mais grãos até completar ao menos ${REQUIRED_BREW_DOSE_GRAMS} g (faltam ${missing} g).`,
     };
   }
@@ -624,14 +833,15 @@ export function checkWorkshopBrewDose(world: WorldState): {
     ok: true,
     availableGrams,
     requiredGrams: REQUIRED_BREW_DOSE_GRAMS,
+    batch,
     note: '',
   };
 }
 
 /**
- * §3: Shared helper establishing brewed drink identity and consuming the 8 g dose ONCE
- * when starting a new workshop brew. Used by both `pourKettleIntoWorkshopCup` and
- * manual workshop pouring in `stepFreeKettlePour`.
+ * §2 & §3: Shared helper establishing brewed drink identity from the ACTUAL ground batch
+ * and consuming the 8 g dose ONCE when starting a new workshop brew, recording an explicit
+ * `activeBrew` session so progressive tiny transfers never re-consume or stall.
  */
 export function applyWorkshopBrewIdentityAndDose(
   world: WorldState,
@@ -647,30 +857,54 @@ export function applyWorkshopBrewIdentityAndDose(
   doseConsumedGrams: number;
 } {
   const prev = getTabletopWorkshopState(world);
+  const batch = resolveWorkshopGroundBatch(prev);
   const tempLabel = describeHeatLevel(params.nextCupHeat);
 
-  const nextDrink: CoffeeDrink =
-    params.cupWasEmpty || !world.currentDrink
-      ? buildBrewedDrinkFromTable(world, prev, params.nextCupFill, params.nextCupHeat)
-      : {
-          ...world.currentDrink,
-          initialFill: params.nextCupFill,
-          initialHeat: params.nextCupHeat,
-          steamStrength: Number(Math.max(0, Math.min(1, params.nextCupHeat)).toFixed(2)),
-        };
+  const isStartingNewBrew = params.cupWasEmpty || !world.currentDrink;
+  const nextDrink: CoffeeDrink = isStartingNewBrew
+    ? buildBrewedDrinkFromTable(world, prev, params.nextCupFill, params.nextCupHeat, batch)
+    : {
+        ...world.currentDrink!,
+        initialFill: params.nextCupFill,
+        initialHeat: params.nextCupHeat,
+        steamStrength: Number(Math.max(0, Math.min(1, params.nextCupHeat)).toFixed(2)),
+      };
 
-  const currentGrams =
-    typeof prev.groundCoffeeGrams === 'number' && Number.isFinite(prev.groundCoffeeGrams)
-      ? Math.max(0, prev.groundCoffeeGrams)
-      : 0;
-  const doseConsumedGrams = params.cupWasEmpty ? REQUIRED_BREW_DOSE_GRAMS : 0;
-  const remainingGrams = params.cupWasEmpty
+  const currentGrams = batch?.grams ?? 0;
+  const doseConsumedGrams = isStartingNewBrew ? REQUIRED_BREW_DOSE_GRAMS : 0;
+  const remainingGrams = isStartingNewBrew
     ? Math.max(0, Number((currentGrams - REQUIRED_BREW_DOSE_GRAMS).toFixed(1)))
     : currentGrams;
 
+  const nextBatch: TabletopGroundBatchState | null =
+    batch && remainingGrams > 0
+      ? {
+          ...batch,
+          grams: remainingGrams,
+        }
+      : null;
+
+  const nextActiveBrew: TabletopActiveBrewState | null =
+    params.nextCupFill > 0.001
+      ? isStartingNewBrew || !prev.activeBrew
+        ? {
+            brewId: nextDrink.id,
+            drinkId: nextDrink.id,
+            doseConsumed: true,
+            grain: nextDrink.grain,
+            grindFineness: nextDrink.grindFineness,
+            aroma: nextDrink.aroma,
+            aromaInfusion: nextDrink.aromaInfusion,
+            vessel: (nextDrink.vessel as CoffeeVesselChoice | undefined) ?? prev.vessel,
+          }
+        : prev.activeBrew
+      : null;
+
   const nextWorkshop: TabletopWorkshopDraftState = {
     ...prev,
+    groundBatch: nextBatch,
     groundCoffeeGrams: remainingGrams,
+    activeBrew: nextActiveBrew,
   };
 
   const cupSubtitle = `${tempLabel} · ${COFFEE_GRAIN_LABELS[nextDrink.grain].split(' (')[0]}`;
@@ -687,9 +921,9 @@ export function applyWorkshopBrewIdentityAndDose(
  * §1, §2, §3 & §5: Pours real liquid from `tableObjects.bule` into `tableObjects.xicara`
  * using the single shared `transferKettleLiquidToCup` engine.
  * - Blocked while Bode is holding/drinking the cup (`bodeCoffeeService?.active`).
- * - Requires at least `REQUIRED_BREW_DOSE_GRAMS` (8 g) of ground coffee for a new brew;
- *   if insufficient, refuses BEFORE consuming any kettle liquid or creating a drink.
- * - Consumes 8 g ONCE on the first pour of a new brew, establishing real drink identity.
+ * - Blocked during protected narrative moments (`getCoffeeWorkshopAvailability`).
+ * - Uses `isWorkshopBrewActive(world)` so progressive tiny pours consume 8 g ONCE.
+ * - Derives brewed drink grain & fineness from the actual ground batch (`groundBatch`).
  */
 export function pourKettleIntoWorkshopCup(
   world: WorldState,
@@ -715,11 +949,24 @@ export function pourKettleIntoWorkshopCup(
     };
   }
 
+  const availability = getCoffeeWorkshopAvailability(world);
+  if (!availability.allowed) {
+    const note = availability.reason ?? 'A oficina de café aguarda este instante da cena.';
+    return {
+      world,
+      fill: cup.fill,
+      heat: cup.heat,
+      transferred: 0,
+      stoppedReason: 'narrative_protected',
+      note,
+    };
+  }
+
   const prev = getTabletopWorkshopState(world);
   const bule = world.tableObjects.bule;
-  const cupWasEmpty = cup.fill <= 0.02 || !world.currentDrink;
+  const needsNewBrew = !isWorkshopBrewActive(world);
 
-  if (cupWasEmpty) {
+  if (needsNewBrew) {
     const doseCheck = checkWorkshopBrewDose(world);
     if (!doseCheck.ok) {
       return {
@@ -767,7 +1014,7 @@ export function pourKettleIntoWorkshopCup(
 
   const tempLabel = describeHeatLevel(transfer.nextCupHeat);
   const brewResult = applyWorkshopBrewIdentityAndDose(world, {
-    cupWasEmpty,
+    cupWasEmpty: needsNewBrew,
     nextCupFill: transfer.nextCupFill,
     nextCupHeat: transfer.nextCupHeat,
   });
@@ -797,7 +1044,7 @@ export function pourKettleIntoWorkshopCup(
         ...cup,
         fill: transfer.nextCupFill,
         heat: transfer.nextCupHeat,
-        active: transfer.nextCupFill > 0.01,
+        active: transfer.nextCupFill > 0.001,
         subtitle: brewResult.cupSubtitle,
       },
     },
@@ -815,8 +1062,8 @@ export function pourKettleIntoWorkshopCup(
 }
 
 /**
- * §2 & §5: Adds sugar to the EXISTING cup/drink — blocked while Bode service is active,
- * and NEVER overwrites grain/grind/aroma from next-brew ingredients.
+ * §5: Adds sugar to the EXISTING cup/drink — blocked while Bode service is active OR
+ * during protected narrative manifestations, and NEVER overwrites grain/grind/aroma.
  */
 export function addSugarOnWorkshopTable(world: WorldState): {
   world: WorldState;
@@ -831,6 +1078,15 @@ export function addSugarOnWorkshopTable(world: WorldState): {
       note: 'Aguarde o Bode devolver a xícara antes de adoçar o café.',
     };
   }
+  const availability = getCoffeeWorkshopAvailability(world);
+  if (!availability.allowed) {
+    return {
+      world,
+      sugarScoops: cup.sugarScoops ?? 0,
+      note: availability.reason ?? 'A xícara não pode ser manipulada neste instante.',
+    };
+  }
+
   const prev = getTabletopWorkshopState(world);
   const nextSugar = Math.min(4, Math.max(0, Math.round((cup.sugarScoops ?? 0) + 1)));
   const note =
@@ -867,8 +1123,8 @@ export function addSugarOnWorkshopTable(world: WorldState): {
 }
 
 /**
- * §2 & §5: Stirs the EXISTING cup/drink — blocked while Bode service is active,
- * and NEVER overwrites grain/grind/aroma from next-brew ingredients.
+ * §5: Stirs the EXISTING cup/drink — blocked while Bode service is active OR
+ * during protected narrative manifestations, and NEVER overwrites grain/grind/aroma.
  */
 export function stirCupOnWorkshopTable(world: WorldState): {
   world: WorldState;
@@ -880,6 +1136,14 @@ export function stirCupOnWorkshopTable(world: WorldState): {
       note: 'Aguarde o Bode devolver a xícara antes de mexer com a colher.',
     };
   }
+  const availability = getCoffeeWorkshopAvailability(world);
+  if (!availability.allowed) {
+    return {
+      world,
+      note: availability.reason ?? 'A xícara não pode ser mexida neste instante.',
+    };
+  }
+
   const prev = getTabletopWorkshopState(world);
   const cup = world.tableObjects.xicara;
   const colher = world.tableObjects.colher;
@@ -925,11 +1189,13 @@ export interface ConserveCoffeeRecipeResult {
 }
 
 /**
- * §3 & §5: Strictly separates recipe conservation from coffee preparation.
+ * §4: Strictly separates recipe conservation from coffee preparation AND requires genuine
+ * authorial drink identity (`hasAuthorialDrinkIdentity(world.currentDrink)`):
  * 1. Blocked while Bode coffee service is active.
- * 2. Verifies an actually prepared beverage exists in the cup (`cup.fill > 0.02`).
- * 3. Refuses cleanly when the cup is empty — NEVER invents fill=0.78 or heat=0.86.
- * 4. Reads real properties from the existing drink and cup (including cold temperature).
+ * 2. Refuses cleanly when the cup is empty (`cup.fill <= 0.02`).
+ * 3. Refuses cleanly when `world.currentDrink` is null or lacks authorial identity
+ *    (NEVER borrows next-brew `coffeeWorkshopTable` selectors!).
+ * 4. Reads real properties strictly from the existing prepared drink + live cup state.
  * 5. Registers the recipe in `savedDrinks` (without truncating older recipes) and notebook
  *    vestige WITHOUT mutating `tableObjects.xicara` or overwriting `currentDrink`.
  */
@@ -956,16 +1222,26 @@ export function conserveTabletopCoffeeRecipe(
     };
   }
 
-  const ws = getTabletopWorkshopState(world);
   const existing = world.currentDrink;
-  const grain = existing?.grain ?? ws.grain;
-  const grindFineness = existing?.grindFineness ?? ws.grindFineness;
-  const aroma = existing?.aroma ?? ws.aroma;
-  const aromaInfusion = existing?.aromaInfusion ?? ws.aromaInfusion;
-  const vessel = (existing?.vessel as CoffeeVesselChoice | undefined) ?? ws.vessel;
+  if (!hasAuthorialDrinkIdentity(existing)) {
+    return {
+      ok: false,
+      world,
+      drink: null,
+      reason:
+        'Esta bebida não tem identidade de preparo próprio. Moa e passe um café na oficina antes de conservar uma receita no caderno.',
+    };
+  }
+
+  const ws = getTabletopWorkshopState(world);
+  const grain = existing.grain;
+  const grindFineness = existing.grindFineness;
+  const aroma = existing.aroma;
+  const aromaInfusion = existing.aromaInfusion;
+  const vessel = (existing.vessel as CoffeeVesselChoice | undefined) ?? 'porcelana_branca';
   const realFill = Number(Math.max(0, Math.min(1, cup.fill)).toFixed(4));
   const realHeat = Number(Math.max(0, Math.min(1, cup.heat)).toFixed(4));
-  const realSugar = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? existing?.sugarScoops ?? 0)));
+  const realSugar = Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? existing.sugarScoops ?? 0)));
   const realStirred = Boolean(cup.stirred);
 
   const tempLabel = describeHeatLevel(realHeat);
@@ -981,13 +1257,13 @@ export function conserveTabletopCoffeeRecipe(
   const name =
     customName?.trim() ||
     ws.recipeName.trim() ||
-    existing?.name ||
+    existing.name ||
     `${COFFEE_GRAIN_LABELS[grain].split(' (')[0]} (${grindLabel})`;
 
   const bodyNote =
     customNote?.trim() ||
     ws.tastingNote.trim() ||
-    existing?.bodyNote ||
+    existing.bodyNote ||
     `Conservado fielmente da xícara (${grindLabel}, ${tempLabel.toLowerCase()}, ${sugarText}).`;
 
   const conservedDrink: CoffeeDrink = {
@@ -1011,6 +1287,7 @@ export function conserveTabletopCoffeeRecipe(
     sugarScoops: realSugar,
     stirred: realStirred,
     vessel,
+    origin: existing.origin ?? 'workshop',
   };
 
   const nowIso = new Date().toISOString();
@@ -1041,7 +1318,6 @@ export function conserveTabletopCoffeeRecipe(
   const nextWorld: WorldState = {
     ...world,
     // Strictly preserve tableObjects.xicara and world.currentDrink untouched!
-    // §8: Preserve all conserved recipes without silent truncation.
     savedDrinks: [
       conservedDrink,
       ...world.savedDrinks.filter((d) => d.id !== conservedDrink.id),
@@ -1085,9 +1361,10 @@ export interface BodeCupOfferingResult {
 }
 
 /**
- * §5 Momento 1 (Entrega): Moves the cup from player position to Bode's serving position,
- * locks concurrent service attempts, reads the REAL prepared drink (NEVER next-brew ingredients),
- * and does NOT deduct any liquid until Momento 2 (`consumeBodeCoffeeSip`).
+ * Momento 1 (Entrega): Moves the cup from player position to Bode's serving position,
+ * locks concurrent service attempts, reads the REAL prepared drink — or a neutral Bode-served
+ * coffee descriptor when `world.currentDrink` lacks authorial identity (NEVER borrowing
+ * next-brew `coffeeWorkshopTable` selections!) — and does NOT deduct any liquid until Momento 2.
  */
 export function startBodeCoffeeService(world: WorldState): BodeCupOfferingResult {
   if (world.bodeCoffeeService?.active) {
@@ -1113,23 +1390,41 @@ export function startBodeCoffeeService(world: WorldState): BodeCupOfferingResult
   }
 
   const ws = getTabletopWorkshopState(world);
-  // Strictly evaluate the ACTUAL prepared beverage in the cup — NEVER replace its grain/aroma/grind with next-brew `ws`!
-  const realDrink: CoffeeDrink = world.currentDrink
+  const authorialDrink = hasAuthorialDrinkIdentity(world.currentDrink)
+    ? world.currentDrink
+    : null;
+
+  const realDrink: CoffeeDrink = authorialDrink
     ? {
-        ...world.currentDrink,
+        ...authorialDrink,
         initialFill: cup.fill,
         initialHeat: cup.heat,
-        sugarScoops: Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? world.currentDrink.sugarScoops ?? 0))),
+        sugarScoops: Math.max(
+          0,
+          Math.min(4, Math.round(cup.sugarScoops ?? authorialDrink.sugarScoops ?? 0))
+        ),
         stirred: Boolean(cup.stirred),
       }
-    : buildBrewedDrinkFromTable(world, ws, cup.fill, cup.heat);
+    : createNeutralBodeServedDrink({
+        fill: cup.fill,
+        heat: cup.heat,
+        sugarScoops: cup.sugarScoops,
+        stirred: cup.stirred,
+      });
 
-  const reaction = getBodeMaterialCoffeeReaction(realDrink, {
-    heat: cup.heat,
-    sugarScoops: cup.sugarScoops ?? 0,
-    stirred: Boolean(cup.stirred),
-    fill: cup.fill,
-  });
+  const reaction = authorialDrink
+    ? getBodeMaterialCoffeeReaction(realDrink, {
+        heat: cup.heat,
+        sugarScoops: cup.sugarScoops ?? 0,
+        stirred: Boolean(cup.stirred),
+        fill: cup.fill,
+      })
+    : getNeutralBodeServedCoffeeReaction({
+        heat: cup.heat,
+        sugarScoops: cup.sugarScoops ?? 0,
+        stirred: Boolean(cup.stirred),
+        fill: cup.fill,
+      });
 
   const serviceState: BodeCoffeeServiceState = {
     active: true,
@@ -1169,8 +1464,9 @@ export function startBodeCoffeeService(world: WorldState): BodeCupOfferingResult
 }
 
 /**
- * §5 Momento 2 (Consumo, ~1150 ms): Bode assumes `beber` and actually deducts a real sip
+ * Momento 2 (Consumo, ~1150 ms): Bode assumes `beber` and deducts a real sip
  * from the cup — strictly clamped to `[0, cup.fill]` with ZERO artificial 0.08 floor.
+ * Clears `activeBrew` cleanly if the last drop is consumed.
  */
 export function consumeBodeCoffeeSip(world: WorldState): {
   world: WorldState;
@@ -1184,6 +1480,7 @@ export function consumeBodeCoffeeSip(world: WorldState): {
   const cup = world.tableObjects.xicara;
   const sipAmount = Number(Math.min(Math.max(0, cup.fill), 0.14).toFixed(4));
   const nextFill = Number(Math.max(0, cup.fill - sipAmount).toFixed(4));
+  const cupEmptied = nextFill <= 0.001;
 
   return {
     consumed: sipAmount,
@@ -1195,6 +1492,13 @@ export function consumeBodeCoffeeSip(world: WorldState): {
         phase: 'drinking',
         sipConsumed: true,
       },
+      coffeeWorkshopTable:
+        cupEmptied && world.coffeeWorkshopTable?.activeBrew
+          ? {
+              ...world.coffeeWorkshopTable,
+              activeBrew: null,
+            }
+          : world.coffeeWorkshopTable,
       tableObjects: {
         ...world.tableObjects,
         xicara: {
@@ -1209,7 +1513,7 @@ export function consumeBodeCoffeeSip(world: WorldState): {
 }
 
 /**
- * §5 Momento 3 (Devolução em curso, ~2250 ms): Transitions explicitly to `returning`,
+ * Momento 3 (Devolução em curso, ~2250 ms): Transitions explicitly to `returning`,
  * slides the cup back to `originCupPos`, and surfaces Bode's sensory reaction while
  * keeping the return animation active until `completeBodeCoffeeService`.
  */
@@ -1245,7 +1549,7 @@ export function beginBodeCoffeeReturn(world: WorldState): {
 }
 
 /**
- * §5 Momento 4 (Conclusão, ~3050 ms): Finalizes the service lifecycle, ensures the cup
+ * Momento 4 (Conclusão, ~3050 ms): Finalizes the service lifecycle, ensures the cup
  * sits at `originCupPos`, clears `bodeCoffeeService` to `null`, and unlocks manipulation.
  */
 export function completeBodeCoffeeService(world: WorldState): {
@@ -1272,6 +1576,42 @@ export function completeBodeCoffeeService(world: WorldState): {
         },
       },
       lastObservation: svc.reaction,
+    },
+  };
+}
+
+/**
+ * §6: Cleanly cancels an interrupted Bode coffee service:
+ * - Restores `xicara.x` / `xicara.y` from `originCupPos`
+ * - Preserves already-consumed volume
+ * - Does NOT execute an unconsumed sip
+ * - Clears `bodeCoffeeService` to `null` and unlocks cup manipulation immediately
+ */
+export function cancelBodeCoffeeService(world: WorldState): WorldState {
+  const svc = world.bodeCoffeeService;
+  if (!svc) {
+    return world;
+  }
+  const cup = world.tableObjects.xicara;
+  const originX =
+    typeof svc.originCupPos?.x === 'number' && Number.isFinite(svc.originCupPos.x)
+      ? svc.originCupPos.x
+      : cup.x;
+  const originY =
+    typeof svc.originCupPos?.y === 'number' && Number.isFinite(svc.originCupPos.y)
+      ? svc.originCupPos.y
+      : cup.y;
+
+  return {
+    ...world,
+    bodeCoffeeService: null,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        x: originX,
+        y: originY,
+      },
     },
   };
 }

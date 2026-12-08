@@ -3,16 +3,18 @@ import { ASSETS } from '../../game/assets';
 import { experienceClock } from '../../game/experienceClock';
 import { canUseFreeKettleService, createRestingKettleService } from '../../game/livingWorld';
 import { WorldState } from '../../game/types';
+import { KettlePourMaterialContext } from '../../game/kettlePourCommand';
 import { mapCupToStageCoords } from './encounterStageAssets';
 
 interface FreeKettleServicePropProps {
   world: WorldState;
   stageScale: number;
   paused: boolean;
+  workshopBrewMode?: boolean;
   onPickUpKettle: () => void;
   onMoveHeldKettle: (logicalX: number, logicalY: number) => void;
-  onTiltKettle: (pouring: boolean) => void;
-  onStepKettlePour: (amount?: number) => void;
+  onTiltKettle: (pouring: boolean, context?: KettlePourMaterialContext) => void;
+  onStepKettlePour: (amount?: number, context?: KettlePourMaterialContext) => void;
   onSetDownKettle: () => void;
 }
 
@@ -22,6 +24,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   world,
   stageScale,
   paused,
+  workshopBrewMode = false,
   onPickUpKettle,
   onMoveHeldKettle,
   onTiltKettle,
@@ -46,10 +49,16 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   // do NOT put `paused` in deps — experienceClock suspends remaining ms automatically and resumes without reset)
   useEffect(() => {
     if (!allowed || service.phase !== 'pouring') return;
+    const activeBrewMode =
+      service.pourMode === 'workshop_brew'
+        ? true
+        : service.pourMode === 'serve_brewed'
+          ? false
+          : workshopBrewMode;
     return experienceClock.setInterval(() => {
-      onStepKettlePour(0.15);
+      onStepKettlePour(0.15, { workshopBrewMode: activeBrewMode });
     }, 150);
-  }, [allowed, service.phase, onStepKettlePour]);
+  }, [allowed, service.phase, service.pourMode, workshopBrewMode, onStepKettlePour]);
 
   if (!allowed) return null;
 
@@ -129,6 +138,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
       <div
         data-testid="free-kettle-service"
         data-kettle-phase={service.phase}
+        data-kettle-pour-mode={service.pourMode ?? 'none'}
         data-kettle-over-cup={service.overCup ? 'true' : 'false'}
         data-kettle-fill={bule.fill.toFixed(2)}
         onPointerDown={(e) => {
@@ -194,7 +204,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
             } else if (!service.overCup) {
               onMoveHeldKettle(cup.x + 56, cup.y - 36);
             } else {
-              onTiltKettle(!isPouring);
+              onTiltKettle(!isPouring, { workshopBrewMode });
             }
           } else if (e.key === 'Escape' && isHeld) {
             e.preventDefault();
@@ -250,7 +260,9 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
             data-testid="free-kettle-controls"
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute left-full top-1/2 -translate-y-1/2 ml-2 flex flex-col gap-1 px-2.5 py-2 bg-[#15171D]/94 border-l border-[#B17D43]/48 rounded-[2px] shadow-[0_12px_28px_rgba(0,0,0,0.88)] whitespace-nowrap"
+            className={`absolute ${
+              service.overCup ? 'right-full mr-2' : 'left-full ml-2'
+            } top-1/2 -translate-y-1/2 flex flex-col gap-1 px-2.5 py-2 bg-[#15171D]/94 border-l border-[#B17D43]/48 rounded-[2px] shadow-[0_12px_28px_rgba(0,0,0,0.88)] whitespace-nowrap`}
           >
             {!service.overCup ? (
               <button
@@ -266,7 +278,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
                 type="button"
                 data-testid="kettle-pour-toggle-btn"
                 disabled={bule.fill <= 0.01 || cup.fill >= 0.99}
-                onClick={() => onTiltKettle(!isPouring)}
+                onClick={() => onTiltKettle(!isPouring, { workshopBrewMode })}
                 className="text-left text-[11px] text-[#E6C994] hover:text-[#FFF1D4] disabled:opacity-45 disabled:cursor-not-allowed py-0.5 cursor-pointer font-medium"
               >
                 {isPouring

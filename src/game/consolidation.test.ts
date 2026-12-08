@@ -13,10 +13,17 @@ import {
 } from './anatomiaInvisivel';
 import { cafeAudio } from './audio';
 import {
-  brewAndConserveCoffeeWorkshop,
+  addSugarOnWorkshopTable,
+  conserveTabletopCoffeeRecipe,
+  crankGrinderOnTable,
   deriveCoffeeWorkshopFromCup,
   getBodeMaterialCoffeeReaction,
+  pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
+  selectWorkshopGrainOnTable,
+  selectWorkshopVesselOnTable,
+  setWorkshopAromaOnTable,
+  stirCupOnWorkshopTable,
 } from './coffeeWorkshop';
 import {
   breakSealOnCorrespondence,
@@ -437,6 +444,10 @@ test('§8 Optical light & shadow lab responds continuously to cloth filtering an
 test('§9 Real material coffee workshop reflects cup state, re-brews cleanly, and yields sensory non-diagnostic Bode reaction', () => {
   let world = createInitialWorldState();
   world.tableObjects.xicara.fill = 0.64;
+  world.encounter001.coffeeServedInEncounter = true;
+  world.tableObjects.bule.fill = 0.9;
+  world.tableObjects.bule.heat = 0.78;
+  world.tableObjects.xicara.fill = 0.64;
   world.tableObjects.xicara.heat = 0.78;
   world.tableObjects.xicara.sugarScoops = 2;
   world.tableObjects.xicara.stirred = true;
@@ -446,18 +457,39 @@ test('§9 Real material coffee workshop reflects cup state, re-brews cleanly, an
   assert.equal(derived.sugarScoops, 2);
   assert.equal(derived.stirred, true);
 
-  const brewed = brewAndConserveCoffeeWorkshop(world, {
-    ...derived,
-    name: 'Café de Cedro da Oitava',
-    grain: 'cinza_antiga',
-    aroma: 'cardamomo',
-    aromaInfusion: true,
-    vessel: 'barro_escuro',
-  });
-  assert.equal(brewed.world.currentDrink?.name, 'Café de Cedro da Oitava');
-  assert.equal(brewed.world.tableObjects.xicara.sugarScoops, 2);
+  // Real material workshop preparation on an empty cup
+  let prepWorld: typeof world = {
+    ...world,
+    currentDrink: null,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...world.tableObjects.xicara,
+        fill: 0,
+        heat: 0.2,
+        sugarScoops: 0,
+        stirred: false,
+      },
+    },
+  };
+  prepWorld = selectWorkshopGrainOnTable(prepWorld, 'cinza_antiga').world;
+  prepWorld = setWorkshopAromaOnTable(prepWorld, 'cardamomo', true).world;
+  prepWorld = selectWorkshopVesselOnTable(prepWorld, 'barro_escuro').world;
+  prepWorld = crankGrinderOnTable(prepWorld, 'turn').world;
+  prepWorld = crankGrinderOnTable(prepWorld, 'turn').world;
+  prepWorld = pourKettleIntoWorkshopCup(prepWorld, 0.64).world;
+  prepWorld = addSugarOnWorkshopTable(prepWorld).world;
+  prepWorld = addSugarOnWorkshopTable(prepWorld).world;
+  prepWorld = stirCupOnWorkshopTable(prepWorld).world;
 
-  // Re-brew in another morning onto an empty cup
+  const brewed = conserveTabletopCoffeeRecipe(prepWorld, 'Café de Cedro da Oitava');
+  assert.equal(brewed.ok, true);
+  assert.ok(brewed.drink);
+  assert.equal(brewed.drink.name, 'Café de Cedro da Oitava');
+  assert.equal(brewed.world.tableObjects.xicara.sugarScoops, 2);
+  assert.equal(brewed.world.tableObjects.xicara.stirred, true);
+
+  // Re-brew selection in another morning configures workshop without filling empty cup
   const nextMorning: typeof brewed.world = {
     ...brewed.world,
     tableObjects: {

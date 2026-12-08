@@ -80,6 +80,8 @@ export interface CoffeeDrink {
   stirred?: boolean;
   /** Optional vessel choice recorded by the material coffee workshop */
   vessel?: string;
+  /** Origin of the beverage so narrative coffee served by Bode is never confused with an authorial workshop brew */
+  origin?: 'workshop' | 'bancada' | 'narrative_bode';
 }
 
 export interface TableObjectState {
@@ -125,6 +127,8 @@ export interface KettleServiceState {
   overCup: boolean;
   /** Current tilt angle in degrees (0 = upright, ~36 = pouring) */
   tiltDeg: number;
+  /** Material context established when the pour operation started */
+  pourMode?: 'serve_brewed' | 'workshop_brew';
 }
 
 export type ManifestationId =
@@ -1224,12 +1228,33 @@ export interface TabletopOpticalControlState {
   clothOcclusion: number; // 0..1
 }
 
+export interface TabletopGroundBatchState {
+  grain: CoffeeGrainId;
+  grindFineness: number; // 20..90
+  grams: number;
+}
+
+export interface TabletopActiveBrewState {
+  brewId: string;
+  drinkId: string;
+  doseConsumed: boolean;
+  grain: CoffeeGrainId;
+  grindFineness: number; // 20..90
+  aroma: CoffeeAromaId;
+  aromaInfusion: boolean;
+  vessel: 'porcelana_branca' | 'porcelana_trincada' | 'vidro_espesso' | 'barro_escuro';
+}
+
 export interface TabletopWorkshopDraftState {
   grain: CoffeeGrainId;
   grindFineness: number; // 20..90
   grindTurns: number;
   /** Amount of freshly ground coffee ready for the next brew (grams) */
   groundCoffeeGrams?: number;
+  /** Explicit grain, fineness, and mass of the ground coffee currently resting in the funnel */
+  groundBatch?: TabletopGroundBatchState | null;
+  /** Active brew session so progressive small pours consume the 8 g dose once */
+  activeBrew?: TabletopActiveBrewState | null;
   aroma: CoffeeAromaId;
   aromaInfusion: boolean;
   vessel: 'porcelana_branca' | 'porcelana_trincada' | 'vidro_espesso' | 'barro_escuro';

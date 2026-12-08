@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Coffee, Flame, Hand, RotateCw, Save, Sparkles, X } from 'lucide-react';
+import { Coffee, Flame, Hand, RotateCw, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { ASSETS } from '../../game/assets';
 import { NEXT_STAGE_ASSETS } from '../../game/nextStageAssets';
 import { cafeAudio } from '../../game/audio';
@@ -13,8 +13,16 @@ import {
   describeGrindLevel,
   describeHeatLevel,
   getTabletopWorkshopState,
+  isGroundBatchCompatibleWithSelection,
+  isWorkshopBrewActive,
   REQUIRED_BREW_DOSE_GRAMS,
+  resolveWorkshopGroundBatch,
 } from '../../game/coffeeWorkshop';
+import {
+  getSpoonTipPoint,
+  resolveSpoonUtensilContact,
+  SpoonUtensilZone,
+} from '../../game/workshopUtensilGeometry';
 import { CoffeeAromaId, CoffeeGrainId, WorldState } from '../../game/types';
 
 export interface TabletopCoffeeWorkshopProps {
@@ -23,6 +31,7 @@ export interface TabletopCoffeeWorkshopProps {
   onClose?: () => void;
   onSelectGrain: (grain: CoffeeGrainId) => void;
   onCrankGrinder: (mode: 'finer' | 'coarser' | 'turn') => void;
+  onClearGroundBatch?: () => void;
   onSelectVessel: (vessel: CoffeeVesselChoice) => void;
   onSetAroma: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourKettle: () => void;
@@ -43,17 +52,14 @@ const VESSELS: CoffeeVesselChoice[] = [
 ];
 
 /**
- * Shared tactile Tabletop Coffee Workshop (§4).
+ * Shared tactile Tabletop Coffee Workshop (§3, §7, §8).
  *
- * Reusable across BOTH the main seated café scene (`MorningEncounterView`) and the
- * overhead oak tabletop (`MesaVivaView`). Features:
- * - Separated brass grinder crank with pointer capture, center-relative angle tracking,
- *   proportional visual rotation, and 1 full grind turn per 360° accumulated.
- * - Pointer-draggable silver spoon interacting directly with the sugar bowl (scoop)
- *   and the cup (deposit sugar / circular stir).
- * - Clear separation between "Próximo preparo" ingredients and the real beverage
- *   currently inside the cup.
- * - Unified 3-phase Bode coffee service trigger & honest recipe conservation.
+ * - Antique oak-and-brass grinder body (`NEXT_STAGE_ASSETS.coffeeGrinderBody`) with
+ *   the rotating brass crank (`grinder-crank-arm`) mounted directly onto the exposed spindle.
+ * - Explicit ground-batch tracking showing the grain & fineness already ground in the funnel,
+ *   with conscious empty/discard control when switching grain or fineness.
+ * - Exact 2D rim-opening hitboxes for the sugar bowl and ceramic cup evaluated against the
+ *   silver spoon's real working tip (`workshopUtensilGeometry.ts`).
  */
 export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   world,
@@ -61,6 +67,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   onClose,
   onSelectGrain,
   onCrankGrinder,
+  onClearGroundBatch,
   onSelectVessel,
   onSetAroma,
   onPourKettle,
@@ -71,6 +78,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   onManipulatingChange,
 }) => {
   const ws = getTabletopWorkshopState(world);
+  const groundBatch = resolveWorkshopGroundBatch(ws);
+  const batchCompatible = isGroundBatchCompatibleWithSelection(ws);
   const cup = world.tableObjects.xicara;
   const bule = world.tableObjects.bule;
   const serviceActive = Boolean(world.bodeCoffeeService?.active);
@@ -79,21 +88,18 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   const [recipeNote, setRecipeNote] = useState(ws.tastingNote || '');
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
-  // Sync recipe name/note when a saved recipe is selected from the Caderno (§2)
   useEffect(() => {
     setRecipeName(ws.recipeName || '');
     setRecipeNote(ws.tastingNote || '');
   }, [ws.recipeName, ws.tastingNote]);
 
-  // §4: Always release autonomous character acting lock if the workshop unmounts mid-gesture
   useEffect(() => {
     return () => {
       onManipulatingChange?.(false);
     };
   }, [onManipulatingChange]);
 
-  // Interactive brass grinder crank state (§4)
-  // Directional progress is persisted across pointer release/re-grab; back-and-forth oscillation cancels out.
+  // Interactive brass grinder crank mounted over the antique grinder's exposed spindle (§8)
   const crankRef = useRef<HTMLDivElement | null>(null);
   const crankProgressDegRef = useRef<number>(0);
   const crankDragRef = useRef<{
@@ -104,8 +110,10 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   const [crankProgressDeg, setCrankProgressDeg] = useState(0);
   const [isCranking, setIsCranking] = useState(false);
 
-  // Interactive spoon & sugar bowl tabletop strip (§4)
+  // Interactive spoon & 2D vessel rim opening refs (§7)
   const utensilsRef = useRef<HTMLDivElement | null>(null);
+  const sugarBowlGraphicRef = useRef<HTMLDivElement | null>(null);
+  const cupGraphicRef = useRef<HTMLDivElement | null>(null);
   const spoonLoadedRef = useRef<boolean>(false);
   const spoonDragRef = useRef<{
     pointerId: number;
@@ -114,13 +122,58 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     lastX: number;
     lastY: number;
   } | null>(null);
-  const [spoonPos, setSpoonPos] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.56 });
+  const [spoonPos, setSpoonPos] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.54 });
   const [spoonLoadedSugar, setSpoonLoadedSugar] = useState(false);
   const [isDraggingSpoon, setIsDraggingSpoon] = useState(false);
+  const [activeSpoonZone, setActiveSpoonZone] = useState<SpoonUtensilZone>('none');
 
   const setSpoonLoaded = (loaded: boolean) => {
     spoonLoadedRef.current = loaded;
     setSpoonLoadedSugar(loaded);
+  };
+
+  const evaluateSpoonZoneAtNormalizedPos = (
+    nx: number,
+    ny: number,
+    dragging: boolean
+  ): SpoonUtensilZone => {
+    const surfaceRect = utensilsRef.current?.getBoundingClientRect();
+    if (!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0) {
+      return 'none';
+    }
+    const spoonCenter = {
+      x: surfaceRect.left + nx * surfaceRect.width,
+      y: surfaceRect.top + ny * surfaceRect.height,
+    };
+    const spoonTip = getSpoonTipPoint({
+      spoonCenter,
+      spoonWidthPx: 80,
+      spoonHeightPx: 40,
+      rotationDeg: dragging ? -22 : -12,
+      scale: dragging ? 1.08 : 1,
+    });
+    const sugarRect = sugarBowlGraphicRef.current?.getBoundingClientRect() ?? null;
+    const cupRect = cupGraphicRef.current?.getBoundingClientRect() ?? null;
+    return resolveSpoonUtensilContact({
+      spoonTip,
+      sugarBowlGraphicRect: sugarRect,
+      cupGraphicRect: cupRect,
+    });
+  };
+
+  const triggerGrindTurn = () => {
+    if (!batchCompatible && groundBatch) {
+      cafeAudio.playMaterialTouch('ceramic');
+      setFeedback({
+        tone: 'warn',
+        text: `O funil já tem ${groundBatch.grams} g de ${COFFEE_GRAIN_LABELS[groundBatch.grain].split(' (')[0]} (${describeGrindLevel(groundBatch.grindFineness)}). Use este lote ou esvazie o funil antes de moer outro grão.`,
+      });
+      onCrankGrinder('turn');
+      return false;
+    }
+    cafeAudio.playMaterialTouch('brass_glass');
+    onCrankGrinder('turn');
+    return true;
   };
 
   const handleCrankPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -152,7 +205,6 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-    // Stationary pointer or too close to pivot produces zero grinding
     if (dist < 6) return;
 
     const nextAngleDeg = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
@@ -162,9 +214,6 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     if (Math.abs(delta) < 0.25) return;
 
     drag.lastAngleDeg = nextAngleDeg;
-    // §4: Oriented clockwise progress; counter-clockwise unwinds partial progress (clamped >= 0)
-    // so wiggling back and forth NEVER accumulates phantom turns, while legitimate clockwise
-    // partial turns persist cleanly across pointer release and re-grab.
     let nextProgress = crankProgressDegRef.current + delta;
     if (nextProgress < 0) nextProgress = 0;
 
@@ -180,8 +229,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
 
     if (turnsCompleted > 0) {
       for (let i = 0; i < turnsCompleted; i += 1) {
-        cafeAudio.playMaterialTouch('brass_glass');
-        onCrankGrinder('turn');
+        const ok = triggerGrindTurn();
+        if (!ok) break;
       }
     }
   };
@@ -207,12 +256,19 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     const rect = utensilsRef.current?.getBoundingClientRect();
     const startNx =
       rect && rect.width > 0
-        ? Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width))
+        ? Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width))
         : spoonPos.x;
+    const startNy =
+      rect && rect.height > 0
+        ? Math.max(0.04, Math.min(0.96, (e.clientY - rect.top) / rect.height))
+        : spoonPos.y;
+    const startZone = evaluateSpoonZoneAtNormalizedPos(startNx, startNy, true);
+    setActiveSpoonZone(startZone);
+
     spoonDragRef.current = {
       pointerId: e.pointerId,
       stirTravelPx: 0,
-      wasInsideCup: startNx >= 0.66,
+      wasInsideCup: startZone === 'cup',
       lastX: e.clientX,
       lastY: e.clientY,
     };
@@ -231,15 +287,18 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     const rect = utensilsRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
-    const nx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width));
-    const ny = Math.max(0.14, Math.min(0.86, (e.clientY - rect.top) / rect.height));
+    const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0.04, Math.min(0.96, (e.clientY - rect.top) / rect.height));
     const moveDist = Math.hypot(e.clientX - drag.lastX, e.clientY - drag.lastY);
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     setSpoonPos({ x: nx, y: ny });
 
-    // Left zone (x <= 0.34): Sugar bowl -> scoop sugar onto spoon
-    if (nx <= 0.34) {
+    // §7: Evaluate exact 2D rim opening contact against the spoon's working tip
+    const zone = evaluateSpoonZoneAtNormalizedPos(nx, ny, true);
+    setActiveSpoonZone(zone);
+
+    if (zone === 'sugar_bowl') {
       drag.wasInsideCup = false;
       drag.stirTravelPx = 0;
       if (!spoonLoadedRef.current) {
@@ -247,21 +306,20 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
         cafeAudio.playMaterialTouch('silver');
         setFeedback({
           tone: 'ok',
-          text: 'Colher carregada com açúcar. Leve sobre a xícara à direita para adoçar.',
+          text: 'Colher carregada com açúcar. Leve a ponta até a boca da xícara para adoçar.',
         });
       }
       return;
     }
 
-    const isInsideCup = nx >= 0.66;
-    if (!isInsideCup) {
-      // §4: Outside the cup zone produces zero stirring and resets entry tracking
+    if (zone !== 'cup') {
+      // Outside both real 2D openings (including above/below at matching X): zero scoop, zero deposit, zero stir
       drag.wasInsideCup = false;
       drag.stirTravelPx = 0;
       return;
     }
 
-    // §4: Entering the cup zone from outside NEVER counts approach travel as stirring
+    // Entering the cup rim opening from outside NEVER counts approach travel as stirring
     if (!drag.wasInsideCup) {
       drag.wasInsideCup = true;
       drag.stirTravelPx = 0;
@@ -274,7 +332,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
       return;
     }
 
-    // Already inside the cup zone: deposit if still loaded, otherwise accumulate genuine small movements
+    // Already inside the cup rim opening: deposit if still loaded, otherwise accumulate genuine movement
     if (spoonLoadedRef.current) {
       setSpoonLoaded(false);
       cafeAudio.playMaterialTouch('silver');
@@ -304,6 +362,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     }
     spoonDragRef.current = null;
     setIsDraggingSpoon(false);
+    setActiveSpoonZone('none');
     onManipulatingChange?.(false);
   };
 
@@ -342,11 +401,11 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   const currentDrinkLabel =
     cup.fill <= 0.02
       ? 'Xícara vazia'
-      : world.currentDrink
+      : world.currentDrink && world.currentDrink.origin !== 'narrative_bode'
         ? `${COFFEE_GRAIN_LABELS[world.currentDrink.grain].split(' (')[0]} · ${Math.round(
             cup.fill * 100
           )}% · ${describeHeatLevel(cup.heat).toLowerCase()}`
-        : `${Math.round(cup.fill * 100)}% · ${describeHeatLevel(cup.heat).toLowerCase()}`;
+        : `Café servido · ${Math.round(cup.fill * 100)}% · ${describeHeatLevel(cup.heat).toLowerCase()}`;
 
   return (
     <aside
@@ -390,7 +449,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
       </div>
 
       <div className="p-3.5 space-y-3 text-xs">
-        {/* Live Cup Status vs Next Brew clarity (§2) */}
+        {/* Live Cup Status vs Next Brew clarity */}
         <div
           data-testid="workshop-cup-status"
           className="p-2.5 rounded-sm bg-[#1E1813] border border-[#B17D43]/30 space-y-1"
@@ -409,7 +468,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Interactive Brass Grinder Crank (§4 & §9) */}
+        {/* §8 Integrated Antique Brass & Oak Grinder Body + Aligned Rotating Crank */}
         <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10.5px] uppercase tracking-[0.12em] text-[#D8B579]">
@@ -427,129 +486,187 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Separated interactive brass crank over antique grinder body */}
-            <div
-              ref={crankRef}
-              role="slider"
-              tabIndex={0}
-              aria-label="Manivela do moedor de café — arraste em sentido horário para moer"
-              aria-valuemin={0}
-              aria-valuemax={48}
-              aria-valuenow={ws.groundCoffeeGrams ?? 0}
-              data-testid="grinder-crank-interactive"
-              data-crank-angle={Math.round(crankAngleDeg)}
-              data-crank-progress={Math.round(crankProgressDeg)}
-              onPointerDown={handleCrankPointerDown}
-              onPointerMove={handleCrankPointerMove}
-              onPointerUp={endCrankDrag}
-              onPointerCancel={endCrankDrag}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  cafeAudio.playMaterialTouch('brass_glass');
-                  setCrankAngleDeg((a) => a + 360);
-                  onCrankGrinder('turn');
-                }
-              }}
-              className={`relative w-21 h-21 shrink-0 rounded-full border border-[#B17D43]/55 bg-radial from-[#302419] via-[#1C140E] to-[#120D09] touch-none select-none flex items-center justify-center ${
-                isCranking ? 'cursor-grabbing ring-1 ring-[#E3C184]' : 'cursor-grab'
-              }`}
-              title="Arraste em sentido horário para girar a manivela (1 volta completa = +4 g de pó)"
-            >
-              {/* Static brass grinder body + directional progress ring */}
-              <svg viewBox="0 0 84 84" className="w-full h-full pointer-events-none">
-                <defs>
-                  <radialGradient id="brassHopper" cx="42%" cy="38%" r="62%">
-                    <stop offset="0%" stopColor="#46311B" />
-                    <stop offset="68%" stopColor="#24180F" />
-                    <stop offset="100%" stopColor="#140D08" />
-                  </radialGradient>
-                </defs>
-                {/* Wooden base collar */}
-                <circle
-                  cx="42"
-                  cy="42"
-                  r="35"
-                  fill="url(#brassHopper)"
-                  stroke="#8A6132"
-                  strokeWidth="2.2"
-                />
-                {/* Inner coffee bean hopper */}
-                <circle
-                  cx="42"
-                  cy="42"
-                  r="22"
-                  fill="#17100B"
-                  stroke="#B17D43"
-                  strokeWidth="1.2"
-                />
-                {/* Subtle roasted bean silhouettes inside hopper */}
-                <ellipse cx="36" cy="36" rx="3.4" ry="2.2" fill="#3B2415" transform="rotate(-24 36 36)" />
-                <ellipse cx="47" cy="35" rx="3.2" ry="2.1" fill="#2E1B0F" transform="rotate(18 47 35)" />
-                <ellipse cx="45" cy="48" rx="3.4" ry="2.2" fill="#3A2314" transform="rotate(-12 45 48)" />
-                <ellipse cx="35" cy="46" rx="3.1" ry="2.0" fill="#2B190E" transform="rotate(32 35 46)" />
-                {/* Clockwise turn progress arc */}
-                <circle
-                  cx="42"
-                  cy="42"
-                  r="29"
-                  fill="none"
-                  stroke="#E3C184"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeDasharray={`${2 * Math.PI * 29}`}
-                  strokeDashoffset={`${2 * Math.PI * 29 * (1 - Math.min(1, crankProgressDeg / 360))}`}
-                  transform="rotate(-90 42 42)"
-                  opacity={crankProgressDeg > 1 ? 0.85 : 0.15}
-                />
-                {/* Separated rotating brass crank arm + turned walnut knob */}
-                <g
-                  data-testid="grinder-crank-arm"
-                  style={{
-                    transformOrigin: '42px 42px',
-                    transform: `rotate(${crankAngleDeg}deg)`,
-                  }}
-                >
-                  <line
-                    x1="42"
-                    y1="42"
-                    x2="70"
-                    y2="42"
-                    stroke="#6B4820"
-                    strokeWidth="6.2"
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1="42"
-                    y1="42"
-                    x2="70"
-                    y2="42"
-                    stroke="#DFBD7F"
-                    strokeWidth="3.6"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="42" cy="42" r="6.5" fill="#C49A57" stroke="#3B2613" strokeWidth="1.6" />
-                  <circle cx="42" cy="42" r="2.2" fill="#2B1A0D" />
-                  <circle cx="70" cy="42" r="7.2" fill="#5A3016" stroke="#E8CA93" strokeWidth="1.6" />
-                  <circle cx="68.5" cy="40.5" r="2" fill="#9E683B" opacity="0.7" />
-                </g>
-              </svg>
+          <div className="flex items-start gap-3">
+            {/* Antique grinder body photo with interactive brass crank mounted onto its exposed spindle */}
+            <div className="relative w-[124px] h-[138px] shrink-0 rounded-sm overflow-hidden border border-[#B17D43]/42 bg-[#120D09] shadow-[0_10px_24px_rgba(0,0,0,0.8)] select-none">
+              <img
+                src={NEXT_STAGE_ASSETS.coffeeGrinderBody}
+                alt="Corpo do moedor antigo de carvalho e latão"
+                data-testid="grinder-body-image"
+                draggable={false}
+                className="absolute left-0 top-[14px] w-[124px] h-[124px] object-cover pointer-events-none select-none"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0E0A07]/60 via-transparent to-[#0B0705]/45"
+              />
+
+              {/* Rotating crank interactive overlay centered exactly on the grinder's vertical brass spindle */}
+              <div
+                ref={crankRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="Manivela do moedor de café — arraste em sentido horário para moer"
+                aria-valuemin={0}
+                aria-valuemax={48}
+                aria-valuenow={ws.groundCoffeeGrams ?? 0}
+                data-testid="grinder-crank-interactive"
+                data-crank-angle={Math.round(crankAngleDeg)}
+                data-crank-progress={Math.round(crankProgressDeg)}
+                onPointerDown={handleCrankPointerDown}
+                onPointerMove={handleCrankPointerMove}
+                onPointerUp={endCrankDrag}
+                onPointerCancel={endCrankDrag}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (triggerGrindTurn()) {
+                      setCrankAngleDeg((a) => a + 360);
+                    }
+                  }
+                }}
+                style={{
+                  left: '63px',
+                  top: '57px',
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className={`absolute w-[86px] h-[86px] touch-none select-none flex items-center justify-center rounded-full focus-visible:outline-1 focus-visible:outline-[#E3C184] ${
+                  isCranking ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+                title="Arraste em sentido horário para girar a manivela sobre o eixo do moedor (1 volta = +4 g)"
+              >
+                <svg viewBox="0 0 84 84" className="w-full h-full pointer-events-none overflow-visible">
+                  <defs>
+                    <linearGradient id="forgedBrassArm" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#9E7438" />
+                      <stop offset="48%" stopColor="#E6C687" />
+                      <stop offset="100%" stopColor="#8F652D" />
+                    </linearGradient>
+                    <radialGradient id="walnutHandleKnob" cx="35%" cy="32%" r="68%">
+                      <stop offset="0%" stopColor="#9B6235" />
+                      <stop offset="55%" stopColor="#562E15" />
+                      <stop offset="100%" stopColor="#261207" />
+                    </radialGradient>
+                    <filter id="crankDropShadow" x="-25%" y="-25%" width="150%" height="150%">
+                      <feDropShadow dx="0" dy="2.5" stdDeviation="2.2" floodColor="#070402" floodOpacity="0.82" />
+                    </filter>
+                  </defs>
+
+                  {/* Hairline clockwise turn feedback arc — visible only while turning */}
+                  {crankProgressDeg > 2 && (
+                    <circle
+                      cx="42"
+                      cy="42"
+                      r="33"
+                      fill="none"
+                      stroke="#E5C487"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeDasharray={`${2 * Math.PI * 33}`}
+                      strokeDashoffset={`${2 * Math.PI * 33 * (1 - Math.min(1, crankProgressDeg / 360))}`}
+                      transform="rotate(-90 42 42)"
+                      opacity="0.62"
+                    />
+                  )}
+
+                  {/* Forged S-curved brass crank arm + spindle hex nut + turned walnut handle */}
+                  <g
+                    data-testid="grinder-crank-arm"
+                    filter="url(#crankDropShadow)"
+                    style={{
+                      transformOrigin: '42px 42px',
+                      transform: `rotate(${crankAngleDeg}deg)`,
+                    }}
+                  >
+                    {/* Arm underside shadow rim */}
+                    <path
+                      d="M 42 42 C 51 39, 59 45, 72 42"
+                      fill="none"
+                      stroke="#3E2710"
+                      strokeWidth="7.4"
+                      strokeLinecap="round"
+                    />
+                    {/* Forged brass arm */}
+                    <path
+                      d="M 42 42 C 51 39, 59 45, 72 42"
+                      fill="none"
+                      stroke="url(#forgedBrassArm)"
+                      strokeWidth="4.4"
+                      strokeLinecap="round"
+                    />
+                    {/* Central brass spindle collar + hex cap nut */}
+                    <circle cx="42" cy="42" r="7.2" fill="#8C6229" stroke="#2D1B0B" strokeWidth="1.4" />
+                    <polygon
+                      points="42,36.6 46.7,39.3 46.7,44.7 42,47.4 37.3,44.7 37.3,39.3"
+                      fill="#DFBC7B"
+                      stroke="#4E3415"
+                      strokeWidth="1.1"
+                    />
+                    <circle cx="42" cy="42" r="2.2" fill="#3B240E" />
+                    {/* Turned dark walnut vertical handle knob */}
+                    <circle cx="72" cy="42" r="7.6" fill="url(#walnutHandleKnob)" stroke="#D9B472" strokeWidth="1.35" />
+                    <circle cx="70.4" cy="40.2" r="1.9" fill="#C48B58" opacity="0.55" />
+                  </g>
+                </svg>
+              </div>
             </div>
 
-            <div className="flex-1 space-y-1.5">
+            <div className="flex-1 space-y-1.5 min-w-0">
               <p className="text-[11px] text-[#CFC0A8]">
-                Moagem:{' '}
+                Ajuste:{' '}
                 <strong className="text-[#F4E7CF]">
                   {describeGrindLevel(ws.grindFineness)} ({ws.grindFineness}%)
                 </strong>
               </p>
-              {(ws.groundCoffeeGrams ?? 0) < REQUIRED_BREW_DOSE_GRAMS && (
-                <p className="text-[10px] text-[#E6B782]">
-                  Dose mínima para novo preparo: {REQUIRED_BREW_DOSE_GRAMS} g.
-                </p>
+
+              {/* §3 Ground batch identity readout */}
+              <p
+                data-testid="grinder-batch-status"
+                className="text-[10.5px] leading-snug text-[#D7C4A3]"
+              >
+                {groundBatch ? (
+                  <>
+                    No funil:{' '}
+                    <strong className="text-[#F5E8D1]">
+                      {groundBatch.grams} g · {COFFEE_GRAIN_LABELS[groundBatch.grain].split(' (')[0]}
+                    </strong>{' '}
+                    ({describeGrindLevel(groundBatch.grindFineness)}, {groundBatch.grindFineness}%)
+                  </>
+                ) : (
+                  <>Funil vazio · mínimo {REQUIRED_BREW_DOSE_GRAMS} g para novo preparo.</>
+                )}
+              </p>
+
+              {groundBatch && !batchCompatible && (
+                <div
+                  data-testid="grinder-batch-mismatch"
+                  className="p-2 rounded-sm bg-[#2A1D13] border border-[#C9864B]/50 text-[10px] text-[#F1D5B6] space-y-1.5"
+                >
+                  <p className="leading-snug">
+                    O pó já moído conserva o grão/moagem anterior. Despeje para usar este lote ou esvazie o funil para moer a nova seleção.
+                  </p>
+                  {onClearGroundBatch && (
+                    <button
+                      type="button"
+                      data-testid="grinder-clear-batch-btn"
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('ceramic');
+                        onClearGroundBatch();
+                        setFeedback({
+                          tone: 'ok',
+                          text: 'Funil esvaziado — agora você pode moer o grão e a moagem selecionados.',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] bg-[#3B2616] hover:bg-[#4D321C] border border-[#E3B577]/50 text-[#F7E6CA] rounded-sm cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Esvaziar funil
+                    </button>
+                  )}
+                </div>
               )}
-              <div className="flex flex-wrap gap-1.5">
+
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
                 <button
                   type="button"
                   data-testid="grinder-coarser-btn"
@@ -576,15 +693,31 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
                   type="button"
                   data-testid="grinder-turn-btn"
                   onClick={() => {
-                    cafeAudio.playMaterialTouch('brass_glass');
-                    setCrankAngleDeg((a) => a + 360);
-                    onCrankGrinder('turn');
+                    if (triggerGrindTurn()) {
+                      setCrankAngleDeg((a) => a + 360);
+                    }
                   }}
                   className="inline-flex items-center gap-1 px-2 py-1 text-[11px] bg-[#2D2218] hover:bg-[#3C2D1F] border border-[#D8B579]/45 text-[#F4E7CF] rounded-sm cursor-pointer"
                 >
                   <RotateCw className="w-3 h-3" />
                   Moer (+4 g)
                 </button>
+                {groundBatch && batchCompatible && onClearGroundBatch && (
+                  <button
+                    type="button"
+                    data-testid="grinder-clear-batch-btn"
+                    onClick={() => {
+                      cafeAudio.playMaterialTouch('ceramic');
+                      onClearGroundBatch();
+                      setFeedback({ tone: 'ok', text: 'Funil esvaziado.' });
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] bg-[#1F1813] hover:bg-[#2B211A] border border-[#B17D43]/30 text-[#CBB89A] rounded-sm cursor-pointer"
+                    title="Descartar pó atual do funil"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Esvaziar
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -668,7 +801,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Interactive Sugar Bowl, Silver Spoon & Kettle Pour Strip (§4 & §9 real utensils) */}
+        {/* Interactive Sugar Bowl, Silver Spoon & Kettle Pour Strip (§7 exact 2D rim openings) */}
         <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-[#D8B579]">
@@ -679,8 +812,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
               data-testid="workshop-pour-btn"
               disabled={serviceActive || bule.fill <= 0.005 || cup.fill >= 0.995}
               onClick={() => {
-                const cupWasEmpty = cup.fill <= 0.02 || !world.currentDrink;
-                if (cupWasEmpty && (ws.groundCoffeeGrams ?? 0) < REQUIRED_BREW_DOSE_GRAMS) {
+                const needsNewBrew = !isWorkshopBrewActive(world);
+                if (needsNewBrew && (ws.groundCoffeeGrams ?? 0) < REQUIRED_BREW_DOSE_GRAMS) {
                   cafeAudio.playMaterialTouch('ceramic');
                   setFeedback({
                     tone: 'warn',
@@ -699,13 +832,12 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
             </button>
           </div>
 
-          {/* Direct draggable utensil surface over aged oak wood (ASSETS.mesa §9) */}
+          {/* Direct draggable utensil surface over aged oak wood with generous vertical clearance */}
           <div
             ref={utensilsRef}
             data-testid="workshop-spoon-surface"
-            className="relative h-28 rounded-sm border border-[#B17D43]/34 overflow-hidden select-none touch-none shadow-[inset_0_0_24px_rgba(0,0,0,0.78)]"
+            className="relative h-32 rounded-sm border border-[#B17D43]/34 overflow-hidden select-none touch-none shadow-[inset_0_0_24px_rgba(0,0,0,0.78)]"
           >
-            {/* Real oak tabletop backdrop */}
             <img
               src={ASSETS.mesa}
               alt=""
@@ -718,48 +850,49 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
               className="absolute inset-0 bg-gradient-to-b from-[#0E0A07]/45 via-[#140E0A]/35 to-[#0B0806]/65 pointer-events-none"
             />
 
-            {/* Left graphic utensil: Porcelain & Brass Sugar Bowl (Açucareiro) */}
+            {/* Left graphic utensil: Porcelain & Brass Sugar Bowl */}
             <div
               data-testid="workshop-sugar-bowl"
-              className="absolute left-2 top-1.5 bottom-1.5 w-[31%] flex flex-col items-center justify-center pointer-events-none"
+              className="absolute left-2 top-2 bottom-2 w-[31%] flex flex-col items-center justify-center pointer-events-none"
             >
-              <svg
-                viewBox="0 0 80 68"
-                className="w-16 h-14 drop-shadow-[0_6px_8px_rgba(0,0,0,0.75)]"
-                aria-hidden="true"
+              <div
+                ref={sugarBowlGraphicRef}
+                data-testid="workshop-sugar-bowl-opening"
+                className="relative w-16 h-14 flex items-center justify-center"
               >
-                <defs>
-                  <radialGradient id="sugarBowlBody" cx="38%" cy="34%" r="68%">
-                    <stop offset="0%" stopColor="#E9DCC4" />
-                    <stop offset="60%" stopColor="#B8A181" />
-                    <stop offset="100%" stopColor="#5D4933" />
-                  </radialGradient>
-                </defs>
-                {/* Ground shadow */}
-                <ellipse cx="40" cy="59" rx="26" ry="6" fill="#070504" opacity="0.68" />
-                {/* Porcelain bowl body */}
-                <path
-                  d="M16 30 C16 50, 26 57, 40 57 C54 57, 64 50, 64 30 Z"
-                  fill="url(#sugarBowlBody)"
-                  stroke="#7D5E38"
-                  strokeWidth="1.4"
-                />
-                {/* Brass handles */}
-                <path d="M16 34 C9 34, 9 44, 17 44" fill="none" stroke="#B68B4C" strokeWidth="2.4" />
-                <path d="M64 34 C71 34, 71 44, 63 44" fill="none" stroke="#B68B4C" strokeWidth="2.4" />
-                {/* Rim opening */}
-                <ellipse cx="40" cy="30" rx="24" ry="8.5" fill="#2A1F16" stroke="#C59D5F" strokeWidth="1.5" />
-                {/* Mound of glistening white sugar crystals */}
-                <path
-                  d="M20 31 Q40 16 60 31 Q40 36 20 31 Z"
-                  fill="#F5EFE3"
-                  opacity="0.96"
-                />
-                <circle cx="34" cy="26" r="1.4" fill="#FFFFFF" />
-                <circle cx="43" cy="24" r="1.6" fill="#FFFFFF" />
-                <circle cx="49" cy="28" r="1.2" fill="#FFF8E7" />
-                <circle cx="38" cy="29" r="1.3" fill="#EAE0CE" />
-              </svg>
+                <svg
+                  viewBox="0 0 80 68"
+                  className="w-full h-full drop-shadow-[0_6px_8px_rgba(0,0,0,0.75)]"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <radialGradient id="sugarBowlBody" cx="38%" cy="34%" r="68%">
+                      <stop offset="0%" stopColor="#E9DCC4" />
+                      <stop offset="60%" stopColor="#B8A181" />
+                      <stop offset="100%" stopColor="#5D4933" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse cx="40" cy="59" rx="26" ry="6" fill="#070504" opacity="0.68" />
+                  <path
+                    d="M16 30 C16 50, 26 57, 40 57 C54 57, 64 50, 64 30 Z"
+                    fill="url(#sugarBowlBody)"
+                    stroke="#7D5E38"
+                    strokeWidth="1.4"
+                  />
+                  <path d="M16 34 C9 34, 9 44, 17 44" fill="none" stroke="#B68B4C" strokeWidth="2.4" />
+                  <path d="M64 34 C71 34, 71 44, 63 44" fill="none" stroke="#B68B4C" strokeWidth="2.4" />
+                  <ellipse cx="40" cy="30" rx="24" ry="8.5" fill="#2A1F16" stroke="#C59D5F" strokeWidth="1.5" />
+                  <path
+                    d="M20 31 Q40 16 60 31 Q40 36 20 31 Z"
+                    fill="#F5EFE3"
+                    opacity="0.96"
+                  />
+                  <circle cx="34" cy="26" r="1.4" fill="#FFFFFF" />
+                  <circle cx="43" cy="24" r="1.6" fill="#FFFFFF" />
+                  <circle cx="49" cy="28" r="1.2" fill="#FFF8E7" />
+                  <circle cx="38" cy="29" r="1.3" fill="#EAE0CE" />
+                </svg>
+              </div>
               <span className="mt-0.5 px-1.5 py-0.5 rounded-[2px] bg-[#120D0A]/80 text-[9.5px] font-medium text-[#E5D5BA]">
                 Açucareiro
               </span>
@@ -768,9 +901,13 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
             {/* Right graphic utensil: Real Ceramic Cup reflecting live fill & warmth */}
             <div
               data-testid="workshop-cup-zone"
-              className="absolute right-2 top-1.5 bottom-1.5 w-[32%] flex flex-col items-center justify-center pointer-events-none"
+              className="absolute right-2 top-2 bottom-2 w-[32%] flex flex-col items-center justify-center pointer-events-none"
             >
-              <div className="relative flex items-center justify-center">
+              <div
+                ref={cupGraphicRef}
+                data-testid="workshop-cup-opening"
+                className="relative w-16 h-14 flex items-center justify-center"
+              >
                 {cup.fill > 0.02 && cup.heat >= 0.45 && (
                   <span
                     aria-hidden="true"
@@ -781,7 +918,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
                   src={cup.fill > 0.02 ? ASSETS.xicara : ASSETS.xicaraVazia}
                   alt={cup.fill > 0.02 ? 'Xícara com café' : 'Xícara vazia'}
                   draggable={false}
-                  className="w-16 h-14 object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.82)]"
+                  className="w-full h-full object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.82)]"
                 />
               </div>
               <span className="mt-0.5 px-1.5 py-0.5 rounded-[2px] bg-[#120D0A]/80 text-[9.5px] font-medium text-[#F4E7CF]">
@@ -789,17 +926,18 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
               </span>
             </div>
 
-            {/* Real Draggable Silver Spoon sprite (ASSETS.colherSprite) with visible sugar mound when loaded */}
+            {/* Real Draggable Silver Spoon sprite */}
             <div
               role="button"
               tabIndex={0}
               aria-label={
                 spoonLoadedSugar
-                  ? 'Colher de prata carregada com açúcar — arraste até a xícara'
-                  : 'Colher de prata — arraste até o açucareiro ou mexa dentro da xícara'
+                  ? 'Colher de prata carregada com açúcar — arraste a ponta até a boca da xícara'
+                  : 'Colher de prata — arraste a ponta até o açucareiro ou mexa dentro da xícara'
               }
               data-testid="workshop-draggable-spoon"
               data-spoon-loaded={spoonLoadedSugar ? 'true' : 'false'}
+              data-spoon-zone={activeSpoonZone}
               onPointerDown={handleSpoonPointerDown}
               onPointerMove={handleSpoonPointerMove}
               onPointerUp={endSpoonDrag}
@@ -814,7 +952,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
               className={`absolute z-20 w-20 h-10 flex items-center justify-center touch-none transition-transform duration-75 ${
                 isDraggingSpoon ? 'cursor-grabbing' : 'cursor-grab'
               }`}
-              title="Arraste a colher até o açucareiro e depois sobre a xícara para adoçar ou mexer"
+              title="Arraste a ponta da colher até a boca do açucareiro e depois sobre a boca da xícara"
             >
               <img
                 src={ASSETS.colherSprite}
@@ -870,7 +1008,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Conserve existing cup recipe (§3) */}
+        {/* Conserve existing cup recipe (§4) */}
         <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
           <div className="flex items-center gap-1.5 text-[11px] text-[#D8B579]">
             <Coffee className="w-3.5 h-3.5" />

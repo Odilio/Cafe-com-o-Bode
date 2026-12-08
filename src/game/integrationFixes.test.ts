@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addSugarOnWorkshopTable,
+  adjustGrinderFinenessOnTable,
   beginBodeCoffeeReturn,
   BODE_COFFEE_SERVICE_TIMING,
+  clearGroundCoffeeBatchOnTable,
   completeBodeCoffeeService,
   conserveTabletopCoffeeRecipe,
   consumeBodeCoffeeSip,
   crankGrinderOnTable,
+  getCoffeeWorkshopAvailability,
   pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
   REQUIRED_BREW_DOSE_GRAMS,
@@ -18,8 +21,13 @@ import {
   startBodeCoffeeService,
   stirCupOnWorkshopTable,
 } from './coffeeWorkshop';
+import { createBodeCoffeeServiceCoordinator } from './bodeServiceCoordinator';
 import { saveCorrespondenceDraft } from './correspondence';
 import { createExperienceClock } from './experienceClock';
+import {
+  executeKettlePourStepCommand,
+  executeKettleTiltCommand,
+} from './kettlePourCommand';
 import { transferKettleLiquidToCup } from './liquidTransfer';
 import {
   getAutonomousCafeIntervalMs,
@@ -42,12 +50,36 @@ import {
   SAVE_SLOTS_INDEX_KEY,
   saveWorldToSlot,
 } from './storage';
+import type { WorldState } from './types';
 import {
   exportFullPersonalBackupAsJson,
   exportPersonalWritingsAsJson,
   savePersonalJar003,
   setUltimoGoleDraft,
 } from './ultimoGole';
+import {
+  createIsolatedRevisitSession,
+  departCurrentVisit,
+  exitIsolatedRevisitSession,
+  returnToSameVisitFromFarewell,
+} from './visitLifecycle';
+import {
+  getCupRimOpeningRect,
+  getSpoonTipPoint,
+  getSugarBowlOpeningRect,
+  resolveSpoonUtensilContact,
+} from './workshopUtensilGeometry';
+
+function createWorkshopReadyWorld(): WorldState {
+  const base = createInitialWorldState();
+  return {
+    ...base,
+    encounter001: {
+      ...base.encounter001,
+      coffeeServedInEncounter: true,
+    },
+  };
+}
 
 class FaultyMemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -139,7 +171,7 @@ test('§1 Transferência de líquido: conservação estrita de volume, zero cria
   assert.ok(Math.abs(halfBlend.nextCupHeat - 0.5) < 1e-6);
 
   // 5. Workshop pour uses real kettle heat & fill without fabricating liquid
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -202,7 +234,7 @@ test('§1 Transferência de líquido: conservação estrita de volume, zero cria
 });
 
 test('§2 Separação de insumos da próxima infusão vs xícara existente + dose real do moedor', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -248,7 +280,7 @@ test('§2 Separação de insumos da próxima infusão vs xícara existente + dos
 });
 
 test('§3 Conservação de receita separada do preparo: recusa xícara vazia e preserva atributos reais sem mutar xícara', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -289,7 +321,7 @@ test('§3 Conservação de receita separada do preparo: recusa xícara vazia e p
 });
 
 test('§5 Entrega ao Bode em 3 fases: trava concorrência, usa bebida real da xícara, sem piso 0.08 ao beber', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -489,7 +521,7 @@ test('§10 Backup completo inclui rascunhos pessoais; exportação comum omite r
 // ============================================================================
 
 test('§10.1 Conservar receita via Xícara 008 (conserveTabletopCoffeeRecipe) sem alterar bebida nem xícara', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -554,7 +586,7 @@ test('§10.2 Recusar conservação com xícara vazia mesmo com bule cheio', () =
 });
 
 test('§10.3 Selecionar receita anterior sem encher xícara, aquecer bule nem alterar currentDrink', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -602,7 +634,7 @@ test('§10.3 Selecionar receita anterior sem encher xícara, aquecer bule nem al
 });
 
 test('§10.4 Bloquear preparo de novo café sem dose moída (8 g) e consumir 8 g uma única vez ao preparar', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -718,7 +750,7 @@ test('§10.5 Estabelecimento correto de identidade da bebida no preparo manual v
 });
 
 test('§10.6 Recuperação da posição da xícara (originCupPos) ao carregar serviço interrompido', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -746,7 +778,7 @@ test('§10.6 Recuperação da posição da xícara (originCupPos) ao carregar se
 });
 
 test('§10.7 Ausência de consumo duplicado de gole após recarregamento pós-gole', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -778,47 +810,62 @@ test('§10.7 Ausência de consumo duplicado de gole após recarregamento pós-go
   assert.equal(secondSipAttempt.world.tableObjects.xicara.fill, fillAfterSingleSip);
 });
 
-test('§10.8 Cancelamento de temporizadores de serviço ao trocar de partida/sessão', () => {
+test('§10.8 Cancelamento real de temporizadores via BodeCoffeeServiceCoordinator ao trocar de partida/sessão', () => {
   const clock = createExperienceClock({ useNativeTimers: false });
-  let sessionToken = 1;
-  let serviceSeq = 1;
-  let activeTimers: Array<() => void> = [];
-  let appliedPhases: string[] = [];
-
-  const scheduleService = (seq: number, sess: number) => {
-    activeTimers.push(
-      clock.setTimeout(() => {
-        if (seq !== serviceSeq || sess !== sessionToken) return;
-        appliedPhases.push('drinking');
-      }, BODE_COFFEE_SERVICE_TIMING.drinkAtMs),
-      clock.setTimeout(() => {
-        if (seq !== serviceSeq || sess !== sessionToken) return;
-        appliedPhases.push('returning');
-      }, BODE_COFFEE_SERVICE_TIMING.returnStartAtMs),
-      clock.setTimeout(() => {
-        if (seq !== serviceSeq || sess !== sessionToken) return;
-        appliedPhases.push('complete');
-      }, BODE_COFFEE_SERVICE_TIMING.completeAtMs)
-    );
+  let liveWorld = createWorkshopReadyWorld();
+  liveWorld = {
+    ...liveWorld,
+    tableObjects: {
+      ...liveWorld.tableObjects,
+      bule: { ...liveWorld.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...liveWorld.tableObjects.xicara, fill: 0, heat: 0.2, x: 525, y: 418 },
+    },
+    currentDrink: null,
   };
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = pourKettleIntoWorkshopCup(liveWorld, 0.5).world;
+  const fillBeforeOffer = liveWorld.tableObjects.xicara.fill;
 
-  const cancelService = () => {
-    serviceSeq += 1;
-    sessionToken += 1;
-    activeTimers.forEach((cancel) => cancel());
-    activeTimers = [];
-  };
+  let sipAudioCount = 0;
+  let returnAudioCount = 0;
+  const coordinator = createBodeCoffeeServiceCoordinator(clock, {
+    getWorld: () => liveWorld,
+    setWorld: (u) => {
+      liveWorld = typeof u === 'function' ? u(liveWorld) : u;
+    },
+    onSipAudio: () => {
+      sipAudioCount += 1;
+    },
+    onReturnAudio: () => {
+      returnAudioCount += 1;
+    },
+  });
 
-  scheduleService(serviceSeq, sessionToken);
+  const started = coordinator.start();
+  assert.equal(started.accepted, true);
+  assert.equal(liveWorld.bodeCoffeeService?.phase, 'delivering');
+  assert.equal(coordinator.hasPendingTimers(), true);
+
   clock.advanceVirtualMs(600);
-  // Troca de partida antes de drinkAtMs -> cancela todos os temporizadores pendentes
-  cancelService();
+  // Troca de partida antes de drinkAtMs -> cancela temporizadores e normaliza o estado
+  coordinator.cancelActiveAndNormalizeLive(true);
+  assert.equal(coordinator.hasPendingTimers(), false);
+  assert.equal(liveWorld.bodeCoffeeService, null);
+  assert.equal(liveWorld.tableObjects.xicara.x, 525);
+  assert.equal(liveWorld.tableObjects.xicara.y, 418);
+  assert.equal(liveWorld.tableObjects.xicara.fill, fillBeforeOffer);
+
+  // Avançar o relógio além de todo o ciclo não pode disparar nenhum callback antigo
   clock.advanceVirtualMs(5000);
-  assert.deepEqual(appliedPhases, [], 'Nenhum callback antigo de serviço pode disparar após troca de partida');
+  assert.equal(sipAudioCount, 0);
+  assert.equal(returnAudioCount, 0);
+  assert.equal(liveWorld.tableObjects.xicara.fill, fillBeforeOffer);
+  assert.equal(liveWorld.servedBodeCount, 0);
 });
 
 test('§10.9 Execução explícita da fase returning da xícara antes da conclusão', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -853,7 +900,7 @@ test('§10.9 Execução explícita da fase returning da xícara antes da conclus
 });
 
 test('§10.10 Bloqueio de alterações materiais durante serviço ativo do Bode', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -924,7 +971,7 @@ test('§10.11 Reorganização espacial de um objeto dentro da própria gaveta', 
 });
 
 test('§10.12 Conservação de mais de 18 receitas sem truncamento nem perda de registros antigos', () => {
-  let world = createInitialWorldState();
+  let world = createWorkshopReadyWorld();
   world = {
     ...world,
     tableObjects: {
@@ -947,4 +994,573 @@ test('§10.12 Conservação de mais de 18 receitas sem truncamento nem perda de 
   assert.equal(world.savedDrinks.length, 22);
   assert.ok(world.savedDrinks.some((d) => d.name === 'Receita 01'), 'Receita mais antiga deve permanecer conservada');
   assert.ok(world.savedDrinks.some((d) => d.name === 'Receita 22'), 'Receita mais recente deve permanecer conservada');
+});
+
+// ============================================================================
+// Correções de integração da oficina e continuidade material (§1 – §9)
+// ============================================================================
+
+test('§11.1 Comando real de interface para derramamento: oficina manual vs serviço coado e preservação de pourMode ao fechar painel', () => {
+  // 1. Preparação manual na oficina sem pó -> bloqueada pelo comando real da interface
+  let world = createWorkshopReadyWorld();
+  world = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+    currentDrink: null,
+  };
+  world = selectWorkshopGrainOnTable(world, 'raiz_funda').world;
+  world = selectWorkshopVesselOnTable(world, 'vidro_espesso').world;
+  world = setWorkshopAromaOnTable(world, 'laranja_queimada', true).world;
+  world = pickUpKettle(world).world;
+  world = moveHeldKettle(
+    world,
+    world.tableObjects.xicara.x + 15,
+    world.tableObjects.xicara.y - 10
+  ).world;
+
+  const tiltedWorkshop = executeKettleTiltCommand(world, true, { workshopBrewMode: true });
+  assert.equal(tiltedWorkshop.pouring, true);
+  assert.equal(tiltedWorkshop.world.kettleService?.pourMode, 'workshop_brew');
+
+  // Passo subsequente sem override (simulando painel fechado no meio do despejo) preserva pourMode='workshop_brew'
+  const blockedNoPowder = executeKettlePourStepCommand(tiltedWorkshop.world, 0.2);
+  assert.equal(blockedNoPowder.transferred, 0);
+  assert.equal(blockedNoPowder.stoppedReason, 'insufficient_grounds');
+  assert.equal(blockedNoPowder.world.tableObjects.bule.fill, 0.9);
+  assert.equal(blockedNoPowder.world.currentDrink, null);
+
+  // 2. Com 8 g moídos: inclinar em modo oficina e continuar passo SEM passar workshopBrewMode (painel fechado)
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = executeKettleTiltCommand(world, true, { workshopBrewMode: true }).world;
+  const step1 = executeKettlePourStepCommand(world, 0.12);
+  assert.ok(step1.transferred > 0);
+  assert.equal(step1.world.kettleService?.pourMode, 'workshop_brew');
+  assert.equal(step1.world.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+  assert.equal(step1.world.currentDrink?.grain, 'raiz_funda');
+  assert.equal(step1.world.currentDrink?.vessel, 'vidro_espesso');
+  assert.equal(step1.world.currentDrink?.aroma, 'laranja_queimada');
+  assert.equal(step1.world.currentDrink?.origin, 'workshop');
+
+  // Continuação do despejo após fechar o painel continua sem exigir novos 8 g
+  const step2 = executeKettlePourStepCommand(step1.world, 0.12);
+  assert.ok(step2.transferred > 0);
+  assert.equal(step2.world.currentDrink?.grain, 'raiz_funda');
+
+  // 3. Serviço normal de café já coado (workshopBrewMode: false) NÃO exige moagem
+  let serveWorld = createWorkshopReadyWorld();
+  serveWorld = {
+    ...serveWorld,
+    tableObjects: {
+      ...serveWorld.tableObjects,
+      bule: { ...serveWorld.tableObjects.bule, fill: 0.85, heat: 0.85 },
+      xicara: { ...serveWorld.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+    currentDrink: null,
+  };
+  serveWorld = pickUpKettle(serveWorld).world;
+  serveWorld = moveHeldKettle(
+    serveWorld,
+    serveWorld.tableObjects.xicara.x + 15,
+    serveWorld.tableObjects.xicara.y - 10
+  ).world;
+  const tiltedServe = executeKettleTiltCommand(serveWorld, true, { workshopBrewMode: false });
+  assert.equal(tiltedServe.world.kettleService?.pourMode, 'serve_brewed');
+  const served = executeKettlePourStepCommand(tiltedServe.world, 0.2);
+  assert.ok(served.transferred > 0);
+  assert.equal(served.stoppedReason, 'none');
+});
+
+test('§11.2 Preparo progressivo com 20 despejos de 0,01 usando exatamente 8 g equivale a um único despejo de 0,20', () => {
+  const makeBase = () => {
+    let w = createWorkshopReadyWorld();
+    w = {
+      ...w,
+      tableObjects: {
+        ...w.tableObjects,
+        bule: { ...w.tableObjects.bule, fill: 0.8, heat: 0.88 },
+        xicara: { ...w.tableObjects.xicara, fill: 0, heat: 0.2 },
+      },
+      currentDrink: null,
+    };
+    w = selectWorkshopGrainOnTable(w, 'meia_noite').world;
+    w = crankGrinderOnTable(w, 'turn').world;
+    w = crankGrinderOnTable(w, 'turn').world;
+    assert.equal(w.coffeeWorkshopTable?.groundCoffeeGrams, 8);
+    return w;
+  };
+
+  // 20 despejos minúsculos de 0.01
+  let progressive = makeBase();
+  for (let i = 0; i < 20; i += 1) {
+    const res = pourKettleIntoWorkshopCup(progressive, 0.01);
+    assert.equal(res.stoppedReason, 'none', `Transferência #${i + 1} não pode ser bloqueada`);
+    assert.ok(Math.abs(res.transferred - 0.01) < 1e-6);
+    progressive = res.world;
+  }
+
+  // Comparação com um único despejo de 0.20
+  const single = pourKettleIntoWorkshopCup(makeBase(), 0.2).world;
+
+  assert.ok(Math.abs(progressive.tableObjects.xicara.fill - 0.2) < 1e-5);
+  assert.ok(Math.abs(progressive.tableObjects.xicara.fill - single.tableObjects.xicara.fill) < 1e-5);
+  assert.ok(Math.abs(progressive.tableObjects.bule.fill - single.tableObjects.bule.fill) < 1e-5);
+  assert.equal(progressive.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+  assert.equal(single.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+  assert.equal(progressive.coffeeWorkshopTable?.activeBrew?.doseConsumed, true);
+  assert.equal(progressive.currentDrink?.grain, 'meia_noite');
+
+  // Mesmo comportamento via stepFreeKettlePour em 20 passos minúsculos (dt = 0.0294 -> ~0.01 por passo)
+  let freeProg = makeBase();
+  freeProg = pickUpKettle(freeProg).world;
+  freeProg = moveHeldKettle(
+    freeProg,
+    freeProg.tableObjects.xicara.x + 12,
+    freeProg.tableObjects.xicara.y - 8
+  ).world;
+  freeProg = executeKettleTiltCommand(freeProg, true, { workshopBrewMode: true }).world;
+  for (let i = 0; i < 20; i += 1) {
+    const step = executeKettlePourStepCommand(freeProg, 0.0294);
+    assert.equal(step.stoppedReason, 'none');
+    assert.ok(step.transferred > 0);
+    freeProg = step.world;
+  }
+  assert.equal(freeProg.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+  assert.ok(freeProg.tableObjects.xicara.fill >= 0.19);
+});
+
+test('§11.3 Lote moído preserva grão e moagem originais mesmo ao mudar seletores; esvaziar permite novo lote', () => {
+  let world = createWorkshopReadyWorld();
+  world = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      bule: { ...world.tableObjects.bule, fill: 0.95, heat: 0.9 },
+      xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+    currentDrink: null,
+  };
+
+  // Moer 8 g de meia_noite em moagem fina (78)
+  world = selectWorkshopGrainOnTable(world, 'meia_noite').world;
+  world = adjustGrinderFinenessOnTable(world, 78).world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  assert.deepEqual(world.coffeeWorkshopTable?.groundBatch, {
+    grain: 'meia_noite',
+    grindFineness: 78,
+    grams: 8,
+  });
+
+  // Alterar seletor de grão e regulagem para orvalho_vidro / 32 NÃO altera retroativamente o lote já moído
+  world = selectWorkshopGrainOnTable(world, 'orvalho_vidro').world;
+  world = adjustGrinderFinenessOnTable(world, 32).world;
+  assert.deepEqual(world.coffeeWorkshopTable?.groundBatch, {
+    grain: 'meia_noite',
+    grindFineness: 78,
+    grams: 8,
+  });
+
+  // Tentar moer sem esvaziar o funil bloqueia mistura silenciosa
+  const blockedMix = crankGrinderOnTable(world, 'turn');
+  assert.equal(blockedMix.blockedReason, 'batch_mismatch');
+  assert.equal(blockedMix.groundCoffeeGrams, 8);
+
+  // Opção A: preparar usando o lote existente produz bebida com o grão e moagem realmente moídos (meia_noite / 78)
+  const brewedExisting = pourKettleIntoWorkshopCup(world, 0.35);
+  assert.ok(brewedExisting.transferred > 0);
+  assert.equal(brewedExisting.world.currentDrink?.grain, 'meia_noite');
+  assert.equal(brewedExisting.world.currentDrink?.grindFineness, 78);
+  assert.equal(brewedExisting.world.coffeeWorkshopTable?.groundBatch, null);
+
+  // Opção B: esvaziar conscientemente o funil libera moer o novo grão (orvalho_vidro / 32)
+  const cleared = clearGroundCoffeeBatchOnTable(world);
+  assert.equal(cleared.clearedGrams, 8);
+  assert.equal(cleared.world.coffeeWorkshopTable?.groundBatch, null);
+  assert.equal(cleared.world.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+
+  let freshWorld = cleared.world;
+  freshWorld = crankGrinderOnTable(freshWorld, 'turn').world;
+  freshWorld = crankGrinderOnTable(freshWorld, 'turn').world;
+  assert.deepEqual(freshWorld.coffeeWorkshopTable?.groundBatch, {
+    grain: 'orvalho_vidro',
+    grindFineness: 32,
+    grams: 8,
+  });
+  const brewedFresh = pourKettleIntoWorkshopCup(freshWorld, 0.35);
+  assert.equal(brewedFresh.world.currentDrink?.grain, 'orvalho_vidro');
+  assert.equal(brewedFresh.world.currentDrink?.grindFineness, 32);
+});
+
+test('§11.4 Recusar conservação sem identidade autoral e oferecer café narrativo ao Bode com reação neutra', () => {
+  let world = createWorkshopReadyWorld();
+  world = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: { ...world.tableObjects.xicara, fill: 0.72, heat: 0.84, sugarScoops: 0, stirred: true },
+    },
+    currentDrink: null,
+  };
+  // Configurar seletores da oficina para meia_noite + cardamomo (NÃO preparados na xícara!)
+  world = selectWorkshopGrainOnTable(world, 'meia_noite').world;
+  world = setWorkshopAromaOnTable(world, 'cardamomo', true).world;
+  world = selectWorkshopVesselOnTable(world, 'barro_escuro').world;
+
+  // Conservação DEVE ser recusada sem inventar identidade a partir da oficina
+  const refused = conserveTabletopCoffeeRecipe(world, 'Café do Bode', 'Não preparado');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.drink, null);
+  assert.equal(refused.world.savedDrinks.length, world.savedDrinks.length);
+
+  // Oferecer café narrativo ao Bode funciona com reação neutra sem herdar meia_noite nem cardamomo
+  const offered = startBodeCoffeeService(world);
+  assert.equal(offered.accepted, true);
+  assert.equal(offered.drinkUsed?.origin, 'narrative_bode');
+  assert.doesNotMatch(offered.reaction, /torra escura|meia-noite|cardamomo/i);
+  assert.match(offered.reaction, /O Bode/i);
+});
+
+test('§11.5 Proteção das manifestações narrativas (001 pré-serviço, 007 tampa preta/limiar, 009 pré-despejo, 010 porta atrás da cadeira)', () => {
+  // 001 antes do serviço inicial
+  const w001 = createInitialWorldState();
+  assert.equal(w001.encounter001.coffeeServedInEncounter, false);
+  assert.equal(getCoffeeWorkshopAvailability(w001).allowed, false);
+  assert.equal(pourKettleIntoWorkshopCup(w001, 0.3).stoppedReason, 'narrative_protected');
+  assert.equal(addSugarOnWorkshopTable(w001).world.tableObjects.xicara.sugarScoops, w001.tableObjects.xicara.sugarScoops);
+  const stir001 = stirCupOnWorkshopTable(w001);
+  assert.equal(stir001.world, w001);
+
+  // 007 com tampa preta sobre a xícara -> bloqueado em abrir, despejar, adoçar e mexer
+  let w007 = createWorkshopReadyWorld();
+  w007 = {
+    ...w007,
+    dramaturgia: { ...w007.dramaturgia, activeEpisodeId: '007' },
+    encounter007: {
+      ...w007.encounter007,
+      blackLidOnCup: true,
+      spatialZone: 'table',
+    },
+    tableObjects: {
+      ...w007.tableObjects,
+      bule: { ...w007.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...w007.tableObjects.xicara, fill: 0, heat: 0.2, sugarScoops: 0, stirred: false },
+    },
+    currentDrink: null,
+  };
+  w007 = crankGrinderOnTable(w007, 'turn').world;
+  w007 = crankGrinderOnTable(w007, 'turn').world;
+
+  assert.equal(getCoffeeWorkshopAvailability(w007).allowed, false);
+  assert.equal(getCoffeeWorkshopAvailability(w007).code, '007_black_lid');
+  const pour007 = pourKettleIntoWorkshopCup(w007, 0.3);
+  assert.equal(pour007.transferred, 0);
+  assert.equal(pour007.stoppedReason, 'narrative_protected');
+  assert.equal(addSugarOnWorkshopTable(w007).world.tableObjects.xicara.sugarScoops, 0);
+  assert.equal(stirCupOnWorkshopTable(w007).world.tableObjects.xicara.stirred, false);
+
+  // Retirando a tampa preta na mesa -> oficina volta a funcionar normalmente
+  const w007Open: WorldState = {
+    ...w007,
+    encounter007: { ...w007.encounter007, blackLidOnCup: false },
+  };
+  assert.equal(getCoffeeWorkshopAvailability(w007Open).allowed, true);
+  assert.ok(pourKettleIntoWorkshopCup(w007Open, 0.3).transferred > 0);
+
+  // 007 no limiar do porão -> bloqueado
+  const w007Cellar: WorldState = {
+    ...w007Open,
+    encounter007: { ...w007Open.encounter007, spatialZone: 'cellar_threshold' },
+  };
+  assert.equal(getCoffeeWorkshopAvailability(w007Cellar).allowed, false);
+
+  // 009 antes do despejo silencioso -> bloqueado
+  const w009: WorldState = {
+    ...w007Open,
+    dramaturgia: { ...w007Open.dramaturgia, activeEpisodeId: '009' },
+    encounter009: { ...w007Open.encounter009, silentPourOccurred: false },
+  };
+  assert.equal(getCoffeeWorkshopAvailability(w009).allowed, false);
+  assert.equal(pourKettleIntoWorkshopCup(w009, 0.3).stoppedReason, 'narrative_protected');
+
+  // 010 atrás da porta da cadeira -> bloqueado
+  const w010: WorldState = {
+    ...w007Open,
+    dramaturgia: { ...w007Open.dramaturgia, activeEpisodeId: '010' },
+    encounter010: { ...w007Open.encounter010, spatialZone: 'behind_chair_door' },
+  };
+  assert.equal(getCoffeeWorkshopAvailability(w010).allowed, false);
+  assert.equal(pourKettleIntoWorkshopCup(w010, 0.3).stoppedReason, 'narrative_protected');
+});
+
+test('§11.6 Entrar e sair do sandbox durante serviço ativo do Bode restaura xícara e impede serviço órfão no backup', () => {
+  const clock = createExperienceClock({ useNativeTimers: false });
+  let liveWorld = createWorkshopReadyWorld();
+  liveWorld = {
+    ...liveWorld,
+    tableObjects: {
+      ...liveWorld.tableObjects,
+      bule: { ...liveWorld.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...liveWorld.tableObjects.xicara, fill: 0, heat: 0.2, x: 530, y: 412 },
+    },
+    currentDrink: null,
+  };
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = pourKettleIntoWorkshopCup(liveWorld, 0.55).world;
+  const fillBeforeOffer = liveWorld.tableObjects.xicara.fill;
+
+  const coordinator = createBodeCoffeeServiceCoordinator(clock, {
+    getWorld: () => liveWorld,
+    setWorld: (u) => {
+      liveWorld = typeof u === 'function' ? u(liveWorld) : u;
+    },
+  });
+
+  assert.equal(coordinator.start().accepted, true);
+  assert.equal(liveWorld.bodeCoffeeService?.active, true);
+  assert.notEqual(liveWorld.tableObjects.xicara.x, 530);
+
+  // Entrar no sandbox antes do gole: cancela e normaliza ANTES de capturar o backup da campanha
+  clock.advanceVirtualMs(400);
+  const cleanBeforeBackup = coordinator.cancelAndNormalizeWorld(liveWorld, true);
+  const session = createIsolatedRevisitSession(cleanBeforeBackup, '002');
+  liveWorld = session.revisitWorld;
+
+  assert.equal(session.campaignBackup.bodeCoffeeService, null);
+  assert.equal(session.campaignBackup.tableObjects.xicara.x, 530);
+  assert.equal(session.campaignBackup.tableObjects.xicara.y, 412);
+  assert.equal(session.campaignBackup.tableObjects.xicara.fill, fillBeforeOffer);
+
+  // Avançar o relógio durante o sandbox não dispara nenhum callback antigo
+  clock.advanceVirtualMs(5000);
+  // Sair do sandbox devolve a campanha com xícara livre na posição original e sem serviço preso
+  const restored = exitIsolatedRevisitSession(session.campaignBackup, liveWorld);
+  assert.equal(restored.bodeCoffeeService, null);
+  assert.equal(restored.tableObjects.xicara.x, 530);
+  assert.equal(restored.tableObjects.xicara.y, 412);
+  assert.equal(restored.tableObjects.xicara.fill, fillBeforeOffer);
+});
+
+test('§11.7 Partir durante serviço ativo seguido de permanecer na cafeteria deixa a xícara livre e restaurada', () => {
+  const clock = createExperienceClock({ useNativeTimers: false });
+  let liveWorld = createWorkshopReadyWorld();
+  liveWorld = {
+    ...liveWorld,
+    hasMetBode: true,
+    encounter001: {
+      ...liveWorld.encounter001,
+      stepId: 'mov8_silencio_livre',
+      coffeeServedInEncounter: true,
+      steamStaircaseActive: true,
+      doorDiscovered: true,
+      conversationFinished: true,
+    },
+    dramaturgia: {
+      ...liveWorld.dramaturgia,
+      completedEpisodes: ['001'],
+      sceneRuntime: {
+        ...liveWorld.dramaturgia.sceneRuntime,
+        episodeOutcomes: { '001': 'realized' },
+        scene001FirstCoffeeServed: true,
+        scene001SteamStairsObserved: true,
+        cellarDoorDiscovered: true,
+      },
+    },
+    tableObjects: {
+      ...liveWorld.tableObjects,
+      bule: { ...liveWorld.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...liveWorld.tableObjects.xicara, fill: 0, heat: 0.2, x: 512, y: 422 },
+    },
+    currentDrink: null,
+  };
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = pourKettleIntoWorkshopCup(liveWorld, 0.6).world;
+  const fillBeforeOffer = liveWorld.tableObjects.xicara.fill;
+
+  const coordinator = createBodeCoffeeServiceCoordinator(clock, {
+    getWorld: () => liveWorld,
+    setWorld: (u) => {
+      liveWorld = typeof u === 'function' ? u(liveWorld) : u;
+    },
+  });
+
+  assert.equal(coordinator.start().accepted, true);
+  assert.equal(liveWorld.bodeCoffeeService?.active, true);
+
+  // Partir antes do gole -> normaliza e entra na despedida
+  clock.advanceVirtualMs(500);
+  liveWorld = departCurrentVisit(coordinator.cancelAndNormalizeWorld(liveWorld, true));
+  assert.equal(liveWorld.visit.phase, 'departed');
+  assert.equal(liveWorld.bodeCoffeeService, null);
+
+  // Jogador decide permanecer na cafeteria -> xícara imediatamente livre na posição original
+  liveWorld = returnToSameVisitFromFarewell(liveWorld);
+  assert.equal(liveWorld.visit.phase, 'lingering');
+  assert.equal(liveWorld.bodeCoffeeService, null);
+  assert.equal(liveWorld.tableObjects.xicara.x, 512);
+  assert.equal(liveWorld.tableObjects.xicara.y, 422);
+  assert.equal(liveWorld.tableObjects.xicara.fill, fillBeforeOffer);
+
+  // Avançar o relógio não executa o gole cancelado nem trava a xícara
+  clock.advanceVirtualMs(5000);
+  assert.equal(liveWorld.bodeCoffeeService, null);
+  assert.equal(liveWorld.tableObjects.xicara.fill, fillBeforeOffer);
+});
+
+test('§11.8 Falha ao salvar durante serviço ativo ao sair mantém serviço vivo com temporizadores até concluir', () => {
+  const clock = createExperienceClock({ useNativeTimers: false });
+  let liveWorld = createWorkshopReadyWorld();
+  liveWorld = {
+    ...liveWorld,
+    tableObjects: {
+      ...liveWorld.tableObjects,
+      bule: { ...liveWorld.tableObjects.bule, fill: 0.9, heat: 0.9 },
+      xicara: { ...liveWorld.tableObjects.xicara, fill: 0, heat: 0.2, x: 518, y: 408 },
+    },
+    currentDrink: null,
+  };
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = crankGrinderOnTable(liveWorld, 'turn').world;
+  liveWorld = pourKettleIntoWorkshopCup(liveWorld, 0.5).world;
+
+  const coordinator = createBodeCoffeeServiceCoordinator(clock, {
+    getWorld: () => liveWorld,
+    setWorld: (u) => {
+      liveWorld = typeof u === 'function' ? u(liveWorld) : u;
+    },
+  });
+
+  assert.equal(coordinator.start().accepted, true);
+  assert.equal(liveWorld.bodeCoffeeService?.phase, 'delivering');
+  assert.equal(coordinator.hasPendingTimers(), true);
+
+  // Simular falha de salvamento ao tentar voltar ao menu principal com "Salvar e sair"
+  const faultyStorage = new FaultyMemoryStorage();
+  faultyStorage.failOnKey = SAVE_SLOTS_INDEX_KEY;
+  const snapshotToSave = coordinator.prepareCleanSnapshotForSave(liveWorld);
+  assert.equal(snapshotToSave.bodeCoffeeService, null);
+  assert.equal(snapshotToSave.tableObjects.xicara.x, 518);
+
+  const saveAttempt = saveWorldToSlot('slot_1', snapshotToSave, { storage: faultyStorage });
+  assert.equal(saveAttempt.ok, false);
+  // Como o salvamento falhou, a saída é abortada SEM cancelar os temporizadores ativos!
+  assert.equal(liveWorld.bodeCoffeeService?.active, true);
+  assert.equal(coordinator.hasPendingTimers(), true);
+
+  // O serviço ao vivo continua e conclui normalmente sem travar a xícara
+  clock.advanceVirtualMs(BODE_COFFEE_SERVICE_TIMING.drinkAtMs);
+  assert.equal(liveWorld.bodeCoffeeService?.phase, 'drinking');
+  clock.advanceVirtualMs(
+    BODE_COFFEE_SERVICE_TIMING.returnStartAtMs - BODE_COFFEE_SERVICE_TIMING.drinkAtMs
+  );
+  assert.equal(liveWorld.bodeCoffeeService?.phase, 'returning');
+  clock.advanceVirtualMs(
+    BODE_COFFEE_SERVICE_TIMING.completeAtMs - BODE_COFFEE_SERVICE_TIMING.returnStartAtMs
+  );
+  assert.equal(liveWorld.bodeCoffeeService, null);
+  assert.equal(liveWorld.tableObjects.xicara.x, 518);
+  assert.equal(liveWorld.tableObjects.xicara.y, 408);
+});
+
+test('§11.9 Contato 2D da colher: movimentos acima/abaixo no mesmo X geram zero coleta, depósito e mistura; dentro das aberturas funcionam', () => {
+  const sugarGraphicRect = { left: 20, top: 34, width: 64, height: 56 };
+  const cupGraphicRect = { left: 230, top: 34, width: 64, height: 56 };
+
+  const sugarOpening = getSugarBowlOpeningRect(sugarGraphicRect);
+  const cupOpening = getCupRimOpeningRect(cupGraphicRect);
+
+  const sugarCenterX = sugarOpening.left + sugarOpening.width / 2;
+  const sugarCenterY = sugarOpening.top + sugarOpening.height / 2;
+  const cupCenterX = cupOpening.left + cupOpening.width / 2;
+  const cupCenterY = cupOpening.top + cupOpening.height / 2;
+
+  // Helper: encontra o centro da colher cuja ponta real cai exatamente em (targetX, targetY)
+  const spoonCenterForTip = (targetX: number, targetY: number) => {
+    const offset = getSpoonTipPoint({
+      spoonCenter: { x: 0, y: 0 },
+      spoonWidthPx: 80,
+      spoonHeightPx: 40,
+      rotationDeg: -22,
+      scale: 1.08,
+    });
+    return { x: targetX - offset.x, y: targetY - offset.y };
+  };
+
+  // Mesmo X do açucareiro, mas ACIMA e ABAIXO da abertura real -> 'none'
+  for (const badY of [sugarOpening.top - 12, sugarOpening.top + sugarOpening.height + 14]) {
+    const tip = getSpoonTipPoint({
+      spoonCenter: spoonCenterForTip(sugarCenterX, badY),
+      spoonWidthPx: 80,
+      spoonHeightPx: 40,
+      rotationDeg: -22,
+      scale: 1.08,
+    });
+    assert.equal(
+      resolveSpoonUtensilContact({
+        spoonTip: tip,
+        sugarBowlGraphicRect: sugarGraphicRect,
+        cupGraphicRect,
+      }),
+      'none'
+    );
+  }
+
+  // Mesmo X da xícara, mas ACIMA e ABAIXO da abertura real -> 'none'
+  for (const badY of [cupOpening.top - 12, cupOpening.top + cupOpening.height + 14]) {
+    const tip = getSpoonTipPoint({
+      spoonCenter: spoonCenterForTip(cupCenterX, badY),
+      spoonWidthPx: 80,
+      spoonHeightPx: 40,
+      rotationDeg: -22,
+      scale: 1.08,
+    });
+    assert.equal(
+      resolveSpoonUtensilContact({
+        spoonTip: tip,
+        sugarBowlGraphicRect: sugarGraphicRect,
+        cupGraphicRect,
+      }),
+      'none'
+    );
+  }
+
+  // Ponta real DENTRO da abertura do açucareiro -> 'sugar_bowl'
+  const insideSugarTip = getSpoonTipPoint({
+    spoonCenter: spoonCenterForTip(sugarCenterX, sugarCenterY),
+    spoonWidthPx: 80,
+    spoonHeightPx: 40,
+    rotationDeg: -22,
+    scale: 1.08,
+  });
+  assert.equal(
+    resolveSpoonUtensilContact({
+      spoonTip: insideSugarTip,
+      sugarBowlGraphicRect: sugarGraphicRect,
+      cupGraphicRect,
+    }),
+    'sugar_bowl'
+  );
+
+  // Ponta real DENTRO da abertura da xícara -> 'cup'
+  const insideCupTip = getSpoonTipPoint({
+    spoonCenter: spoonCenterForTip(cupCenterX, cupCenterY),
+    spoonWidthPx: 80,
+    spoonHeightPx: 40,
+    rotationDeg: -22,
+    scale: 1.08,
+  });
+  assert.equal(
+    resolveSpoonUtensilContact({
+      spoonTip: insideCupTip,
+      sugarBowlGraphicRect: sugarGraphicRect,
+      cupGraphicRect,
+    }),
+    'cup'
+  );
 });

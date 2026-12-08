@@ -14,7 +14,9 @@ import {
   BodeCupOfferingResult,
   CoffeeVesselChoice,
   ConserveCoffeeRecipeResult,
+  getCoffeeWorkshopAvailability,
 } from '../game/coffeeWorkshop';
+import { KettlePourMaterialContext } from '../game/kettlePourCommand';
 import {
   BodePose,
   CameraFraming,
@@ -56,8 +58,8 @@ interface Encounter001ViewProps {
   onStirCup?: () => void;
   onPickUpKettle?: () => void;
   onMoveHeldKettle?: (logicalX: number, logicalY: number) => void;
-  onTiltKettle?: (pouring: boolean) => void;
-  onStepKettlePour?: (amount?: number) => void;
+  onTiltKettle?: (pouring: boolean, context?: KettlePourMaterialContext) => void;
+  onStepKettlePour?: (amount?: number, context?: KettlePourMaterialContext) => void;
   onSetDownKettle?: () => void;
   onToggleCandle?: () => void;
   onInspectDoor: () => void;
@@ -75,6 +77,7 @@ interface Encounter001ViewProps {
   onToggleHudHidden?: () => void;
   onSelectWorkshopGrain?: (grain: CoffeeGrainId) => void;
   onCrankGrinder?: (mode: 'finer' | 'coarser' | 'turn') => void;
+  onClearGroundBatch?: () => void;
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
@@ -125,6 +128,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onToggleHudHidden,
   onSelectWorkshopGrain,
   onCrankGrinder,
+  onClearGroundBatch,
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
@@ -139,6 +143,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onCancelContemplative,
 }) => {
   const enc = world.encounter001;
+  const workshopAvailability = getCoffeeWorkshopAvailability(world);
   const step = useMemo(() => getEncounter001Step(world), [world]);
   const cup = world.tableObjects.xicara;
   const candle = world.tableObjects.vela;
@@ -162,10 +167,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    if (workshopRequestNonce > 0) {
+    if (workshopRequestNonce > 0 && workshopAvailability.allowed) {
       setWorkshopOpen(true);
     }
-  }, [workshopRequestNonce]);
+  }, [workshopRequestNonce, workshopAvailability.allowed]);
+
+  useEffect(() => {
+    if (!workshopAvailability.allowed && workshopOpen) {
+      setWorkshopOpen(false);
+    }
+  }, [workshopAvailability.allowed, workshopOpen]);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -969,6 +980,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               world={world}
               stageScale={stageScale}
               paused={paused}
+              workshopBrewMode={workshopOpen}
               onPickUpKettle={onPickUpKettle}
               onMoveHeldKettle={onMoveHeldKettle}
               onTiltKettle={onTiltKettle}
@@ -1294,11 +1306,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-      {/* Tabletop Coffee Workshop inside Encounter 001 once coffee is served (§4) */}
+      {/* Tabletop Coffee Workshop inside Encounter 001 once coffee is served (§4 & §5) */}
       {!hudHidden &&
         workshopOpen &&
         !showWideHallScene &&
-        enc.coffeeServedInEncounter &&
+        workshopAvailability.allowed &&
         onSelectWorkshopGrain &&
         onCrankGrinder &&
         onSelectWorkshopVessel &&
@@ -1311,13 +1323,14 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           <div
             data-testid="scene-coffee-workshop-dock"
             onClick={(e) => e.stopPropagation()}
-            className="fixed left-4 top-14 z-[32] w-[min(92vw,375px)] max-h-[calc(100vh-13rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
+            className="fixed right-4 top-14 z-[32] w-[min(92vw,356px)] max-h-[calc(100vh-13rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
           >
             <TabletopCoffeeWorkshop
               world={world}
               compact
               onSelectGrain={onSelectWorkshopGrain}
               onCrankGrinder={onCrankGrinder}
+              onClearGroundBatch={onClearGroundBatch}
               onSelectVessel={onSelectWorkshopVessel}
               onSetAroma={onSetWorkshopAroma}
               onPourKettle={onPourWorkshopCup}
@@ -1334,7 +1347,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       {!hudHidden && (
         <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1.5">
           {!showWideHallScene &&
-            enc.coffeeServedInEncounter &&
+            workshopAvailability.allowed &&
             onPourWorkshopCup &&
             onOfferWorkshopCupToBode && (
               <button

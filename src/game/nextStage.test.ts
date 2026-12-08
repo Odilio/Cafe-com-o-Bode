@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addSugarOnWorkshopTable,
-  brewAndConserveCoffeeWorkshop,
+  adjustGrinderFinenessOnTable,
   conserveTabletopCoffeeRecipe,
   crankGrinderOnTable,
   offerTabletopCupToBode,
@@ -90,6 +90,7 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
   let world = createInitialWorldState();
   world = {
     ...world,
+    encounter001: { ...world.encounter001, coffeeServedInEncounter: true },
     tableObjects: {
       ...world.tableObjects,
       bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.94 },
@@ -140,21 +141,30 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
   assert.equal(selected.world.coffeeWorkshopTable?.aromaInfusion, true);
 });
 
-test('§1 Oficina material de café: brewAndConserveCoffeeWorkshop preserva stirred explicitamente e seleção de receita não sobrescreve xícara', () => {
-  const world = createInitialWorldState();
-  const brewed = brewAndConserveCoffeeWorkshop(world, {
-    name: 'Café 008 Sem Mexer',
-    grain: 'raiz_funda',
-    grindFineness: 40,
-    aroma: 'cedro_fumaca',
-    aromaInfusion: false,
-    vessel: 'porcelana_branca',
-    fill: 0.8,
-    heat: 0.88,
-    sugarScoops: 1,
-    stirred: false,
-    tastingNote: 'Doce no fundo',
-  });
+test('§1 Oficina material de café: preparo manual preserva stirred explicitamente e seleção de receita não sobrescreve xícara', () => {
+  let world = createInitialWorldState();
+  world = {
+    ...world,
+    encounter001: { ...world.encounter001, coffeeServedInEncounter: true },
+    tableObjects: {
+      ...world.tableObjects,
+      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.88 },
+      xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2, sugarScoops: 0, stirred: false },
+    },
+    currentDrink: null,
+  };
+  world = selectWorkshopGrainOnTable(world, 'raiz_funda').world;
+  world = adjustGrinderFinenessOnTable(world, 40).world;
+  world = setWorkshopAromaOnTable(world, 'cedro_fumaca', false).world;
+  world = selectWorkshopVesselOnTable(world, 'porcelana_branca').world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = pourKettleIntoWorkshopCup(world, 0.8).world;
+  world = addSugarOnWorkshopTable(world).world;
+
+  const brewed = conserveTabletopCoffeeRecipe(world, 'Café 008 Sem Mexer', 'Doce no fundo');
+  assert.equal(brewed.ok, true);
+  assert.ok(brewed.drink);
   assert.equal(brewed.drink.stirred, false);
   assert.equal(brewed.world.tableObjects.xicara.stirred, false);
 
@@ -178,6 +188,7 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
   // Empty cup is politely declined
   world = {
     ...world,
+    encounter001: { ...world.encounter001, coffeeServedInEncounter: true },
     tableObjects: {
       ...world.tableObjects,
       xicara: { ...world.tableObjects.xicara, fill: 0.05 },

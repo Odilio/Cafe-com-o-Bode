@@ -18,6 +18,7 @@ import {
   BodeCupOfferingResult,
   CoffeeVesselChoice,
   ConserveCoffeeRecipeResult,
+  getCoffeeWorkshopAvailability,
 } from '../game/coffeeWorkshop';
 import { getPersistentObjectsAtLocation } from '../game/materialObjects';
 import {
@@ -82,6 +83,7 @@ interface MesaVivaViewProps {
   onUpdateOpticalTable?: (patch: Partial<OpticalLabState>) => void;
   onSelectWorkshopGrain?: (grain: CoffeeGrainId) => void;
   onCrankGrinder?: (mode?: 'finer' | 'coarser' | 'turn') => void;
+  onClearGroundBatch?: () => void;
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
@@ -125,6 +127,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onUpdateOpticalTable,
   onSelectWorkshopGrain,
   onCrankGrinder,
+  onClearGroundBatch,
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
@@ -137,6 +140,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onRelocatePersonalObject,
   hudHidden = false,
 }) => {
+  const workshopAvailability = getCoffeeWorkshopAvailability(world);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mesaPersonalSurfaceRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -160,10 +164,16 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (workshopRequestNonce > 0) {
+    if (workshopRequestNonce > 0 && workshopAvailability.allowed) {
       setWorkshopOpen(true);
     }
-  }, [workshopRequestNonce]);
+  }, [workshopRequestNonce, workshopAvailability.allowed]);
+
+  useEffect(() => {
+    if (!workshopAvailability.allowed && workshopOpen) {
+      setWorkshopOpen(false);
+    }
+  }, [workshopAvailability.allowed, workshopOpen]);
 
   // Unified optical state derived directly from the live café tabletop (§2)
   const opticalState = useMemo(() => deriveOpticalLabFromTable(world), [world]);
@@ -2284,14 +2294,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               <button
                 type="button"
                 data-testid="mesa-coffee-workshop-toggle"
+                disabled={!workshopAvailability.allowed}
+                title={
+                  workshopAvailability.allowed
+                    ? 'Abrir oficina de café'
+                    : workshopAvailability.reason
+                }
                 onClick={() => {
+                  if (!workshopAvailability.allowed) return;
                   cafeAudio.playMaterialTouch('ceramic');
                   setWorkshopOpen((v) => !v);
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm border cursor-pointer whitespace-nowrap ${
-                  workshopOpen
-                    ? 'bg-[#d49b4b] text-[#150d08] border-[#d49b4b] font-medium'
-                    : 'text-[#e3d2b6] bg-[#1e1712] hover:bg-[#2b2119] border-[#c8964e]/35'
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm border whitespace-nowrap ${
+                  !workshopAvailability.allowed
+                    ? 'opacity-45 cursor-not-allowed text-[#a79882] bg-[#19130f] border-[#c8964e]/20'
+                    : workshopOpen
+                      ? 'bg-[#d49b4b] text-[#150d08] border-[#d49b4b] font-medium cursor-pointer'
+                      : 'text-[#e3d2b6] bg-[#1e1712] hover:bg-[#2b2119] border-[#c8964e]/35 cursor-pointer'
                 }`}
               >
                 <Coffee className="w-3.5 h-3.5" />
@@ -2352,14 +2371,15 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         </div>
       </div>
 
-      {/* §4 — Shared Tactile Tabletop Coffee Workshop Overlay (interactive grinder crank + spoon + unified Bode service) */}
-      {!hudHidden && workshopOpen && (
+      {/* §4 & §5 — Shared Tactile Tabletop Coffee Workshop Overlay */}
+      {!hudHidden && workshopOpen && workshopAvailability.allowed && (
         <div className="fixed right-4 top-16 z-30" data-testid="mesa-coffee-workshop-panel">
           <TabletopCoffeeWorkshop
             world={world}
             onClose={() => setWorkshopOpen(false)}
             onSelectGrain={(g) => onSelectWorkshopGrain?.(g)}
             onCrankGrinder={(m) => onCrankGrinder?.(m)}
+            onClearGroundBatch={() => onClearGroundBatch?.()}
             onSelectVessel={(v) => onSelectWorkshopVessel?.(v)}
             onSetAroma={(a, inf) => onSetWorkshopAroma?.(a, inf)}
             onPourKettle={() => onPourWorkshopCup?.()}
