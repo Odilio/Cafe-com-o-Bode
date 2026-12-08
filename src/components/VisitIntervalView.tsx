@@ -2,8 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
-import { getVisitDepartureScript } from '../game/visitLifecycle';
+import { getVisitDepartureScript, resolveVisitIntervalStage } from '../game/visitLifecycle';
 import { WorldState } from '../game/types';
+import { HomeReflectionView } from './HomeReflectionView';
 
 interface VisitIntervalViewProps {
   world: WorldState;
@@ -11,8 +12,9 @@ interface VisitIntervalViewProps {
   onOpenPause?: () => void;
   onCompleteFarewell: () => void;
   onStayAtCafe: () => void;
+  onEnterHomeReflection: () => void;
+  onOpenDomesticNotebook: () => void;
   onReturnNextMorning: () => void;
-  onSaveAndExitToTitle: () => void;
 }
 
 export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
@@ -21,29 +23,33 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   onOpenPause,
   onCompleteFarewell,
   onStayAtCafe,
+  onEnterHomeReflection,
+  onOpenDomesticNotebook,
   onReturnNextMorning,
-  onSaveAndExitToTitle,
 }) => {
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
   const script = getVisitDepartureScript(world);
-  const isFarewell = !world.visit.farewellCompleted;
+  const stage = resolveVisitIntervalStage(world.visit);
+  const isFarewell = stage === 'farewell';
+  const isHome = stage === 'home';
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
 
   useEffect(() => {
+    if (isHome) return;
     if (isFarewell) {
       cafeAudio.setAcousticEnvironment('interior');
     } else {
       cafeAudio.setAcousticEnvironment('street');
     }
-  }, [isFarewell]);
+  }, [isFarewell, isHome]);
 
-  // Soft rain outside during temporal interval
+  // Soft rain outside during brief street passage
   useEffect(() => {
-    if (isFarewell) return;
+    if (isFarewell || isHome) return;
     const canvas = rainCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -115,7 +121,19 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [isFarewell, world.reducedMotion]);
+  }, [isFarewell, isHome, world.reducedMotion]);
+
+  if (isHome) {
+    return (
+      <HomeReflectionView
+        world={world}
+        paused={paused}
+        onOpenPause={onOpenPause}
+        onOpenDomesticNotebook={onOpenDomesticNotebook}
+        onReturnNextMorning={onReturnNextMorning}
+      />
+    );
+  }
 
   const backdropSrc = isFarewell
     ? script.completedEpisodeId === '003'
@@ -139,7 +157,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   return (
     <main
       data-testid="visit-interval-view"
-      data-interval-phase={isFarewell ? 'farewell' : 'interval'}
+      data-interval-phase={stage}
       data-completed-episode={script.completedEpisodeId}
       data-pending-next={script.nextEpisodeId ?? 'none'}
       aria-label={isFarewell ? script.farewellHeading : script.intervalHeading}
@@ -172,7 +190,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         </div>
       )}
 
-      {/* Subtle rain layer during outdoor sensory interval */}
+      {/* Subtle rain layer during outdoor sensory street passage */}
       {!isFarewell && (
         <canvas
           ref={rainCanvasRef}
@@ -207,7 +225,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         </div>
       )}
 
-      {/* Understated Farewell or Purely Sensory Street Break */}
+      {/* Understated Farewell or Brief Sensory Street Passage toward Home */}
       <section className="relative z-20 max-w-xl mx-auto w-[92%] mb-12 px-6 py-6 bg-[#15171D]/82 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)]">
         <p className="text-[11px] tracking-[0.22em] uppercase text-[#C7B18F]/80">
           {isFarewell ? script.farewellHeading : script.intervalHeading}
@@ -252,35 +270,15 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
               ))}
             </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-6 flex items-center justify-end">
               <button
                 type="button"
-                data-testid="interval-save-exit-btn"
-                onClick={onSaveAndExitToTitle}
-                className="px-4 py-2 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                data-testid="interval-close-cup-btn"
+                onClick={onEnterHomeReflection}
+                className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Encerrar por hoje
+                Encerrar xícara
               </button>
-
-              {script.returnButtonLabel ? (
-                <button
-                  type="button"
-                  data-testid="interval-return-next-btn"
-                  onClick={onReturnNextMorning}
-                  className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {script.returnButtonLabel}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="interval-reenter-cafe-btn"
-                  onClick={onStayAtCafe}
-                  className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Voltar à cafeteria
-                </button>
-              )}
             </div>
           </>
         )}

@@ -57,6 +57,7 @@ import {
   ManifestationId,
   NarrativeObjectId,
   NarrativeObjectState,
+  PaperSheetState,
   PersonalWritingPage,
   StorageLocationId,
   UltimoGoleEpisodeId,
@@ -90,6 +91,10 @@ interface CadernoModalProps {
   showGoleDeSilencio?: boolean;
   goleDeSilencioNote?: string;
   initialSection?: CadernoSectionId;
+  /** When opened at home during O Recolhimento, restricts notebook to reading, writing, and contemplation (no café-only tools or storage) */
+  domesticMode?: boolean;
+  /** Optional episodeId to focus initially in Escritos pessoais (e.g., the just-completed cup) */
+  initialEpisodeFilter?: EpisodeId | null;
   onUpdateGoleDeSilencio?: (note: string) => void;
   onUpdateNotes: (notes: string) => void;
   onUpsertWritingPage: (page: {
@@ -274,6 +279,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   showGoleDeSilencio = false,
   goleDeSilencioNote = '',
   initialSection = 'memorias',
+  domesticMode = false,
+  initialEpisodeFilter = null,
   onUpdateGoleDeSilencio,
   onUpdateNotes,
   onUpsertWritingPage,
@@ -293,7 +300,12 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   onOpenAnatomiaUnveiling,
   onClose,
 }) => {
-  const [activeSection, setActiveSection] = useState<CadernoSectionId>(initialSection);
+  const [activeSection, setActiveSection] = useState<CadernoSectionId>(
+    domesticMode ? 'escritos' : initialSection
+  );
+  const [episodeFilterMode, setEpisodeFilterMode] = useState<'episode' | 'all'>(
+    initialEpisodeFilter ? 'episode' : 'all'
+  );
   const [bookSpreadMode, setBookSpreadMode] = useState<boolean>(false);
   const [spreadIndex, setSpreadIndex] = useState<number>(0);
   const [confirmFullBackup, setConfirmFullBackup] = useState<boolean>(false);
@@ -310,9 +322,70 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
     () => [...nb.writings].sort((a, b) => a.order - b.order),
     [nb.writings]
   );
-  const [selectedWritingId, setSelectedWritingId] = useState<string | null>(
-    sortedWritings[0]?.id ?? null
-  );
+
+  const visibleWritings = useMemo(() => {
+    if (episodeFilterMode === 'episode' && initialEpisodeFilter) {
+      return sortedWritings.filter((w) => w.episodeId === initialEpisodeFilter);
+    }
+    return sortedWritings;
+  }, [sortedWritings, episodeFilterMode, initialEpisodeFilter]);
+
+  // Any in-progress writing/drawing draft saved for the focused episode (shown read-only without duplicating records or opening sealed letters)
+  const focusedEpisodeDraft = useMemo(() => {
+    if (!initialEpisodeFilter || episodeFilterMode !== 'episode') return null;
+    const epKey = initialEpisodeFilter as UltimoGoleEpisodeId;
+    const raw = nb.draftsByEpisode?.[epKey];
+    if (!raw || !raw.data || typeof raw.data !== 'object') return null;
+
+    const lines: string[] = [];
+    let strokes: InkStroke[] = [];
+
+    const readPaper = (paper?: PaperSheetState) => {
+      if (!paper) return;
+      if (paper.sealed && !paper.sealBroken) return;
+      for (const v of paper.frontPromptValues ?? []) {
+        if (typeof v === 'string' && v.trim()) lines.push(v.trim());
+      }
+      if (paper.frontBody?.trim()) lines.push(paper.frontBody.trim());
+      for (const v of paper.backPromptValues ?? []) {
+        if (typeof v === 'string' && v.trim()) lines.push(v.trim());
+      }
+      if (paper.backBody?.trim()) lines.push(paper.backBody.trim());
+      if (Array.isArray(paper.strokes) && paper.strokes.length > 0) {
+        strokes = paper.strokes;
+      }
+    };
+
+    const data = raw.data as Record<string, unknown>;
+    if (epKey === '001') {
+      const a = typeof data.prompt001A === 'string' ? data.prompt001A.trim() : '';
+      const b = typeof data.prompt001B === 'string' ? data.prompt001B.trim() : '';
+      const body = typeof data.body001 === 'string' ? data.body001.trim() : '';
+      if (a) lines.push(a);
+      if (b) lines.push(b);
+      if (body) lines.push(body);
+    } else if (epKey === '002') {
+      readPaper(data.paper002 as PaperSheetState | undefined);
+    } else if (epKey === '004') {
+      readPaper(data.paper004 as PaperSheetState | undefined);
+    } else if (epKey === '005') {
+      const simNao = data.simNao005 as { phrase?: string } | undefined;
+      if (simNao?.phrase?.trim()) lines.push(simNao.phrase.trim());
+    } else if (epKey === '010') {
+      readPaper(data.paper010 as PaperSheetState | undefined);
+    }
+
+    if (lines.length === 0 && strokes.length === 0) return null;
+    return { lines, strokes };
+  }, [nb.draftsByEpisode, initialEpisodeFilter, episodeFilterMode]);
+
+  const [selectedWritingId, setSelectedWritingId] = useState<string | null>(() => {
+    if (initialEpisodeFilter) {
+      const match = sortedWritings.find((w) => w.episodeId === initialEpisodeFilter);
+      if (match) return match.id;
+    }
+    return sortedWritings[0]?.id ?? null;
+  });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Strict narrative availability gating (§13): never reveal future mornings' Silence Cards!
@@ -338,7 +411,15 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   const [showSketchOnPage, setShowSketchOnPage] = useState(false);
 
   const selectedWriting: PersonalWritingPage | null =
-    sortedWritings.find((w) => w.id === selectedWritingId) ?? sortedWritings[0] ?? null;
+    visibleWritings.find((w) => w.id === selectedWritingId) ?? visibleWritings[0] ?? null;
+
+  const visibleTabs = useMemo(
+    () =>
+      domesticMode
+        ? SECTION_TABS.filter((tab) => tab.id === 'escritos' || tab.id === 'memorias')
+        : SECTION_TABS,
+    [domesticMode]
+  );
 
   const presentObjects = Object.values(narrativeObjects).filter((obj) => obj.present);
   const patina = useMemo(() => getCadernoPersonalityTraits(world), [world]);
@@ -432,23 +513,25 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
       });
     }
 
-    // Spreads for correspondence items (respecting wax seals!)
-    for (const letter of correspondenceItems) {
-      spreads.push({
-        id: `spread-letter-${letter.id}`,
-        leftLabel: letter.author === 'bode' ? 'Correspondência do Bode' : 'Carta silenciosa',
-        leftTitle: letter.title,
-        leftImage: ASSETS.envelopeLacreCera,
-        leftCaption: `${STORAGE_LOCATION_LABELS[letter.location]} · ${letter.sealed ? 'Lacrada em cera' : 'Aberta'}`,
-        leftBody: letter.sealed
-          ? 'Esta carta repousa lacrada sob cera. O caderno conserva apenas a lembrança da sua existência até que você escolha romper o lacre na gaveta.'
-          : letter.paper.frontBody.trim() || 'Folha silenciosa conservada em aberto.',
-        rightLabel: 'Margem de correspondência',
-        rightTitle: letter.sealed ? 'Selo intacto' : 'Folha desdobrada',
-        rightBody: letter.sealed
-          ? 'Nenhuma resposta automática ocupa esta margem.'
-          : 'Conservada localmente no ritmo da cafeteria, sem pressa nem avaliação.',
-      });
+    // Spreads for correspondence items (respecting wax seals, omitted in domestic mode since café correspondence remains in the café)
+    if (!domesticMode) {
+      for (const letter of correspondenceItems) {
+        spreads.push({
+          id: `spread-letter-${letter.id}`,
+          leftLabel: letter.author === 'bode' ? 'Correspondência do Bode' : 'Carta silenciosa',
+          leftTitle: letter.title,
+          leftImage: ASSETS.envelopeLacreCera,
+          leftCaption: `${STORAGE_LOCATION_LABELS[letter.location]} · ${letter.sealed ? 'Lacrada em cera' : 'Aberta'}`,
+          leftBody: letter.sealed
+            ? 'Esta carta repousa lacrada sob cera. O caderno conserva apenas a lembrança da sua existência até que você escolha romper o lacre na gaveta.'
+            : letter.paper.frontBody.trim() || 'Folha silenciosa conservada em aberto.',
+          rightLabel: 'Margem de correspondência',
+          rightTitle: letter.sealed ? 'Selo intacto' : 'Folha desdobrada',
+          rightBody: letter.sealed
+            ? 'Nenhuma resposta automática ocupa esta margem.'
+            : 'Conservada localmente no ritmo da cafeteria, sem pressa nem avaliação.',
+        });
+      }
     }
 
     // Spreads for free personal pages not tied to an episode
@@ -477,6 +560,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
     patina.patinaSubtitle,
     nb.vestiges,
     correspondenceItems,
+    domesticMode,
   ]);
 
   const safeSpreadIndex = Math.min(spreadIndex, Math.max(0, bookSpreads.length - 1));
@@ -605,7 +689,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {onOpenPersonalStorage && (
+              {!domesticMode && onOpenPersonalStorage && (
                 <button
                   type="button"
                   data-testid="caderno-open-storage-btn"
@@ -631,13 +715,13 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
             </div>
           </div>
 
-          {/* 5 Complementary Notebook Dimensions (clearly separating Memórias, Escritos, Vestígios, Criações & A Anatomia do Invisível) */}
+          {/* Notebook Dimensions (in domesticMode, strictly reading, writing & contemplation) */}
           <nav
             aria-label="Dimensões do Caderno do Porão"
             className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#8c6738]/25 pt-3"
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              {SECTION_TABS.map(({ id, label, Icon }) => {
+              {visibleTabs.map(({ id, label, Icon }) => {
                 const active = activeSection === id;
                 return (
                   <button
@@ -985,6 +1069,9 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   data-testid="caderno-new-page-btn"
                   onClick={() => {
                     cafeAudio.playPaperRustle();
+                    if (episodeFilterMode === 'episode' && initialEpisodeFilter) {
+                      setEpisodeFilterMode('all');
+                    }
                     onCreateFreePage();
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
@@ -994,19 +1081,73 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 </button>
               </div>
 
+              {initialEpisodeFilter && (
+                <div
+                  data-testid="caderno-episode-filter"
+                  className="flex items-center gap-1.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    data-testid="caderno-filter-completed-cup-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperRustle();
+                      setEpisodeFilterMode('episode');
+                    }}
+                    className={`flex-1 px-2 py-1 rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap ${
+                      episodeFilterMode === 'episode'
+                        ? 'bg-[#362415] text-[#f4e8d2] border-[#362415] font-medium'
+                        : 'bg-transparent text-[#4d3720] border-[#8e6b3e]/35 hover:bg-[#dfcfa8]'
+                    }`}
+                  >
+                    Xícara {initialEpisodeFilter}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="caderno-filter-all-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperRustle();
+                      setEpisodeFilterMode('all');
+                    }}
+                    className={`flex-1 px-2 py-1 rounded-[2px] border transition-colors cursor-pointer whitespace-nowrap ${
+                      episodeFilterMode === 'all'
+                        ? 'bg-[#362415] text-[#f4e8d2] border-[#362415] font-medium'
+                        : 'bg-transparent text-[#4d3720] border-[#8e6b3e]/35 hover:bg-[#dfcfa8]'
+                    }`}
+                  >
+                    Caderno completo
+                  </button>
+                </div>
+              )}
+
               <p className="text-[11.5px] italic text-[#5d472f] leading-relaxed">
-                Tudo o que você escreve permanece apenas neste dispositivo. Ninguém na cafeteria lê ou
-                interpreta suas páginas.
+                {domesticMode
+                  ? 'Em casa, apenas suas anotações e folhas de leitura acompanham você. Objetos guardados na cafeteria permanecem lá.'
+                  : 'Tudo o que você escreve permanece apenas neste dispositivo. Ninguém na cafeteria lê ou interpreta suas páginas.'}
               </p>
 
-              {sortedWritings.length === 0 ? (
-                <p className="text-xs italic text-[#634c33] py-2">
-                  Nenhuma página pessoal iniciada ainda. Crie uma folha livre ou abra O Último Gole ao
-                  final de uma xícara.
-                </p>
+              {visibleWritings.length === 0 ? (
+                <div className="space-y-2 py-2">
+                  <p className="text-xs italic text-[#634c33] leading-relaxed">
+                    {episodeFilterMode === 'episode' && initialEpisodeFilter
+                      ? `Nenhuma anotação salva para a Xícara ${initialEpisodeFilter}. O caderno pode permanecer em silêncio — ou você pode abrir o caderno completo ou começar uma folha livre.`
+                      : 'Nenhuma página pessoal iniciada ainda. Crie uma folha livre ou abra O Último Gole ao final de uma xícara.'}
+                  </p>
+                  {episodeFilterMode === 'episode' && initialEpisodeFilter && sortedWritings.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cafeAudio.playPaperRustle();
+                        setEpisodeFilterMode('all');
+                      }}
+                      className="text-xs text-[#3b2614] underline underline-offset-2 hover:text-[#1f1208] cursor-pointer"
+                    >
+                      Ver todas as páginas ({sortedWritings.length})
+                    </button>
+                  )}
+                </div>
               ) : (
                 <ul className="space-y-1.5" data-testid="caderno-writings-list">
-                  {sortedWritings.map((page, index) => {
+                  {visibleWritings.map((page, index) => {
                     const isSelected = selectedWriting?.id === page.id;
                     return (
                       <li
@@ -1035,32 +1176,34 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                             </span>
                           </button>
 
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              aria-label="Mover página para cima"
-                              disabled={index === 0}
-                              onClick={() => {
-                                cafeAudio.playPaperRustle();
-                                onReorderWritingPage(page.id, 'up');
-                              }}
-                              className="p-1 text-[#5c452d] hover:text-[#23150a] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Mover página para baixo"
-                              disabled={index === sortedWritings.length - 1}
-                              onClick={() => {
-                                cafeAudio.playPaperRustle();
-                                onReorderWritingPage(page.id, 'down');
-                              }}
-                              className="p-1 text-[#5c452d] hover:text-[#23150a] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          {episodeFilterMode === 'all' && (
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                aria-label="Mover página para cima"
+                                disabled={index === 0}
+                                onClick={() => {
+                                  cafeAudio.playPaperRustle();
+                                  onReorderWritingPage(page.id, 'up');
+                                }}
+                                className="p-1 text-[#5c452d] hover:text-[#23150a] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Mover página para baixo"
+                                disabled={index === visibleWritings.length - 1}
+                                onClick={() => {
+                                  cafeAudio.playPaperRustle();
+                                  onReorderWritingPage(page.id, 'down');
+                                }}
+                                className="p-1 text-[#5c452d] hover:text-[#23150a] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </li>
                     );
@@ -1303,22 +1446,82 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="py-6 space-y-3 border-b border-[#8e6b3e]/25">
-                  <p className="font-serif-editorial italic text-sm text-[#57422c]">
-                    Abra uma folha em branco quando quiser guardar uma frase, um desenho ou um fragmento
-                    próprio.
+                <div className="py-6 space-y-4 border-b border-[#8e6b3e]/25">
+                  <p className="font-serif-editorial italic text-sm text-[#57422c] leading-relaxed">
+                    {episodeFilterMode === 'episode' && initialEpisodeFilter
+                      ? `Nenhuma página foi gravada para a Xícara ${initialEpisodeFilter}. Você pode deixar o caderno em branco ou iniciar uma anotação livre abaixo.`
+                      : 'Abra uma folha em branco quando quiser guardar uma frase, um desenho ou um fragmento próprio.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cafeAudio.playPaperRustle();
-                      onCreateFreePage();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Abrir primeira folha livre
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="caderno-start-note-btn"
+                      onClick={() => {
+                        cafeAudio.playPaperRustle();
+                        if (
+                          episodeFilterMode === 'episode' &&
+                          initialEpisodeFilter &&
+                          ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'].includes(
+                            initialEpisodeFilter
+                          )
+                        ) {
+                          onUpsertWritingPage({
+                            id: `writing_${initialEpisodeFilter}`,
+                            episodeId: initialEpisodeFilter as UltimoGoleEpisodeId,
+                            title: `Anotações — Xícara ${initialEpisodeFilter}`,
+                            body: '',
+                          });
+                          setSelectedWritingId(`writing_${initialEpisodeFilter}`);
+                        } else {
+                          setEpisodeFilterMode('all');
+                          onCreateFreePage();
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {episodeFilterMode === 'episode' && initialEpisodeFilter
+                        ? `Escrever sobre a Xícara ${initialEpisodeFilter}`
+                        : 'Abrir primeira folha livre'}
+                    </button>
+                    {episodeFilterMode === 'episode' && initialEpisodeFilter && sortedWritings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cafeAudio.playPaperRustle();
+                          setEpisodeFilterMode('all');
+                        }}
+                        className="px-3 py-2 text-xs text-[#3b2817] hover:bg-[#d6c4a2] border border-[#8e6b3e]/35 rounded-[2px] cursor-pointer"
+                      >
+                        Abrir caderno completo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Preserved draft fragment for the completed cup if present (read-only view without duplicating pages) */}
+              {focusedEpisodeDraft && (
+                <div
+                  data-testid="caderno-episode-draft-preview"
+                  className="p-4 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/35 space-y-2"
+                >
+                  <p className="text-[11px] uppercase tracking-[0.16em] text-[#6d5336]">
+                    Rascunho preservado · Xícara {initialEpisodeFilter}
+                  </p>
+                  {focusedEpisodeDraft.lines.map((line, i) => (
+                    <p
+                      key={i}
+                      className="font-serif-editorial text-sm text-[#2d1d10] whitespace-pre-line leading-relaxed"
+                    >
+                      {line}
+                    </p>
+                  ))}
+                  {focusedEpisodeDraft.strokes.length > 0 && (
+                    <div className="pt-1">
+                      {renderStrokePreviewSvg(focusedEpisodeDraft.strokes, 110)}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1343,8 +1546,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
           </div>
         )}
 
-        {/* SECTION 3: VESTÍGIOS (Personal kept papers, labeled jar, sealed envelope, storage space & Gole de Silêncio cards) */}
-        {!bookSpreadMode && activeSection === 'vestigios' && (
+        {/* SECTION 3: VESTÍGIOS (Personal kept papers, labeled jar, sealed envelope, storage space & Gole de Silêncio cards — café only) */}
+        {!bookSpreadMode && !domesticMode && activeSection === 'vestigios' && (
           <div
             data-testid="caderno-section-vestigios"
             className="min-h-0 flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
@@ -1660,8 +1863,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
           </div>
         )}
 
-        {/* SECTION 4: CRIAÇÕES (Brewed drinks + re-brew/offer, drawings, & calm non-introspective studio §9, §11) */}
-        {!bookSpreadMode && activeSection === 'criacoes' && (
+        {/* SECTION 4: CRIAÇÕES (Brewed drinks + re-brew/offer, drawings, & calm non-introspective studio — café only) */}
+        {!bookSpreadMode && !domesticMode && activeSection === 'criacoes' && (
           <div
             data-testid="caderno-section-criacoes"
             className="min-h-0 flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#8e6b3e]/30 overflow-y-auto nigredo-scroll"
@@ -2150,7 +2353,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
         )}
 
         {/* SECTION 5: A ANATOMIA DO INVISÍVEL (Distinct literary section — strictly gated after Rupturas §14) */}
-        {!bookSpreadMode && activeSection === 'anatomia' && (
+        {!bookSpreadMode && !domesticMode && activeSection === 'anatomia' && (
           <div
             data-testid="caderno-section-anatomia"
             className="min-h-0 flex-1 overflow-y-auto nigredo-scroll p-6 sm:p-8 space-y-6"

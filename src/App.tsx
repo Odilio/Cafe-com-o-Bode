@@ -252,8 +252,11 @@ import {
   completeFarewellToInterval,
   createIsolatedRevisitSession,
   departCurrentVisit,
+  enterHomeReflection,
   exitIsolatedRevisitSession,
+  getHomeNextMorningAvailability,
   requiresVisitDepartureCycle,
+  resolveVisitIntervalStage,
   returnToSameVisitFromFarewell,
   routeCompanionAdvance,
 } from './game/visitLifecycle';
@@ -913,7 +916,10 @@ export default function App() {
       setExitFarewellOpen(false);
 
       if (synced.visit.phase === 'departed') {
-        cafeAudio.startAmbience(synced.visit.farewellCompleted ? 'street' : 'interior');
+        const intervalStage = resolveVisitIntervalStage(synced.visit);
+        cafeAudio.startAmbience(
+          intervalStage === 'home' ? 'home' : intervalStage === 'street' ? 'street' : 'interior'
+        );
         setScreen('interval');
         return;
       }
@@ -1192,37 +1198,46 @@ export default function App() {
   }, [isSandbox, activeSlotId, persistWorldToSlot]);
 
   const handleReturnNextMorningFromInterval = useCallback(() => {
+    const stage = resolveVisitIntervalStage(world.visit);
+    if (stage === 'home' && !getHomeNextMorningAvailability(world).available) {
+      return;
+    }
+    const next = beginNextVisitFromInterval(world);
+    if (next === world) {
+      return;
+    }
     cancelActiveBodeCoffeeService(true);
-    cafeAudio.playThresholdEntry();
     setFreeCafeExplore(false);
-    setWorld((prev) => {
-      const next = beginNextVisitFromInterval(prev);
-      if (next !== prev) {
-        sceneEntrySnapshotRef.current = cloneWorldState(next);
-        lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
-        if (!isSandbox) {
-          persistWorldToSlot(next, activeSlotId);
-        }
-      }
-      return next;
-    });
+    setJournalOpen(false);
+    sceneEntrySnapshotRef.current = cloneWorldState(next);
+    lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
+    setWorld(next);
+    if (!isSandbox) {
+      persistWorldToSlot(next, activeSlotId);
+    }
+    cafeAudio.playThresholdEntry();
     setScreen('playing');
-  }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+  }, [world, isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
 
-  const handleSaveAndExitFromInterval = useCallback(() => {
+  const handleEnterHomeReflection = useCallback(() => {
     cancelActiveBodeCoffeeService(true);
-    setWorld((prev) => {
-      const finalized = prev.visit.farewellCompleted ? prev : completeFarewellToInterval(prev);
-      if (!isSandbox) {
-        persistWorldToSlot(finalized, activeSlotId);
-      }
-      return finalized;
-    });
+    cafeAudio.playHomeArrival();
     setJournalOpen(false);
     setPortalMapOpen(false);
-    setIsPaused(false);
-    setScreen('title');
+    setWorld((prev) => {
+      const atHome = enterHomeReflection(prev);
+      if (!isSandbox) {
+        persistWorldToSlot(atHome, activeSlotId);
+      }
+      return atHome;
+    });
+    setScreen('interval');
   }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+
+  const handleOpenDomesticNotebook = useCallback(() => {
+    setPortalMapOpen(false);
+    setJournalOpen(true);
+  }, []);
 
   // Encounter 001 handlers (seated eye-level vertical slice)
   const handleEncounterAdvance = useCallback((choiceId: string) => {
@@ -2852,8 +2867,9 @@ export default function App() {
           onOpenPause={openPauseMenu}
           onCompleteFarewell={handleCompleteFarewell}
           onStayAtCafe={handleStayFromInterval}
+          onEnterHomeReflection={handleEnterHomeReflection}
+          onOpenDomesticNotebook={handleOpenDomesticNotebook}
           onReturnNextMorning={handleReturnNextMorningFromInterval}
-          onSaveAndExitToTitle={handleSaveAndExitFromInterval}
         />
       )}
 
@@ -3368,54 +3384,67 @@ export default function App() {
           />
         )}
 
-        {screen === 'playing' && journalOpen && (
-          <CadernoModal
-            world={world}
-            isSandbox={isSandbox}
-            entries={world.journalEntries}
-            completedEpisodes={world.dramaturgia.completedEpisodes}
-            episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
-            narrativeObjects={world.narrativeObjects}
-            savedDrinks={world.savedDrinks}
-            playerNotes={world.playerNotes}
-            showGoleDeSilencio={
-              (world.encounter001.conversationFinished ||
-                world.dramaturgia.completedEpisodes.includes('001')) &&
-              !world.personalNotebook.deletedWritingIds?.includes('writing_001')
-            }
-            goleDeSilencioNote={world.encounter001.goleDeSilencioNote}
-            onUpdateGoleDeSilencio={(note) =>
-              setWorld((prev) => setGoleDeSilencioNote(prev, note))
-            }
-            onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
-            onUpsertWritingPage={handleUpsertWritingPage}
-            onCreateFreePage={handleCreateFreePage}
-            onDeleteWritingPage={handleDeleteWritingPage}
-            onReorderWritingPage={handleReorderWritingPage}
-            onRelocateVestige={handleRelocateVestige}
-            onDeleteVestige={handleDeleteVestige}
-            onReopenSealedLetter007={handleReopenSealedLetter007}
-            onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
-            onOpenUltimoGole={handleOpenUltimoGole}
-            onOpenPersonalStorage={() => {
-              setJournalOpen(false);
-              setPersonalStorageView('gaveta');
-              setPersonalStorageOpen(true);
-            }}
-            onRebrewCoffee={handleRebrewSavedCoffee}
-            onOfferCoffeeToBode={handleOfferCoffeeToBode}
-            onSaveCreativePiece={handleSaveCreativePiece}
-            onUpdateOpticalTable={handleUpdateOpticalTable}
-            onOpenAnatomiaUnveiling={(unveilingId) => {
-              setJournalOpen(false);
-              setActiveAnatomiaId(unveilingId);
-            }}
-            onClose={() => {
-              cafeAudio.playNotebookClose();
-              setJournalOpen(false);
-            }}
-          />
-        )}
+        {(screen === 'playing' ||
+          (screen === 'interval' && resolveVisitIntervalStage(world.visit) === 'home')) &&
+          journalOpen && (
+            <CadernoModal
+              world={world}
+              isSandbox={isSandbox}
+              domesticMode={screen === 'interval'}
+              initialSection={screen === 'interval' ? 'escritos' : 'memorias'}
+              initialEpisodeFilter={screen === 'interval' ? world.visit.episodeId : null}
+              entries={world.journalEntries}
+              completedEpisodes={world.dramaturgia.completedEpisodes}
+              episodeOutcomes={world.dramaturgia.sceneRuntime.episodeOutcomes}
+              narrativeObjects={world.narrativeObjects}
+              savedDrinks={world.savedDrinks}
+              playerNotes={world.playerNotes}
+              showGoleDeSilencio={
+                (world.encounter001.conversationFinished ||
+                  world.dramaturgia.completedEpisodes.includes('001')) &&
+                !world.personalNotebook.deletedWritingIds?.includes('writing_001')
+              }
+              goleDeSilencioNote={world.encounter001.goleDeSilencioNote}
+              onUpdateGoleDeSilencio={(note) =>
+                setWorld((prev) => setGoleDeSilencioNote(prev, note))
+              }
+              onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
+              onUpsertWritingPage={handleUpsertWritingPage}
+              onCreateFreePage={handleCreateFreePage}
+              onDeleteWritingPage={handleDeleteWritingPage}
+              onReorderWritingPage={handleReorderWritingPage}
+              onRelocateVestige={handleRelocateVestige}
+              onDeleteVestige={handleDeleteVestige}
+              onReopenSealedLetter007={handleReopenSealedLetter007}
+              onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
+              onOpenUltimoGole={screen === 'playing' ? handleOpenUltimoGole : undefined}
+              onOpenPersonalStorage={
+                screen === 'playing'
+                  ? () => {
+                      setJournalOpen(false);
+                      setPersonalStorageView('gaveta');
+                      setPersonalStorageOpen(true);
+                    }
+                  : undefined
+              }
+              onRebrewCoffee={screen === 'playing' ? handleRebrewSavedCoffee : undefined}
+              onOfferCoffeeToBode={screen === 'playing' ? handleOfferCoffeeToBode : undefined}
+              onSaveCreativePiece={screen === 'playing' ? handleSaveCreativePiece : undefined}
+              onUpdateOpticalTable={screen === 'playing' ? handleUpdateOpticalTable : undefined}
+              onOpenAnatomiaUnveiling={
+                screen === 'playing'
+                  ? (unveilingId) => {
+                      setJournalOpen(false);
+                      setActiveAnatomiaId(unveilingId);
+                    }
+                  : undefined
+              }
+              onClose={() => {
+                cafeAudio.playNotebookClose();
+                setJournalOpen(false);
+              }}
+            />
+          )}
 
         {screen === 'playing' && personalStorageOpen && (
           <PersonalStorageModal

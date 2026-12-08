@@ -115,10 +115,12 @@ class CafeAudioEngine {
 
   private motifTimer: number | null = null;
   private cellarDropTimer: number | null = null;
+  private homeAmbienceTimer: number | null = null;
   private vinylLoopTimer: number | null = null;
   private vinylLoopActive = false;
   private vinylStepIndex = 0;
   private motifPhraseIndex = 0;
+  private homeCueIndex = 0;
 
   private isMuted = false;
   private isPaused = false;
@@ -559,7 +561,13 @@ class CafeAudioEngine {
     ) {
       return;
     }
-    if (this.currentEnv === 'street' || this.currentEnv === 'desert') return;
+    if (
+      this.currentEnv === 'street' ||
+      this.currentEnv === 'desert' ||
+      this.currentEnv === 'home'
+    ) {
+      return;
+    }
     // In 006 while the diegetic cracked vinyl gramophone plays, yield the ambient score completely
     if (this.morningVariation === '006' && this.vinylLoopActive) return;
     // While spoken narration or Cup 010 door voice speaks, defer new phrases to protect headroom
@@ -834,6 +842,82 @@ class CafeAudioEngine {
     }, waitMs);
   }
 
+  private scheduleNextHomeAmbienceCue(): void {
+    if (typeof window === 'undefined') return;
+    if (this.homeAmbienceTimer !== null) {
+      window.clearTimeout(this.homeAmbienceTimer);
+    }
+    // Generous domestic silence between very subtle house/night sounds (10–18s)
+    const waitMs = 10000 + Math.floor(Math.random() * 8000);
+    this.homeAmbienceTimer = window.setTimeout(() => {
+      if (
+        !this.isAudioOutputBlocked() &&
+        this.ctx &&
+        this.ambienceGain &&
+        this.currentEnv === 'home'
+      ) {
+        const now = this.ctx.currentTime;
+        const cueType = this.homeCueIndex % 3;
+        this.homeCueIndex += 1;
+
+        if (cueType === 0) {
+          // Soft distant nocturnal tone drifting over wet city roofs (non-café)
+          const osc = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(196.0, now);
+          osc.frequency.linearRampToValueAtTime(194.2, now + 3.4);
+          filter.type = 'lowpass';
+          filter.frequency.value = 360;
+          g.gain.setValueAtTime(0.0003, now);
+          g.gain.exponentialRampToValueAtTime(0.014, now + 1.2);
+          g.gain.exponentialRampToValueAtTime(0.0003, now + 3.6);
+          osc.connect(filter);
+          filter.connect(g);
+          g.connect(this.ambienceGain);
+          osc.start(now);
+          osc.stop(now + 3.7);
+        } else if (cueType === 1) {
+          // Quiet muffled raindrop tapping against the apartment windowpane
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const base = 520 + Math.random() * 180;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 0.72, now + 0.065);
+          g.gain.setValueAtTime(0.0004, now);
+          g.gain.exponentialRampToValueAtTime(0.015, now + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0003, now + 0.14);
+          osc.connect(g);
+          g.connect(this.ambienceGain);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        } else {
+          // Subtle domestic wooden floor / furniture settle in quiet room
+          const osc = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(118, now);
+          osc.frequency.exponentialRampToValueAtTime(84, now + 0.24);
+          filter.type = 'bandpass';
+          filter.frequency.value = 180;
+          filter.Q.value = 2.4;
+          g.gain.setValueAtTime(0.0003, now);
+          g.gain.exponentialRampToValueAtTime(0.012, now + 0.035);
+          g.gain.exponentialRampToValueAtTime(0.0003, now + 0.28);
+          osc.connect(filter);
+          filter.connect(g);
+          g.connect(this.ambienceGain);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+      }
+      this.scheduleNextHomeAmbienceCue();
+    }, waitMs);
+  }
+
   public startAmbience(initialEnv: AcousticEnvironment = this.currentEnv): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.ambienceGain || !this.musicGain) return;
@@ -868,9 +952,11 @@ class CafeAudioEngine {
           ? 1450
           : initialEnv === 'interior'
             ? 420
-            : initialEnv === 'cellar'
-              ? 180
-              : 290;
+            : initialEnv === 'home'
+              ? 315
+              : initialEnv === 'cellar'
+                ? 180
+                : 290;
     rainFilter.Q.value = 0.7;
     this.rainFilter = rainFilter;
 
@@ -882,9 +968,11 @@ class CafeAudioEngine {
           ? 0.145
           : initialEnv === 'interior'
             ? 0.068
-            : initialEnv === 'cellar'
-              ? 0.018
-              : 0.048;
+            : initialEnv === 'home'
+              ? 0.044
+              : initialEnv === 'cellar'
+                ? 0.018
+                : 0.048;
     this.rainLevelGain = rainLevel;
 
     rainSource.connect(rainFilter);
@@ -892,7 +980,7 @@ class CafeAudioEngine {
     rainLevel.connect(this.ambienceGain);
     rainSource.start();
 
-    // 2. Cold Morning Street / Desert Wind Layer
+    // 2. Cold Morning Street / Desert / Distant Night Wind Layer
     const windBuf = ctx.createBuffer(1, rainBufSize, ctx.sampleRate);
     const windData = windBuf.getChannelData(0);
     for (let i = 0; i < rainBufSize; i++) {
@@ -910,7 +998,13 @@ class CafeAudioEngine {
 
     const windLevel = ctx.createGain();
     windLevel.gain.value =
-      initialEnv === 'desert' ? 0.125 : initialEnv === 'street' ? 0.05 : 0.004;
+      initialEnv === 'desert'
+        ? 0.125
+        : initialEnv === 'street'
+          ? 0.05
+          : initialEnv === 'home'
+            ? 0.008
+            : 0.004;
     this.windLevelGain = windLevel;
 
     windSource.connect(windFilter);
@@ -918,7 +1012,7 @@ class CafeAudioEngine {
     windLevel.connect(this.ambienceGain);
     windSource.start();
 
-    // 3. Sheltered Wooden Room Tone (warm oak acoustic resonance)
+    // 3. Sheltered Wooden Café Room Tone (subdued in domestic 'home' so café ambience is not reused)
     const roomOsc = ctx.createOscillator();
     roomOsc.type = 'sine';
     roomOsc.frequency.value = 73.42;
@@ -926,7 +1020,7 @@ class CafeAudioEngine {
     roomFilter.type = 'lowpass';
     roomFilter.frequency.value = 130;
     const roomGain = ctx.createGain();
-    roomGain.gain.value = initialEnv === 'street' ? 0.001 : 0.012;
+    roomGain.gain.value = initialEnv === 'street' ? 0.001 : initialEnv === 'home' ? 0.002 : 0.012;
     this.roomToneGain = roomGain;
 
     roomOsc.connect(roomFilter);
@@ -942,6 +1036,7 @@ class CafeAudioEngine {
 
     this.scheduleNextNigredoMotif();
     this.scheduleNextCellarDrop();
+    this.scheduleNextHomeAmbienceCue();
   }
 
   public setAcousticEnvironment(env: AcousticEnvironment): void {
@@ -961,6 +1056,12 @@ class CafeAudioEngine {
         this.rainLevelGain.gain.setTargetAtTime(0.145, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.052, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.001, now, tau);
+      } else if (env === 'home') {
+        // Domestic sanctuary: rain muffled behind apartment window glass, gentle night air, café room tone absent
+        this.rainFilter.frequency.setTargetAtTime(315, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(0.044, now, tau);
+        this.windLevelGain.gain.setTargetAtTime(0.008, now, tau);
+        this.roomToneGain.gain.setTargetAtTime(0.002, now, tau);
       } else if (env === 'interior') {
         this.rainFilter.frequency.setTargetAtTime(420, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(0.068, now, tau);
@@ -1003,6 +1104,31 @@ class CafeAudioEngine {
     this.setAcousticEnvironment('street');
     if (this.isAudioOutputBlocked()) return;
     this.playWoodCreak();
+  }
+
+  public playHomeArrival(): void {
+    this.setAcousticEnvironment('home');
+    if (this.isAudioOutputBlocked()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    // Soft quiet apartment latch closing behind the protagonist
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.14);
+    filter.type = 'lowpass';
+    filter.frequency.value = 260;
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.exponentialRampToValueAtTime(0.08, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.18);
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
   }
 
   public getAcousticEnvironment(): AcousticEnvironment {

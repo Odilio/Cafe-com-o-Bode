@@ -92,6 +92,11 @@ export const ASSETS = {
   frascoPessoalVidro: '/assets/runtime/ultimo_gole/frasco_pessoal_vidro.jpg',
   envelopeLacreCera: '/assets/runtime/ultimo_gole/envelope_lacre_cera.jpg',
   mascaraFolha002: '/assets/runtime/ultimo_gole/mascara_folha_002.jpg',
+
+  // O Recolhimento — Protagonist's domestic space between mornings (3 full-screen 16:9 compositions)
+  casaMesaLuminaria: '/assets/runtime/casa/casa_mesa_luminaria.jpg',
+  casaJanelaNoite: '/assets/runtime/casa/casa_janela_noite.jpg',
+  casaMadrugadaMesa: '/assets/runtime/casa/casa_madrugada_mesa.jpg',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;

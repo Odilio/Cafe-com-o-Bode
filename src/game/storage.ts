@@ -417,14 +417,35 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     prologueSeen:
       parsed.prologueSeen ?? Boolean(mergedRuntime.arrivedFromRain || completedEpisodes.length > 0),
     prologueSkipped: parsed.prologueSkipped ?? false,
-    visit: {
-      ...base.visit,
-      episodeId: activeEpisodeId,
-      phase: completedEpisodes.includes(activeEpisodeId) ? 'lingering' : 'active',
-      pendingNextEpisodeId: null,
-      farewellCompleted: false,
-      ...(parsed.visit ?? {}),
-    },
+    visit: (() => {
+      const mergedVisit = {
+        ...base.visit,
+        episodeId: activeEpisodeId,
+        phase: (completedEpisodes.includes(activeEpisodeId) ? 'lingering' : 'active') as WorldState['visit']['phase'],
+        pendingNextEpisodeId: null,
+        farewellCompleted: false,
+        ...(parsed.visit ?? {}),
+      };
+      if (mergedVisit.phase === 'departed') {
+        const stage =
+          mergedVisit.intervalStage === 'farewell' ||
+          mergedVisit.intervalStage === 'street' ||
+          mergedVisit.intervalStage === 'home'
+            ? mergedVisit.intervalStage
+            : mergedVisit.farewellCompleted
+              ? ('street' as const)
+              : ('farewell' as const);
+        return {
+          ...mergedVisit,
+          farewellCompleted: stage === 'farewell' ? false : true,
+          intervalStage: stage,
+        };
+      }
+      return {
+        ...mergedVisit,
+        intervalStage: undefined,
+      };
+    })(),
     visitEntrySnapshots: {
       ...(parsed.visitEntrySnapshots ?? {}),
     },

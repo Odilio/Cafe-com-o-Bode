@@ -1,6 +1,7 @@
 import {
   enterEpisode,
   getEpisode,
+  getEpisodeImplementationStatus,
   getNextEpisodeId,
   hasEpisodeLegitimateClosure,
   NigredoRuptureId,
@@ -18,6 +19,8 @@ import {
   NarrativeObjectState,
   PortalCupId,
   VisitEntrySnapshot,
+  VisitIntervalStage,
+  VisitLifecycleState,
   WorldState,
 } from './types';
 
@@ -923,9 +926,78 @@ export function resolveNextAvailableMorning(world: WorldState): EpisodeId | null
 }
 
 /**
+ * Resolves the persistent departed sub-stage with backward compatibility for legacy saves
+ * created before `intervalStage` existed.
+ */
+export function resolveVisitIntervalStage(visit: VisitLifecycleState): VisitIntervalStage {
+  if (
+    visit.intervalStage === 'farewell' ||
+    visit.intervalStage === 'street' ||
+    visit.intervalStage === 'home'
+  ) {
+    return visit.intervalStage;
+  }
+  return visit.farewellCompleted ? 'street' : 'farewell';
+}
+
+export interface HomeNextMorningAvailability {
+  available: boolean;
+  nextEpisodeId: EpisodeId | null;
+  unavailableNotice: string | null;
+}
+
+/**
+ * Verifies whether a playable, authorized next morning exists from domestic recollection.
+ * When unavailable or not yet implemented, keeps the player serenely at home with a discreet notice.
+ */
+export function getHomeNextMorningAvailability(world: WorldState): HomeNextMorningAvailability {
+  const nextEpId = world.visit.pendingNextEpisodeId;
+  if (
+    world.visit.phase !== 'departed' ||
+    !world.visit.farewellCompleted ||
+    !canDepartCurrentVisit(world)
+  ) {
+    return {
+      available: false,
+      nextEpisodeId: null,
+      unavailableNotice: 'Ainda não há uma nova manhã pronta para começar.',
+    };
+  }
+  if (!nextEpId) {
+    return {
+      available: false,
+      nextEpisodeId: null,
+      unavailableNotice:
+        'Não há outra manhã disponível além deste ponto da travessia. Você pode permanecer no recolhimento ou reler suas anotações.',
+    };
+  }
+  if (nextEpId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
+    return {
+      available: false,
+      nextEpisodeId: nextEpId,
+      unavailableNotice:
+        'A passagem seguinte ainda não se abriu nesta travessia. Você pode permanecer no recolhimento pelo tempo que desejar.',
+    };
+  }
+  if (getEpisodeImplementationStatus(nextEpId) !== 'playable') {
+    return {
+      available: false,
+      nextEpisodeId: nextEpId,
+      unavailableNotice:
+        'A próxima manhã ainda não está disponível nesta edição da travessia. Você pode permanecer no recolhimento ou revisitar suas anotações.',
+    };
+  }
+  return {
+    available: true,
+    nextEpisodeId: nextEpId,
+    unavailableNotice: null,
+  };
+}
+
+/**
  * Voluntary departure from the café after a completed morning.
- * Preserves the completed visit, records `phase: 'departed'` and `pendingNextEpisodeId`,
- * and NEVER auto-starts the next morning!
+ * Preserves the completed visit, records `phase: 'departed'`, `intervalStage: 'farewell'`,
+ * and `pendingNextEpisodeId`, and NEVER auto-starts the next morning!
  */
 export function departCurrentVisit(world: WorldState): WorldState {
   if (!canDepartCurrentVisit(world)) {
@@ -942,6 +1014,7 @@ export function departCurrentVisit(world: WorldState): WorldState {
       lingeredAfterConclusion: true,
       pendingNextEpisodeId: nextEp,
       farewellCompleted: false,
+      intervalStage: 'farewell',
     },
   };
 }
@@ -959,6 +1032,26 @@ export function completeFarewellToInterval(world: WorldState): WorldState {
     visit: {
       ...world.visit,
       farewellCompleted: true,
+      intervalStage: 'street',
+    },
+  };
+}
+
+/**
+ * Concludes the morning visit narratively ("Encerrar xícara") and guides the protagonist
+ * into domestic recollection at home (`intervalStage: 'home'`).
+ * Preserves `pendingNextEpisodeId` and NEVER alters episode counts, completedEpisodes, or auto-starts a new morning.
+ */
+export function enterHomeReflection(world: WorldState): WorldState {
+  if (world.visit.phase !== 'departed') {
+    return world;
+  }
+  return {
+    ...world,
+    visit: {
+      ...world.visit,
+      farewellCompleted: true,
+      intervalStage: 'home',
     },
   };
 }
@@ -966,7 +1059,7 @@ export function completeFarewellToInterval(world: WorldState): WorldState {
 /**
  * If the player chooses to remain a little longer during the farewell beat (BEFORE farewell completion),
  * returns seamlessly to the exact same visit in `lingering` phase without losing any trace.
- * After farewell completion (inside the street interval), returning to the café starts the next authorized visit instead.
+ * After farewell completion (inside the street interval or home), returning to the café starts the next authorized visit instead.
  */
 export function returnToSameVisitFromFarewell(world: WorldState): WorldState {
   if (world.visit.phase !== 'departed' || world.visit.farewellCompleted) {
@@ -979,13 +1072,16 @@ export function returnToSameVisitFromFarewell(world: WorldState): WorldState {
       phase: 'lingering',
       pendingNextEpisodeId: null,
       farewellCompleted: false,
+      intervalStage: undefined,
     },
   };
 }
 
 /**
- * Starts the next morning visit ONCE and ONLY ONCE from the departed temporal interval,
+ * Starts the next morning visit ONCE and ONLY ONCE from the departed temporal interval (street or home),
  * strictly after the previous episode's legitimate completion AND after the farewell beat (`farewellCompleted === true`).
+ * In domestic recollection (`intervalStage === 'home'`), enforces full playable/authorized availability via
+ * `getHomeNextMorningAvailability`.
  * Records a non-recursive VisitEntrySnapshot for `nextEpId` (§15) and applies
  * `getAuthoredReturnOpening(nextEpId)` as the single source of truth for initial camera framing.
  */
@@ -1000,6 +1096,12 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
     return world;
   }
   if (nextEpId === 'ruptura_1' && !canEnterRuptura1Chamber(world)) {
+    return world;
+  }
+  if (
+    resolveVisitIntervalStage(world.visit) === 'home' &&
+    !getHomeNextMorningAvailability(world).available
+  ) {
     return world;
   }
 
@@ -1030,6 +1132,7 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
       lingeredAfterConclusion: false,
       pendingNextEpisodeId: null,
       farewellCompleted: false,
+      intervalStage: undefined,
     },
   };
 }

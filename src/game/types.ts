@@ -503,11 +503,13 @@ export type BodePose =
   | 'direcionar_porta'
   | 'manipular_objeto';
 
-export type AcousticEnvironment = 'desert' | 'street' | 'interior' | 'table' | 'cellar';
+export type AcousticEnvironment = 'desert' | 'street' | 'interior' | 'table' | 'cellar' | 'home';
 
 export type CoffeeOfferStatus = 'unoffered' | 'offered' | 'asked_about' | 'waiting' | 'served';
 
 export type VisitPhase = 'active' | 'lingering' | 'departed';
+
+export type VisitIntervalStage = 'farewell' | 'street' | 'home';
 
 /** Personal preferences remembered across visits without confusing them with momentary states */
 export interface PlayerPreferencesState {
@@ -517,7 +519,7 @@ export interface PlayerPreferencesState {
   freeCompositionCount: number;
 }
 
-/** Visit-level lifecycle strictly separating narrative conclusion, lingering, leaving, and next morning */
+/** Visit-level lifecycle strictly separating narrative conclusion, lingering, leaving, domestic recollection, and next morning */
 export interface VisitLifecycleState {
   visitNumber: number;
   episodeId: EpisodeId;
@@ -527,6 +529,8 @@ export interface VisitLifecycleState {
   pendingNextEpisodeId: EpisodeId | null;
   /** Whether the brief farewell beat inside the café has been played before stepping out to the interval */
   farewellCompleted: boolean;
+  /** Persistent stage during `phase === 'departed'`: farewell inside café -> rainy street passage -> domestic recollection at home */
+  intervalStage?: VisitIntervalStage;
 }
 
 export type Encounter001StepId =
