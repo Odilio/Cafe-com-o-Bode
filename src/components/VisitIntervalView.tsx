@@ -13,6 +13,7 @@ interface VisitIntervalViewProps {
   onCompleteFarewell: () => void;
   onStayAtCafe: () => void;
   onEnterHomeReflection: () => void;
+  onLingerInHome: () => void;
   onOpenDomesticNotebook: () => void;
   onReturnNextMorning: () => void;
 }
@@ -24,6 +25,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   onCompleteFarewell,
   onStayAtCafe,
   onEnterHomeReflection,
+  onLingerInHome,
   onOpenDomesticNotebook,
   onReturnNextMorning,
 }) => {
@@ -64,14 +66,6 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
       alpha: 0.08 + Math.random() * 0.18,
     }));
 
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.floor(rect.width));
-      canvas.height = Math.max(1, Math.floor(rect.height));
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
     const drawStatic = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.lineWidth = 1;
@@ -86,8 +80,16 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
       }
     };
 
-    if (world.reducedMotion) {
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width));
+      canvas.height = Math.max(1, Math.floor(rect.height));
       drawStatic();
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    if (world.reducedMotion) {
       return () => window.removeEventListener('resize', resize);
     }
 
@@ -129,6 +131,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         world={world}
         paused={paused}
         onOpenPause={onOpenPause}
+        onLingerInHome={onLingerInHome}
         onOpenDomesticNotebook={onOpenDomesticNotebook}
         onReturnNextMorning={onReturnNextMorning}
       />
@@ -142,6 +145,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
     : ASSETS.ruaChuvosa;
 
   const handleStepOutside = () => {
+    if (paused) return;
     // Departure audio sequence is played once by App's handleCompleteFarewell
     onCompleteFarewell();
   };
@@ -211,11 +215,19 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
 
       {/* Discreet corner pause button */}
       {onOpenPause && (
-        <div className="fixed top-4 right-5 z-30">
+        <div
+          className={`fixed top-4 right-5 z-30 ${paused ? 'pointer-events-none opacity-60' : ''}`}
+          aria-hidden={paused}
+        >
           <button
             type="button"
             data-testid="open-pause-btn"
-            onClick={onOpenPause}
+            disabled={paused}
+            tabIndex={paused ? -1 : 0}
+            onClick={() => {
+              if (paused) return;
+              onOpenPause();
+            }}
             aria-label="Menu de pausa (Esc)"
             title="Pausa (Esc)"
             className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/76 hover:bg-[#15171D]/92 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer"
@@ -226,7 +238,12 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
       )}
 
       {/* Understated Farewell or Brief Sensory Street Passage toward Home */}
-      <section className="relative z-20 max-w-xl mx-auto w-[92%] mb-12 px-6 py-6 bg-[#15171D]/82 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)]">
+      <section
+        aria-hidden={paused}
+        className={`relative z-20 max-w-xl mx-auto w-[92%] mb-12 px-6 py-6 bg-[#15171D]/82 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)] ${
+          paused ? 'pointer-events-none' : ''
+        }`}
+      >
         <p className="text-[11px] tracking-[0.22em] uppercase text-[#C7B18F]/80">
           {isFarewell ? script.farewellHeading : script.intervalHeading}
         </p>
@@ -247,16 +264,23 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
               <button
                 type="button"
                 data-testid="farewell-stay-btn"
-                onClick={onStayAtCafe}
-                className="px-4 py-2 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                disabled={paused}
+                tabIndex={paused ? -1 : 0}
+                onClick={() => {
+                  if (paused) return;
+                  onStayAtCafe();
+                }}
+                className="px-4 py-2 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#1D2028] hover:bg-[#272B35] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
               >
                 Ficar mais um pouco
               </button>
               <button
                 type="button"
                 data-testid="farewell-step-outside-btn"
+                disabled={paused}
+                tabIndex={paused ? -1 : 0}
                 onClick={handleStepOutside}
-                className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
               >
                 Sair para a rua
               </button>
@@ -274,8 +298,13 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
               <button
                 type="button"
                 data-testid="interval-close-cup-btn"
-                onClick={onEnterHomeReflection}
-                className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                disabled={paused}
+                tabIndex={paused ? -1 : 0}
+                onClick={() => {
+                  if (paused) return;
+                  onEnterHomeReflection();
+                }}
+                className="px-6 py-2.5 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
               >
                 Encerrar xícara
               </button>

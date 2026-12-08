@@ -114,7 +114,14 @@ export interface TableObjectState {
   liftedInDrag?: boolean;
   /** True when the tabletop spoon currently holds a scoop of sugar ready to transfer to the cup */
   spoonHasSugar?: boolean;
+  /** Explicit nature of the liquid currently held inside the copper/iron kettle */
+  kettleContent?: KettleLiquidContent | null;
 }
+
+export type KettleLiquidContent =
+  | { kind: 'water' }
+  | { kind: 'narrative_bode'; drink?: CoffeeDrink }
+  | { kind: 'authorial_coffee'; drink: CoffeeDrink };
 
 export type KettleServicePhase = 'resting' | 'held' | 'pouring';
 
@@ -511,6 +518,8 @@ export type VisitPhase = 'active' | 'lingering' | 'departed';
 
 export type VisitIntervalStage = 'farewell' | 'street' | 'home';
 
+export type HomeReflectionMoment = 'mesa_luminaria' | 'janela_noite' | 'madrugada_mesa';
+
 /** Personal preferences remembered across visits without confusing them with momentary states */
 export interface PlayerPreferencesState {
   refusedFirstCoffeeInitially: boolean;
@@ -531,6 +540,8 @@ export interface VisitLifecycleState {
   farewellCompleted: boolean;
   /** Persistent stage during `phase === 'departed'`: farewell inside café -> rainy street passage -> domestic recollection at home */
   intervalStage?: VisitIntervalStage;
+  /** Persistent nocturnal progression moment while at home during O Recolhimento */
+  homeMoment?: HomeReflectionMoment;
 }
 
 export type Encounter001StepId =

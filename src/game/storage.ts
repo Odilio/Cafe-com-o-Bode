@@ -417,6 +417,57 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     prologueSeen:
       parsed.prologueSeen ?? Boolean(mergedRuntime.arrivedFromRain || completedEpisodes.length > 0),
     prologueSkipped: parsed.prologueSkipped ?? false,
+    savedDrinks: (() => {
+      const rawDrinks = Array.isArray(parsed.savedDrinks) ? parsed.savedDrinks : base.savedDrinks;
+      return rawDrinks.map((d) =>
+        d.origin
+          ? d
+          : {
+              ...d,
+              origin:
+                d.id.startsWith('oficina_') || d.id.startsWith('cafe_mesa_')
+                  ? ('workshop' as const)
+                  : ('bancada' as const),
+            }
+      );
+    })(),
+    currentDrink: (() => {
+      const rawCur = parsed.currentDrink ?? base.currentDrink;
+      if (!rawCur) return null;
+      if (rawCur.origin) return rawCur;
+      const savedMatch = Array.isArray(parsed.savedDrinks)
+        ? parsed.savedDrinks.find((d) => d.id === rawCur.id)
+        : undefined;
+      if (savedMatch) {
+        return {
+          ...rawCur,
+          origin:
+            savedMatch.origin ??
+            (savedMatch.id.startsWith('oficina_') || savedMatch.id.startsWith('cafe_mesa_')
+              ? ('workshop' as const)
+              : ('bancada' as const)),
+        };
+      }
+      if (
+        rawCur.id.startsWith('oficina_') ||
+        rawCur.id.startsWith('cafe_mesa_') ||
+        parsed.coffeeWorkshopTable?.activeBrew?.drinkId === rawCur.id
+      ) {
+        return { ...rawCur, origin: 'workshop' as const };
+      }
+      const narrativeNames = new Set([
+        'Café da Manhã Escura',
+        'Café da Chegada',
+        'Café da Segunda Manhã',
+        'Café da Terceira Manhã',
+        'Café Amargo da Oitava Manhã',
+        'Café servido à mesa',
+      ]);
+      if (narrativeNames.has(rawCur.name) || /^Café da Manhã \d+/.test(rawCur.name)) {
+        return { ...rawCur, origin: 'narrative_bode' as const };
+      }
+      return rawCur;
+    })(),
     visit: (() => {
       const mergedVisit = {
         ...base.visit,
@@ -435,15 +486,25 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             : mergedVisit.farewellCompleted
               ? ('street' as const)
               : ('farewell' as const);
+        const homeMoment =
+          stage === 'home'
+            ? mergedVisit.homeMoment === 'mesa_luminaria' ||
+              mergedVisit.homeMoment === 'janela_noite' ||
+              mergedVisit.homeMoment === 'madrugada_mesa'
+              ? mergedVisit.homeMoment
+              : ('mesa_luminaria' as const)
+            : undefined;
         return {
           ...mergedVisit,
           farewellCompleted: stage === 'farewell' ? false : true,
           intervalStage: stage,
+          homeMoment,
         };
       }
       return {
         ...mergedVisit,
         intervalStage: undefined,
+        homeMoment: undefined,
       };
     })(),
     visitEntrySnapshots: {
@@ -675,17 +736,62 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             ),
           }
         : base.opticalControls,
-    coffeeWorkshopTable:
-      parsed.coffeeWorkshopTable && typeof parsed.coffeeWorkshopTable === 'object'
-        ? {
-            ...parsed.coffeeWorkshopTable,
-            groundCoffeeGrams:
-              typeof parsed.coffeeWorkshopTable.groundCoffeeGrams === 'number' &&
-              Number.isFinite(parsed.coffeeWorkshopTable.groundCoffeeGrams)
-                ? Math.max(0, parsed.coffeeWorkshopTable.groundCoffeeGrams)
-                : 12,
-          }
-        : base.coffeeWorkshopTable,
+    coffeeWorkshopTable: (() => {
+      const rawWs = parsed.coffeeWorkshopTable;
+      if (!rawWs || typeof rawWs !== 'object') {
+        return base.coffeeWorkshopTable;
+      }
+      const hasExplicitGroundBatch =
+        Object.prototype.hasOwnProperty.call(rawWs, 'groundBatch') &&
+        rawWs.groundBatch !== undefined;
+
+      if (rawWs.groundBatch && typeof rawWs.groundBatch === 'object') {
+        const batchGrams =
+          typeof rawWs.groundBatch.grams === 'number' && Number.isFinite(rawWs.groundBatch.grams)
+            ? Math.max(0, Number(rawWs.groundBatch.grams.toFixed(1)))
+            : 0;
+        const normalizedBatch =
+          batchGrams > 0
+            ? {
+                grain: rawWs.groundBatch.grain,
+                grindFineness: Math.round(Math.max(20, Math.min(90, rawWs.groundBatch.grindFineness))),
+                grams: batchGrams,
+              }
+            : null;
+        return {
+          ...rawWs,
+          groundBatch: normalizedBatch,
+          groundCoffeeGrams: normalizedBatch ? normalizedBatch.grams : 0,
+        };
+      }
+
+      if (hasExplicitGroundBatch && rawWs.groundBatch === null) {
+        return {
+          ...rawWs,
+          groundBatch: null,
+          groundCoffeeGrams: 0,
+        };
+      }
+
+      // Legacy save lacking `groundBatch`: preserve registered `groundCoffeeGrams` without inventing phantom 12g grounds
+      const legacyGrams =
+        typeof rawWs.groundCoffeeGrams === 'number' && Number.isFinite(rawWs.groundCoffeeGrams)
+          ? Math.max(0, Number(rawWs.groundCoffeeGrams.toFixed(1)))
+          : 0;
+      const migratedBatch =
+        legacyGrams > 0
+          ? {
+              grain: rawWs.grain ?? ('cinza_antiga' as const),
+              grindFineness: Math.round(Math.max(20, Math.min(90, rawWs.grindFineness ?? 56))),
+              grams: legacyGrams,
+            }
+          : null;
+      return {
+        ...rawWs,
+        groundBatch: migratedBatch,
+        groundCoffeeGrams: legacyGrams,
+      };
+    })(),
     // Transient in-flight cup delivery is never left stuck locked after reload
     bodeCoffeeService: null,
   };

@@ -1,70 +1,172 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Pause, Sunrise, Clock } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode } from '../game/dramaturgia';
-import { getHomeNextMorningAvailability } from '../game/visitLifecycle';
-import { WorldState } from '../game/types';
+import { experienceClock } from '../game/experienceClock';
+import {
+  getHomeNextMorningAvailability,
+  resolveHomeReflectionMoment,
+} from '../game/visitLifecycle';
+import { HomeReflectionMoment, WorldState } from '../game/types';
+
+export interface NormalizedImageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ProjectedPixelRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Projects a normalized [0..1] rectangle from the source painting into container CSS pixels
+ * accounting accurately for `object-cover object-center` cropping at any viewport aspect ratio.
+ */
+export function projectCoverImageRect(
+  rect: NormalizedImageRect,
+  containerWidth: number,
+  containerHeight: number,
+  imageAspect = 16 / 9
+): ProjectedPixelRect {
+  const safeW = Math.max(1, containerWidth);
+  const safeH = Math.max(1, containerHeight);
+  const safeAspect = imageAspect > 0 && Number.isFinite(imageAspect) ? imageAspect : 16 / 9;
+  const boxAspect = safeW / safeH;
+
+  let renderW = safeW;
+  let renderH = safeH;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (boxAspect > safeAspect) {
+    renderW = safeW;
+    renderH = safeW / safeAspect;
+    offsetX = 0;
+    offsetY = (safeH - renderH) / 2;
+  } else {
+    renderH = safeH;
+    renderW = safeH * safeAspect;
+    offsetX = (safeW - renderW) / 2;
+    offsetY = 0;
+  }
+
+  return {
+    left: offsetX + rect.x * renderW,
+    top: offsetY + rect.y * renderH,
+    width: rect.width * renderW,
+    height: rect.height * renderH,
+  };
+}
 
 interface HomeReflectionViewProps {
   world: WorldState;
   paused?: boolean;
   onOpenPause?: () => void;
+  onLingerInHome: () => void;
   onOpenDomesticNotebook: () => void;
   onReturnNextMorning: () => void;
 }
 
 interface HomeScenePlate {
-  id: 'mesa_luminaria' | 'janela_noite' | 'madrugada_mesa';
+  id: HomeReflectionMoment;
   src: string;
   alt: string;
   atmosphereLine: string;
   lightFilter: string;
   rainDensity: number;
   rainColor: string;
+  /** Exact normalized [0..1] window glass pane bounds in the 16:9 painting */
+  windowRect: NormalizedImageRect;
+  /** Exact normalized [0..1] illuminated indoor region for gentle drifting dust motes */
+  dustRect: NormalizedImageRect;
+  /** Exact normalized [0..1] open notebook silhouette in the 16:9 painting */
+  notebookRect: NormalizedImageRect;
 }
 
-const HOME_PLATES: readonly HomeScenePlate[] = [
+export const HOME_PLATES: readonly HomeScenePlate[] = [
   {
     id: 'mesa_luminaria',
     src: ASSETS.casaMesaLuminaria,
     alt: 'O protagonista visto de costas à escrivaninha sob a luz quente da luminária, com o caderno aberto',
-    atmosphereLine: 'A luminária recorta a escrivaninha em silêncio. Lá fora, a chuva escorre devagar pela vidraça.',
+    atmosphereLine:
+      'A luminária recorta a escrivaninha em silêncio. Lá fora, a chuva escorre devagar pela vidraça.',
     lightFilter: 'brightness(0.95) saturate(0.98) contrast(1.02)',
-    rainDensity: 56,
-    rainColor: 'rgba(176, 198, 218, 0.14)',
+    rainDensity: 44,
+    rainColor: 'rgba(182, 204, 224, 0.22)',
+    windowRect: { x: 0.578, y: 0.088, width: 0.144, height: 0.468 },
+    dustRect: { x: 0.34, y: 0.36, width: 0.22, height: 0.38 },
+    notebookRect: { x: 0.408, y: 0.678, width: 0.197, height: 0.134 },
   },
   {
     id: 'janela_noite',
     src: ASSETS.casaJanelaNoite,
     alt: 'O protagonista em recolhimento junto à janela à noite, lendo o caderno na penumbra',
-    atmosphereLine: 'A noite avança quieta além do vidro úmido. O quarto conserva apenas o ritmo lento das gotas e da respiração.',
+    atmosphereLine:
+      'A noite avança quieta além do vidro úmido. O quarto conserva apenas o ritmo lento das gotas e da respiração.',
     lightFilter: 'brightness(0.92) saturate(0.95) contrast(1.04)',
-    rainDensity: 68,
-    rainColor: 'rgba(156, 186, 214, 0.18)',
+    rainDensity: 60,
+    rainColor: 'rgba(166, 194, 220, 0.24)',
+    windowRect: { x: 0.104, y: 0.0, width: 0.278, height: 0.585 },
+    dustRect: { x: 0.54, y: 0.22, width: 0.22, height: 0.4 },
+    notebookRect: { x: 0.592, y: 0.452, width: 0.123, height: 0.15 },
   },
   {
     id: 'madrugada_mesa',
     src: ASSETS.casaMadrugadaMesa,
     alt: 'A escrivaninha com o caderno aberto, livros e papéis sob a primeira claridade fria da madrugada',
-    atmosphereLine: 'A primeira luz fria da madrugada pousa sobre os livros e o caderno. O dia começa sem pressa.',
+    atmosphereLine:
+      'A primeira luz fria da madrugada pousa sobre os livros e o caderno. O dia começa sem pressa.',
     lightFilter: 'brightness(0.98) saturate(0.94) contrast(1.02)',
-    rainDensity: 32,
-    rainColor: 'rgba(218, 206, 186, 0.12)',
+    rainDensity: 26,
+    rainColor: 'rgba(214, 212, 200, 0.16)',
+    windowRect: { x: 0.072, y: 0.0, width: 0.313, height: 0.605 },
+    dustRect: { x: 0.24, y: 0.25, width: 0.48, height: 0.5 },
+    notebookRect: { x: 0.415, y: 0.555, width: 0.273, height: 0.215 },
   },
 ];
+
+const DAWN_TRANSITION_MS = 1450;
+const DAWN_TRANSITION_REDUCED_MS = 320;
 
 export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   world,
   paused = false,
   onOpenPause,
+  onLingerInHome,
   onOpenDomesticNotebook,
   onReturnNextMorning,
 }) => {
-  const [plateIndex, setPlateIndex] = useState<number>(0);
+  const [isDawnTransitioning, setIsDawnTransitioning] = useState<boolean>(false);
   const [unavailableMessage, setUnavailableMessage] = useState<string | null>(null);
+  const [lingerWhisper, setLingerWhisper] = useState<string | null>(null);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  const [imageAspect, setImageAspect] = useState<number>(16 / 9);
+
+  const containerRef = useRef<HTMLElement | null>(null);
   const ambientCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
+  const dawnLockRef = useRef<boolean>(false);
+  const cancelDawnTimerRef = useRef<(() => void) | null>(null);
+  const imageAspectRef = useRef<number>(16 / 9);
+
+  const persistedMoment = resolveHomeReflectionMoment(world.visit);
+  const displayedMoment: HomeReflectionMoment = isDawnTransitioning
+    ? 'madrugada_mesa'
+    : persistedMoment;
+
+  const activePlate = useMemo(
+    () => HOME_PLATES.find((p) => p.id === displayedMoment) ?? HOME_PLATES[0],
+    [displayedMoment]
+  );
 
   const completedEp = useMemo(
     () => getEpisode(world.visit.episodeId),
@@ -74,17 +176,63 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     () => getHomeNextMorningAvailability(world),
     [world]
   );
-  const activePlate = HOME_PLATES[plateIndex] ?? HOME_PLATES[0];
+
+  const controlsBlocked = paused || isDawnTransitioning;
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
 
   useEffect(() => {
+    imageAspectRef.current = imageAspect;
+  }, [imageAspect]);
+
+  useEffect(() => {
     cafeAudio.setAcousticEnvironment('home');
   }, []);
 
-  // Subtle domestic window rain & drifting warm dust motes (honors paused and reducedMotion)
+  // Cancel any pending dawn timer cleanly on unmount
+  useEffect(() => {
+    return () => {
+      cancelDawnTimerRef.current?.();
+      cancelDawnTimerRef.current = null;
+      dawnLockRef.current = false;
+    };
+  }, []);
+
+  // Track viewport/container dimensions for exact `object-cover` notebook hotspot alignment
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setContainerSize({ width: rect.width, height: rect.height });
+      }
+    };
+    syncSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(syncSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', syncSize);
+    return () => window.removeEventListener('resize', syncSize);
+  }, []);
+
+  const projectedNotebookRect = useMemo(
+    () =>
+      projectCoverImageRect(
+        activePlate.notebookRect,
+        containerSize.width,
+        containerSize.height,
+        imageAspect
+      ),
+    [activePlate.notebookRect, containerSize.width, containerSize.height, imageAspect]
+  );
+
+  // Subtle domestic window-bounded rain & illuminated lamp dust motes
+  // Honors paused, reducedMotion, AND redraws immediately on resize even in reducedMotion mode
   useEffect(() => {
     const canvas = ambientCanvasRef.current;
     if (!canvas) return;
@@ -92,88 +240,121 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     if (!ctx) return;
 
     let rafId = 0;
+    let elapsed = 0;
+
     const streaks = Array.from({ length: activePlate.rainDensity }, () => ({
-      x: Math.random(),
-      y: Math.random(),
+      u: Math.random(),
+      v: Math.random(),
       len: 10 + Math.random() * 18,
-      speed: 0.16 + Math.random() * 0.22,
-      alpha: 0.05 + Math.random() * 0.11,
+      speed: 0.28 + Math.random() * 0.34,
+      alpha: 0.14 + Math.random() * 0.22,
     }));
 
-    const motes = Array.from({ length: 18 }, () => ({
-      x: 0.18 + Math.random() * 0.64,
-      y: 0.22 + Math.random() * 0.56,
-      r: 0.8 + Math.random() * 1.4,
-      vx: (Math.random() - 0.5) * 0.008,
-      vy: -0.004 - Math.random() * 0.007,
+    const motes = Array.from({ length: 16 }, () => ({
+      u: Math.random(),
+      v: Math.random(),
+      r: 0.75 + Math.random() * 1.35,
+      vu: (Math.random() - 0.5) * 0.018,
+      vv: -0.008 - Math.random() * 0.014,
       phase: Math.random() * Math.PI * 2,
     }));
+
+    const drawFrame = (dt: number, elapsedSec: number) => {
+      const cw = canvas.width;
+      const ch = canvas.height;
+      ctx.clearRect(0, 0, cw, ch);
+
+      const windowPx = projectCoverImageRect(
+        activePlate.windowRect,
+        cw,
+        ch,
+        imageAspectRef.current
+      );
+      const dustPx = projectCoverImageRect(
+        activePlate.dustRect,
+        cw,
+        ch,
+        imageAspectRef.current
+      );
+
+      // 1. Rain streaks clipped strictly to the composition's window glass pane
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(windowPx.left, windowPx.top, windowPx.width, windowPx.height);
+      ctx.clip();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = activePlate.rainColor;
+      for (const s of streaks) {
+        if (dt > 0) {
+          s.v += s.speed * dt;
+          if (s.v > 1.05) {
+            s.v = -0.05;
+            s.u = Math.random();
+          }
+        }
+        const px = windowPx.left + s.u * windowPx.width;
+        const py = windowPx.top + s.v * windowPx.height;
+        ctx.globalAlpha = s.alpha;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - s.len * 0.07, py + s.len);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. Soft indoor dust motes drifting strictly inside illuminated lamp/morning areas
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(dustPx.left, dustPx.top, dustPx.width, dustPx.height);
+      ctx.clip();
+      for (const m of motes) {
+        if (dt > 0) {
+          m.u += m.vu * dt;
+          m.v += m.vv * dt;
+          if (m.v < 0.04) {
+            m.v = 0.96;
+            m.u = Math.random();
+          }
+          if (m.u < 0.02) m.u = 0.98;
+          if (m.u > 0.98) m.u = 0.02;
+        }
+        const shimmer = 0.08 + 0.06 * Math.sin(elapsedSec * 0.85 + m.phase);
+        ctx.globalAlpha = shimmer;
+        ctx.fillStyle =
+          activePlate.id === 'janela_noite'
+            ? '#D6C4A4'
+            : activePlate.id === 'madrugada_mesa'
+              ? '#EAE0CE'
+              : '#E9C98E';
+        ctx.beginPath();
+        ctx.arc(
+          dustPx.left + m.u * dustPx.width,
+          dustPx.top + m.v * dustPx.height,
+          m.r,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    };
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.floor(rect.width));
       canvas.height = Math.max(1, Math.floor(rect.height));
+      // Immediately repaint static/paused frame after resize so reducedMotion never leaves a blank canvas
+      drawFrame(0, elapsed);
     };
     resize();
     window.addEventListener('resize', resize);
 
-    const drawFrame = (dt: number, elapsedSec: number) => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Gentle muted streaks suggestive of rain on distant glass
-      ctx.lineWidth = 1;
-      for (const s of streaks) {
-        if (dt > 0) {
-          s.y += s.speed * dt;
-          if (s.y > 1.04) {
-            s.y = -0.04;
-            s.x = Math.random();
-          }
-        }
-        const px = s.x * canvas.width;
-        const py = s.y * canvas.height;
-        ctx.strokeStyle = activePlate.rainColor;
-        ctx.globalAlpha = s.alpha * 3.2;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - s.len * 0.06, py + s.len);
-        ctx.stroke();
-      }
-
-      // Soft warm indoor dust motes drifting lazily in lamp/dawn light
-      for (const m of motes) {
-        if (dt > 0) {
-          m.x += m.vx * dt;
-          m.y += m.vy * dt;
-          if (m.y < 0.14) {
-            m.y = 0.82;
-            m.x = 0.2 + Math.random() * 0.6;
-          }
-          if (m.x < 0.12) m.x = 0.86;
-          if (m.x > 0.88) m.x = 0.14;
-        }
-        const shimmer = 0.09 + 0.07 * Math.sin(elapsedSec * 0.9 + m.phase);
-        ctx.globalAlpha = shimmer;
-        ctx.fillStyle =
-          activePlate.id === 'janela_noite'
-            ? '#BFD0E4'
-            : activePlate.id === 'madrugada_mesa'
-              ? '#E9DAC0'
-              : '#E7C891';
-        ctx.beginPath();
-        ctx.arc(m.x * canvas.width, m.y * canvas.height, m.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    };
-
     if (world.reducedMotion) {
-      drawFrame(0, 0);
       return () => window.removeEventListener('resize', resize);
     }
 
     let last = performance.now();
-    let elapsed = 0;
     const tick = (now: number) => {
       const dt = pausedRef.current ? 0 : Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -189,21 +370,40 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [activePlate.id, activePlate.rainDensity, activePlate.rainColor, world.reducedMotion]);
+  }, [
+    activePlate.id,
+    activePlate.rainDensity,
+    activePlate.rainColor,
+    activePlate.windowRect,
+    activePlate.dustRect,
+    world.reducedMotion,
+    imageAspect,
+  ]);
 
-  const handleLinger = () => {
+  const handleLinger = useCallback(() => {
+    if (paused || dawnLockRef.current || isDawnTransitioning) return;
     cafeAudio.playPaperRustle();
     setUnavailableMessage(null);
-    setPlateIndex((prev) => (prev + 1) % HOME_PLATES.length);
-  };
+    if (persistedMoment === 'mesa_luminaria') {
+      setLingerWhisper(null);
+      onLingerInHome();
+    } else {
+      // Remain serenely in late-night window contemplation indefinitely (never cycle back or jump to dawn)
+      setLingerWhisper(
+        'A noite permanece quieta junto à janela. Não há pressa para que a manhã comece.'
+      );
+    }
+  }, [paused, isDawnTransitioning, persistedMoment, onLingerInHome]);
 
-  const handleOpenNotes = () => {
+  const handleOpenNotes = useCallback(() => {
+    if (paused || dawnLockRef.current || isDawnTransitioning) return;
     cafeAudio.playMaterialTouch('paper');
     setUnavailableMessage(null);
     onOpenDomesticNotebook();
-  };
+  }, [paused, isDawnTransitioning, onOpenDomesticNotebook]);
 
-  const handleNewMorning = () => {
+  const handleNewMorning = useCallback(() => {
+    if (paused || dawnLockRef.current || isDawnTransitioning) return;
     if (!nextAvailability.available) {
       cafeAudio.playUiTick();
       setUnavailableMessage(
@@ -212,22 +412,36 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       );
       return;
     }
+
+    dawnLockRef.current = true;
     setUnavailableMessage(null);
-    onReturnNextMorning();
-  };
+    setLingerWhisper(null);
+    setIsDawnTransitioning(true);
+    cafeAudio.playPaperRustle();
+
+    const durationMs = world.reducedMotion ? DAWN_TRANSITION_REDUCED_MS : DAWN_TRANSITION_MS;
+    cancelDawnTimerRef.current?.();
+    cancelDawnTimerRef.current = experienceClock.setTimeout(() => {
+      cancelDawnTimerRef.current = null;
+      onReturnNextMorning();
+    }, durationMs);
+  }, [paused, isDawnTransitioning, nextAvailability, world.reducedMotion, onReturnNextMorning]);
 
   return (
     <main
+      ref={containerRef}
       data-testid="home-reflection-view"
       data-home-plate={activePlate.id}
+      data-home-persisted-moment={persistedMoment}
+      data-home-dawn-transition={isDawnTransitioning ? 'true' : 'false'}
       data-completed-episode={world.visit.episodeId}
       data-pending-next={world.visit.pendingNextEpisodeId ?? 'none'}
       aria-label="O Recolhimento — Em casa"
       className="relative h-screen w-screen overflow-hidden bg-[#101218] text-[#E6D6BC] flex flex-col justify-end select-none"
     >
       {/* Crossfading 16:9 Full-Screen Painterly Domestic Compositions */}
-      {HOME_PLATES.map((plate, idx) => {
-        const isCurrent = idx === plateIndex;
+      {HOME_PLATES.map((plate) => {
+        const isCurrent = plate.id === activePlate.id;
         return (
           <img
             key={plate.id}
@@ -236,6 +450,12 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             referrerPolicy="no-referrer"
             data-testid={`home-plate-img-${plate.id}`}
             aria-hidden={!isCurrent}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setImageAspect(img.naturalWidth / img.naturalHeight);
+              }
+            }}
             className={`absolute inset-0 h-full w-full object-cover object-center ${
               world.reducedMotion ? '' : 'transition-opacity duration-1000 ease-in-out'
             } ${isCurrent ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
@@ -246,7 +466,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         );
       })}
 
-      {/* Subtle Ambient Rain & Lamp Dust Layer */}
+      {/* Subtle Window-Bounded Rain & Illuminated Lamp Dust Layer */}
       <canvas
         ref={ambientCanvasRef}
         className="absolute inset-0 h-full w-full pointer-events-none z-10"
@@ -259,17 +479,56 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         className="absolute inset-0 pointer-events-none z-10"
         style={{
           background:
-            'linear-gradient(to top, rgba(12, 14, 19, 0.94) 0%, rgba(12, 14, 19, 0.58) 32%, rgba(12, 14, 19, 0.14) 68%, rgba(12, 14, 19, 0.28) 100%)',
+            'linear-gradient(to top, rgba(12, 14, 19, 0.94) 0%, rgba(12, 14, 19, 0.56) 30%, rgba(12, 14, 19, 0.12) 66%, rgba(12, 14, 19, 0.26) 100%)',
         }}
       />
 
+      {/* Diegetic Interactive Notebook Region Aligned Precisely to Object-Cover Painting */}
+      <button
+        type="button"
+        data-testid="home-notebook-hotspot"
+        aria-label="Abrir o caderno sobre a escrivaninha"
+        title="Abrir o caderno"
+        disabled={controlsBlocked}
+        tabIndex={controlsBlocked ? -1 : 0}
+        aria-hidden={controlsBlocked}
+        onClick={handleOpenNotes}
+        className={`group absolute z-20 rounded-sm bg-transparent border-0 transition-all duration-300 focus:outline-none ${
+          controlsBlocked
+            ? 'pointer-events-none'
+            : 'cursor-pointer hover:bg-[#E7C992]/10 hover:shadow-[0_0_24px_rgba(231,201,146,0.22)] focus-visible:bg-[#E7C992]/12 focus-visible:ring-1 focus-visible:ring-[#E7C992]/55'
+        }`}
+        style={{
+          left: `${projectedNotebookRect.left}px`,
+          top: `${projectedNotebookRect.top}px`,
+          width: `${projectedNotebookRect.width}px`,
+          height: `${projectedNotebookRect.height}px`,
+        }}
+      >
+        <span className="sr-only">Abrir o caderno pessoal</span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 text-[11px] tracking-[0.12em] uppercase text-[#EFE3CE] bg-[#14161D]/85 border border-[#B17D43]/30 rounded-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 whitespace-nowrap"
+        >
+          Caderno
+        </span>
+      </button>
+
       {/* Discreet Top-Right Pause Button (Esc also works globally) */}
       {onOpenPause && (
-        <div className="fixed top-4 right-5 z-30">
+        <div
+          className={`fixed top-4 right-5 z-30 ${paused ? 'pointer-events-none opacity-60' : ''}`}
+          aria-hidden={paused}
+        >
           <button
             type="button"
             data-testid="open-pause-btn"
-            onClick={onOpenPause}
+            disabled={paused}
+            tabIndex={paused ? -1 : 0}
+            onClick={() => {
+              if (paused) return;
+              onOpenPause();
+            }}
             aria-label="Menu de pausa (Esc)"
             title="Pausa (Esc)"
             className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#14161D]/74 hover:bg-[#14161D]/92 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer"
@@ -280,10 +539,17 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       )}
 
       {/* Quiet Domestic Footer Band — Strictly 3 Primary Actions */}
-      <section className="relative z-20 w-full max-w-3xl mx-auto px-6 pb-9 sm:pb-11 pt-4">
+      <section
+        aria-hidden={paused}
+        className={`relative z-20 w-full max-w-3xl mx-auto px-6 pb-9 sm:pb-11 pt-4 ${
+          controlsBlocked ? 'pointer-events-none' : ''
+        }`}
+      >
         <div className="space-y-3 text-center sm:text-left">
           <p className="text-[11px] tracking-[0.24em] uppercase text-[#C7B18F]/80">
-            O Recolhimento · Após {completedEp.codeLabel}
+            {isDawnTransitioning
+              ? `Amanhecer · Após ${completedEp.codeLabel}`
+              : `O Recolhimento · Após ${completedEp.codeLabel}`}
           </p>
 
           <p
@@ -292,6 +558,16 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           >
             {activePlate.atmosphereLine}
           </p>
+
+          {lingerWhisper && !unavailableMessage && !isDawnTransitioning && (
+            <p
+              data-testid="home-linger-whisper"
+              role="status"
+              className="text-xs sm:text-sm italic text-[#CFC0A8] max-w-xl"
+            >
+              {lingerWhisper}
+            </p>
+          )}
 
           {unavailableMessage && (
             <p
@@ -312,8 +588,10 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             <button
               type="button"
               data-testid="home-revisit-notes-btn"
+              disabled={controlsBlocked}
+              tabIndex={controlsBlocked ? -1 : 0}
               onClick={handleOpenNotes}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#E5D7BF] hover:text-[#FAF1E0] bg-[#181B23]/84 hover:bg-[#232733]/92 border border-[#B17D43]/34 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#E5D7BF] hover:text-[#FAF1E0] bg-[#181B23]/84 hover:bg-[#232733]/92 border border-[#B17D43]/34 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
             >
               <BookOpen className="w-4 h-4 text-[#D8B579]" />
               Revisitar minhas anotações
@@ -322,8 +600,10 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             <button
               type="button"
               data-testid="home-linger-btn"
+              disabled={controlsBlocked}
+              tabIndex={controlsBlocked ? -1 : 0}
               onClick={handleLinger}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#D6C7B0] hover:text-[#F4EAD8] bg-[#161921]/78 hover:bg-[#212530]/88 border border-[#B17D43]/24 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#D6C7B0] hover:text-[#F4EAD8] bg-[#161921]/78 hover:bg-[#212530]/88 border border-[#B17D43]/24 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
             >
               <Clock className="w-4 h-4 text-[#C4A676]" />
               Permanecer mais um pouco
@@ -333,11 +613,13 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           <button
             type="button"
             data-testid="home-new-morning-btn"
+            disabled={controlsBlocked}
+            tabIndex={controlsBlocked ? -1 : 0}
             onClick={handleNewMorning}
-            className="inline-flex items-center gap-2 px-6 py-2.5 text-xs sm:text-sm font-medium text-[#14161B] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-6 py-2.5 text-xs sm:text-sm font-medium text-[#14161B] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             <Sunrise className="w-4 h-4" />
-            Uma nova manhã
+            {isDawnTransitioning ? 'Amanhecendo…' : 'Uma nova manhã'}
           </button>
         </nav>
       </section>

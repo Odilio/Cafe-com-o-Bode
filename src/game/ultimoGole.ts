@@ -484,6 +484,13 @@ function markClosingRecorded(
     : [...nb.completedClosings, episodeId];
 }
 
+export interface UpsertPersonalWritingOptions {
+  /** Explicitly finalize the episode's O Último Gole personal closing (only when non-empty). */
+  finalizeUltimoGole?: boolean;
+  /** Explicitly remove the episode's saved draft once its content has been incorporated. */
+  consumeDraft?: boolean;
+}
+
 export function upsertPersonalWritingPage(
   world: WorldState,
   pageInput: {
@@ -494,7 +501,8 @@ export function upsertPersonalWritingPage(
     promptValues?: string[];
     body: string;
     strokes?: InkStroke[];
-  }
+  },
+  options?: UpsertPersonalWritingOptions
 ): WorldState {
   const now = new Date().toISOString();
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
@@ -529,19 +537,32 @@ export function upsertPersonalWritingPage(
     ? nb.writings.map((w) => (w.id === targetId ? nextPage : w))
     : [...nb.writings, nextPage];
 
+  const hasSubstantiveContent =
+    nextPage.body.trim().length > 0 ||
+    (nextPage.promptValues ?? []).some((v) => v.trim().length > 0) ||
+    (nextPage.strokes?.length ?? 0) > 0;
+
+  const shouldConsumeDraft = Boolean(
+    pageInput.episodeId && (options?.consumeDraft || options?.finalizeUltimoGole)
+  );
+  const shouldRecordClosing = Boolean(
+    pageInput.episodeId && options?.finalizeUltimoGole && hasSubstantiveContent
+  );
+
   const nextDeletedIds = (nb.deletedWritingIds ?? []).filter((id) => id !== targetId);
   const nextDrafts = { ...(nb.draftsByEpisode ?? {}) };
-  if (pageInput.episodeId) {
+  if (shouldConsumeDraft && pageInput.episodeId) {
     delete nextDrafts[pageInput.episodeId];
   }
 
-  const cup001MirrorText =
-    pageInput.episodeId === '001'
-      ? [...(nextPage.promptValues ?? []), nextPage.body]
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .join('\n')
-      : null;
+  const shouldMirrorCup001 =
+    pageInput.episodeId === '001' && (Boolean(existing) || hasSubstantiveContent || shouldRecordClosing);
+  const cup001MirrorText = shouldMirrorCup001
+    ? [...(nextPage.promptValues ?? []), nextPage.body]
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n')
+    : null;
 
   return {
     ...world,
@@ -552,13 +573,328 @@ export function upsertPersonalWritingPage(
     personalNotebook: {
       ...nb,
       writings,
-      legacy001NoteMigrated: pageInput.episodeId === '001' ? true : nb.legacy001NoteMigrated,
+      legacy001NoteMigrated:
+        shouldMirrorCup001 || nb.legacy001NoteMigrated ? true : nb.legacy001NoteMigrated,
       deletedWritingIds: nextDeletedIds,
       draftsByEpisode: nextDrafts,
-      completedClosings: pageInput.episodeId
+      completedClosings: shouldRecordClosing && pageInput.episodeId
         ? markClosingRecorded(nb, pageInput.episodeId)
         : nb.completedClosings,
     },
+  };
+}
+
+/**
+ * Explicitly finalizes an O Último Gole textual writing creation, recording its closing
+ * and clearing the consumed episode draft when non-empty.
+ */
+export function finalizeUltimoGoleWritingPage(
+  world: WorldState,
+  pageInput: {
+    id?: string;
+    title: string;
+    episodeId: UltimoGoleEpisodeId;
+    promptLabels?: string[];
+    promptValues?: string[];
+    body: string;
+    strokes?: InkStroke[];
+  }
+): WorldState {
+  return upsertPersonalWritingPage(world, pageInput, {
+    finalizeUltimoGole: true,
+    consumeDraft: true,
+  });
+}
+
+export interface NotebookTextualDraftPreview {
+  episodeId: UltimoGoleEpisodeId;
+  title: string;
+  promptLabels?: string[];
+  promptValues?: string[];
+  body: string;
+  lines: string[];
+  strokes: InkStroke[];
+}
+
+/**
+ * Extracts ONLY textual/writing drafts for display or continuation in the personal notebook.
+ * Never converts material object drafts (jar 003, fire 006, sealed letter 007, coffee 008, chair 009)
+ * into text pages and never reveals sealed papers.
+ */
+export function getTextualEpisodeDraftForNotebook(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId
+): NotebookTextualDraftPreview | null {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const raw = nb.draftsByEpisode?.[episodeId];
+  if (!raw || !raw.data || typeof raw.data !== 'object') return null;
+
+  const data = raw.data as Record<string, unknown>;
+
+  if (episodeId === '001') {
+    const a = typeof data.prompt001A === 'string' ? data.prompt001A.trim() : '';
+    const b = typeof data.prompt001B === 'string' ? data.prompt001B.trim() : '';
+    const body = typeof data.body001 === 'string' ? data.body001.trim() : '';
+    const lines = [a, b, body].filter(Boolean);
+    if (lines.length === 0) return null;
+    return {
+      episodeId: '001',
+      title: 'A primeira página',
+      promptLabels: [...GOLE_DE_SILENCIO_CARDS['001'].prompts],
+      promptValues: [a, b],
+      body,
+      lines,
+      strokes: [],
+    };
+  }
+
+  const readPaperDraft = (
+    paper: PaperSheetState | undefined,
+    fallbackTitle: string
+  ): NotebookTextualDraftPreview | null => {
+    if (!paper) return null;
+    if (paper.sealed && !paper.sealBroken) return null;
+    const frontPrompts = (paper.frontPromptValues ?? []).map((v) =>
+      typeof v === 'string' ? v.trim() : ''
+    );
+    const backPrompts = (paper.backPromptValues ?? []).map((v) =>
+      typeof v === 'string' ? v.trim() : ''
+    );
+    const frontBody = typeof paper.frontBody === 'string' ? paper.frontBody.trim() : '';
+    const backBody = typeof paper.backBody === 'string' ? paper.backBody.trim() : '';
+    const strokes = Array.isArray(paper.strokes) ? paper.strokes : [];
+    const lines = [...frontPrompts, frontBody, ...backPrompts, backBody].filter(Boolean);
+    if (lines.length === 0 && strokes.length === 0) return null;
+    const combinedBody = [frontBody, ...backPrompts.filter(Boolean), backBody]
+      .filter(Boolean)
+      .join('\n\n');
+    return {
+      episodeId,
+      title: paper.frontTitle?.trim() || fallbackTitle,
+      promptLabels:
+        frontPrompts.some(Boolean) && GOLE_DE_SILENCIO_CARDS[episodeId]?.prompts?.length
+          ? [...GOLE_DE_SILENCIO_CARDS[episodeId].prompts]
+          : undefined,
+      promptValues: frontPrompts.some(Boolean) ? frontPrompts : undefined,
+      body: combinedBody,
+      lines,
+      strokes,
+    };
+  };
+
+  if (episodeId === '002') {
+    return readPaperDraft(
+      data.paper002 as PaperSheetState | undefined,
+      'Anotações da Segunda Manhã'
+    );
+  }
+  if (episodeId === '004') {
+    return readPaperDraft(
+      data.paper004 as PaperSheetState | undefined,
+      'Anotações da Quarta Manhã'
+    );
+  }
+  if (episodeId === '005') {
+    const simNao = data.simNao005 as { phrase?: string } | undefined;
+    const phrase = typeof simNao?.phrase === 'string' ? simNao.phrase.trim() : '';
+    if (!phrase) return null;
+    return {
+      episodeId: '005',
+      title: 'Entre o Sim e o Não',
+      body: phrase,
+      lines: [phrase],
+      strokes: [],
+    };
+  }
+  if (episodeId === '010') {
+    return readPaperDraft(
+      data.paper010 as PaperSheetState | undefined,
+      'Anotações da Décima Manhã'
+    );
+  }
+
+  // Material object drafts (003 jar, 006 fire vessel, 007 sealed letter, 008 coffee, 009 chair)
+  // are NEVER converted automatically into notebook text pages.
+  return null;
+}
+
+/**
+ * Consciously incorporates a saved textual draft into a finalized personal writing page
+ * without duplicating pages or losing existing text/strokes, and removes the consumed draft.
+ */
+export function finalizeTextualDraftToWritingPage(
+  world: WorldState,
+  episodeId: UltimoGoleEpisodeId
+): { world: WorldState; pageId: string | null } {
+  const preview = getTextualEpisodeDraftForNotebook(world, episodeId);
+  if (!preview) {
+    return { world, pageId: null };
+  }
+
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const existing =
+    nb.writings.find((w) => w.id === `ultimo_gole_writing_${episodeId}`) ??
+    nb.writings.find((w) => w.episodeId === episodeId);
+
+  const targetId = existing?.id ?? `ultimo_gole_writing_${episodeId}`;
+  const mergedPromptLabels = existing?.promptLabels ?? preview.promptLabels;
+  const mergedPromptValues = (() => {
+    if (!preview.promptValues && !existing?.promptValues) return undefined;
+    const baseLen = Math.max(existing?.promptValues?.length ?? 0, preview.promptValues?.length ?? 0);
+    return Array.from({ length: baseLen }, (_, idx) => {
+      const existingVal = existing?.promptValues?.[idx]?.trim() ?? '';
+      const draftVal = preview.promptValues?.[idx]?.trim() ?? '';
+      if (!existingVal) return draftVal;
+      if (!draftVal || existingVal.includes(draftVal)) return existingVal;
+      return `${existingVal}\n${draftVal}`;
+    });
+  })();
+
+  const existingBody = existing?.body.trim() ?? '';
+  const draftBody = preview.body.trim();
+  const mergedBody = !existingBody
+    ? draftBody
+    : !draftBody || existingBody.includes(draftBody)
+      ? existing!.body
+      : `${existing!.body.trimEnd()}\n\n${draftBody}`;
+
+  const existingStrokeIds = new Set((existing?.strokes ?? []).map((s) => s.id));
+  const mergedStrokes = [
+    ...(existing?.strokes ?? []),
+    ...preview.strokes.filter((s) => !existingStrokeIds.has(s.id)),
+  ];
+
+  const updated = upsertPersonalWritingPage(
+    world,
+    {
+      id: targetId,
+      episodeId,
+      title: existing?.title || preview.title,
+      promptLabels: mergedPromptLabels,
+      promptValues: mergedPromptValues,
+      body: mergedBody,
+      strokes: mergedStrokes,
+    },
+    {
+      finalizeUltimoGole: true,
+      consumeDraft: true,
+    }
+  );
+
+  return { world: updated, pageId: targetId };
+}
+
+export interface BookSpreadEpisodeRightSide {
+  leftCaption: string;
+  rightLabel: string;
+  rightTitle: string;
+  rightBody: string;
+  rightStrokes?: InkStroke[];
+}
+
+/**
+ * Resolves the right-page content & strokes for an episode spread in CadernoModal's
+ * page-flip mode, strictly enforcing:
+ * 1. Sealed papers (e.g., Cup 007 wax-sealed letter) NEVER leak drawings, prompts, or text.
+ * 2. In `domesticMode` (at home), objects/vestiges stored in the café NEVER expose their
+ *    contents or drawings — only a calm memory of their existence may be mentioned, while
+ *    actual personal notebook pages (`writing`) remain fully readable with their own drawings.
+ */
+export function resolveBookSpreadEpisodeRightSide(params: {
+  episodeTitle: string;
+  writing?: PersonalWritingPage;
+  vestige?: PersonalVestigeArtifact;
+  domesticMode: boolean;
+}): BookSpreadEpisodeRightSide {
+  const { episodeTitle, writing, vestige, domesticMode } = params;
+  const vestigePaper = vestige?.paper;
+  const isSealedPaper = Boolean(
+    vestigePaper && vestigePaper.sealed && !vestigePaper.sealBroken
+  );
+  const isCafeStoredVestige = Boolean(
+    vestige &&
+      (vestige.location !== 'caderno' ||
+        vestige.kind === 'frasco_pessoal_003' ||
+        vestige.kind === 'carta_lacrada_007' ||
+        vestige.kind === 'cafe_escolhido_008' ||
+        vestige.kind === 'cadeira_009' ||
+        vestige.kind === 'papel_porta_010')
+  );
+
+  const leftCaption = vestige
+    ? domesticMode && isCafeStoredVestige
+      ? `Lembrança de objeto guardado na cafeteria: ${vestige.title}`
+      : isSealedPaper
+        ? `Carta lacrada conservada: ${vestige.title}`
+        : `Vestígio conservado: ${vestige.title}`
+    : episodeTitle;
+
+  if (writing) {
+    const writingBody =
+      writing.body.trim() ||
+      writing.promptValues?.filter((v) => v.trim()).join('\n\n') ||
+      'Nenhuma anotação foi escrita nesta página — o espaço permanece tranquilo caso você queira voltar um dia.';
+    return {
+      leftCaption,
+      rightLabel: 'Escrito pessoal',
+      rightTitle: writing.title,
+      rightBody: writingBody,
+      rightStrokes: writing.strokes && writing.strokes.length > 0 ? writing.strokes : undefined,
+    };
+  }
+
+  if (vestige) {
+    if (isSealedPaper) {
+      return {
+        leftCaption,
+        rightLabel: 'Envelope lacrado',
+        rightTitle: vestige.title,
+        rightBody: domesticMode
+          ? 'Esta carta permanece lacrada e guardada na cafeteria. Em casa, apenas a lembrança da sua existência acompanha você.'
+          : 'Esta folha permanece lacrada sob cera. Seus escritos e traços só se revelam se você escolher romper o lacre.',
+        rightStrokes: undefined,
+      };
+    }
+
+    if (domesticMode) {
+      return {
+        leftCaption,
+        rightLabel: isCafeStoredVestige ? 'Lembrança da cafeteria' : 'Folha em silêncio',
+        rightTitle: isCafeStoredVestige ? vestige.title : 'Espaço aberto',
+        rightBody: isCafeStoredVestige
+          ? `O objeto “${vestige.title}” permanece guardado na cafeteria. Em casa, ficam com você apenas as páginas do caderno.`
+          : 'Nenhuma página pessoal foi escrita no caderno para esta manhã.',
+        rightStrokes: undefined,
+      };
+    }
+
+    const unsealedPaperText = vestigePaper
+      ? [
+          ...(vestigePaper.frontPromptValues ?? []).filter((v) => v.trim()),
+          vestigePaper.frontBody.trim(),
+          vestigePaper.backBody.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+      : '';
+
+    return {
+      leftCaption,
+      rightLabel: 'Vestígio da manhã',
+      rightTitle: vestige.title,
+      rightBody: unsealedPaperText || vestige.summary,
+      rightStrokes:
+        vestigePaper && vestigePaper.strokes.length > 0 ? vestigePaper.strokes : undefined,
+    };
+  }
+
+  return {
+    leftCaption,
+    rightLabel: 'Folha em silêncio',
+    rightTitle: 'Espaço aberto',
+    rightBody:
+      'Nenhuma anotação foi escrita nesta página — o espaço permanece tranquilo caso você queira voltar um dia.',
+    rightStrokes: undefined,
   };
 }
 
@@ -588,12 +924,6 @@ export function deletePersonalWritingPage(world: WorldState, pageId: string): Wo
       ...(isCup001Page ? ['ultimo_gole_writing_001'] : []),
     ])
   );
-  const nextDrafts = { ...(nb.draftsByEpisode ?? {}) };
-  if (removed?.episodeId) {
-    delete nextDrafts[removed.episodeId];
-  } else if (isCup001Page) {
-    delete nextDrafts['001'];
-  }
 
   return {
     ...world,
@@ -606,7 +936,6 @@ export function deletePersonalWritingPage(world: WorldState, pageId: string): Wo
       writings: remaining,
       legacy001NoteMigrated: isCup001Page ? true : nb.legacy001NoteMigrated,
       deletedWritingIds,
-      draftsByEpisode: nextDrafts,
     },
   };
 }

@@ -42,8 +42,10 @@ import {
   exportPersonalWritingsAsText,
   FULL_BACKUP_DRAFT_DISCLOSURE,
   getCadernoPersonalityTraits,
+  getTextualEpisodeDraftForNotebook,
   getUnlockedSilenceCardEpisodes,
   isUltimoGoleEpisodeUnlocked,
+  resolveBookSpreadEpisodeRightSide,
   SEALED_LETTER_PRIVACY_DISCLOSURE,
   STORAGE_LOCATION_LABELS,
 } from '../game/ultimoGole';
@@ -109,9 +111,11 @@ interface CadernoModalProps {
   onCreateFreePage: () => void;
   onDeleteWritingPage: (pageId: string) => void;
   onReorderWritingPage: (pageId: string, dir: 'up' | 'down') => void;
-  onRelocateVestige: (artifactId: string, location: StorageLocationId) => void;
-  onDeleteVestige: (artifactId: string) => void;
-  onReopenSealedLetter007: () => void;
+  onFinalizeTextualDraft?: (episodeId: UltimoGoleEpisodeId) => string | null;
+  onDiscardEpisodeDraft?: (episodeId: UltimoGoleEpisodeId) => void;
+  onRelocateVestige?: (artifactId: string, location: StorageLocationId) => void;
+  onDeleteVestige?: (artifactId: string) => void;
+  onReopenSealedLetter007?: () => void;
   onToggleSavedSilenceCard: (episodeId: UltimoGoleEpisodeId) => void;
   onOpenUltimoGole?: (episodeId: UltimoGoleEpisodeId) => void;
   onOpenPersonalStorage?: () => void;
@@ -287,6 +291,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
   onCreateFreePage,
   onDeleteWritingPage,
   onReorderWritingPage,
+  onFinalizeTextualDraft,
+  onDiscardEpisodeDraft,
   onRelocateVestige,
   onDeleteVestige,
   onReopenSealedLetter007,
@@ -330,54 +336,11 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
     return sortedWritings;
   }, [sortedWritings, episodeFilterMode, initialEpisodeFilter]);
 
-  // Any in-progress writing/drawing draft saved for the focused episode (shown read-only without duplicating records or opening sealed letters)
+  // Any in-progress textual/drawing draft saved for the focused episode (never converts material object drafts or reveals sealed letters)
   const focusedEpisodeDraft = useMemo(() => {
     if (!initialEpisodeFilter || episodeFilterMode !== 'episode') return null;
-    const epKey = initialEpisodeFilter as UltimoGoleEpisodeId;
-    const raw = nb.draftsByEpisode?.[epKey];
-    if (!raw || !raw.data || typeof raw.data !== 'object') return null;
-
-    const lines: string[] = [];
-    let strokes: InkStroke[] = [];
-
-    const readPaper = (paper?: PaperSheetState) => {
-      if (!paper) return;
-      if (paper.sealed && !paper.sealBroken) return;
-      for (const v of paper.frontPromptValues ?? []) {
-        if (typeof v === 'string' && v.trim()) lines.push(v.trim());
-      }
-      if (paper.frontBody?.trim()) lines.push(paper.frontBody.trim());
-      for (const v of paper.backPromptValues ?? []) {
-        if (typeof v === 'string' && v.trim()) lines.push(v.trim());
-      }
-      if (paper.backBody?.trim()) lines.push(paper.backBody.trim());
-      if (Array.isArray(paper.strokes) && paper.strokes.length > 0) {
-        strokes = paper.strokes;
-      }
-    };
-
-    const data = raw.data as Record<string, unknown>;
-    if (epKey === '001') {
-      const a = typeof data.prompt001A === 'string' ? data.prompt001A.trim() : '';
-      const b = typeof data.prompt001B === 'string' ? data.prompt001B.trim() : '';
-      const body = typeof data.body001 === 'string' ? data.body001.trim() : '';
-      if (a) lines.push(a);
-      if (b) lines.push(b);
-      if (body) lines.push(body);
-    } else if (epKey === '002') {
-      readPaper(data.paper002 as PaperSheetState | undefined);
-    } else if (epKey === '004') {
-      readPaper(data.paper004 as PaperSheetState | undefined);
-    } else if (epKey === '005') {
-      const simNao = data.simNao005 as { phrase?: string } | undefined;
-      if (simNao?.phrase?.trim()) lines.push(simNao.phrase.trim());
-    } else if (epKey === '010') {
-      readPaper(data.paper010 as PaperSheetState | undefined);
-    }
-
-    if (lines.length === 0 && strokes.length === 0) return null;
-    return { lines, strokes };
-  }, [nb.draftsByEpisode, initialEpisodeFilter, episodeFilterMode]);
+    return getTextualEpisodeDraftForNotebook(world, initialEpisodeFilter as UltimoGoleEpisodeId);
+  }, [world, initialEpisodeFilter, episodeFilterMode]);
 
   const [selectedWritingId, setSelectedWritingId] = useState<string | null>(() => {
     if (initialEpisodeFilter) {
@@ -494,22 +457,24 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
       const writing = sortedWritings.find((w) => w.episodeId === epId);
       const vestige = nb.vestiges.find((v) => v.episodeId === epId);
       const phenomenon = entries[0];
+      const rightSide = resolveBookSpreadEpisodeRightSide({
+        episodeTitle: ep.title,
+        writing,
+        vestige,
+        domesticMode,
+      });
       spreads.push({
         id: `spread-ep-${epId}`,
         leftLabel: `Memória · ${ep.codeLabel}`,
         leftTitle: ep.vestigeTitle,
         leftImage: epArtworkMap[epId],
-        leftCaption: vestige ? `Vestígio conservado: ${vestige.title}` : ep.title,
+        leftCaption: rightSide.leftCaption,
         leftBody: ep.vestigeNote,
         leftSketchId: epId === '001' ? phenomenon?.id : undefined,
-        rightLabel: writing ? 'Escrito pessoal' : vestige ? 'Vestígio da manhã' : 'Folha em silêncio',
-        rightTitle: writing ? writing.title : vestige ? vestige.title : 'Espaço aberto',
-        rightBody:
-          writing?.body.trim() ||
-          writing?.promptValues?.filter((v) => v.trim()).join('\n\n') ||
-          vestige?.summary ||
-          'Nenhuma anotação foi escrita nesta página — o espaço permanece tranquilo caso você queira voltar um dia.',
-        rightStrokes: writing?.strokes ?? vestige?.paper?.strokes,
+        rightLabel: rightSide.rightLabel,
+        rightTitle: rightSide.rightTitle,
+        rightBody: rightSide.rightBody,
+        rightStrokes: rightSide.rightStrokes,
       });
     }
 
@@ -1500,14 +1465,14 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 </div>
               )}
 
-              {/* Preserved draft fragment for the completed cup if present (read-only view without duplicating pages) */}
+              {/* Preserved textual draft fragment for the completed cup if present (can be consciously continued or explicitly discarded) */}
               {focusedEpisodeDraft && (
                 <div
                   data-testid="caderno-episode-draft-preview"
-                  className="p-4 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/35 space-y-2"
+                  className="p-4 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/35 space-y-2.5"
                 >
                   <p className="text-[11px] uppercase tracking-[0.16em] text-[#6d5336]">
-                    Rascunho preservado · Xícara {initialEpisodeFilter}
+                    Rascunho preservado · Xícara {focusedEpisodeDraft.episodeId}
                   </p>
                   {focusedEpisodeDraft.lines.map((line, i) => (
                     <p
@@ -1520,6 +1485,40 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   {focusedEpisodeDraft.strokes.length > 0 && (
                     <div className="pt-1">
                       {renderStrokePreviewSvg(focusedEpisodeDraft.strokes, 110)}
+                    </div>
+                  )}
+                  {(onFinalizeTextualDraft || onDiscardEpisodeDraft) && (
+                    <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-[#8e6b3e]/20">
+                      {onFinalizeTextualDraft && (
+                        <button
+                          type="button"
+                          data-testid="caderno-continue-draft-btn"
+                          onClick={() => {
+                            cafeAudio.playPaperRustle();
+                            const promotedId = onFinalizeTextualDraft(focusedEpisodeDraft.episodeId);
+                            if (promotedId) {
+                              setSelectedWritingId(promotedId);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                        >
+                          <Feather className="w-3.5 h-3.5" />
+                          Continuar este escrito no caderno
+                        </button>
+                      )}
+                      {onDiscardEpisodeDraft && (
+                        <button
+                          type="button"
+                          data-testid="caderno-discard-draft-btn"
+                          onClick={() => {
+                            cafeAudio.playPaperTear();
+                            onDiscardEpisodeDraft(focusedEpisodeDraft.episodeId);
+                          }}
+                          className="px-3 py-1.5 text-xs text-[#6b392b] hover:bg-[#ddc1b0] border border-[#8e6b3e]/30 rounded-[2px] cursor-pointer"
+                        >
+                          Descartar rascunho
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1673,17 +1672,19 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          aria-label={`Remover ${artifact.title}`}
-                          onClick={() => {
-                            cafeAudio.playPaperTear();
-                            onDeleteVestige(artifact.id);
-                          }}
-                          className="p-1 text-[#6b392b] hover:bg-[#ddc1b0] rounded-[2px] cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {onDeleteVestige && !domesticMode && (
+                          <button
+                            type="button"
+                            aria-label={`Remover ${artifact.title}`}
+                            onClick={() => {
+                              cafeAudio.playPaperTear();
+                              onDeleteVestige(artifact.id);
+                            }}
+                            className="p-1 text-[#6b392b] hover:bg-[#ddc1b0] rounded-[2px] cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
 
                       <p className="text-xs text-[#3b2817] leading-relaxed">{artifact.summary}</p>
@@ -1697,18 +1698,20 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                                 <Lock className="w-3.5 h-3.5" />
                                 Envelope fechado com lacre ({artifact.paper.waxColor})
                               </span>
-                              <button
-                                type="button"
-                                data-testid="caderno-unseal-007-btn"
-                                onClick={() => {
-                                  cafeAudio.playPaperRustle();
-                                  onReopenSealedLetter007();
-                                }}
-                                className="inline-flex items-center gap-1 text-[#2c1b0e] font-medium hover:underline cursor-pointer"
-                              >
-                                <Unlock className="w-3.5 h-3.5" />
-                                Romper lacre para reler
-                              </button>
+                              {onReopenSealedLetter007 && !domesticMode && (
+                                <button
+                                  type="button"
+                                  data-testid="caderno-unseal-007-btn"
+                                  onClick={() => {
+                                    cafeAudio.playPaperRustle();
+                                    onReopenSealedLetter007();
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[#2c1b0e] font-medium hover:underline cursor-pointer"
+                                >
+                                  <Unlock className="w-3.5 h-3.5" />
+                                  Romper lacre para reler
+                                </button>
+                              )}
                             </div>
                           ) : (
                             <div className="space-y-1 text-xs text-[#362415] bg-[#f2e8d4] px-3 py-2 rounded-[2px] border border-[#8e6b3e]/25">
@@ -1746,18 +1749,19 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                       )}
 
                       {/* Relocate selector */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#8e6b3e]/22 text-[11px]">
-                        <label className="flex items-center gap-1.5 text-[#5e472f]">
-                          <span>Guardar em:</span>
-                          <select
-                            aria-label={`Local de conservação de ${artifact.title}`}
-                            value={artifact.location}
-                            onChange={(e) => {
-                              cafeAudio.playPaperFold();
-                              onRelocateVestige(artifact.id, e.target.value as StorageLocationId);
-                            }}
-                            className="bg-[#dfd0b3] border border-[#8e6b3e]/40 rounded-[2px] px-2 py-0.5 text-[#26180d] cursor-pointer"
-                          >
+                      {onRelocateVestige && !domesticMode && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#8e6b3e]/22 text-[11px]">
+                          <label className="flex items-center gap-1.5 text-[#5e472f]">
+                            <span>Guardar em:</span>
+                            <select
+                              aria-label={`Local de conservação de ${artifact.title}`}
+                              value={artifact.location}
+                              onChange={(e) => {
+                                cafeAudio.playPaperFold();
+                                onRelocateVestige(artifact.id, e.target.value as StorageLocationId);
+                              }}
+                              className="bg-[#dfd0b3] border border-[#8e6b3e]/40 rounded-[2px] px-2 py-0.5 text-[#26180d] cursor-pointer"
+                            >
                             {RELOCATABLE_LOCATIONS.map((loc) => (
                               <option key={loc} value={loc}>
                                 {STORAGE_LOCATION_LABELS[loc]}
@@ -1778,7 +1782,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                             Revisitar na mesa
                           </button>
                         )}
-                      </div>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
