@@ -94,6 +94,17 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
     persistedDraft?.inEnvelope ?? false
   );
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [dragState, setDragState] = useState<{
+    item: PersistentMaterialObject;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    active: boolean;
+    hoverTarget: StorageLocationId | null;
+  } | null>(null);
+  const suppressNextClickRef = React.useRef<boolean>(false);
 
   const catalog = useMemo(() => buildPersistentMaterialCatalog(world), [world]);
   const correspondenceList = useMemo(() => getAllCorrespondenceItems(world), [world]);
@@ -196,6 +207,86 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
   const handleToggleDrawer = () => {
     cafeAudio.playWoodCreak();
     setDrawerPulledOpen((prev) => !prev);
+  };
+
+  const detectDropLocation = (clientX: number, clientY: number): StorageLocationId | null => {
+    if (typeof document === 'undefined' || !document.elementsFromPoint) return null;
+    const hits = document.elementsFromPoint(clientX, clientY);
+    for (const el of hits) {
+      const target = (el as HTMLElement).closest?.('[data-drop-location]') as HTMLElement | null;
+      const loc = target?.dataset.dropLocation as StorageLocationId | undefined;
+      if (loc) return loc;
+    }
+    return null;
+  };
+
+  const handlePropPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    item: PersistentMaterialObject
+  ) => {
+    if (!item.canRelocate || e.button !== 0) return;
+    suppressNextClickRef.current = false;
+    setDragState({
+      item,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      active: false,
+      hoverTarget: null,
+    });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Safe for synthetic tests without pointer capture
+    }
+  };
+
+  const handlePropPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+    const active = dragState.active || dist > 8;
+    if (!active) return;
+    const hoverTarget = detectDropLocation(e.clientX, e.clientY);
+    setDragState((prev) =>
+      prev && prev.pointerId === e.pointerId
+        ? { ...prev, active: true, curX: e.clientX, curY: e.clientY, hoverTarget }
+        : prev
+    );
+  };
+
+  const handlePropPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (dragState.active) {
+      suppressNextClickRef.current = true;
+      const targetLoc = detectDropLocation(e.clientX, e.clientY) ?? dragState.hoverTarget;
+      const { item } = dragState;
+      if (
+        targetLoc &&
+        targetLoc !== item.location &&
+        item.allowedLocations.includes(targetLoc)
+      ) {
+        cafeAudio.playPaperFold();
+        onRelocateObject(item.id, targetLoc);
+        setSelectedId(item.id);
+        flashNotice(
+          `“${item.title}” agora repousa ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`
+        );
+      } else if (targetLoc && !item.allowedLocations.includes(targetLoc)) {
+        flashNotice(`“${item.title}” não pode ser pousado ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`);
+      }
+    }
+    setDragState(null);
+  };
+
+  const handlePropPointerCancel = () => {
+    setDragState(null);
   };
 
   return (
@@ -617,19 +708,32 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                               <div className="flex flex-wrap items-center justify-center gap-4 py-3">
                                 {drawerItems.map((item) => {
                                   const active = selectedObject?.id === item.id;
+                                  const isDraggingThis = dragState?.active && dragState.item.id === item.id;
                                   return (
                                     <button
                                       key={item.id}
                                       type="button"
                                       data-testid={`drawer-prop-${item.id}`}
+                                      onPointerDown={(e) => handlePropPointerDown(e, item)}
+                                      onPointerMove={handlePropPointerMove}
+                                      onPointerUp={handlePropPointerUp}
+                                      onPointerCancel={handlePropPointerCancel}
                                       onClick={() => {
+                                        if (suppressNextClickRef.current) {
+                                          suppressNextClickRef.current = false;
+                                          return;
+                                        }
                                         cafeAudio.playPaperRustle();
                                         setSelectedId(item.id);
                                       }}
-                                      className={`group flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all cursor-pointer backdrop-blur-[2px] ${
-                                        active
-                                          ? 'bg-[#261D14]/92 border-[#E3C184] scale-[1.04] shadow-[0_8px_22px_rgba(0,0,0,0.85)]'
-                                          : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
+                                      className={`group flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all touch-none select-none backdrop-blur-[2px] ${
+                                        item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                                      } ${
+                                        isDraggingThis
+                                          ? 'opacity-45 border-[#E3C184] bg-[#261D14]/80'
+                                          : active
+                                            ? 'bg-[#261D14]/92 border-[#E3C184] scale-[1.04] shadow-[0_8px_22px_rgba(0,0,0,0.85)]'
+                                            : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
                                       }`}
                                     >
                                       {renderObjectThumb(item, 'md')}
@@ -686,19 +790,32 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                           <div className="flex flex-wrap items-end justify-center gap-4 pb-2">
                             {shelfItems.map((item) => {
                               const active = selectedObject?.id === item.id;
+                              const isDraggingThis = dragState?.active && dragState.item.id === item.id;
                               return (
                                 <button
                                   key={item.id}
                                   type="button"
                                   data-testid={`shelf-prop-${item.id}`}
+                                  onPointerDown={(e) => handlePropPointerDown(e, item)}
+                                  onPointerMove={handlePropPointerMove}
+                                  onPointerUp={handlePropPointerUp}
+                                  onPointerCancel={handlePropPointerCancel}
                                   onClick={() => {
+                                    if (suppressNextClickRef.current) {
+                                      suppressNextClickRef.current = false;
+                                      return;
+                                    }
                                     cafeAudio.playMaterialTouch('brass_glass');
                                     setSelectedId(item.id);
                                   }}
-                                  className={`flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all cursor-pointer backdrop-blur-[2px] ${
-                                    active
-                                      ? 'bg-[#261D14]/92 border-[#E3C184] -translate-y-1 shadow-[0_10px_22px_rgba(0,0,0,0.85)]'
-                                      : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
+                                  className={`flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all touch-none select-none backdrop-blur-[2px] ${
+                                    item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                                  } ${
+                                    isDraggingThis
+                                      ? 'opacity-45 border-[#E3C184] bg-[#261D14]/80'
+                                      : active
+                                        ? 'bg-[#261D14]/92 border-[#E3C184] -translate-y-1 shadow-[0_10px_22px_rgba(0,0,0,0.85)]'
+                                        : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
                                   }`}
                                 >
                                   {renderObjectThumb(item, 'md')}
@@ -718,6 +835,67 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                   )}
                 </section>
               )}
+
+              {/* Tactile Spatial Drop Zones — drag any object directly onto a destination surface (§7) */}
+              <div
+                data-testid="storage-drop-zones"
+                className={`p-3 rounded-sm border transition-colors ${
+                  dragState?.active
+                    ? 'bg-[#1E1913] border-[#D8B579]/60 shadow-[0_0_24px_rgba(216,181,121,0.16)]'
+                    : 'bg-[#141317] border-[#B17D43]/22'
+                }`}
+              >
+                <p className="text-[10.5px] uppercase tracking-[0.16em] text-[#B9A487] mb-2">
+                  {dragState?.active
+                    ? `Solte “${dragState.item.title}” sobre o destino desejado na cafeteria`
+                    : 'Arraste qualquer objeto até um destes lugares da cafeteria para transportá-lo'}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                  {(['gaveta', 'prateleira', 'mesa', 'mesa_lateral', 'porta', 'caderno'] as const).map(
+                    (loc) => {
+                      const dragging = dragState?.active ? dragState.item : null;
+                      const isAllowed = !dragging || dragging.allowedLocations.includes(loc);
+                      const isCurrent = dragging?.location === loc;
+                      const isHovered = dragState?.active && dragState.hoverTarget === loc;
+                      const countHere = catalog.filter((o) => o.location === loc).length;
+                      return (
+                        <div
+                          key={loc}
+                          data-drop-location={loc}
+                          data-testid={`drop-zone-${loc}`}
+                          data-drop-active={isHovered ? 'true' : 'false'}
+                          className={`px-2.5 py-2 rounded-sm border text-center transition-all select-none ${
+                            isHovered && isAllowed && !isCurrent
+                              ? 'bg-[#352718] border-[#E8C98F] text-[#FAF0DC] scale-[1.03]'
+                              : dragging && isAllowed && !isCurrent
+                                ? 'bg-[#1F1A14] border-[#D8B579]/48 text-[#EAD7B7]'
+                                : dragging && !isAllowed
+                                  ? 'bg-[#141317]/60 border-[#B17D43]/12 text-[#776B5C] opacity-55'
+                                  : 'bg-[#19181D] border-[#B17D43]/24 text-[#D3C3A9]'
+                          }`}
+                        >
+                          <p className="text-[11px] font-medium">
+                            {loc === 'gaveta'
+                              ? 'Gaveta pessoal'
+                              : loc === 'prateleira'
+                                ? 'Prateleira'
+                                : loc === 'mesa'
+                                  ? 'Mesa principal'
+                                  : loc === 'mesa_lateral'
+                                    ? 'Mesa lateral'
+                                    : loc === 'porta'
+                                      ? 'Junto à porta'
+                                      : 'Caderno'}
+                          </p>
+                          <p className="text-[10px] text-[#9E8F7B] tabular-nums">
+                            {countHere} {countHere === 1 ? 'item' : 'itens'}
+                          </p>
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
 
               {/* Object list + Physical Inspector & Relocation */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
@@ -742,19 +920,32 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                   ) : (
                     filteredItems.map((item) => {
                       const active = selectedObject?.id === item.id;
+                      const isDraggingThis = dragState?.active && dragState.item.id === item.id;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           data-testid={`storage-item-${item.id}`}
+                          onPointerDown={(e) => handlePropPointerDown(e, item)}
+                          onPointerMove={handlePropPointerMove}
+                          onPointerUp={handlePropPointerUp}
+                          onPointerCancel={handlePropPointerCancel}
                           onClick={() => {
+                            if (suppressNextClickRef.current) {
+                              suppressNextClickRef.current = false;
+                              return;
+                            }
                             cafeAudio.playPaperRustle();
                             setSelectedId(item.id);
                           }}
-                          className={`w-full text-left p-3 rounded-sm border flex items-center gap-3 transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#211E1A] border-[#D8B579]/55'
-                              : 'bg-[#1A1B21] border-[#B17D43]/22 hover:border-[#B17D43]/42'
+                          className={`w-full text-left p-3 rounded-sm border flex items-center gap-3 transition-colors touch-none select-none ${
+                            item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                          } ${
+                            isDraggingThis
+                              ? 'opacity-45 bg-[#261F18] border-[#D8B579]'
+                              : active
+                                ? 'bg-[#211E1A] border-[#D8B579]/55'
+                                : 'bg-[#1A1B21] border-[#B17D43]/22 hover:border-[#B17D43]/42'
                           }`}
                         >
                           {renderObjectThumb(item)}
@@ -969,6 +1160,31 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Floating drag ghost while transporting an object across café drop zones (§7) */}
+      {dragState?.active && (
+        <div
+          data-testid="storage-drag-ghost"
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[80] flex items-center gap-2 px-3 py-2 bg-[#1D1813]/95 border border-[#E5C487] rounded-sm shadow-[0_14px_32px_rgba(0,0,0,0.92)]"
+          style={{
+            left: `${dragState.curX + 12}px`,
+            top: `${dragState.curY + 12}px`,
+          }}
+        >
+          {renderObjectThumb(dragState.item, 'sm')}
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#FAF0DD] max-w-[150px] truncate">
+              {dragState.item.title}
+            </p>
+            <p className="text-[10px] text-[#D8B579]">
+              {dragState.hoverTarget
+                ? `Pousar ${STORAGE_LOCATION_LABELS[dragState.hoverTarget].toLowerCase()}`
+                : 'Arraste até um destino'}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

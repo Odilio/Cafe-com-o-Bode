@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, EyeOff, Pause, Volume2, VolumeX } from 'lucide-react';
 import { PerspectiveId } from '../game/types';
 
 interface TopNavigationProps {
@@ -9,9 +9,12 @@ interface TopNavigationProps {
   hasCoffee: boolean;
   coffeeName?: string;
   showLimiarTab: boolean;
+  hudHidden?: boolean;
+  canHideHud?: boolean;
   onSelectPerspective: (p: PerspectiveId) => void;
   onOpenJournal: () => void;
   onToggleMute: () => void;
+  onToggleHudHidden?: () => void;
   onOpenPause: () => void;
 }
 
@@ -29,17 +32,23 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
   hasCoffee,
   coffeeName,
   showLimiarTab,
+  hudHidden = false,
+  canHideHud = true,
   onSelectPerspective,
   onOpenJournal,
   onToggleMute,
+  onToggleHudHidden,
   onOpenPause,
 }) => {
+  if (hudHidden) return null;
+
   const visiblePerspectives = PERSPECTIVES.filter(
     (item) => item.id !== 'limiar' || showLimiarTab || perspective === 'limiar'
   );
 
   return (
     <header
+      data-testid="top-navigation"
       className="fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-6 h-14 border-b border-[#c8964e]/25 pointer-events-auto"
       style={{
         background:
@@ -105,6 +114,23 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
             <span className="text-xs text-[#d49b4b] tabular-nums">({journalCount})</span>
           )}
         </button>
+
+        {onToggleHudHidden && canHideHud && (
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="toggle-hud-free-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleHudHidden();
+            }}
+            aria-label="Contemplar sem interface (H)"
+            title="Contemplar sem HUD [H]"
+            className="flex items-center justify-center w-9 h-9 text-[#d6c5aa] bg-[#1a110b] hover:bg-[#2a1b11] border border-[#c8964e]/25 rounded-sm transition-colors duration-150 cursor-pointer shrink-0"
+          >
+            <EyeOff className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           type="button"

@@ -1383,9 +1383,13 @@ function sanitizeCorrespondenceForOpenExport(
   return { ...letter };
 }
 
+export const FULL_BACKUP_DRAFT_DISCLOSURE =
+  'O backup completo inclui também cartas lacradas, rascunhos inacabados de cada manhã e rascunhos de correspondência em aberto.';
+
 /**
- * Common private JSON export (§3 & §4): EXCLUDES sealed letter body text by default so sealed letters
- * remain respected outside the game unless the player explicitly requests a full backup.
+ * Common private JSON export (§3, §4 & §10): EXCLUDES sealed letter body text and unfinished
+ * personal drafts by default so private work-in-progress remains respected outside the game
+ * unless the player explicitly requests a full backup.
  */
 export function exportPersonalWritingsAsJson(
   world: WorldState,
@@ -1394,35 +1398,47 @@ export function exportPersonalWritingsAsJson(
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
   const includeSealed = Boolean(options?.includeSealedContent);
   const correspondenceList = nb.correspondence ?? [];
-  return JSON.stringify(
-    {
-      obra: 'Café com o Bode — Nigredo',
-      origem: includeSealed ? 'backup_completo_local_privado' : 'exportacao_local_privada',
-      modoExportacao: includeSealed ? 'backup_completo' : 'aberta_sem_lacres',
-      incluiCartasLacradas: includeSealed,
-      avisoPrivacidade: SEALED_LETTER_PRIVACY_DISCLOSURE,
-      exportadoEm: new Date().toISOString(),
-      anotacoesLivres: world.playerNotes,
-      escritosPessoais: [...nb.writings].sort((a, b) => a.order - b.order),
-      vestigiosPessoais: includeSealed
-        ? nb.vestiges
-        : nb.vestiges.map((v) => sanitizeVestigeForOpenExport(v)),
-      correspondenciasPessoais: includeSealed
-        ? correspondenceList
-        : correspondenceList.map((c) => sanitizeCorrespondenceForOpenExport(c)),
-      cartoesGoleDeSilencioGuardados: nb.savedSilenceCards,
-      frascoPessoal003: nb.personalJar003,
-      bebidasConservadas: world.savedDrinks,
-      criacoesLivres: nb.creativePieces ?? [],
-    },
-    null,
-    2
-  );
+
+  const basePayload: Record<string, unknown> = {
+    obra: 'Café com o Bode — Nigredo',
+    origem: includeSealed ? 'backup_completo_local_privado' : 'exportacao_local_privada',
+    modoExportacao: includeSealed ? 'backup_completo' : 'aberta_sem_lacres',
+    incluiCartasLacradas: includeSealed,
+    incluiRascunhosInacabados: includeSealed,
+    avisoPrivacidade: includeSealed
+      ? `${SEALED_LETTER_PRIVACY_DISCLOSURE} ${FULL_BACKUP_DRAFT_DISCLOSURE}`
+      : SEALED_LETTER_PRIVACY_DISCLOSURE,
+    exportadoEm: new Date().toISOString(),
+    anotacoesLivres: world.playerNotes,
+    escritosPessoais: [...nb.writings].sort((a, b) => a.order - b.order),
+    vestigiosPessoais: includeSealed
+      ? nb.vestiges
+      : nb.vestiges.map((v) => sanitizeVestigeForOpenExport(v)),
+    correspondenciasPessoais: includeSealed
+      ? correspondenceList
+      : correspondenceList.map((c) => sanitizeCorrespondenceForOpenExport(c)),
+    cartoesGoleDeSilencioGuardados: nb.savedSilenceCards,
+    frascoPessoal003: nb.personalJar003,
+    bebidasConservadas: world.savedDrinks,
+    criacoesLivres: nb.creativePieces ?? [],
+  };
+
+  if (includeSealed) {
+    basePayload.rascunhosPorEpisodio = nb.draftsByEpisode ?? {};
+    basePayload.rascunhoCorrespondencia = nb.correspondenceDraft ?? null;
+    basePayload.fechamentosConcluidos = nb.completedClosings ?? [];
+    basePayload.anatomiaLidaIds = nb.anatomiaReadIds ?? [];
+    basePayload.cartaLacrada007 = nb.sealedLetter007 ?? null;
+    basePayload.papelPorta010 = nb.doorPaper010 ?? null;
+  }
+
+  return JSON.stringify(basePayload, null, 2);
 }
 
 /**
- * Explicit full local backup export (§3): includes sealed letter contents ONLY when expressly
- * chosen by the player, accompanied by a clear non-cryptographic privacy disclaimer.
+ * Explicit full local backup export (§3 & §10): includes sealed letter contents and
+ * unfinished personal drafts ONLY when expressly chosen by the player, accompanied by
+ * a clear non-cryptographic privacy disclaimer.
  */
 export function exportFullPersonalBackupAsJson(world: WorldState): string {
   return exportPersonalWritingsAsJson(world, { includeSealedContent: true });

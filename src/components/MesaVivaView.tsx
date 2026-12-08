@@ -5,35 +5,21 @@ import {
   Droplets,
   Feather,
   Flame,
-  HandPlatter,
   Lamp,
   RotateCcw,
   RotateCw,
   Shield,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
-import { ASSETS, resolveBodePoseAsset } from '../game/assets';
+import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import {
   BodeCupOfferingResult,
-  COFFEE_AROMA_LABELS,
-  COFFEE_GRAIN_LABELS,
-  COFFEE_VESSEL_LABELS,
   CoffeeVesselChoice,
-  describeGrindLevel,
-  describeHeatLevel,
-  getTabletopWorkshopState,
+  ConserveCoffeeRecipeResult,
 } from '../game/coffeeWorkshop';
-import { experienceClock } from '../game/experienceClock';
-import {
-  evaluateLivingCafeMoment,
-  getAvailableLivingCafeMoments,
-  LivingCafeMomentOutcome,
-} from '../game/livingWorld';
 import { getPersistentObjectsAtLocation } from '../game/materialObjects';
-import { NEXT_STAGE_ASSETS } from '../game/nextStageAssets';
 import {
   deriveOpticalLabFromTable,
   detectOpticalVisualDiscoveries,
@@ -52,9 +38,7 @@ import {
 } from '../game/simulation';
 import { getEpisode, getNextEpisodeId, getThermometerTempC } from '../game/dramaturgia';
 import {
-  BodePose,
   CoffeeAromaId,
-  CoffeeDrink,
   CoffeeGrainId,
   CoffeeRingMark,
   DramaturgiaState,
@@ -62,33 +46,15 @@ import {
   ManifestationId,
   PerspectiveId,
   Portal1State,
+  SpatialPosition2D,
+  StorageLocationId,
   TableObjectId,
   TableObjectState,
   WorldState,
 } from '../game/types';
+import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import { EnvelopePropArt, LabeledJarPropArt, LoosePaperPropArt } from './PersonalObjectArt';
 import { TableObjectArt } from './TableObjectArt';
-
-const WORKSHOP_GRAINS: readonly CoffeeGrainId[] = [
-  'cinza_antiga',
-  'meia_noite',
-  'orvalho_vidro',
-  'raiz_funda',
-];
-
-const WORKSHOP_VESSELS: readonly CoffeeVesselChoice[] = [
-  'porcelana_branca',
-  'porcelana_trincada',
-  'vidro_espesso',
-  'barro_escuro',
-];
-
-const WORKSHOP_AROMAS: readonly CoffeeAromaId[] = [
-  'cedro_fumaca',
-  'cardamomo',
-  'laranja_queimada',
-  'musgo_doce',
-];
 
 interface MesaVivaViewProps {
   world: WorldState;
@@ -121,9 +87,15 @@ interface MesaVivaViewProps {
   onPourWorkshopCup?: () => void;
   onAddWorkshopSugar?: () => void;
   onStirWorkshopCup?: () => void;
-  onConserveWorkshopRecipe?: (name?: string, note?: string) => CoffeeDrink | null;
+  onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
   onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
   onOpenPersonalStorage?: (initialView?: 'gaveta' | 'prateleira' | 'correspondencia') => void;
+  onRelocatePersonalObject?: (
+    objectId: string,
+    newLocation: StorageLocationId,
+    spatialPos?: SpatialPosition2D
+  ) => void;
+  hudHidden?: boolean;
 }
 
 export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
@@ -160,23 +132,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onConserveWorkshopRecipe,
   onOfferWorkshopCupToBode,
   onOpenPersonalStorage,
+  onRelocatePersonalObject,
+  hudHidden = false,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [opticalLabOpen, setOpticalLabOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
-  const [livingPresenceOpen, setLivingPresenceOpen] = useState(false);
-  const [recipeNameInput, setRecipeNameInput] = useState('');
-  const [recipeNoteInput, setRecipeNoteInput] = useState('');
-  const [workshopSavedBanner, setWorkshopSavedBanner] = useState<string | null>(null);
-  const [bodeServingStage, setBodeServingStage] = useState<{
-    pose: BodePose;
-    stageLabel: string;
-    reaction: string;
+  const [personalSurfaceFilter, setPersonalSurfaceFilter] = useState<'mesa' | 'mesa_lateral'>('mesa');
+  const [draggingPersonalId, setDraggingPersonalId] = useState<string | null>(null);
+  const personalDragRef = useRef<{
+    id: string;
+    location: StorageLocationId;
+    pointerId: number;
+    movedPx: number;
+    startX: number;
+    startY: number;
   } | null>(null);
-  const [activeLivingMoment, setActiveLivingMoment] = useState<LivingCafeMomentOutcome | null>(
-    null
-  );
 
   // Unified optical state derived directly from the live café tabletop (§2)
   const opticalState = useMemo(() => deriveOpticalLabFromTable(world), [world]);
@@ -186,82 +158,30 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     [opticalState, opticalEval]
   );
 
-  const workshopState = useMemo(() => getTabletopWorkshopState(world), [world]);
-  const livingMoments = useMemo(() => getAvailableLivingCafeMoments(world), [world]);
-  const tabletopPersonalObjects = useMemo(() => {
-    const onMesa = getPersistentObjectsAtLocation(world, 'mesa');
-    const onSide = getPersistentObjectsAtLocation(world, 'mesa_lateral');
-    return [...onMesa, ...onSide].slice(0, 4);
-  }, [world]);
+  // §7: Render ALL personal objects placed on mesa & mesa_lateral — NEVER truncate with .slice(0, 4)!
+  const objectsOnMainTable = useMemo(
+    () => getPersistentObjectsAtLocation(world, 'mesa'),
+    [world]
+  );
+  const objectsOnSideTable = useMemo(
+    () => getPersistentObjectsAtLocation(world, 'mesa_lateral'),
+    [world]
+  );
+  const tabletopPersonalObjects = useMemo(
+    () => [...objectsOnMainTable, ...objectsOnSideTable],
+    [objectsOnMainTable, objectsOnSideTable]
+  );
+  const activeSurfacePersonalObjects =
+    tabletopPersonalObjects.length > 6
+      ? personalSurfaceFilter === 'mesa'
+        ? objectsOnMainTable
+        : objectsOnSideTable
+      : tabletopPersonalObjects;
 
   const [selectedId, setSelectedId] = useState<TableObjectId>('colher');
   const [draggingId, setDraggingId] = useState<TableObjectId | null>(null);
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const announcedRef = useRef<Set<ManifestationId>>(new Set(['segunda_sombra']));
-  const bodeTimersRef = useRef<Array<() => void>>([]);
-
-  useEffect(() => {
-    return () => {
-      for (const cancel of bodeTimersRef.current) {
-        cancel();
-      }
-      bodeTimersRef.current = [];
-    };
-  }, []);
-
-  const triggerBodeOfferingSequence = () => {
-    if (!onOfferWorkshopCupToBode) return;
-    for (const cancel of bodeTimersRef.current) {
-      cancel();
-    }
-    bodeTimersRef.current = [];
-
-    const result = onOfferWorkshopCupToBode();
-    if (!result.accepted) {
-      cafeAudio.playMaterialTouch('ceramic');
-      setBodeServingStage({
-        pose: 'olhar_xicara',
-        stageLabel: 'O Bode olha a porcelana',
-        reaction: result.reaction,
-      });
-      return;
-    }
-
-    cafeAudio.playCupSlide();
-    setBodeServingStage({
-      pose: 'servir_cafe',
-      stageLabel: 'Recebendo a xícara com as duas mãos',
-      reaction: 'O Bode segura a porcelana morna e inspira o vapor antes do primeiro gole.',
-    });
-
-    const t1 = experienceClock.setTimeout(() => {
-      cafeAudio.playSip();
-      setBodeServingStage({
-        pose: 'beber',
-        stageLabel: 'Provando o café',
-        reaction: 'Ele prova um gole lento, deixando o sabor assentar sem pressa.',
-      });
-    }, 1150);
-
-    const t2 = experienceClock.setTimeout(() => {
-      cafeAudio.playMaterialTouch('ceramic');
-      setBodeServingStage({
-        pose: 'sorriso_discreto',
-        stageLabel: 'Devolvendo a xícara ao carvalho',
-        reaction: result.reaction,
-      });
-    }, 2650);
-
-    bodeTimersRef.current = [t1, t2];
-  };
-
-  const triggerLivingMoment = (momentId: Parameters<typeof evaluateLivingCafeMoment>[1]) => {
-    const outcome = evaluateLivingCafeMoment(world, momentId);
-    if (outcome.audioCue === 'ceramic') cafeAudio.playMaterialTouch('ceramic');
-    else if (outcome.audioCue === 'paper') cafeAudio.playPaperRustle();
-    else if (outcome.audioCue === 'flame') cafeAudio.playMaterialTouch('wax');
-    setActiveLivingMoment(outcome);
-  };
 
   // Voluntary Free Composition (Sec. 8): records arrival layout so player may freely rearrange
   // light, mirror, cloth, kettle, and cup — and undo or leave as is without any goal or reward.
@@ -1325,58 +1245,150 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           );
         })}
 
-        {/* LAYER 3B — RETURNING PERSONAL OBJECTS PHYSICALLY PLACED ON THE TABLETOP / SIDE TABLE (§3) */}
+        {/* LAYER 3B — ALL PERSONAL OBJECTS SPATIALLY PLACED ON THE TABLETOP / SIDE TABLE (§7) */}
         {tabletopPersonalObjects.length > 0 && (
           <div
             data-testid="mesa-returning-objects"
             aria-label="Objetos pessoais dispostos sobre a mesa"
-            className="absolute right-3 bottom-24 z-15 flex flex-col items-end gap-1.5 pointer-events-auto"
+            className="absolute inset-0 z-15 pointer-events-none"
           >
-            {tabletopPersonalObjects.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`mesa-personal-obj-${item.id}`}
-                onClick={() => {
-                  cafeAudio.playPaperRustle();
-                  onOpenPersonalStorage?.('gaveta');
-                }}
-                title={`${item.title} (${item.materialStateLabel}) — clique para examinar ou mudar de lugar`}
-                className="flex items-center gap-2 px-2.5 py-1.5 bg-[#150e0a]/90 hover:bg-[#231710] border border-[#c8964e]/35 rounded-sm shadow-[0_8px_20px_rgba(0,0,0,0.72)] cursor-pointer text-left max-w-[220px]"
-              >
-                <span className="shrink-0">
-                  {item.category === 'frasco' ? (
-                    <LabeledJarPropArt label={item.title} className="w-8 h-9" />
-                  ) : item.category === 'carta' ? (
-                    <EnvelopePropArt
-                      state={
-                        item.sealBroken
-                          ? 'broken_seal'
-                          : item.sealed
-                            ? 'sealed'
-                            : item.visualState === 'folded'
-                              ? 'folded'
-                              : 'open'
-                      }
-                      className="w-9 h-7"
-                    />
-                  ) : (
-                    <LoosePaperPropArt
-                      foldLevel={item.visualState === 'folded' ? 1 : 0}
-                      className="w-7 h-8"
-                    />
-                  )}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[11px] font-medium text-[#efe0c4] truncate">
-                    {item.title}
+            {tabletopPersonalObjects.length > 6 && !hudHidden && (
+              <div className="absolute right-3 top-14 z-20 flex items-center gap-1 bg-[#140d09]/92 border border-[#c8964e]/35 rounded-sm p-1 pointer-events-auto">
+                <button
+                  type="button"
+                  data-testid="mesa-surface-tab-mesa"
+                  onClick={() => setPersonalSurfaceFilter('mesa')}
+                  className={`px-2 py-0.5 text-[10px] rounded-sm cursor-pointer ${
+                    personalSurfaceFilter === 'mesa'
+                      ? 'bg-[#d49b4b] text-[#150d08] font-medium'
+                      : 'text-[#d8c7a8] hover:text-[#f5e8d0]'
+                  }`}
+                >
+                  Mesa ({objectsOnMainTable.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="mesa-surface-tab-lateral"
+                  onClick={() => setPersonalSurfaceFilter('mesa_lateral')}
+                  className={`px-2 py-0.5 text-[10px] rounded-sm cursor-pointer ${
+                    personalSurfaceFilter === 'mesa_lateral'
+                      ? 'bg-[#d49b4b] text-[#150d08] font-medium'
+                      : 'text-[#d8c7a8] hover:text-[#f5e8d0]'
+                  }`}
+                >
+                  Lateral ({objectsOnSideTable.length})
+                </button>
+              </div>
+            )}
+            {activeSurfacePersonalObjects.map((item) => {
+              const isDraggingThis = draggingPersonalId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`mesa-personal-obj-${item.id}`}
+                  data-spatial-x={item.spatialPos.x}
+                  data-spatial-y={item.spatialPos.y}
+                  style={{
+                    left: `${(item.spatialPos.x * 100).toFixed(1)}%`,
+                    top: `${(item.spatialPos.y * 100).toFixed(1)}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    personalDragRef.current = {
+                      id: item.id,
+                      location: item.location,
+                      pointerId: e.pointerId,
+                      movedPx: 0,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                    };
+                    setDraggingPersonalId(item.id);
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const drag = personalDragRef.current;
+                    if (!drag || drag.id !== item.id || drag.pointerId !== e.pointerId) return;
+                    const rect = stageRef.current?.getBoundingClientRect();
+                    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+                    drag.movedPx = Math.max(
+                      drag.movedPx,
+                      Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
+                    );
+                    if (drag.movedPx > 6 && onRelocatePersonalObject) {
+                      const nx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width));
+                      const ny = Math.max(0.12, Math.min(0.84, (e.clientY - rect.top) / rect.height));
+                      onRelocatePersonalObject(item.id, drag.location, { x: nx, y: ny });
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    const drag = personalDragRef.current;
+                    if (!drag || drag.id !== item.id) return;
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                    const wasClick = drag.movedPx <= 6;
+                    personalDragRef.current = null;
+                    setDraggingPersonalId(null);
+                    if (wasClick) {
+                      cafeAudio.playPaperRustle();
+                      onOpenPersonalStorage?.('gaveta');
+                    } else {
+                      cafeAudio.playMaterialTouch('paper');
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    personalDragRef.current = null;
+                    setDraggingPersonalId(null);
+                  }}
+                  title={`${item.title} (${item.materialStateLabel}) — arraste sobre a madeira ou clique para abrir`}
+                  className={`absolute pointer-events-auto touch-none select-none flex items-center gap-2 px-2.5 py-1.5 bg-[#150e0a]/92 hover:bg-[#231710] border rounded-sm shadow-[0_8px_20px_rgba(0,0,0,0.72)] text-left max-w-[205px] ${
+                    isDraggingThis
+                      ? 'cursor-grabbing border-[#E3C184] z-30 scale-105'
+                      : 'cursor-grab border-[#c8964e]/35 z-15'
+                  }`}
+                >
+                  <span className="shrink-0">
+                    {item.category === 'frasco' ? (
+                      <LabeledJarPropArt label={item.title} className="w-8 h-9" />
+                    ) : item.category === 'carta' ? (
+                      <EnvelopePropArt
+                        state={
+                          item.sealBroken
+                            ? 'broken_seal'
+                            : item.sealed
+                              ? 'sealed'
+                              : item.visualState === 'folded'
+                                ? 'folded'
+                                : 'open'
+                        }
+                        className="w-9 h-7"
+                      />
+                    ) : (
+                      <LoosePaperPropArt
+                        foldLevel={item.visualState === 'folded' ? 1 : 0}
+                        className="w-7 h-8"
+                      />
+                    )}
                   </span>
-                  <span className="block text-[10px] text-[#b49d7d] truncate">
-                    {item.materialStateLabel}
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-medium text-[#efe0c4] truncate">
+                      {item.title}
+                    </span>
+                    <span className="block text-[10px] text-[#b49d7d] truncate">
+                      {item.materialStateLabel}
+                    </span>
                   </span>
-                </span>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -1902,19 +1914,21 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </div>
         )}
 
-        {/* Quiet poetic observation line at top edge */}
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[92%] pointer-events-none text-center">
-          <div className="inline-block px-5 py-2 bg-[#120b07]/88 border border-[#c8964e]/25 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
-            <p className="text-xs sm:text-sm italic text-[#e4d5bc] leading-snug">
-              {activeManifestations.length > 0
-                ? activeManifestations[activeManifestations.length - 1].hint
-                : observation}
-            </p>
+        {/* Quiet poetic observation line at top edge (hidden in HUD-free contemplation §11) */}
+        {!hudHidden && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[92%] pointer-events-none text-center">
+            <div className="inline-block px-5 py-2 bg-[#120b07]/88 border border-[#c8964e]/25 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
+              <p className="text-xs sm:text-sm italic text-[#e4d5bc] leading-snug">
+                {activeManifestations.length > 0
+                  ? activeManifestations[activeManifestations.length - 1].hint
+                  : observation}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Voluntary Free Composition bar (Sec. 8 — non-goal tabletop experimentation with undo / leave-as-is) */}
-        {freeArrangementDirty && (
+        {/* Voluntary Free Composition bar (Sec. 8 — hidden in HUD-free contemplation §11) */}
+        {!hudHidden && freeArrangementDirty && (
           <div
             data-testid="mesa-free-composition-bar"
             className="absolute bottom-[92px] left-1/2 -translate-x-1/2 z-20 max-w-2xl w-[94%] flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 bg-[#140c08]/90 border border-[#c8964e]/30 rounded-sm shadow-[0_8px_22px_rgba(0,0,0,0.68)]"
@@ -1946,8 +1960,12 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           </div>
         )}
 
-        {/* Contextual Diegetic Verb Dock at bottom edge */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-3xl w-[95%] pointer-events-auto">
+        {/* Contextual Diegetic Verb Dock at bottom edge (hidden in HUD-free contemplation §11) */}
+        <div
+          className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-3xl w-[95%] ${
+            hudHidden ? 'hidden pointer-events-none' : 'pointer-events-auto'
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#150d08]/94 border border-[#c8964e]/35 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.75)]">
             <div className="flex flex-col min-w-[160px]">
               <span className="font-display text-base font-semibold text-[#f3e5cb] leading-tight">
@@ -2169,7 +2187,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 onClick={() => {
                   cafeAudio.playMaterialTouch('ceramic');
                   setWorkshopOpen((v) => !v);
-                  setLivingPresenceOpen(false);
                 }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm border cursor-pointer whitespace-nowrap ${
                   workshopOpen
@@ -2216,24 +2233,6 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 Luz &amp; Sombra
               </button>
 
-              <button
-                type="button"
-                data-testid="mesa-living-presence-toggle"
-                onClick={() => {
-                  cafeAudio.playUiTick();
-                  setLivingPresenceOpen((v) => !v);
-                  setWorkshopOpen(false);
-                }}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-sm border cursor-pointer whitespace-nowrap ${
-                  livingPresenceOpen
-                    ? 'bg-[#d49b4b] text-[#150d08] border-[#d49b4b] font-medium'
-                    : 'text-[#e3d2b6] bg-[#1e1712] hover:bg-[#2b2119] border-[#c8964e]/35'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Presença
-              </button>
-
               {onOpenPersonalStorage && (
                 <button
                   type="button"
@@ -2253,395 +2252,41 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         </div>
       </div>
 
-      {/* §1 — Direct Tabletop Artisanal Coffee Workshop Overlay */}
-      {workshopOpen && (
-        <aside
-          data-testid="mesa-coffee-workshop-panel"
-          aria-label="Oficina material de café sobre a mesa"
-          className="fixed right-4 bottom-24 z-30 w-[min(94vw,430px)] max-h-[76vh] overflow-y-auto bg-[#140e0a]/97 border border-[#c8964e]/50 rounded-sm shadow-[0_22px_56px_rgba(0,0,0,0.92)] text-[#ead9bc]"
-        >
-          {/* Painterly tabletop coffee workshop header */}
-          <div className="relative h-28 overflow-hidden border-b border-[#c8964e]/35">
-            <img
-              src={NEXT_STAGE_ASSETS.coffeeWorkshopTable}
-              alt="Grãos, moedor de latão, água quente e porcelana sobre o carvalho"
-              className="absolute inset-0 h-full w-full object-cover opacity-55"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#140e0a] via-[#140e0a]/55 to-transparent" />
-            <div className="relative z-10 h-full px-4 py-3 flex flex-col justify-between">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.22em] text-[#d49b4b]">
-                    Preparo artesanal sobre o carvalho
-                  </p>
-                  <h3 className="font-display text-lg font-semibold text-[#f5e8d0]">
-                    Oficina de Café da Mesa
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Fechar oficina de café"
-                  onClick={() => setWorkshopOpen(false)}
-                  className="p-1 text-[#cbb694] hover:text-[#f5e9d4] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <p className="text-[11px] italic text-[#dfceb0] line-clamp-2">
-                {workshopState.lastGestureNote}
-              </p>
-            </div>
-          </div>
-
-          <div className="p-4 space-y-3.5">
-            {/* Step 1: Beans */}
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-[#c89a58] mb-1.5">
-                1. Grãos na mesa
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {WORKSHOP_GRAINS.map((grain) => (
-                  <button
-                    key={grain}
-                    type="button"
-                    data-testid={`mesa-grain-${grain}`}
-                    onClick={() => {
-                      cafeAudio.playMaterialTouch('ceramic');
-                      onSelectWorkshopGrain?.(grain);
-                    }}
-                    className={`px-2.5 py-1.5 text-[11px] text-left rounded-sm border cursor-pointer ${
-                      workshopState.grain === grain
-                        ? 'bg-[#362415] border-[#d49b4b] text-[#f6e8cf] font-medium'
-                        : 'bg-[#1a120d] border-[#c8964e]/25 text-[#ccb99a] hover:bg-[#241911]'
-                    }`}
-                  >
-                    {COFFEE_GRAIN_LABELS[grain].split(' (')[0]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Step 2: Brass grinder */}
-            <div className="p-2.5 bg-[#100a07] border border-[#c8964e]/25 rounded-sm flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-[#c89a58]">
-                  2. Moedor de latão
-                </p>
-                <p className="text-xs text-[#efe1c7] mt-0.5">
-                  {describeGrindLevel(workshopState.grindFineness)} ({workshopState.grindFineness}%)
-                  <span className="text-[#9e8b6f] ml-1.5">· {workshopState.grindTurns} voltas</span>
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="mesa-grinder-coarser"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('copper');
-                    onCrankGrinder?.('coarser');
-                  }}
-                  className="px-2 py-1 text-[11px] text-[#e3d2b6] bg-[#241810] hover:bg-[#332217] border border-[#c8964e]/35 rounded-sm cursor-pointer"
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  data-testid="mesa-grinder-turn"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('copper');
-                    onCrankGrinder?.('turn');
-                  }}
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
-                >
-                  Girar manivela
-                </button>
-                <button
-                  type="button"
-                  data-testid="mesa-grinder-finer"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('copper');
-                    onCrankGrinder?.('finer');
-                  }}
-                  className="px-2 py-1 text-[11px] text-[#e3d2b6] bg-[#241810] hover:bg-[#332217] border border-[#c8964e]/35 rounded-sm cursor-pointer"
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            {/* Step 3: Vessel & optional aroma */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-[#c89a58] mb-1">
-                  3. Recipiente
-                </p>
-                <div className="space-y-1">
-                  {WORKSHOP_VESSELS.map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      data-testid={`mesa-vessel-${v}`}
-                      onClick={() => {
-                        cafeAudio.playMaterialTouch('ceramic');
-                        onSelectWorkshopVessel?.(v);
-                      }}
-                      className={`w-full px-2 py-1 text-[11px] text-left rounded-sm border cursor-pointer ${
-                        workshopState.vessel === v
-                          ? 'bg-[#362415] border-[#d49b4b] text-[#f6e8cf]'
-                          : 'bg-[#1a120d] border-[#c8964e]/25 text-[#c8b596] hover:bg-[#241911]'
-                      }`}
-                    >
-                      {COFFEE_VESSEL_LABELS[v]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#c89a58]">
-                    4. Aroma
-                  </p>
-                  <button
-                    type="button"
-                    data-testid="mesa-aroma-toggle"
-                    onClick={() => {
-                      cafeAudio.playUiTick();
-                      onSetWorkshopAroma?.(workshopState.aroma, !workshopState.aromaInfusion);
-                    }}
-                    className="text-[10px] text-[#d8b579] underline cursor-pointer"
-                  >
-                    {workshopState.aromaInfusion ? 'Com infusão' : 'Puro'}
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  {WORKSHOP_AROMAS.map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      data-testid={`mesa-aroma-${a}`}
-                      onClick={() => {
-                        cafeAudio.playUiTick();
-                        onSetWorkshopAroma?.(a, true);
-                      }}
-                      className={`w-full px-2 py-1 text-[11px] text-left rounded-sm border cursor-pointer ${
-                        workshopState.aromaInfusion && workshopState.aroma === a
-                          ? 'bg-[#362415] border-[#d49b4b] text-[#f6e8cf]'
-                          : 'bg-[#1a120d] border-[#c8964e]/25 text-[#c8b596] hover:bg-[#241911]'
-                      }`}
-                    >
-                      {COFFEE_AROMA_LABELS[a]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Step 4: Direct physical gestures on the cup */}
-            <div className="p-3 bg-[#100a07] border border-[#c8964e]/30 rounded-sm space-y-2.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#c89a58] uppercase tracking-[0.16em] text-[10px]">
-                  5. Na xícara agora
-                </span>
-                <span className="text-[#ead9bc] tabular-nums">
-                  {Math.round(objects.xicara.fill * 100)}% · {describeHeatLevel(objects.xicara.heat)} ·{' '}
-                  {(objects.xicara.sugarScoops ?? 0) === 0
-                    ? 'sem açúcar'
-                    : `${objects.xicara.sugarScoops} colh. (${objects.xicara.stirred ? 'mexido' : 'no fundo'})`}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  data-testid="mesa-workshop-pour-btn"
-                  onClick={() => {
-                    cafeAudio.playPour();
-                    onPourWorkshopCup?.();
-                  }}
-                  className="px-2 py-1.5 text-[11px] font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                >
-                  Despejar água
-                </button>
-                <button
-                  type="button"
-                  data-testid="mesa-workshop-sugar-btn"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('ceramic');
-                    onAddWorkshopSugar?.();
-                  }}
-                  className="px-2 py-1.5 text-[11px] text-[#efe0c4] bg-[#241810] hover:bg-[#342317] border border-[#c8964e]/35 rounded-sm cursor-pointer"
-                >
-                  + Açúcar
-                </button>
-                <button
-                  type="button"
-                  data-testid="mesa-workshop-stir-btn"
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('silver');
-                    onStirWorkshopCup?.();
-                  }}
-                  className="px-2 py-1.5 text-[11px] text-[#efe0c4] bg-[#241810] hover:bg-[#342317] border border-[#c8964e]/35 rounded-sm cursor-pointer"
-                >
-                  Mexer colher
-                </button>
-              </div>
-            </div>
-
-            {/* Step 5: Generate recipe from performed prep & Physically offer cup to O Bode */}
-            <div className="space-y-2 border-t border-[#c8964e]/25 pt-3">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  data-testid="mesa-workshop-recipe-name"
-                  value={recipeNameInput}
-                  onChange={(e) => setRecipeNameInput(e.target.value)}
-                  placeholder="Nome da receita (opcional)"
-                  className="px-2.5 py-1.5 text-xs bg-[#0e0906] border border-[#c8964e]/30 rounded-sm text-[#f2e5ce] placeholder:text-[#7f6d55]"
-                />
-                <input
-                  type="text"
-                  data-testid="mesa-workshop-recipe-note"
-                  value={recipeNoteInput}
-                  onChange={(e) => setRecipeNoteInput(e.target.value)}
-                  placeholder="Nota breve do sabor..."
-                  className="px-2.5 py-1.5 text-xs bg-[#0e0906] border border-[#c8964e]/30 rounded-sm text-[#f2e5ce] placeholder:text-[#7f6d55]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  data-testid="mesa-workshop-conserve-btn"
-                  onClick={() => {
-                    cafeAudio.playPaperRustle();
-                    const saved = onConserveWorkshopRecipe?.(recipeNameInput, recipeNoteInput);
-                    if (saved) {
-                      setWorkshopSavedBanner(`Receita “${saved.name}” registrada no caderno.`);
-                      setRecipeNameInput('');
-                      setRecipeNoteInput('');
-                    }
-                  }}
-                  className="px-3 py-2 text-xs font-medium text-[#efe0c4] bg-[#281b11] hover:bg-[#382618] border border-[#c8964e]/45 rounded-sm cursor-pointer"
-                >
-                  Guardar receita
-                </button>
-                <button
-                  type="button"
-                  data-testid="mesa-workshop-offer-bode-btn"
-                  onClick={triggerBodeOfferingSequence}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                >
-                  <HandPlatter className="w-3.5 h-3.5" />
-                  Entregar ao Bode
-                </button>
-              </div>
-
-              {workshopSavedBanner && (
-                <p
-                  data-testid="mesa-workshop-saved-banner"
-                  className="text-[11px] italic text-[#d8b579]"
-                >
-                  {workshopSavedBanner}
-                </p>
-              )}
-
-              {/* Staged Physical Bode Receive -> Drink -> Serene Smile Vignette */}
-              {bodeServingStage && (
-                <div
-                  data-testid="mesa-bode-coffee-reaction"
-                  className="mt-2 p-3 bg-[#0f0a07] border border-[#d49b4b]/45 rounded-sm flex items-start gap-3"
-                >
-                  <img
-                    src={resolveBodePoseAsset(bodeServingStage.pose)}
-                    alt="O Bode provando o café servido"
-                    className="w-16 h-20 object-cover object-top rounded-sm border border-[#c8964e]/35 shrink-0 bg-[#1a130e]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#d49b4b]">
-                      {bodeServingStage.stageLabel}
-                    </p>
-                    <p className="mt-1 text-xs italic text-[#efe1c7] leading-relaxed">
-                      {bodeServingStage.reaction}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </aside>
+      {/* §4 — Shared Tactile Tabletop Coffee Workshop Overlay (interactive grinder crank + spoon + unified Bode service) */}
+      {!hudHidden && workshopOpen && (
+        <div className="fixed right-4 top-16 z-30" data-testid="mesa-coffee-workshop-panel">
+          <TabletopCoffeeWorkshop
+            world={world}
+            onClose={() => setWorkshopOpen(false)}
+            onSelectGrain={(g) => onSelectWorkshopGrain?.(g)}
+            onCrankGrinder={(m) => onCrankGrinder?.(m)}
+            onSelectVessel={(v) => onSelectWorkshopVessel?.(v)}
+            onSetAroma={(a, inf) => onSetWorkshopAroma?.(a, inf)}
+            onPourKettle={() => onPourWorkshopCup?.()}
+            onAddSugar={() => onAddWorkshopSugar?.()}
+            onStirCup={() => onStirWorkshopCup?.()}
+            onConserveRecipe={(name, note) =>
+              onConserveWorkshopRecipe
+                ? onConserveWorkshopRecipe(name, note)
+                : { ok: false, world, drink: null, reason: 'Oficina indisponível.' }
+            }
+            onOfferCupToBode={() =>
+              onOfferWorkshopCupToBode
+                ? onOfferWorkshopCupToBode()
+                : {
+                    world,
+                    accepted: false,
+                    reaction: 'Serviço indisponível.',
+                    bodePoseSequence: ['repouso'],
+                    drinkUsed: null,
+                  }
+            }
+          />
+        </div>
       )}
 
-      {/* §5 — Spontaneous Living Café Presence Panel (zero score, zero mandatory progression) */}
-      {livingPresenceOpen && (
-        <aside
-          data-testid="mesa-living-presence-panel"
-          aria-label="Presença viva da cafeteria"
-          className="fixed right-4 bottom-24 z-30 w-[min(92vw,390px)] bg-[#140e0a]/96 border border-[#c8964e]/45 rounded-sm p-4 shadow-[0_20px_48px_rgba(0,0,0,0.9)] text-[#ead9bc] space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.2em] text-[#c89a58]">
-                Sem tarefa · Apenas companhia
-              </p>
-              <h3 className="font-display text-base font-semibold text-[#f3e6cf]">
-                Presença viva da sala
-              </h3>
-            </div>
-            <button
-              type="button"
-              aria-label="Fechar presença da sala"
-              onClick={() => setLivingPresenceOpen(false)}
-              className="p-1 text-[#cbb694] hover:text-[#f5e9d4] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-1.5">
-            {livingMoments.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                data-testid={`mesa-living-moment-${m.id}`}
-                onClick={() => triggerLivingMoment(m.id)}
-                className={`px-3 py-2 text-left rounded-sm border cursor-pointer transition-colors ${
-                  activeLivingMoment?.id === m.id
-                    ? 'bg-[#2c1e13] border-[#d49b4b] text-[#f5e7ce]'
-                    : 'bg-[#1a120c] border-[#c8964e]/25 text-[#dfceb2] hover:bg-[#241911]'
-                }`}
-              >
-                <span className="block text-xs font-medium">{m.label}</span>
-                <span className="block text-[11px] italic text-[#b29c7d]">{m.subtleCue}</span>
-              </button>
-            ))}
-          </div>
-
-          {activeLivingMoment && (
-            <div
-              data-testid="mesa-living-moment-outcome"
-              className="p-3 bg-[#0f0a07] border border-[#c8964e]/40 rounded-sm flex items-start gap-3"
-            >
-              <img
-                src={resolveBodePoseAsset(activeLivingMoment.bodePose)}
-                alt="O Bode na cafeteria"
-                className="w-14 h-18 object-cover object-top rounded-sm border border-[#c8964e]/30 shrink-0"
-              />
-              <div className="space-y-1.5">
-                <p className="text-xs italic text-[#efe1c7] leading-relaxed">
-                  {activeLivingMoment.impression}
-                </p>
-                {activeLivingMoment.catNote && (
-                  <p className="text-[11px] text-[#c8b290] border-t border-[#c8964e]/20 pt-1">
-                    {activeLivingMoment.catNote}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-        </aside>
-      )}
-
-      {/* §2 — Unified Optical Light & Shadow Studio (synchronized bidirectionally with tabletop & Caderno) */}
-      {opticalLabOpen && (
+      {/* §2 — Unified Optical Light & Shadow Studio (hidden in HUD-free contemplation §11) */}
+      {!hudHidden && opticalLabOpen && (
         <aside
           data-testid="mesa-optical-lab-panel"
           aria-label="Estudo de Luz e Sombra"

@@ -88,13 +88,22 @@ class MemoryStorage implements StorageLike {
 
 test('§1 Oficina material de café: gestos alteram a bebida real, geram receita e preservam stirred=false ao repreparar', () => {
   let world = createInitialWorldState();
+  world = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.94 },
+      xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+    currentDrink: null,
+  };
   world = selectWorkshopGrainOnTable(world, 'meia_noite').world;
   const grind = crankGrinderOnTable(world, 'finer');
   world = grind.world;
   assert.ok(grind.grindFineness > 56);
   world = selectWorkshopVesselOnTable(world, 'barro_escuro').world;
   world = setWorkshopAromaOnTable(world, 'cardamomo', true).world;
-  world = pourKettleIntoWorkshopCup(world, 0.35, 0.94).world;
+  world = pourKettleIntoWorkshopCup(world, 0.35).world;
   world = addSugarOnWorkshopTable(world).world;
   world = addSugarOnWorkshopTable(world).world;
 
@@ -104,6 +113,8 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
 
   // Conserve recipe directly from performed gestures
   const conserved = conserveTabletopCoffeeRecipe(world, 'Escuro sem mexer', 'Açúcar no fundo');
+  assert.equal(conserved.ok, true);
+  assert.ok(conserved.drink);
   world = conserved.world;
   assert.equal(conserved.drink.name, 'Escuro sem mexer');
   assert.equal(conserved.drink.grain, 'meia_noite');
@@ -167,8 +178,16 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
   assert.equal(emptyOffer.accepted, false);
 
   // Pour, add sugar without stirring, and offer
+  world = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      bule: { ...world.tableObjects.bule, fill: 0.95, heat: 0.92 },
+    },
+    currentDrink: null,
+  };
   world = selectWorkshopGrainOnTable(world, 'meia_noite').world;
-  world = pourKettleIntoWorkshopCup(world, 0.7, 0.92).world;
+  world = pourKettleIntoWorkshopCup(world, 0.7).world;
   world = addSugarOnWorkshopTable(world).world;
   const fillBefore = world.tableObjects.xicara.fill;
 

@@ -85,9 +85,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setRevealedChars(0);
   }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
 
-  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses (experienceClock §6)
+  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
+  // Governed by experienceClock (§8): do NOT include `paused` in deps so pause freezes remaining ms without resetting.
   useEffect(() => {
-    if (paused || cadence.immediate || revealedChars >= fullFragmentText.length) return;
+    if (cadence.immediate || revealedChars >= fullFragmentText.length) return;
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
     return experienceClock.setTimeout(() => {
@@ -98,13 +99,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
       setRevealedChars(nextCount);
     }, delayMs);
-  }, [paused, cadence, revealedChars, fullFragmentText]);
+  }, [cadence, revealedChars, fullFragmentText]);
 
   // Optional browser speech narration routed centrally through cafeAudio so masterVolume,
-  // voiceVolume, voiceEnabled, global mute, pause, and ducking are strictly honored (§1).
+  // voiceVolume, voiceEnabled, global mute, pause, and ducking are strictly honored (§1 & §8).
+  // Do NOT put `paused` in deps: cafeAudio.setPaused() suspends/resumes speechSynthesis cleanly without restarting from char 0.
   useEffect(() => {
     cafeAudio.stopNarration();
-    if (paused || !narrationEnabled || muted || voiceVolume <= 0.01) return;
+    if (!narrationEnabled || muted || voiceVolume <= 0.01) return;
 
     const spoken =
       movement.visualKind === 'portal_title_card'
@@ -116,7 +118,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       cafeAudio.stopNarration();
     };
   }, [
-    paused,
     narrationEnabled,
     muted,
     voiceVolume,

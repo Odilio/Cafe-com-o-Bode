@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BookOpen,
   Coffee,
+  EyeOff,
   FolderArchive,
   Pause,
   RotateCcw,
@@ -40,30 +41,48 @@ import {
 } from '../../game/scenes';
 import { evaluateTableSimulation } from '../../game/simulation';
 import {
+  AUTONOMOUS_CAT_BEHAVIORS,
+  AutonomousCatBehaviorId,
   BodeActingPhase,
   BodeLivingActivitySpec,
   canAddSugarFreelyInActiveEpisode,
   computeBodeActingTimeline,
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
+  getAutonomousCafeIntervalMs,
   getBodeActingPhaseTransform,
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
+  isBlackCatPresentInCafe,
   isBodeCupLifted,
   resolveMusicalMoodForEncounter,
+  selectNextAutonomousCatBehavior,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
   shouldTriggerAutonomousSilentPourIn009,
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
+import {
+  BodeCupOfferingResult,
+  CoffeeVesselChoice,
+  ConserveCoffeeRecipeResult,
+} from '../../game/coffeeWorkshop';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
 import {
   getDiegeticUltimoGolePropForEpisode,
   isDoorPaper010VisibleAtDoor,
 } from '../../game/materialObjects';
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
-import { CameraFraming, JarId, UltimoGoleEpisodeId, WorldState } from '../../game/types';
+import {
+  BodePose,
+  CameraFraming,
+  CoffeeAromaId,
+  CoffeeGrainId,
+  JarId,
+  UltimoGoleEpisodeId,
+  WorldState,
+} from '../../game/types';
 import {
   EnvelopePropArt,
   LabeledJarPropArt,
@@ -84,6 +103,7 @@ import {
 } from './encounterStageAssets';
 import { FreeKettleServiceProp } from './FreeKettleServiceProp';
 import { Portal1StageProps } from './Portal1StageProps';
+import { TabletopCoffeeWorkshop } from './TabletopCoffeeWorkshop';
 
 export type SharedMorningEpisodeId = '002' | '003' | Portal1MorningId | '014';
 
@@ -154,6 +174,18 @@ interface MorningEncounterViewProps {
   onExploreCafe: () => void;
   onDepartVisit?: () => void;
   onStartNextMorning: () => void;
+  hudHidden?: boolean;
+  canHideHud?: boolean;
+  onToggleHudHidden?: () => void;
+  onSelectWorkshopGrain?: (grain: CoffeeGrainId) => void;
+  onCrankGrinder?: (mode: 'finer' | 'coarser' | 'turn') => void;
+  onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
+  onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
+  onPourWorkshopCup?: () => void;
+  onAddWorkshopSugar?: () => void;
+  onStirWorkshopCup?: () => void;
+  onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
+  onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
   contemplativeActive?: boolean;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
@@ -226,6 +258,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onExploreCafe,
   onDepartVisit,
   onStartNextMorning,
+  hudHidden = false,
+  canHideHud = false,
+  onToggleHudHidden,
+  onSelectWorkshopGrain,
+  onCrankGrinder,
+  onSelectWorkshopVessel,
+  onSetWorkshopAroma,
+  onPourWorkshopCup,
+  onAddWorkshopSugar,
+  onStirWorkshopCup,
+  onConserveWorkshopRecipe,
+  onOfferWorkshopCupToBode,
   contemplativeActive = false,
   onStartContemplative,
   onAdvanceContemplative,
@@ -285,10 +329,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [corkPullOffsetY003, setCorkPullOffsetY003] = useState(0);
   const [isDraggingCork003, setIsDraggingCork003] = useState(false);
   const [isDraggingJar003, setIsDraggingJar003] = useState(false);
+  const [workshopOpen, setWorkshopOpen] = useState(false);
+  const [isWorkshopManipulating, setIsWorkshopManipulating] = useState(false);
+  const [autonomousCatBehavior, setAutonomousCatBehavior] = useState<AutonomousCatBehaviorId | null>(null);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const steamCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pausedRef = useRef<boolean>(paused);
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
@@ -298,6 +346,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const actingElapsedMsRef = useRef<number>(0);
   const actingActivityRef = useRef<BodeLivingActivitySpec | null>(null);
   const lastCompletedActivityIdRef = useRef<BodeLivingActivitySpec['id'] | null>(null);
+  const actingCycleRef = useRef<number>(0);
+  const prevActingPhaseRef = useRef<BodeActingPhase>('inicio');
+  const lastCatBehaviorRef = useRef<AutonomousCatBehaviorId | null>(null);
+  const prevServicePhaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
   const spoonDragRef = useRef<{
     pointerId: number;
     lastAngleDeg: number;
@@ -421,34 +477,31 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.muted,
   ]);
 
-  // §8: Cup 004 calm autonomous 5-stage black cat trajectory (entering -> approaching_saucer -> sniffing_saucer, leaving_saucer -> curled_under_table)
+  // §8: Cup 004 calm autonomous 5-stage black cat trajectory governed by experienceClock (NO paused reset!)
   useEffect(() => {
-    if (episodeId !== '004' || paused || !onAdvanceCatTrajectory004) return;
+    if (episodeId !== '004' || !onAdvanceCatTrajectory004) return;
     const phase = world.encounter004.catTrajectoryPhase;
     if (phase !== 'entering' && phase !== 'approaching_saucer' && phase !== 'leaving_saucer') {
       return;
     }
     const delayMs = world.reducedMotion ? 120 : 1150;
-    const handle = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       onAdvanceCatTrajectory004();
     }, delayMs);
-    return () => window.clearTimeout(handle);
-  }, [episodeId, paused, world.encounter004.catTrajectoryPhase, world.reducedMotion, onAdvanceCatTrajectory004]);
+  }, [episodeId, world.encounter004.catTrajectoryPhase, world.reducedMotion, onAdvanceCatTrajectory004]);
 
-  // §9: Cup 007 autonomous 3-stage walk traversal (table -> hall_mid -> cellar_threshold)
+  // §9: Cup 007 autonomous 3-stage walk traversal governed by experienceClock (NO paused reset!)
   useEffect(() => {
-    if (episodeId !== '007' || paused || !onAdvanceSpatialWalk007) return;
+    if (episodeId !== '007' || !onAdvanceSpatialWalk007) return;
     if (world.encounter007.spatialStage !== 'hall_mid' || !world.encounter007.spatialWalkTarget) {
       return;
     }
     const delayMs = world.reducedMotion ? 120 : 950;
-    const handle = window.setTimeout(() => {
+    return experienceClock.setTimeout(() => {
       onAdvanceSpatialWalk007();
     }, delayMs);
-    return () => window.clearTimeout(handle);
   }, [
     episodeId,
-    paused,
     world.encounter007.spatialStage,
     world.encounter007.spatialWalkTarget,
     world.reducedMotion,
@@ -545,7 +598,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const chalkPhase003 = episodeId === '003' ? world.encounter003.chalkBoardStage : 'blank';
 
   useEffect(() => {
-    if (paused || world.reducedMotion || episodeId !== '003') return;
+    if (world.reducedMotion || episodeId !== '003') return;
     if (!onAdvanceChalkboardErase003) return;
     if (
       world.encounter003.stepId === 'm003_quadro_palavras' &&
@@ -556,7 +609,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       }, 3200);
     }
   }, [
-    paused,
     world.reducedMotion,
     episodeId,
     world.encounter003.stepId,
@@ -658,39 +710,117 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setMaterialWhisper({ id: whisperNonceRef.current, text: replay.caption });
   };
 
-  // Single unified contextual Bode acting coordinator (§6 & §8 — pauses cleanly on experienceClock)
+  // Single unified contextual Bode & black cat acting coordinator (§6 & §8 — pauses cleanly on experienceClock without resetting)
   const basePoseForActing = encState.bodePose ?? step.bodePose;
   const isPouringAny = isPouringAnim || isSilentPourAnimating009;
+  const bodeCoffeeService = world.bodeCoffeeService?.active ? world.bodeCoffeeService : null;
+  const isManipulatingAnyObject =
+    isDraggingCup ||
+    isDraggingSpoon002 ||
+    isDraggingCloth002 ||
+    isDraggingCork003 ||
+    isDraggingJar003 ||
+    isWorkshopManipulating;
+  const hasProtectedManifestation =
+    isLampFlickering ||
+    isSilentPourAnimating009 ||
+    (episodeId === '003' && world.encounter003.chalkBoardStage === 'written') ||
+    (episodeId === '004' &&
+      world.encounter004.catTrajectoryPhase !== 'absent' &&
+      world.encounter004.catTrajectoryPhase !== 'curled_under_table') ||
+    (episodeId === '010' && Boolean(world.encounter010.listeningSessionActive));
+
+  // Subtle sensory whisper when Bode completes sipping an offered cup in 3-phase service (§5)
   useEffect(() => {
-    if (paused || world.reducedMotion || isPouringAny) return;
-    const cadenceMs = encState.isDwellingInSilence || step.isFreeLingering ? 7200 : 8400;
-    return experienceClock.setInterval(() => {
-      setBodeLivingActivity((prev) => {
-        const next = selectUnifiedBodeActing({
-          episodeId,
-          stepId: encState.stepId,
-          basePose: basePoseForActing,
-          currentActivityId: prev?.id ?? null,
-          lastActivityId: lastCompletedActivityIdRef.current,
-          isTextRevealing: !textFullyRevealed,
-          isDwellingInSilence: encState.isDwellingInSilence,
-          isFreeLingering: step.isFreeLingering,
-          framing: encState.framing,
-          isPouring: isPouringAny,
-        });
-        if (next) {
-          lastCompletedActivityIdRef.current = next.id;
-        }
-        if (next && next.softAudio === 'ceramic' && episodeId !== '009' && !world.muted) {
-          cafeAudio.playMaterialTouch('ceramic');
-        }
-        return next;
+    const phase = bodeCoffeeService?.phase ?? null;
+    if (phase === 'returning' && prevServicePhaseRef.current !== 'returning' && bodeCoffeeService?.reaction) {
+      whisperNonceRef.current += 1;
+      setMaterialWhisper({
+        id: whisperNonceRef.current,
+        text: `O Bode devolve a xícara: ${bodeCoffeeService.reaction}`,
       });
-    }, cadenceMs);
+    }
+    prevServicePhaseRef.current = phase;
+  }, [bodeCoffeeService?.phase, bodeCoffeeService?.reaction]);
+
+  // Cancel fleeting autonomous Bode acting if a 3-phase coffee service begins (§5 & §6)
+  useEffect(() => {
+    if (bodeCoffeeService) {
+      setBodeLivingActivity(null);
+    }
+  }, [bodeCoffeeService]);
+
+  useEffect(() => {
+    if (world.reducedMotion || isPouringAny || bodeCoffeeService) return;
+    let cancelled = false;
+    let cancelNext: (() => void) | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delayMs = getAutonomousCafeIntervalMs(
+        actingCycleRef.current,
+        encState.isDwellingInSilence || step.isFreeLingering
+      );
+      actingCycleRef.current += 1;
+      cancelNext = experienceClock.setTimeout(() => {
+        if (cancelled) return;
+        setBodeLivingActivity((prev) => {
+          const next = selectUnifiedBodeActing({
+            episodeId,
+            stepId: encState.stepId,
+            basePose: basePoseForActing,
+            currentActivityId: prev?.id ?? null,
+            lastActivityId: lastCompletedActivityIdRef.current,
+            isTextRevealing: !textFullyRevealed,
+            isDwellingInSilence: encState.isDwellingInSilence,
+            isFreeLingering: step.isFreeLingering,
+            framing: encState.framing,
+            isPouring: isPouringAny,
+            isCoffeeServiceActive: Boolean(bodeCoffeeService),
+            isManipulatingObject: isManipulatingAnyObject,
+            hasProtectedManifestation,
+            isPaused: pausedRef.current,
+          });
+          if (next) {
+            lastCompletedActivityIdRef.current = next.id;
+          }
+          if (next && next.softAudio === 'ceramic' && episodeId !== '009' && !world.muted) {
+            cafeAudio.playMaterialTouch('ceramic');
+          }
+          return next;
+        });
+
+        // Coordinate autonomous black cat movement in the café room (once established in the world §6)
+        const catScriptedIn004 =
+          episodeId === '004' &&
+          world.encounter004.catTrajectoryPhase !== 'curled_under_table';
+        if (!catScriptedIn004 && isBlackCatPresentInCafe(world)) {
+          const nextCat = selectNextAutonomousCatBehavior(world, lastCatBehaviorRef.current, {
+            isPaused: pausedRef.current,
+            isTextRevealing: !textFullyRevealed,
+            hasProtectedManifestation,
+            isCoffeeServiceActive: Boolean(bodeCoffeeService),
+            isManipulatingObject: isManipulatingAnyObject,
+          });
+          if (nextCat) {
+            lastCatBehaviorRef.current = nextCat.id;
+            setAutonomousCatBehavior(nextCat.id);
+          }
+        }
+
+        scheduleNext();
+      }, delayMs);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      cancelNext?.();
+    };
   }, [
-    paused,
     world.reducedMotion,
     isPouringAny,
+    bodeCoffeeService,
     episodeId,
     encState.stepId,
     basePoseForActing,
@@ -698,11 +828,30 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     encState.isDwellingInSilence,
     step.isFreeLingering,
     encState.framing,
+    isManipulatingAnyObject,
+    hasProtectedManifestation,
     world.muted,
+    world.encounter004.catTrajectoryPhase,
+    world.encounter004.saucerDropsPoured,
+    world.dramaturgia.completedEpisodes,
   ]);
 
+  // Subtle autonomous sip audio when Bode drinks his own cup (never touches player's cup §6)
+  useEffect(() => {
+    if (
+      bodeLivingActivity?.id === 'beber_cafe' &&
+      bodeActingPhase === 'desenvolvimento' &&
+      prevActingPhaseRef.current !== 'desenvolvimento' &&
+      episodeId !== '009' &&
+      !world.muted
+    ) {
+      cafeAudio.playSip();
+    }
+    prevActingPhaseRef.current = bodeActingPhase;
+  }, [bodeLivingActivity?.id, bodeActingPhase, episodeId, world.muted]);
+
   // Three-phase physical acting arc (`inicio` -> `desenvolvimento` -> `retorno` -> completion)
-  // Driven via experienceClock so pausing mid-gesture freezes remaining ms and resumes seamlessly (§6).
+  // Driven via experienceClock (NO `paused` in deps so pause freezes remaining ms without resetting §8).
   useEffect(() => {
     if (!bodeLivingActivity || world.reducedMotion) {
       actingElapsedMsRef.current = 0;
@@ -716,8 +865,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       lastCompletedActivityIdRef.current = bodeLivingActivity.id;
       actingElapsedMsRef.current = 0;
     }
-
-    if (paused) return;
 
     let cancelled = false;
     let cancelTimer: (() => void) | null = null;
@@ -755,10 +902,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         actingElapsedMsRef.current += Math.max(0, experienceClock.nowMs() - segmentStartedAt);
       }
     };
-  }, [bodeLivingActivity, world.reducedMotion, paused]);
+  }, [bodeLivingActivity, world.reducedMotion]);
 
-  // Cup 009 autonomous iron-kettle silent pour on arrival (governed by experienceClock)
-  const eligibleForAutonomousPour009 = shouldTriggerAutonomousSilentPourIn009(world, paused);
+  // Cup 009 autonomous iron-kettle silent pour on arrival (governed by experienceClock — NO paused reset §8)
+  const eligibleForAutonomousPour009 = shouldTriggerAutonomousSilentPourIn009(world, false);
   useEffect(() => {
     if (!eligibleForAutonomousPour009 || !textFullyRevealed || !onAutonomousSilentPour009) return;
     return experienceClock.setTimeout(() => {
@@ -767,7 +914,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [
     eligibleForAutonomousPour009,
     textFullyRevealed,
-    paused,
     episodeId,
     world.encounter009.stepId,
     world.encounter009.secondCupServed,
@@ -775,16 +921,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAutonomousSilentPour009,
   ]);
 
-  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY & governed by experienceClock (§6 & §11)
+  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY & governed by experienceClock (NO paused reset §8)
   const eligibleForChairCreak009 = shouldTriggerAutonomousChairCreakIn009(world);
   useEffect(() => {
-    if (paused || !onListenChairCreak009 || !eligibleForChairCreak009) return;
+    if (!onListenChairCreak009 || !eligibleForChairCreak009) return;
     const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5200;
     return experienceClock.setTimeout(() => {
       onListenChairCreak009();
     }, delayMs);
   }, [
-    paused,
     episodeId,
     eligibleForChairCreak009,
     world.encounter009.stepId,
@@ -794,8 +939,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onListenChairCreak009,
   ]);
 
-  // Cup 010 autonomous calm listening session once engaged at the low door (governed by experienceClock §6)
-  const nextAutonomousListen010 = getNextAutonomousListeningChoice010(world, paused);
+  // Cup 010 autonomous calm listening session once engaged at the low door (governed by experienceClock — NO paused reset §8)
+  const nextAutonomousListen010 = getNextAutonomousListeningChoice010(world, false);
   useEffect(() => {
     if (!nextAutonomousListen010 || !textFullyRevealed) return;
     return experienceClock.setTimeout(() => {
@@ -804,7 +949,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   }, [
     nextAutonomousListen010,
     textFullyRevealed,
-    paused,
     episodeId,
     world.encounter010.stepId,
     world.encounter010.listeningSessionActive,
@@ -953,11 +1097,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.encounter010.doorCupFill,
   ]);
 
+  const servicePoseOverride: BodePose | null = bodeCoffeeService
+    ? bodeCoffeeService.phase === 'delivering'
+      ? 'servir_cafe'
+      : bodeCoffeeService.phase === 'drinking'
+        ? 'beber'
+        : 'sorriso_discreto'
+    : null;
   const baseActivePose = isPouringAny
     ? 'servir_cafe'
     : encState.bodePose ?? step.bodePose;
-  const activePose =
-    !isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose;
+  const activePose: BodePose =
+    servicePoseOverride ??
+    (!isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : baseActivePose);
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
   const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
     stepId: encState.stepId,
@@ -1385,13 +1537,54 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Dark Gothic Nigredo Bode — clickable host for everyday conversation & 3-phase acting arc */}
+          {/* Autonomous Black Cat Living in the Café Room (once introduced in 004, outside scripted 004 arrival §6) */}
+          {!isCellarThreshold007 &&
+            isBlackCatPresentInCafe(world) &&
+            (episodeId !== '004' || world.encounter004.catTrajectoryPhase === 'curled_under_table') &&
+            (() => {
+              const activeCatId: AutonomousCatBehaviorId =
+                autonomousCatBehavior ?? 'resting_under_table';
+              const catSpec = AUTONOMOUS_CAT_BEHAVIORS[activeCatId];
+              const catAsset =
+                catSpec.poseKind === 'walking'
+                  ? ASSETS.gatoPretoAndando004
+                  : catSpec.poseKind === 'sitting'
+                    ? ASSETS.gatoPretoFarejando004
+                    : ASSETS.gatoPretoRepousando004;
+              return (
+                <div
+                  data-testid="autonomous-cafe-cat"
+                  data-cat-behavior={activeCatId}
+                  aria-label={catSpec.ariaLabel}
+                  className="pointer-events-none absolute z-[11]"
+                  style={{
+                    left: `${catSpec.leftPx}px`,
+                    top: `${catSpec.topPx}px`,
+                    width: `${catSpec.widthPx}px`,
+                    transform: catSpec.flipX ? 'scaleX(-1)' : undefined,
+                    transition: world.reducedMotion
+                      ? 'none'
+                      : 'left 1800ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms ease',
+                  }}
+                >
+                  <img
+                    src={catAsset}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-auto object-contain opacity-90 drop-shadow-[0_10px_18px_rgba(0,0,0,0.85)]"
+                  />
+                </div>
+              );
+            })()}
+
+          {/* Dark Gothic Nigredo Bode — clickable host for everyday conversation, 3-phase acting arc & 3-phase coffee service */}
           {!isCellarThreshold007 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
               data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
+              data-coffee-service-phase={bodeCoffeeService?.phase ?? 'idle'}
               data-behind-counter={isBodeBehindCounter007 && !isHallContemplation && !isHallMid007 ? 'true' : 'false'}
               role={!isHallContemplation && !isHallMid007 ? 'button' : undefined}
               tabIndex={!isHallContemplation && !isHallMid007 ? 0 : undefined}
@@ -2363,8 +2556,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-testid={`player-cup-${episodeId}`}
               data-cup-x={Math.round(cup.x)}
               data-cup-y={Math.round(cup.y)}
+              data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
               onPointerDown={(e) => {
-                if (paused || !onMoveCup) return;
+                if (paused || !onMoveCup || bodeCoffeeService) return;
                 if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
                 cupDragRef.current = {
                   pointerId: e.pointerId,
@@ -2429,10 +2623,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               style={{
                 left: `${seatedCupStagePos.x - 83}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
+                opacity: bodeCoffeeService?.phase === 'drinking' ? 0.28 : 1,
                 transition:
                   isDraggingCup || world.reducedMotion
                     ? 'none'
-                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease',
               }}
             >
               <button
@@ -2792,26 +2987,28 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       />
 
-      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus / Hall Return */}
-      <div className="fixed top-4 left-5 z-30 flex flex-col items-start gap-2 pointer-events-none">
-        <p className="font-serif-editorial text-xs tracking-[0.08em] text-[#E6D6BC]/70 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-          {episodeHeaderLabel}
-        </p>
-        {showContextualFramingReturn && (
-          <button
-            type="button"
-            data-testid="return-framing-btn"
-            onClick={() => onChangeFraming('plano_encontro')}
-            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Voltar à mesa
-          </button>
-        )}
-      </div>
+      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus / Hall Return (hidden in HUD-free contemplation §11) */}
+      {!hudHidden && (
+        <div className="fixed top-4 left-5 z-30 flex flex-col items-start gap-2 pointer-events-none">
+          <p className="font-serif-editorial text-xs tracking-[0.08em] text-[#E6D6BC]/70 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+            {episodeHeaderLabel}
+          </p>
+          {showContextualFramingReturn && (
+            <button
+              type="button"
+              data-testid="return-framing-btn"
+              onClick={() => onChangeFraming('plano_encontro')}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Voltar à mesa
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Interactive Protagonist Reflection Close-Up (002 fixed viewport overlay — never clips under zoom or mobile) */}
-      {episodeId === '002' && !isHallContemplation && canToggleOpticalAid002 && showOpticalAid002 && (
+      {!hudHidden && episodeId === '002' && !isHallContemplation && canToggleOpticalAid002 && showOpticalAid002 && (
         <div
           data-testid="optical-reflection-study-002"
           data-filtered={enc002.clothOnLamp ? 'true' : 'false'}
@@ -3122,7 +3319,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       )}
 
       {/* Fleeting Non-Blocking Tabletop Material Sensory Whisper (Mesa Viva tactile impression) */}
-      {subtitlesEnabled && materialWhisper && !isHallContemplation && (
+      {!hudHidden && subtitlesEnabled && materialWhisper && !isHallContemplation && (
         <div
           role="status"
           aria-live="polite"
@@ -3135,52 +3332,126 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* Minimal Essential Top-Right Controls — Zero permanent Mesa Viva or region switcher */}
-      <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
-        {onOpenPersonalStorage && (
+      {/* Tactile Tabletop Coffee Workshop inside the Main Experience (§4 — keeps Bode & cup live in scene) */}
+      {!hudHidden &&
+        workshopOpen &&
+        !isHallContemplation &&
+        !isAwayFromTable007 &&
+        onSelectWorkshopGrain &&
+        onCrankGrinder &&
+        onSelectWorkshopVessel &&
+        onSetWorkshopAroma &&
+        onPourWorkshopCup &&
+        onAddWorkshopSugar &&
+        onStirWorkshopCup &&
+        onConserveWorkshopRecipe &&
+        onOfferWorkshopCupToBode && (
+          <div
+            data-testid="scene-coffee-workshop-dock"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed left-4 top-14 z-[32] w-[min(92vw,375px)] max-h-[calc(100vh-10rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
+          >
+            <TabletopCoffeeWorkshop
+              world={world}
+              compact
+              onSelectGrain={onSelectWorkshopGrain}
+              onCrankGrinder={onCrankGrinder}
+              onSelectVessel={onSelectWorkshopVessel}
+              onSetAroma={onSetWorkshopAroma}
+              onPourKettle={onPourWorkshopCup}
+              onAddSugar={onAddWorkshopSugar}
+              onStirCup={onStirWorkshopCup}
+              onConserveRecipe={onConserveWorkshopRecipe}
+              onOfferCupToBode={onOfferWorkshopCupToBode}
+              onManipulatingChange={setIsWorkshopManipulating}
+              onClose={() => setWorkshopOpen(false)}
+            />
+          </div>
+        )}
+
+      {/* Minimal Essential Top-Right Controls — Hidden in HUD-free contemplation mode (§11) */}
+      {!hudHidden && (
+        <div className="fixed top-4 right-5 z-30 flex items-center gap-1.5">
+          {!isHallContemplation &&
+            !isAwayFromTable007 &&
+            onPourWorkshopCup &&
+            onOfferWorkshopCupToBode && (
+              <button
+                type="button"
+                data-testid="toggle-scene-workshop-btn"
+                onClick={() => {
+                  cafeAudio.playMaterialTouch('copper');
+                  setWorkshopOpen((v) => !v);
+                }}
+                aria-label="Abrir oficina de café sobre a mesa"
+                title="Oficina de café"
+                className={`flex items-center justify-center w-9 h-9 rounded-sm transition-colors cursor-pointer ${
+                  workshopOpen
+                    ? 'text-[#15171C] bg-[#D8B579]'
+                    : 'text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92'
+                }`}
+              >
+                <Coffee className="w-4 h-4" />
+              </button>
+            )}
+          {onOpenPersonalStorage && (
+            <button
+              type="button"
+              data-testid="encounter-storage-btn"
+              onClick={onOpenPersonalStorage}
+              aria-label="Abrir Gaveta Pessoal e Prateleira"
+              title="Gaveta & Prateleira"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
+            >
+              <FolderArchive className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
-            data-testid="encounter-storage-btn"
-            onClick={onOpenPersonalStorage}
-            aria-label="Abrir Gaveta Pessoal e Prateleira"
-            title="Gaveta & Prateleira"
+            onClick={onOpenCaderno}
+            aria-label="Abrir Caderno do Porão (J)"
+            title="Caderno (J)"
             className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
           >
-            <FolderArchive className="w-4 h-4" />
+            <BookOpen className="w-4 h-4" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenCaderno}
-          aria-label="Abrir Caderno do Porão (J)"
-          title="Caderno (J)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
-        >
-          <BookOpen className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
-          title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
-        >
-          {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
-        <button
-          type="button"
-          data-testid="open-pause-btn"
-          onClick={onOpenPause}
-          aria-label="Pausa e configurações (Esc)"
-          title="Pausa (Esc)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
-        >
-          <Pause className="w-4 h-4" />
-        </button>
-      </div>
+          {canHideHud && onToggleHudHidden && (
+            <button
+              type="button"
+              data-testid="toggle-hud-free-btn"
+              onClick={onToggleHudHidden}
+              aria-label="Contemplar sem interface (H)"
+              title="Contemplar sem HUD (H)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
+            >
+              <EyeOff className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
+            title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
+          >
+            {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            data-testid="open-pause-btn"
+            onClick={onOpenPause}
+            aria-label="Pausa e configurações (Esc)"
+            title="Pausa (Esc)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1) */}
-      <DialogueBand
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1 & §11) */}
+      {!hudHidden && (
+        <DialogueBand
         world={world}
         episodeId={episodeId}
         stepId={step.stepId}
@@ -3234,6 +3505,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onCancelContemplative={onCancelContemplative}
         onTextFullyRevealedChange={setTextFullyRevealed}
       />
+      )}
     </section>
   );
 };

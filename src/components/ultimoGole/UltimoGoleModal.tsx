@@ -1841,8 +1841,17 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                       type="button"
                       data-testid="ug-008-save-btn"
                       onClick={() => {
-                        cafeAudio.playPour();
-                        if (onBrewWorkshopCoffee008) {
+                        const cup = world.tableObjects.xicara;
+                        const bule = world.tableObjects.bule;
+                        if (cup.fill <= 0.02 && bule.fill <= 0.02) {
+                          cafeAudio.playMaterialTouch('ceramic');
+                          flashNotice(
+                            'A xícara e o bule estão vazios. Encha o bule e sirva a xícara antes de conservar esta receita.'
+                          );
+                          return;
+                        }
+                        cafeAudio.playPaperFold();
+                        if (onBrewWorkshopCoffee008 && cup.fill > 0.02) {
                           onBrewWorkshopCoffee008({
                             name: coffeeName008,
                             grain: coffeeGrain008,
@@ -1850,8 +1859,23 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                             aroma: coffeeAroma008,
                             aromaInfusion: true,
                             vessel: coffeeVessel008,
-                            fill: derivedWorkshop008.fill,
-                            heat: coffeeTemp008 === 'Quente' ? Math.max(0.84, derivedWorkshop008.heat) : 0.52,
+                            fill: cup.fill,
+                            heat: cup.heat,
+                            sugarScoops: Math.max(0, Math.min(4, Math.round(cup.sugarScoops ?? coffeeSugar008))),
+                            stirred: Boolean(cup.stirred),
+                            tastingNote: coffeeNote008,
+                          });
+                        } else if (onBrewWorkshopCoffee008 && bule.fill > 0.02) {
+                          const realPour = Math.min(bule.fill, 0.72);
+                          onBrewWorkshopCoffee008({
+                            name: coffeeName008,
+                            grain: coffeeGrain008,
+                            grindFineness: coffeeGrind008,
+                            aroma: coffeeAroma008,
+                            aromaInfusion: true,
+                            vessel: coffeeVessel008,
+                            fill: realPour,
+                            heat: bule.heat,
                             sugarScoops: coffeeSugar008,
                             stirred: coffeeStirred008,
                             tastingNote: coffeeNote008,
@@ -1867,12 +1891,12 @@ export const UltimoGoleModal: React.FC<UltimoGoleModalProps> = ({
                           });
                         }
                         onDraftSaved?.('008');
-                        flashNotice(`“${coffeeName008.trim() || 'Café da Oitava Manhã'}” preparado sobre a mesa e conservado nas Criações do Caderno.`);
+                        flashNotice(`“${coffeeName008.trim() || 'Café da Oitava Manhã'}” conservado nas Criações do Caderno a partir do preparo real.`);
                       }}
                       className="inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
                     >
                       <Coffee className="w-4 h-4" />
-                      Preparar na mesa e conservar bebida
+                      Conservar receita real
                     </button>
                   </div>
                 </div>

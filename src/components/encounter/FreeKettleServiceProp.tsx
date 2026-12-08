@@ -42,13 +42,14 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   const cup = world.tableObjects.xicara;
   const bule = world.tableObjects.bule;
 
-  // Progressive volume-conserving pour loop while tilted over cup (governed by experienceClock §6)
+  // Progressive volume-conserving pour loop while tilted over cup (governed by experienceClock §6 & §8:
+  // do NOT put `paused` in deps — experienceClock suspends remaining ms automatically and resumes without reset)
   useEffect(() => {
-    if (!allowed || paused || service.phase !== 'pouring') return;
+    if (!allowed || service.phase !== 'pouring') return;
     return experienceClock.setInterval(() => {
       onStepKettlePour(0.15);
     }, 150);
-  }, [allowed, paused, service.phase, onStepKettlePour]);
+  }, [allowed, service.phase, onStepKettlePour]);
 
   if (!allowed) return null;
 

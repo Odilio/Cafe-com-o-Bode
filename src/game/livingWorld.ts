@@ -8,6 +8,7 @@ import {
   WorldState,
 } from './types';
 import { EncounterAudioCue } from './encounterEngine';
+import { transferKettleLiquidToCup } from './liquidTransfer';
 
 /**
  * Unified contextual acting & living-world rules for Café com o Bode — Nigredo.
@@ -137,26 +138,36 @@ export interface UnifiedBodeActingInput {
   isFreeLingering: boolean;
   framing: CameraFraming;
   isPouring: boolean;
+  /** §6: Additional coordinator guards so autonomous acting never collides with real interactions */
+  isCoffeeServiceActive?: boolean;
+  isManipulatingObject?: boolean;
+  hasProtectedManifestation?: boolean;
+  isPaused?: boolean;
 }
 
 /**
- * Single authoritative contextual acting coordinator for O Bode (§3 & §8).
+ * Single authoritative contextual acting coordinator for O Bode (§3, §6 & §8).
  * Replaces competing idle/living timers so Bode's posture always respects:
- * - active pouring or protected dramatic poses
+ * - pause state, coffee service in progress, or active pointer manipulation
+ * - active pouring, protected dramatic poses, or protected manifestations
  * - active dialogue text reveal (never fidgets mid-sentence)
  * - behind-counter knife sharpening in 007 arrival
  * - synchronized tabletop object cues (e.g. Bode's own cup lifting when drinking)
- * - organic variety across completed acting arcs via `lastActivityId`
+ * - organic variety across completed acting arcs via `lastActivityId` without immediate repeats
  */
 export function selectUnifiedBodeActing(
   input: UnifiedBodeActingInput
 ): BodeLivingActivitySpec | null {
+  if (input.isPaused) return null;
   if (input.isPouring) return null;
+  if (input.isCoffeeServiceActive) return null;
+  if (input.isManipulatingObject) return null;
+  if (input.hasProtectedManifestation) return null;
   if (PROTECTED_DRAMATIC_POSES.includes(input.basePose)) return null;
   // Never override Bode while he is actively sharpening the knife behind the counter in 007
   if (input.episodeId === '007' && input.stepId === 'm007_chegada_faca') return null;
-  // Hold still while active dialogue lines are still revealing (unless inhabiting silence/lingering)
-  if (input.isTextRevealing && !input.isDwellingInSilence && !input.isFreeLingering) {
+  // Hold still while active dialogue lines are still revealing (§6)
+  if (input.isTextRevealing) {
     return null;
   }
 
@@ -168,6 +179,16 @@ export function selectUnifiedBodeActing(
   const idx = sequence.indexOf(anchorId);
   const nextId = idx === -1 ? sequence[0] : sequence[(idx + 1) % sequence.length];
   return BODE_LIVING_ACTIVITIES[nextId];
+}
+
+/**
+ * §6: Deterministic variable autonomous cadence avoiding mechanical fixed intervals.
+ */
+export function getAutonomousCafeIntervalMs(cycleIndex: number, isDwellingInSilence: boolean): number {
+  const basePattern = isDwellingInSilence
+    ? [7200, 9600, 8100, 10800]
+    : [9400, 12200, 10400, 13400];
+  return basePattern[Math.abs(cycleIndex) % basePattern.length];
 }
 
 export type BodeActingPhase = 'inicio' | 'desenvolvimento' | 'retorno';
@@ -1675,58 +1696,38 @@ export function stepFreeKettlePour(
     }
     return { world, transferred: 0, stoppedReason: 'not_pouring' };
   }
+
+  // Zero or negative dtSec produces zero transfer and zero state mutation (§1).
+  if (!Number.isFinite(dtSec) || dtSec <= 0) {
+    return { world, transferred: 0, stoppedReason: 'none' };
+  }
+
   const bule = world.tableObjects.bule;
+  const clampedDt = Math.min(0.6, dtSec);
+  const desiredCupFraction = clampedDt * 0.34;
 
-  if (bule.fill <= 0.005) {
+  const transfer = transferKettleLiquidToCup({
+    buleFill: bule.fill,
+    buleHeat: bule.heat,
+    cupFill: cup.fill,
+    cupHeat: cup.heat,
+    desiredCupFraction,
+  });
+
+  if (transfer.transferredCupFraction <= 0) {
     return {
       world: {
         ...world,
         kettleService: { ...service, phase: 'held', tiltDeg: 8 },
       },
       transferred: 0,
-      stoppedReason: 'kettle_empty',
-    };
-  }
-  if (cup.fill >= 0.99) {
-    return {
-      world: {
-        ...world,
-        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
-      },
-      transferred: 0,
-      stoppedReason: 'cup_full',
+      stoppedReason: transfer.stoppedReason === 'none' ? 'not_pouring' : transfer.stoppedReason,
     };
   }
 
-  const clampedDt = Math.max(0.01, Math.min(0.6, dtSec));
-  const desired = clampedDt * 0.34;
-  const availableSpace = Math.max(0, 1 - cup.fill);
-  const transferred = Math.min(desired, bule.fill, availableSpace);
-  if (transferred <= 0.0001) {
-    return {
-      world: {
-        ...world,
-        kettleService: { ...service, phase: 'held', tiltDeg: 8 },
-      },
-      transferred: 0,
-      stoppedReason: availableSpace <= 0.005 ? 'cup_full' : 'kettle_empty',
-    };
-  }
-
-  const nextBuleFill = Math.max(0, Number((bule.fill - transferred).toFixed(4)));
-  const nextCupFill = Math.min(1, Number((cup.fill + transferred).toFixed(4)));
-  const blendedHeat =
-    nextCupFill > 0
-      ? (cup.fill * cup.heat + transferred * Math.max(0.65, bule.heat)) / nextCupFill
-      : bule.heat;
-
-  const reachedFull = nextCupFill >= 0.99;
-  const reachedEmpty = nextBuleFill <= 0.005;
-  const stoppedReason: 'none' | 'cup_full' | 'kettle_empty' = reachedFull
-    ? 'cup_full'
-    : reachedEmpty
-      ? 'kettle_empty'
-      : 'none';
+  const stoppedReason = transfer.stoppedReason;
+  const reachedFull = stoppedReason === 'cup_full';
+  const reachedEmpty = stoppedReason === 'kettle_empty';
 
   return {
     world: {
@@ -1740,14 +1741,14 @@ export function stepFreeKettlePour(
         ...world.tableObjects,
         bule: {
           ...bule,
-          fill: nextBuleFill,
-          active: nextBuleFill > 0.02,
+          fill: transfer.nextBuleFill,
+          active: transfer.nextBuleFill > 0.02,
         },
         xicara: {
           ...cup,
-          fill: nextCupFill,
-          heat: Math.max(0.3, Math.min(1, Number(blendedHeat.toFixed(3)))),
-          active: true,
+          fill: transfer.nextCupFill,
+          heat: transfer.nextCupHeat,
+          active: transfer.nextCupFill > 0.01,
         },
       },
       kettleService: {
@@ -1756,7 +1757,7 @@ export function stepFreeKettlePour(
         tiltDeg: stoppedReason === 'none' ? 36 : 10,
       },
     },
-    transferred,
+    transferred: transfer.transferredCupFraction,
     stoppedReason,
   };
 }
@@ -1802,7 +1803,7 @@ export interface LivingCafeMomentOutcome {
   audioCue: 'ceramic' | 'paper' | 'flame' | 'none';
 }
 
-function isBlackCatPresentInCafe(world: WorldState): boolean {
+export function isBlackCatPresentInCafe(world: WorldState): boolean {
   const epNum = Number.parseInt(world.dramaturgia.activeEpisodeId, 10);
   return (
     world.encounter004.saucerDropsPoured ||
@@ -1972,5 +1973,104 @@ export function evaluateLivingCafeMoment(
       };
   }
 }
+
+/**
+ * §6: Autonomous in-scene black cat roaming states after the cat has joined the café (Cup 004+).
+ * Never interrupts scripted manifestations or walks through tabletop objects.
+ */
+export type AutonomousCatBehaviorId =
+  | 'resting_under_table'
+  | 'observing_window'
+  | 'sniffing_chair'
+  | 'walking_floor';
+
+export interface AutonomousCatBehaviorSpec {
+  id: AutonomousCatBehaviorId;
+  poseKind: 'curled' | 'walking' | 'sitting';
+  leftPx: number;
+  topPx: number;
+  widthPx: number;
+  flipX: boolean;
+  ariaLabel: string;
+}
+
+export const AUTONOMOUS_CAT_BEHAVIORS: Record<
+  AutonomousCatBehaviorId,
+  AutonomousCatBehaviorSpec
+> = {
+  resting_under_table: {
+    id: 'resting_under_table',
+    poseKind: 'curled',
+    leftPx: 1028,
+    topPx: 378,
+    widthPx: 146,
+    flipX: false,
+    ariaLabel: 'O gato preto repousa enrolado na penumbra morna ao lado do balcão',
+  },
+  observing_window: {
+    id: 'observing_window',
+    poseKind: 'sitting',
+    leftPx: 146,
+    topPx: 358,
+    widthPx: 138,
+    flipX: false,
+    ariaLabel: 'O gato preto observa a chuva escorrer pela janela alta',
+  },
+  sniffing_chair: {
+    id: 'sniffing_chair',
+    poseKind: 'walking',
+    leftPx: 1196,
+    topPx: 356,
+    widthPx: 148,
+    flipX: true,
+    ariaLabel: 'O gato preto fareja em silêncio perto da cadeira entalhada',
+  },
+  walking_floor: {
+    id: 'walking_floor',
+    poseKind: 'walking',
+    leftPx: 416,
+    topPx: 374,
+    widthPx: 144,
+    flipX: false,
+    ariaLabel: 'O gato preto caminha devagar sobre a madeira escura do salão',
+  },
+};
+
+const AUTONOMOUS_CAT_ORDER: readonly AutonomousCatBehaviorId[] = [
+  'resting_under_table',
+  'observing_window',
+  'walking_floor',
+  'sniffing_chair',
+];
+
+export function selectNextAutonomousCatBehavior(
+  world: WorldState,
+  currentId: AutonomousCatBehaviorId | null,
+  guards: {
+    isPaused: boolean;
+    isTextRevealing: boolean;
+    hasProtectedManifestation: boolean;
+    isCoffeeServiceActive: boolean;
+    isManipulatingObject: boolean;
+  }
+): AutonomousCatBehaviorSpec | null {
+  if (!isBlackCatPresentInCafe(world)) return null;
+  if (
+    guards.isPaused ||
+    guards.isTextRevealing ||
+    guards.hasProtectedManifestation ||
+    guards.isCoffeeServiceActive ||
+    guards.isManipulatingObject
+  ) {
+    return null;
+  }
+  const idx = currentId ? AUTONOMOUS_CAT_ORDER.indexOf(currentId) : -1;
+  const nextId =
+    idx === -1
+      ? AUTONOMOUS_CAT_ORDER[1]
+      : AUTONOMOUS_CAT_ORDER[(idx + 1) % AUTONOMOUS_CAT_ORDER.length];
+  return AUTONOMOUS_CAT_BEHAVIORS[nextId];
+}
+
 
 

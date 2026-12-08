@@ -40,6 +40,7 @@ import {
   exportFullPersonalBackupAsJson,
   exportPersonalWritingsAsJson,
   exportPersonalWritingsAsText,
+  FULL_BACKUP_DRAFT_DISCLOSURE,
   getCadernoPersonalityTraits,
   getUnlockedSilenceCardEpisodes,
   isUltimoGoleEpisodeUnlocked,
@@ -1115,7 +1116,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     onClick={() => setConfirmFullBackup(true)}
                     className="text-[11px] text-[#5e4429] hover:text-[#24160c] underline underline-offset-2 cursor-pointer"
                   >
-                    Backup completo (inclui cartas lacradas)...
+                    Backup completo (inclui cartas lacradas e rascunhos)...
                   </button>
                 ) : (
                   <div
@@ -1123,6 +1124,9 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                     className="p-2.5 rounded-[2px] bg-[#e8d9bc] border border-[#8e6b3e]/45 space-y-2 text-[11px] text-[#3b2716]"
                   >
                     <p className="leading-relaxed">{SEALED_LETTER_PRIVACY_DISCLOSURE}</p>
+                    <p className="leading-relaxed font-medium text-[#2c1b0d]">
+                      {FULL_BACKUP_DRAFT_DISCLOSURE}
+                    </p>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -1727,13 +1731,14 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                             type="button"
                             data-testid={`caderno-offer-bode-${drink.id}`}
                             onClick={() => {
-                              cafeAudio.playMaterialTouch('ceramic');
+                              cafeAudio.playPour();
                               const reaction = onOfferCoffeeToBode(drink);
-                              setCoffeeFeedback(`O Bode observa a xícara: “${reaction}”`);
+                              setCoffeeFeedback(reaction);
+                              onClose();
                             }}
                             className="px-2.5 py-1 text-xs text-[#4a331d] hover:text-[#23150a] border border-[#8e6b3e]/35 hover:bg-[#dfcfa8] rounded-[2px] cursor-pointer"
                           >
-                            Oferecer ao Bode
+                            Preparar e passar ao Bode
                           </button>
                         )}
                       </div>

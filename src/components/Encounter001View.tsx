@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, FolderArchive, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, Coffee, EyeOff, FolderArchive, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
@@ -10,10 +10,23 @@ import {
 } from '../game/livingWorld';
 import { evaluateTableSimulation } from '../game/simulation';
 import { canOpenUltimoGoleForEpisode } from '../game/ultimoGole';
-import { BodePose, CameraFraming, UltimoGoleEpisodeId, WorldState } from '../game/types';
+import {
+  BodeCupOfferingResult,
+  CoffeeVesselChoice,
+  ConserveCoffeeRecipeResult,
+} from '../game/coffeeWorkshop';
+import {
+  BodePose,
+  CameraFraming,
+  CoffeeAromaId,
+  CoffeeGrainId,
+  UltimoGoleEpisodeId,
+  WorldState,
+} from '../game/types';
 import { NotebookPropArt } from './PersonalObjectArt';
 import { DialogueBand } from './encounter/DialogueBand';
 import { FreeKettleServiceProp } from './encounter/FreeKettleServiceProp';
+import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
@@ -57,6 +70,18 @@ interface Encounter001ViewProps {
   onExploreCafe?: () => void;
   onDepartVisit?: () => void;
   onStartNextMorning?: () => void;
+  hudHidden?: boolean;
+  canHideHud?: boolean;
+  onToggleHudHidden?: () => void;
+  onSelectWorkshopGrain?: (grain: CoffeeGrainId) => void;
+  onCrankGrinder?: (mode: 'finer' | 'coarser' | 'turn') => void;
+  onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
+  onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
+  onPourWorkshopCup?: () => void;
+  onAddWorkshopSugar?: () => void;
+  onStirWorkshopCup?: () => void;
+  onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
+  onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
   contemplativeActive?: boolean;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
@@ -94,6 +119,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onExploreCafe,
   onDepartVisit,
   onStartNextMorning,
+  hudHidden = false,
+  canHideHud = false,
+  onToggleHudHidden,
+  onSelectWorkshopGrain,
+  onCrankGrinder,
+  onSelectWorkshopVessel,
+  onSetWorkshopAroma,
+  onPourWorkshopCup,
+  onAddWorkshopSugar,
+  onStirWorkshopCup,
+  onConserveWorkshopRecipe,
+  onOfferWorkshopCupToBode,
   contemplativeActive = false,
   onStartContemplative,
   onAdvanceContemplative,
@@ -120,6 +157,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
+  const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -200,16 +238,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   }, [enc.pourEventCount, world.reducedMotion]);
 
   // Living Café Idle Cycle: while dwelling in silence or lingering, O Bode calmly sips, glances at rain, and rests
-  // Governed by experienceClock so pause freezes remaining elapsed cadence cleanly.
+  // Governed by experienceClock (§8: do NOT include `paused` in deps so pause freezes remaining ms without resetting).
   useEffect(() => {
-    if (paused) return;
     const shouldLiveIdle = enc.isDwellingInSilence || step.isFreeLingering;
-    if (!shouldLiveIdle) return;
+    if (!shouldLiveIdle || world.bodeCoffeeService?.active) return;
 
     return experienceClock.setInterval(() => {
       onCycleBodeIdle();
     }, 6500);
-  }, [paused, enc.isDwellingInSilence, step.isFreeLingering, onCycleBodeIdle]);
+  }, [enc.isDwellingInSilence, step.isFreeLingering, world.bodeCoffeeService?.active, onCycleBodeIdle]);
 
   // Animated cold morning rain streaking strictly over the left arched café window inside 1600x900 stage
   useEffect(() => {
@@ -518,12 +555,21 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   };
 
+  const bodeCoffeeService = world.bodeCoffeeService?.active ? world.bodeCoffeeService : null;
+  const servicePoseOverride: BodePose | null = bodeCoffeeService
+    ? bodeCoffeeService.phase === 'delivering'
+      ? 'servir_cafe'
+      : bodeCoffeeService.phase === 'drinking'
+        ? 'beber'
+        : 'sorriso_discreto'
+    : null;
   const effectiveBodePose: BodePose =
-    isPouringAnim
+    servicePoseOverride ??
+    (isPouringAnim
       ? 'servir_cafe'
       : enc.isDwellingInSilence || step.isFreeLingering
         ? enc.bodeIdleBehavior ?? enc.bodePose
-        : enc.bodePose;
+        : enc.bodePose);
 
   const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
@@ -1237,57 +1283,131 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-      {/* MINIMAL ESSENTIAL CORNER CONTROLS — Zero permanent camera/region switcher */}
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1.5">
-        {onOpenPersonalStorage && (
-          <button
-            type="button"
-            data-testid="encounter-storage-btn"
-            onClick={onOpenPersonalStorage}
-            aria-label="Abrir Gaveta Pessoal e Prateleira"
-            title="Gaveta & Prateleira"
-            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+      {/* Tabletop Coffee Workshop inside Encounter 001 once coffee is served (§4) */}
+      {!hudHidden &&
+        workshopOpen &&
+        !showWideHallScene &&
+        enc.coffeeServedInEncounter &&
+        onSelectWorkshopGrain &&
+        onCrankGrinder &&
+        onSelectWorkshopVessel &&
+        onSetWorkshopAroma &&
+        onPourWorkshopCup &&
+        onAddWorkshopSugar &&
+        onStirWorkshopCup &&
+        onConserveWorkshopRecipe &&
+        onOfferWorkshopCupToBode && (
+          <div
+            data-testid="scene-coffee-workshop-dock"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed left-4 top-14 z-[32] w-[min(92vw,375px)] max-h-[calc(100vh-13rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
           >
-            <FolderArchive className="w-4 h-4" />
-          </button>
+            <TabletopCoffeeWorkshop
+              world={world}
+              compact
+              onSelectGrain={onSelectWorkshopGrain}
+              onCrankGrinder={onCrankGrinder}
+              onSelectVessel={onSelectWorkshopVessel}
+              onSetAroma={onSetWorkshopAroma}
+              onPourKettle={onPourWorkshopCup}
+              onAddSugar={onAddWorkshopSugar}
+              onStirCup={onStirWorkshopCup}
+              onConserveRecipe={onConserveWorkshopRecipe}
+              onOfferCupToBode={onOfferWorkshopCupToBode}
+              onClose={() => setWorkshopOpen(false)}
+            />
+          </div>
         )}
 
-        <button
-          type="button"
-          data-testid="encounter-caderno-btn"
-          onClick={onOpenCaderno}
-          aria-label="Abrir Caderno do Porão (J)"
-          title="Caderno (J)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
-        >
-          <BookOpen className="w-4 h-4" />
-        </button>
+      {/* MINIMAL ESSENTIAL CORNER CONTROLS — Hidden in HUD-free contemplation mode (§11) */}
+      {!hudHidden && (
+        <div className="fixed top-3 right-3 sm:top-4 sm:right-5 z-30 flex items-center gap-1.5">
+          {!showWideHallScene &&
+            enc.coffeeServedInEncounter &&
+            onPourWorkshopCup &&
+            onOfferWorkshopCupToBode && (
+              <button
+                type="button"
+                data-testid="toggle-scene-workshop-btn"
+                onClick={() => {
+                  cafeAudio.playMaterialTouch('copper');
+                  setWorkshopOpen((v) => !v);
+                }}
+                aria-label="Abrir oficina de café sobre a mesa"
+                title="Oficina de café"
+                className={`flex items-center justify-center w-9 h-9 rounded-sm transition-colors cursor-pointer shrink-0 ${
+                  workshopOpen
+                    ? 'text-[#15171C] bg-[#D8B579]'
+                    : 'text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92'
+                }`}
+              >
+                <Coffee className="w-4 h-4" />
+              </button>
+            )}
+          {onOpenPersonalStorage && (
+            <button
+              type="button"
+              data-testid="encounter-storage-btn"
+              onClick={onOpenPersonalStorage}
+              aria-label="Abrir Gaveta Pessoal e Prateleira"
+              title="Gaveta & Prateleira"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+            >
+              <FolderArchive className="w-4 h-4" />
+            </button>
+          )}
 
-        <button
-          type="button"
-          data-testid="encounter-mute-btn"
-          onClick={onToggleMute}
-          aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
-          title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
-        >
-          {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
+          <button
+            type="button"
+            data-testid="encounter-caderno-btn"
+            onClick={onOpenCaderno}
+            aria-label="Abrir Caderno do Porão (J)"
+            title="Caderno (J)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
 
-        <button
-          type="button"
-          data-testid="encounter-pause-btn"
-          onClick={onOpenPause}
-          aria-label="Pausa e configurações (Esc)"
-          title="Pausa (Esc)"
-          className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
-        >
-          <Pause className="w-4 h-4" />
-        </button>
-      </div>
+          {canHideHud && onToggleHudHidden && (
+            <button
+              type="button"
+              data-testid="toggle-hud-free-btn"
+              onClick={onToggleHudHidden}
+              aria-label="Contemplar sem interface (H)"
+              title="Contemplar sem HUD (H)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+            >
+              <EyeOff className="w-4 h-4" />
+            </button>
+          )}
 
-      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1) */}
-      <DialogueBand
+          <button
+            type="button"
+            data-testid="encounter-mute-btn"
+            onClick={onToggleMute}
+            aria-label={world.muted ? 'Ativar som (M)' : 'Silenciar som (M)'}
+            title={world.muted ? 'Ativar som (M)' : 'Silenciar (M)'}
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            {world.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            data-testid="encounter-pause-btn"
+            onClick={onOpenPause}
+            aria-label="Pausa e configurações (Esc)"
+            title="Pausa (Esc)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#15171D]/74 hover:bg-[#15171D]/92 rounded-sm transition-colors cursor-pointer shrink-0"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1 & §11) */}
+      {!hudHidden && (
+        <DialogueBand
         world={world}
         episodeId="001"
         stepId={step.stepId}
@@ -1337,6 +1457,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         onAdvanceContemplative={onAdvanceContemplative}
         onCancelContemplative={onCancelContemplative}
       />
+      )}
     </section>
   );
 };

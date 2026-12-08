@@ -4,7 +4,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
 import { ArrivalView } from './components/ArrivalView';
 import { Encounter001View } from './components/Encounter001View';
 import {
@@ -31,6 +31,7 @@ import {
   enterCafeIntoEncounter001,
   enterDwellingSilence,
   exitDwellingSilence,
+  getEncounter001Step,
   inspectCellarDoorInEncounter001,
   moveCupInEncounter001,
   refillCupInEncounter001,
@@ -49,6 +50,9 @@ import {
   askEverydayTopicIn003,
   askEverydayTopicIn014,
   demonstrateLightRelationIn002,
+  getEncounter002Step,
+  getEncounter003Step,
+  getEncounter014Step,
   openJarIn003,
   pullCorkIn003,
   refillCoffeeInActiveMorning,
@@ -67,6 +71,7 @@ import {
   advanceSpatialWalkIn007,
   askEverydayTopicPortal1Morning,
   eraseChalkLineIn005,
+  getPortal1MorningStep,
   holdWarmCupIn006,
   inspectSecondCupIn004,
   isPortal1MorningId,
@@ -175,19 +180,22 @@ import {
 } from './game/anatomiaInvisivel';
 import {
   addSugarOnWorkshopTable,
+  BODE_COFFEE_SERVICE_TIMING,
   BodeCupOfferingResult,
   brewAndConserveCoffeeWorkshop,
   CoffeeVesselChoice,
   CoffeeWorkshopInput,
+  completeBodeCoffeeService,
+  ConserveCoffeeRecipeResult,
   conserveTabletopCoffeeRecipe,
+  consumeBodeCoffeeSip,
   crankGrinderOnTable,
-  getBodeMaterialCoffeeReaction,
-  offerTabletopCupToBode,
   pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
   selectWorkshopGrainOnTable,
   selectWorkshopVesselOnTable,
   setWorkshopAromaOnTable,
+  startBodeCoffeeService,
   stirCupOnWorkshopTable,
 } from './game/coffeeWorkshop';
 import {
@@ -465,6 +473,15 @@ export default function App() {
   const [portalMapOpen, setPortalMapOpen] = useState<boolean>(false);
   const [ultimoGoleEpisode, setUltimoGoleEpisode] = useState<UltimoGoleEpisodeId | null>(null);
   const [freeCafeExplore, setFreeCafeExplore] = useState<boolean>(false);
+  const [contemplationHudHidden, setContemplationHudHidden] = useState<boolean>(false);
+  const bodeServiceTimersRef = useRef<Array<() => void>>([]);
+
+  useEffect(() => {
+    return () => {
+      bodeServiceTimersRef.current.forEach((cancel) => cancel());
+      bodeServiceTimersRef.current = [];
+    };
+  }, []);
 
   // Sandbox isolation: jumping via PortalMapModal snapshots the saved campaign and never overwrites localStorage
   const [sandboxCampaignBackup, setSandboxCampaignBackup] = useState<WorldState | null>(null);
@@ -599,6 +616,40 @@ export default function App() {
     world.perspective === 'mesa' &&
     !freeCafeExplore &&
     !isLegacyContemplativeOverlayActive;
+
+  // §11 HUD-free contemplation guard: never hide interface while a mandatory narrative decision is pending
+  const hasMandatoryNarrativeChoice = useMemo(() => {
+    if (screen !== 'playing' || !isAnySeatedEncounterActive) return false;
+    if (isEncounter001Active) {
+      const step = getEncounter001Step(world);
+      return !step.isFreeLingering && !world.encounter001.isDwellingInSilence && step.choices.length > 0;
+    }
+    if (isSharedMorningActive) {
+      const id = activeMorningId;
+      const step = isPortal1MorningId(id)
+        ? getPortal1MorningStep(world, id)
+        : id === '002'
+          ? getEncounter002Step(world)
+          : id === '003'
+            ? getEncounter003Step(world)
+            : getEncounter014Step(world);
+      const enc = isPortal1MorningId(id)
+        ? world[`encounter${id}`]
+        : id === '002'
+          ? world.encounter002
+          : id === '003'
+            ? world.encounter003
+            : world.encounter014;
+      return !step.isFreeLingering && !enc.isDwellingInSilence && step.choices.length > 0;
+    }
+    return false;
+  }, [screen, isAnySeatedEncounterActive, isEncounter001Active, isSharedMorningActive, activeMorningId, world]);
+
+  useEffect(() => {
+    if (hasMandatoryNarrativeChoice && contemplationHudHidden) {
+      setContemplationHudHidden(false);
+    }
+  }, [hasMandatoryNarrativeChoice, contemplationHudHidden]);
 
   // Centralized navigation used by TopNav, Views, Dialogue Effects, and keyboard shortcuts 1–4
   // STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
@@ -757,6 +808,11 @@ export default function App() {
         setJournalOpen(false);
         setUltimoGoleEpisode(null);
         setPortalMapOpen((prev) => !prev);
+      } else if (e.key === 'h' || e.key === 'H') {
+        if (!journalOpen && !portalMapOpen && !ultimoGoleEpisode && !hasMandatoryNarrativeChoice) {
+          e.preventDefault();
+          setContemplationHudHidden((prev) => !prev);
+        }
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         handleUpdateSettings({ muted: !settings.muted });
@@ -792,6 +848,7 @@ export default function App() {
     ultimoGoleEpisode,
     isAnySeatedEncounterActive,
     isContextualTabletopLook,
+    hasMandatoryNarrativeChoice,
     settings.muted,
     handleSelectPerspective,
     handleUpdateSettings,
@@ -2417,8 +2474,8 @@ export default function App() {
 
   // Consolidated Material Object, Coffee Workshop, Correspondence, Creative Pieces & Anatomia handlers (§6–§14)
   const handleRelocateMaterialObject = useCallback(
-    (objectId: string, location: StorageLocationId) => {
-      setWorld((prev) => relocatePersistentObject(prev, objectId, location));
+    (objectId: string, location: StorageLocationId, spatialPos?: { x: number; y: number }) => {
+      setWorld((prev) => relocatePersistentObject(prev, objectId, location, spatialPos));
     },
     []
   );
@@ -2496,21 +2553,55 @@ export default function App() {
   }, []);
 
   const handleConserveWorkshopRecipe = useCallback(
-    (name?: string, note?: string): CoffeeDrink | null => {
+    (name?: string, note?: string): ConserveCoffeeRecipeResult => {
       const res = conserveTabletopCoffeeRecipe(worldRef.current, name, note);
-      setWorld(res.world);
-      return res.drink;
+      if (res.ok) {
+        setWorld(res.world);
+      }
+      return res;
+    },
+    []
+  );
+
+  // Unified 3-phase Bode coffee service orchestrator driven strictly by experienceClock (§5)
+  const triggerTimedBodeCoffeeService = useCallback(
+    (baseWorld?: WorldState): BodeCupOfferingResult => {
+      const targetWorld = baseWorld ?? worldRef.current;
+      const started = startBodeCoffeeService(targetWorld);
+      if (!started.accepted) {
+        return started;
+      }
+
+      bodeServiceTimersRef.current.forEach((cancel) => cancel());
+      bodeServiceTimersRef.current = [];
+      setWorld(started.world);
+      if (!started.world.muted) {
+        cafeAudio.playCupSlide();
+      }
+
+      const cancelDrink = experienceClock.setTimeout(() => {
+        setWorld((prev) => consumeBodeCoffeeSip(prev).world);
+        if (!worldRef.current.muted) {
+          cafeAudio.playSip();
+        }
+      }, BODE_COFFEE_SERVICE_TIMING.drinkAtMs);
+
+      const cancelReturn = experienceClock.setTimeout(() => {
+        setWorld((prev) => completeBodeCoffeeService(prev).world);
+        if (!worldRef.current.muted) {
+          cafeAudio.playMaterialTouch('ceramic');
+        }
+      }, BODE_COFFEE_SERVICE_TIMING.returnAtMs);
+
+      bodeServiceTimersRef.current = [cancelDrink, cancelReturn];
+      return started;
     },
     []
   );
 
   const handleOfferWorkshopCupToBode = useCallback((): BodeCupOfferingResult => {
-    const res = offerTabletopCupToBode(worldRef.current);
-    if (res.accepted) {
-      setWorld(res.world);
-    }
-    return res;
-  }, []);
+    return triggerTimedBodeCoffeeService();
+  }, [triggerTimedBodeCoffeeService]);
 
   const handleBrewWorkshopCoffee008 = useCallback((input: CoffeeWorkshopInput) => {
     setWorld((prev) => brewAndConserveCoffeeWorkshop(prev, input).world);
@@ -2520,15 +2611,15 @@ export default function App() {
     setWorld((prev) => rebrewSavedCoffeeOnTable(prev, drinkId).world);
   }, []);
 
-  const handleOfferCoffeeToBode = useCallback((drink: CoffeeDrink): string => {
-    const reaction = getBodeMaterialCoffeeReaction(drink);
-    setWorld((prev) => ({
-      ...prev,
-      servedBodeCount: prev.servedBodeCount + 1,
-      lastObservation: `O Bode recebeu “${drink.name}”: ${reaction}`,
-    }));
-    return reaction;
-  }, []);
+  // Unified Caderno offering path: re-brews the saved drink onto the real tabletop cup and runs the exact 3-phase Bode service (§5)
+  const handleOfferCoffeeToBode = useCallback(
+    (drink: CoffeeDrink): string => {
+      const rebrewed = rebrewSavedCoffeeOnTable(worldRef.current, drink.id);
+      const started = triggerTimedBodeCoffeeService(rebrewed.world);
+      return started.reaction;
+    },
+    [triggerTimedBodeCoffeeService]
+  );
 
   const handleSaveCreativePiece = useCallback(
     (piece: Omit<CreativeMicroPiece, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -2586,6 +2677,9 @@ export default function App() {
     personalStorageOpen ||
     activeAnatomiaId !== null ||
     ultimoGoleEpisode !== null;
+
+  const canHideHudNow = screen === 'playing' && !hasMandatoryNarrativeChoice && !anyOverlayPaused;
+  const effectiveHudHidden = contemplationHudHidden && canHideHudNow;
 
   // Sync integral pause state to shared experience clock (§1)
   useEffect(() => {
@@ -2699,7 +2793,7 @@ export default function App() {
 
       {screen === 'playing' && (
         <>
-          {/* Hide permanent 4-region TopNavigation during seated morning encounters AND contextual top-down table looks */}
+          {/* Hide permanent 4-region TopNavigation during seated morning encounters, contextual top-down table looks, or HUD-free contemplation */}
           {!isAnySeatedEncounterActive && !isContextualTabletopLook && (
             <TopNavigation
               perspective={world.perspective}
@@ -2708,6 +2802,9 @@ export default function App() {
               hasCoffee={Boolean(world.currentDrink)}
               coffeeName={world.currentDrink?.name}
               showLimiarTab={canAccessLimiarPerspective(world, { isSandbox })}
+              hudHidden={effectiveHudHidden}
+              canHideHud={canHideHudNow}
+              onToggleHudHidden={() => setContemplationHudHidden((v) => !v)}
               onSelectPerspective={handleSelectPerspective}
               onOpenJournal={() => {
                 cafeAudio.playMaterialTouch('paper');
@@ -2720,7 +2817,7 @@ export default function App() {
           )}
 
           {/* Contextual continuity header when leaning over the tabletop during an active morning (keeps conversation & presence alive) */}
-          {isContextualTabletopLook && (
+          {isContextualTabletopLook && !effectiveHudHidden && (
             <div
               data-testid="contextual-tabletop-header"
               className="fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 px-5 py-3 bg-gradient-to-b from-[#121318]/92 via-[#121318]/68 to-transparent pointer-events-none"
@@ -2780,7 +2877,7 @@ export default function App() {
           )}
 
           {/* Discreet return link when exploring other café rooms freely after a seated morning */}
-          {isSeatedMorningId && !isAnySeatedEncounterActive && !isContextualTabletopLook && (
+          {isSeatedMorningId && !isAnySeatedEncounterActive && !isContextualTabletopLook && !effectiveHudHidden && (
             <button
               type="button"
               data-testid="return-to-encounter-001"
@@ -2800,7 +2897,7 @@ export default function App() {
           )}
 
           {/* Quiet Sandbox Return Strip when revisiting an episode via PortalMapModal */}
-          {isSandbox && (
+          {isSandbox && !effectiveHudHidden && (
             <div
               data-testid="sandbox-banner"
               className="fixed top-16 right-4 z-30 flex items-center gap-3 px-3.5 py-1.5 bg-[#1b1c21]/95 border border-[#B17D43]/50 rounded-sm shadow-[0_8px_24px_rgba(0,0,0,0.8)]"
@@ -2817,6 +2914,21 @@ export default function App() {
                 Voltar à Campanha
               </button>
             </div>
+          )}
+
+          {/* Unobtrusive restore trigger when contemplating without HUD (§11) */}
+          {effectiveHudHidden && (
+            <button
+              type="button"
+              data-testid="restore-hud-btn"
+              onClick={() => setContemplationHudHidden(false)}
+              aria-label="Restaurar controles da interface (H)"
+              title="Restaurar interface [H]"
+              className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] text-[#E6D6BC]/80 hover:text-[#FAF0DE] bg-[#121318]/55 hover:bg-[#15171D]/90 border border-[#B17D43]/28 rounded-sm backdrop-blur-[2px] transition-all cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#D8B579]" aria-hidden="true" />
+              <span>Mostrar controles [H]</span>
+            </button>
           )}
 
           {/* Optional Scene Aid Panel (hidden by default; toggleable via Pause menu or [G]) */}
@@ -2893,6 +3005,18 @@ export default function App() {
                 }}
                 onDepartVisit={isSandbox ? undefined : handleDepartVisit}
                 onStartNextMorning={isSandbox ? undefined : handleAdvanceCampaignEpisode}
+                hudHidden={effectiveHudHidden}
+                canHideHud={canHideHudNow}
+                onToggleHudHidden={() => setContemplationHudHidden((v) => !v)}
+                onSelectWorkshopGrain={handleSelectWorkshopGrain}
+                onCrankGrinder={handleCrankGrinder}
+                onSelectWorkshopVessel={handleSelectWorkshopVessel}
+                onSetWorkshopAroma={handleSetWorkshopAroma}
+                onPourWorkshopCup={handlePourWorkshopCup}
+                onAddWorkshopSugar={handleAddWorkshopSugar}
+                onStirWorkshopCup={handleStirWorkshopCup}
+                onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
+                onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
                 contemplativeActive={rt.contemplativeActive && rt.contemplativeEpisodeId === '001'}
                 onStartContemplative={() => handleStartContemplative('001')}
                 onAdvanceContemplative={handleAdvanceContemplative}
@@ -2982,6 +3106,18 @@ export default function App() {
                 }}
                 onDepartVisit={isSandbox ? undefined : handleDepartVisit}
                 onStartNextMorning={handleAdvanceCampaignEpisode}
+                hudHidden={effectiveHudHidden}
+                canHideHud={canHideHudNow}
+                onToggleHudHidden={() => setContemplationHudHidden((v) => !v)}
+                onSelectWorkshopGrain={handleSelectWorkshopGrain}
+                onCrankGrinder={handleCrankGrinder}
+                onSelectWorkshopVessel={handleSelectWorkshopVessel}
+                onSetWorkshopAroma={handleSetWorkshopAroma}
+                onPourWorkshopCup={handlePourWorkshopCup}
+                onAddWorkshopSugar={handleAddWorkshopSugar}
+                onStirWorkshopCup={handleStirWorkshopCup}
+                onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
+                onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
                 contemplativeActive={
                   rt.contemplativeActive && rt.contemplativeEpisodeId === activeMorningId
                 }
@@ -3035,6 +3171,7 @@ export default function App() {
                     jardineiraArrived={world.jardineiraArrived}
                     isSandbox={isSandbox}
                     paused={anyOverlayPaused}
+                    hudHidden={effectiveHudHidden}
                     onMoveObject={handleMoveObject}
                     onRotateObject={handleRotateObject}
                     onToggleActive={handleToggleActive}
@@ -3056,6 +3193,7 @@ export default function App() {
                     onStirWorkshopCup={handleStirWorkshopCup}
                     onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                     onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
+                    onRelocatePersonalObject={handleRelocateMaterialObject}
                     onOpenPersonalStorage={(initialView = 'gaveta') => {
                       setPersonalStorageView(initialView);
                       setPersonalStorageOpen(true);

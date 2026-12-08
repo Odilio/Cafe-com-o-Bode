@@ -48,6 +48,8 @@ export interface SaveOperationResult {
   savedAt?: string;
   summary?: SaveSlotSummary;
   code?: 'SLOTS_FULL' | 'STORAGE_UNAVAILABLE' | 'WRITE_FAILED';
+  /** True ONLY when post-failure rollback re-read confirmed all 4 keys match their pre-save snapshots (§9) */
+  recoveryVerified?: boolean;
   error?: string;
 }
 
@@ -633,8 +635,17 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         : base.opticalControls,
     coffeeWorkshopTable:
       parsed.coffeeWorkshopTable && typeof parsed.coffeeWorkshopTable === 'object'
-        ? parsed.coffeeWorkshopTable
+        ? {
+            ...parsed.coffeeWorkshopTable,
+            groundCoffeeGrams:
+              typeof parsed.coffeeWorkshopTable.groundCoffeeGrams === 'number' &&
+              Number.isFinite(parsed.coffeeWorkshopTable.groundCoffeeGrams)
+                ? Math.max(0, parsed.coffeeWorkshopTable.groundCoffeeGrams)
+                : 12,
+          }
         : base.coffeeWorkshopTable,
+    // Transient in-flight cup delivery is never left stuck locked after reload
+    bodeCoffeeService: null,
   };
 }
 
@@ -914,15 +925,29 @@ export function saveWorldToSlot(
   const prevActiveRaw = store.getItem(ACTIVE_SLOT_KEY);
   const prevPointerRaw = store.getItem(STORAGE_KEY);
 
-  const restoreKey = (key: string, prevRaw: string | null) => {
+  const restoreKey = (key: string, prevRaw: string | null): boolean => {
     try {
+      if (store.getItem(key) === prevRaw) {
+        return true;
+      }
       if (prevRaw !== null) {
         store.setItem(key, prevRaw);
+      } else if (store.removeItem) {
+        store.removeItem(key);
       } else {
-        store.removeItem?.(key);
+        return false;
       }
+      return true;
     } catch {
-      // Best-effort per-key rollback even if quota remains tight
+      return false;
+    }
+  };
+
+  const verifyRestoredKey = (key: string, expectedRaw: string | null): boolean => {
+    try {
+      return store.getItem(key) === expectedRaw;
+    } catch {
+      return false;
     }
   };
 
@@ -965,18 +990,34 @@ export function saveWorldToSlot(
       summary,
     };
   } catch (err) {
-    // Complete atomic rollback across slot payload, index, active slot, and root pointer:
-    // removes newly created orphan keys when previous value was null, restoring 100% coherence.
-    restoreKey(STORAGE_KEY, prevPointerRaw);
-    restoreKey(ACTIVE_SLOT_KEY, prevActiveRaw);
-    restoreKey(SAVE_SLOTS_INDEX_KEY, prevIndexRaw);
-    restoreKey(slotKey, prevSlotRaw);
+    // Complete atomic rollback across slot payload, index, active slot, and root pointer,
+    // followed by explicit post-rollback verification across ALL 4 keys (§9).
+    const rPointer = restoreKey(STORAGE_KEY, prevPointerRaw);
+    const rActive = restoreKey(ACTIVE_SLOT_KEY, prevActiveRaw);
+    const rIndex = restoreKey(SAVE_SLOTS_INDEX_KEY, prevIndexRaw);
+    const rSlot = restoreKey(slotKey, prevSlotRaw);
+
+    const recoveryVerified =
+      rPointer &&
+      rActive &&
+      rIndex &&
+      rSlot &&
+      verifyRestoredKey(STORAGE_KEY, prevPointerRaw) &&
+      verifyRestoredKey(ACTIVE_SLOT_KEY, prevActiveRaw) &&
+      verifyRestoredKey(SAVE_SLOTS_INDEX_KEY, prevIndexRaw) &&
+      verifyRestoredKey(slotKey, prevSlotRaw);
+
     const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    const recoveryMsg = recoveryVerified
+      ? 'O último salvamento íntegro foi preservado.'
+      : 'Não foi possível confirmar totalmente a restauração automática neste armazenamento; as cópias de segurança existentes foram mantidas.';
+
     return {
       ok: false,
       slotId,
       code: 'WRITE_FAILED',
-      error: `Falha ao salvar a partida no armazenamento local${detail}. O último salvamento íntegro foi preservado.`,
+      recoveryVerified,
+      error: `Falha ao salvar a partida no armazenamento local${detail}. ${recoveryMsg}`,
     };
   }
 }

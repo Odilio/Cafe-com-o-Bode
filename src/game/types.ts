@@ -1065,12 +1065,20 @@ export interface PersonalDraftRecord<K extends UltimoGoleEpisodeId = UltimoGoleE
   updatedAt: string;
 }
 
+export interface SpatialPosition2D {
+  /** Normalized horizontal coordinate (0..1) on the surface */
+  x: number;
+  /** Normalized vertical coordinate (0..1) on the surface */
+  y: number;
+}
+
 export interface CreativeMicroPiece {
   id: string;
   kind: 'aroma' | 'luz_sombra' | 'esboco' | 'palavras' | 'arranjo_mesa';
   title: string;
   summary: string;
   location: StorageLocationId;
+  spatialPos?: SpatialPosition2D;
   notes?: string;
   strokes?: InkStroke[];
   params?: Record<string, string | number | boolean>;
@@ -1084,6 +1092,7 @@ export interface CorrespondenceItem {
   originEpisodeId?: EpisodeId;
   title: string;
   location: StorageLocationId;
+  spatialPos?: SpatialPosition2D;
   paper: PaperSheetState;
   sealed: boolean;
   sealBroken: boolean;
@@ -1128,6 +1137,7 @@ export interface PersonalJarCreation {
   label: string;
   note: string;
   location: StorageLocationId;
+  spatialPos?: SpatialPosition2D;
   createdAt: string;
   updatedAt: string;
 }
@@ -1187,6 +1197,7 @@ export interface PersonalVestigeArtifact {
   title: string;
   summary: string;
   location: StorageLocationId;
+  spatialPos?: SpatialPosition2D;
   paper?: PaperSheetState;
   jarLabel?: string;
   simNao?: SimNaoCardComposition;
@@ -1217,12 +1228,26 @@ export interface TabletopWorkshopDraftState {
   grain: CoffeeGrainId;
   grindFineness: number; // 20..90
   grindTurns: number;
+  /** Amount of freshly ground coffee ready for the next brew (grams) */
+  groundCoffeeGrams?: number;
   aroma: CoffeeAromaId;
   aromaInfusion: boolean;
   vessel: 'porcelana_branca' | 'porcelana_trincada' | 'vidro_espesso' | 'barro_escuro';
   recipeName: string;
   tastingNote: string;
   lastGestureNote: string;
+}
+
+export type BodeCoffeeServicePhase = 'delivering' | 'drinking' | 'returning';
+
+export interface BodeCoffeeServiceState {
+  active: boolean;
+  phase: BodeCoffeeServicePhase;
+  reaction: string;
+  sipConsumed: boolean;
+  originCupPos: { x: number; y: number };
+  servingCupPos: { x: number; y: number };
+  drinkSnapshot: CoffeeDrink;
 }
 
 export interface PersonalNotebookState {
@@ -1304,8 +1329,10 @@ export interface WorldState {
   kettleService?: KettleServiceState;
   /** Shared overhead light & burgundy cloth occlusion synced between live tabletop and Caderno optical study */
   opticalControls?: TabletopOpticalControlState;
-  /** Live tabletop artisanal coffee workshop state directly tied to physical gestures */
+  /** Live tabletop artisanal coffee workshop state directly tied to physical gestures (ingredients for next brew) */
   coffeeWorkshopTable?: TabletopWorkshopDraftState;
+  /** Shared 3-phase Bode coffee service state (delivering -> drinking -> returning) */
+  bodeCoffeeService?: BodeCoffeeServiceState | null;
   /** Personal private notebook, paper compositions, silence cards & persistent creations */
   personalNotebook: PersonalNotebookState;
 }

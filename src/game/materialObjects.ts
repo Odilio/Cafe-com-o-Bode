@@ -2,6 +2,7 @@ import {
   ChairPlacementKind009,
   EpisodeId,
   PersonalVestigeArtifact,
+  SpatialPosition2D,
   StorageLocationId,
   UltimoGoleEpisodeId,
   WorldState,
@@ -63,6 +64,8 @@ export interface PersistentMaterialObject {
   subtitle: string;
   location: StorageLocationId;
   locationLabel: string;
+  /** Optional persisted normalized (0..1, 0..1) placement coordinates on the surface (§7) */
+  spatialPos: SpatialPosition2D;
   visualState: MaterialObjectVisualState;
   materialStateLabel: string;
   sealed: boolean;
@@ -72,6 +75,30 @@ export interface PersistentMaterialObject {
   affordances: readonly MaterialAffordance[];
   relations: readonly string[];
   updatedAt: string;
+}
+
+function clampSpatialPos(pos?: SpatialPosition2D | null): SpatialPosition2D | undefined {
+  if (!pos || typeof pos.x !== 'number' || typeof pos.y !== 'number') return undefined;
+  if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return undefined;
+  return {
+    x: Number(Math.max(0.06, Math.min(0.94, pos.x)).toFixed(3)),
+    y: Number(Math.max(0.08, Math.min(0.92, pos.y)).toFixed(3)),
+  };
+}
+
+/**
+ * Deterministic fallback coordinates so saves created prior to spatialPos remain coherent (§7).
+ */
+export function computeDefaultSpatialPos(objectId: string, indexHint: number): SpatialPosition2D {
+  let hash = 0;
+  for (let i = 0; i < objectId.length; i++) {
+    hash = (hash * 31 + objectId.charCodeAt(i)) >>> 0;
+  }
+  const col = (indexHint + (hash % 4)) % 4;
+  const row = Math.floor((indexHint % 8) / 4);
+  const x = 0.16 + col * 0.22;
+  const y = row === 0 ? 0.22 : 0.78;
+  return { x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) };
 }
 
 export const RELOCATABLE_CAFE_LOCATIONS: readonly StorageLocationId[] = [
@@ -157,6 +184,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
       subtitle: jar.note.trim() || 'Vidro âmbar com rótulo pessoal escrito à mão.',
       location: jar.location,
       locationLabel: STORAGE_LOCATION_LABELS[jar.location],
+      spatialPos: clampSpatialPos(jar.spatialPos) ?? computeDefaultSpatialPos('vestigio_frasco_003', items.length),
       visualState: 'labeled',
       materialStateLabel: `Rotulado: ${jar.label}`,
       sealed: false,
@@ -187,6 +215,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
         : letter.summary,
       location: letter.location,
       locationLabel: STORAGE_LOCATION_LABELS[letter.location],
+      spatialPos: clampSpatialPos(letter.spatialPos) ?? computeDefaultSpatialPos(letter.id, items.length),
       visualState: vis.visualState,
       materialStateLabel: vis.label,
       sealed: isSealed,
@@ -215,6 +244,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
       subtitle: 'Folha silenciosa conservada sem resposta automática.',
       location: doc.location,
       locationLabel: STORAGE_LOCATION_LABELS[doc.location],
+      spatialPos: clampSpatialPos(doc.spatialPos) ?? computeDefaultSpatialPos(doc.id, items.length),
       visualState: vis.visualState,
       materialStateLabel: vis.label,
       sealed: Boolean(doc.paper?.sealed),
@@ -288,6 +318,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
       subtitle: v.summary,
       location: v.location,
       locationLabel: STORAGE_LOCATION_LABELS[v.location],
+      spatialPos: clampSpatialPos(v.spatialPos) ?? computeDefaultSpatialPos(v.id, items.length),
       visualState,
       materialStateLabel,
       sealed: Boolean(v.paper?.sealed),
@@ -324,6 +355,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
             : 'Carta pessoal conservada.',
       location: letter.location,
       locationLabel: STORAGE_LOCATION_LABELS[letter.location],
+      spatialPos: clampSpatialPos(letter.spatialPos) ?? computeDefaultSpatialPos(letter.id, items.length),
       visualState: vis.visualState,
       materialStateLabel: vis.label,
       sealed: letter.sealed,
@@ -350,6 +382,7 @@ export function buildPersistentMaterialCatalog(world: WorldState): PersistentMat
       subtitle: piece.summary,
       location: piece.location,
       locationLabel: STORAGE_LOCATION_LABELS[piece.location],
+      spatialPos: clampSpatialPos(piece.spatialPos) ?? computeDefaultSpatialPos(piece.id, items.length),
       visualState: 'arranged',
       materialStateLabel: `Estudo livre · ${piece.kind.replace('_', ' ')}`,
       sealed: false,
@@ -380,11 +413,19 @@ export function getPersistentObjectsAtLocation(
 export function relocatePersistentObject(
   world: WorldState,
   objectId: string,
-  newLocation: StorageLocationId
+  newLocation: StorageLocationId,
+  spatialPos?: SpatialPosition2D
 ): WorldState {
   const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
   const now = new Date().toISOString();
+  const safeSpatialPos = clampSpatialPos(spatialPos);
   let changed = false;
+
+  const samePos = (a?: SpatialPosition2D, b?: SpatialPosition2D): boolean => {
+    if (!b) return true;
+    if (!a) return false;
+    return Math.abs(a.x - b.x) < 0.002 && Math.abs(a.y - b.y) < 0.002;
+  };
 
   const isJarTarget =
     objectId === 'vestigio_frasco_003' ||
@@ -396,11 +437,12 @@ export function relocatePersistentObject(
       v.id === objectId ||
       (isJarTarget && (v.id === 'vestigio_frasco_003' || v.id === 'vestigio_frasco_pessoal_003'));
     if (!matches) return v;
-    if (v.location === newLocation) return v;
+    if (v.location === newLocation && samePos(v.spatialPos, safeSpatialPos)) return v;
     changed = true;
     return {
       ...v,
       location: newLocation,
+      spatialPos: safeSpatialPos ?? v.spatialPos,
       updatedAt: now,
     };
   };
@@ -409,35 +451,51 @@ export function relocatePersistentObject(
 
   let nextJar = nb.personalJar003;
   if (nextJar && isJarTarget) {
-    if (nextJar.location !== newLocation) {
+    if (nextJar.location !== newLocation || !samePos(nextJar.spatialPos, safeSpatialPos)) {
       changed = true;
-      nextJar = { ...nextJar, location: newLocation, updatedAt: now };
+      nextJar = {
+        ...nextJar,
+        location: newLocation,
+        spatialPos: safeSpatialPos ?? nextJar.spatialPos,
+        updatedAt: now,
+      };
     }
   }
 
   let nextLetter007 = nb.sealedLetter007;
   if (nextLetter007 && objectId === nextLetter007.id) {
-    if (nextLetter007.location !== newLocation) {
+    if (nextLetter007.location !== newLocation || !samePos(nextLetter007.spatialPos, safeSpatialPos)) {
       changed = true;
-      nextLetter007 = { ...nextLetter007, location: newLocation, updatedAt: now };
+      nextLetter007 = {
+        ...nextLetter007,
+        location: newLocation,
+        spatialPos: safeSpatialPos ?? nextLetter007.spatialPos,
+        updatedAt: now,
+      };
     }
   }
 
   let nextDoor010 = nb.doorPaper010;
   if (nextDoor010 && objectId === nextDoor010.id) {
-    if (nextDoor010.location !== newLocation) {
+    if (nextDoor010.location !== newLocation || !samePos(nextDoor010.spatialPos, safeSpatialPos)) {
       changed = true;
-      nextDoor010 = { ...nextDoor010, location: newLocation, updatedAt: now };
+      nextDoor010 = {
+        ...nextDoor010,
+        location: newLocation,
+        spatialPos: safeSpatialPos ?? nextDoor010.spatialPos,
+        updatedAt: now,
+      };
     }
   }
 
   const nextCorrespondence = (nb.correspondence ?? []).map((c) => {
     if (c.id !== objectId) return c;
-    if (c.location === newLocation) return c;
+    if (c.location === newLocation && samePos(c.spatialPos, safeSpatialPos)) return c;
     changed = true;
     return {
       ...c,
       location: newLocation,
+      spatialPos: safeSpatialPos ?? c.spatialPos,
       delivered: newLocation === 'porta' ? true : c.delivered,
       updatedAt: now,
     };
@@ -445,11 +503,12 @@ export function relocatePersistentObject(
 
   const nextCreative = (nb.creativePieces ?? []).map((p) => {
     if (p.id !== objectId) return p;
-    if (p.location === newLocation) return p;
+    if (p.location === newLocation && samePos(p.spatialPos, safeSpatialPos)) return p;
     changed = true;
     return {
       ...p,
       location: newLocation,
+      spatialPos: safeSpatialPos ?? p.spatialPos,
       updatedAt: now,
     };
   });
