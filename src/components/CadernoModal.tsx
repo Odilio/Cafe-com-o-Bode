@@ -1692,59 +1692,63 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   Nenhum café foi batizado ainda na bancada ou no encerramento da Xícara 008.
                 </p>
               ) : (
-                <ul className="space-y-3" data-testid="caderno-drinks-list">
-                  {savedDrinks.map((drink) => (
-                    <li
-                      key={drink.id}
-                      className="p-3.5 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/32 space-y-2"
-                    >
-                      <div>
-                        <div className="font-display text-lg font-semibold text-[#24160c]">
-                          {drink.name}
+                <div className="space-y-3">
+                  {onOfferCoffeeToBode && world.tableObjects.xicara.fill >= 0.08 && (
+                    <div className="p-2.5 rounded-[2px] bg-[#efe3cb] border border-[#8e6b3e]/40 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[#3b2715]">
+                        Há café preparado na xícara ({Math.round(world.tableObjects.xicara.fill * 100)}%).
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="caderno-offer-current-cup-bode"
+                        onClick={() => {
+                          const reaction = onOfferCoffeeToBode(world.currentDrink ?? savedDrinks[0]);
+                          setCoffeeFeedback(reaction);
+                          onClose();
+                        }}
+                        className="px-2.5 py-1 text-xs font-medium text-[#f4e8d2] bg-[#362415] hover:bg-[#4a321e] rounded-[2px] cursor-pointer"
+                      >
+                        Oferecer xícara atual ao Bode
+                      </button>
+                    </div>
+                  )}
+                  <ul className="space-y-3" data-testid="caderno-drinks-list">
+                    {savedDrinks.map((drink) => (
+                      <li
+                        key={drink.id}
+                        className="p-3.5 rounded-[2px] bg-[#eadec7] border border-[#8e6b3e]/32 space-y-2"
+                      >
+                        <div>
+                          <div className="font-display text-lg font-semibold text-[#24160c]">
+                            {drink.name}
+                          </div>
+                          <p className="text-xs text-[#543f29]">{drink.description}</p>
+                          {drink.bodyNote && (
+                            <p className="text-xs italic text-[#6d5336] mt-0.5">“{drink.bodyNote}”</p>
+                          )}
                         </div>
-                        <p className="text-xs text-[#543f29]">{drink.description}</p>
-                        {drink.bodyNote && (
-                          <p className="text-xs italic text-[#6d5336] mt-0.5">“{drink.bodyNote}”</p>
-                        )}
-                      </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#8e6b3e]/20">
-                        {onRebrewCoffee && (
-                          <button
-                            type="button"
-                            data-testid={`caderno-rebrew-${drink.id}`}
-                            onClick={() => {
-                              cafeAudio.playPour();
-                              onRebrewCoffee(drink.id);
-                              setCoffeeFeedback(
-                                `“${drink.name}” foi preparado novamente sobre a mesa de carvalho.`
-                              );
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-[#2b1c0f] bg-[#f1e7d3] hover:bg-[#dfcfa8] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
-                          >
-                            <Coffee className="w-3.5 h-3.5" />
-                            Preparar novamente
-                          </button>
-                        )}
-                        {onOfferCoffeeToBode && (
-                          <button
-                            type="button"
-                            data-testid={`caderno-offer-bode-${drink.id}`}
-                            onClick={() => {
-                              cafeAudio.playPour();
-                              const reaction = onOfferCoffeeToBode(drink);
-                              setCoffeeFeedback(reaction);
-                              onClose();
-                            }}
-                            className="px-2.5 py-1 text-xs text-[#4a331d] hover:text-[#23150a] border border-[#8e6b3e]/35 hover:bg-[#dfcfa8] rounded-[2px] cursor-pointer"
-                          >
-                            Preparar e passar ao Bode
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#8e6b3e]/20">
+                          {onRebrewCoffee && (
+                            <button
+                              type="button"
+                              data-testid={`caderno-rebrew-${drink.id}`}
+                              onClick={() => {
+                                cafeAudio.playMaterialTouch('ceramic');
+                                onRebrewCoffee(drink.id);
+                                onClose();
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-[#2b1c0f] bg-[#f1e7d3] hover:bg-[#dfcfa8] border border-[#8e6b3e]/40 rounded-[2px] cursor-pointer"
+                            >
+                              <Coffee className="w-3.5 h-3.5" />
+                              Preparar esta receita
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {/* Saved Calm Creative Pieces */}

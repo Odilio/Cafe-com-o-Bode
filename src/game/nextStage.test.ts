@@ -86,7 +86,7 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('§1 Oficina material de café: gestos alteram a bebida real, geram receita e preservam stirred=false ao repreparar', () => {
+test('§1 Oficina material de café: gestos alteram a bebida real, geram receita e preparam configuração sem encher xícara ao selecionar receita salva', () => {
   let world = createInitialWorldState();
   world = {
     ...world,
@@ -101,6 +101,9 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
   const grind = crankGrinderOnTable(world, 'finer');
   world = grind.world;
   assert.ok(grind.grindFineness > 56);
+  // Grind 2 turns (8 g) required for a fresh infusion
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = crankGrinderOnTable(world, 'turn').world;
   world = selectWorkshopVesselOnTable(world, 'barro_escuro').world;
   world = setWorkshopAromaOnTable(world, 'cardamomo', true).world;
   world = pourKettleIntoWorkshopCup(world, 0.35).world;
@@ -123,17 +126,21 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
   assert.equal(conserved.drink.sugarScoops, 2);
   assert.equal(conserved.drink.stirred, false);
 
-  // Stir the current cup, then re-brew the saved unstirred recipe -> stirred MUST be restored to false!
+  // Stir the current cup, then select the saved recipe -> MUST only configure workshop table without mutating current cup
   world = stirCupOnWorkshopTable(world).world;
   assert.equal(world.tableObjects.xicara.stirred, true);
+  const fillBeforeSelect = world.tableObjects.xicara.fill;
 
-  const rebrewed = rebrewSavedCoffeeOnTable(world, conserved.drink.id);
-  assert.ok(rebrewed.drink);
-  assert.equal(rebrewed.world.tableObjects.xicara.stirred, false);
-  assert.equal(rebrewed.world.tableObjects.xicara.sugarScoops, 2);
+  const selected = rebrewSavedCoffeeOnTable(world, conserved.drink.id);
+  assert.ok(selected.drink);
+  assert.equal(selected.world.tableObjects.xicara.stirred, true);
+  assert.equal(selected.world.tableObjects.xicara.fill, fillBeforeSelect);
+  assert.equal(selected.world.coffeeWorkshopTable?.grain, 'meia_noite');
+  assert.equal(selected.world.coffeeWorkshopTable?.vessel, 'barro_escuro');
+  assert.equal(selected.world.coffeeWorkshopTable?.aromaInfusion, true);
 });
 
-test('§1 Oficina material de café: brewAndConserveCoffeeWorkshop preserva stirred explicitamente', () => {
+test('§1 Oficina material de café: brewAndConserveCoffeeWorkshop preserva stirred explicitamente e seleção de receita não sobrescreve xícara', () => {
   const world = createInitialWorldState();
   const brewed = brewAndConserveCoffeeWorkshop(world, {
     name: 'Café 008 Sem Mexer',
@@ -151,7 +158,7 @@ test('§1 Oficina material de café: brewAndConserveCoffeeWorkshop preserva stir
   assert.equal(brewed.drink.stirred, false);
   assert.equal(brewed.world.tableObjects.xicara.stirred, false);
 
-  const rebrewed = rebrewSavedCoffeeOnTable(
+  const selected = rebrewSavedCoffeeOnTable(
     {
       ...brewed.world,
       tableObjects: {
@@ -161,7 +168,9 @@ test('§1 Oficina material de café: brewAndConserveCoffeeWorkshop preserva stir
     },
     brewed.drink.id
   );
-  assert.equal(rebrewed.world.tableObjects.xicara.stirred, false);
+  assert.equal(selected.world.tableObjects.xicara.stirred, true);
+  assert.equal(selected.world.coffeeWorkshopTable?.grain, 'raiz_funda');
+  assert.equal(selected.world.coffeeWorkshopTable?.grindFineness, 40);
 });
 
 test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir, consome gole e reage aos atributos reais', () => {
@@ -177,7 +186,7 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
   const emptyOffer = offerTabletopCupToBode(world);
   assert.equal(emptyOffer.accepted, false);
 
-  // Pour, add sugar without stirring, and offer
+  // Grind 8 g, pour, add sugar without stirring, and offer
   world = {
     ...world,
     tableObjects: {
@@ -187,6 +196,8 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
     currentDrink: null,
   };
   world = selectWorkshopGrainOnTable(world, 'meia_noite').world;
+  world = crankGrinderOnTable(world, 'turn').world;
+  world = crankGrinderOnTable(world, 'turn').world;
   world = pourKettleIntoWorkshopCup(world, 0.7).world;
   world = addSugarOnWorkshopTable(world).world;
   const fillBefore = world.tableObjects.xicara.fill;

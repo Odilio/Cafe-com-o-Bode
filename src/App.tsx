@@ -180,18 +180,17 @@ import {
 } from './game/anatomiaInvisivel';
 import {
   addSugarOnWorkshopTable,
+  beginBodeCoffeeReturn,
   BODE_COFFEE_SERVICE_TIMING,
   BodeCupOfferingResult,
-  brewAndConserveCoffeeWorkshop,
   CoffeeVesselChoice,
-  CoffeeWorkshopInput,
   completeBodeCoffeeService,
   ConserveCoffeeRecipeResult,
   conserveTabletopCoffeeRecipe,
   consumeBodeCoffeeSip,
   crankGrinderOnTable,
   pourKettleIntoWorkshopCup,
-  rebrewSavedCoffeeOnTable,
+  selectSavedCoffeeRecipeForWorkshop,
   selectWorkshopGrainOnTable,
   selectWorkshopVesselOnTable,
   setWorkshopAromaOnTable,
@@ -267,7 +266,6 @@ import {
   reorderPersonalWritingPage,
   reopenSealedLetter007AtLimiar,
   saveChairPlacement009,
-  saveCup008PersonalCoffee,
   saveDoorPaper010,
   savePersonalJar003,
   savePersonalVestige,
@@ -474,14 +472,25 @@ export default function App() {
   const [ultimoGoleEpisode, setUltimoGoleEpisode] = useState<UltimoGoleEpisodeId | null>(null);
   const [freeCafeExplore, setFreeCafeExplore] = useState<boolean>(false);
   const [contemplationHudHidden, setContemplationHudHidden] = useState<boolean>(false);
+  const [workshopRequestNonce, setWorkshopRequestNonce] = useState<number>(0);
   const bodeServiceTimersRef = useRef<Array<() => void>>([]);
+  const bodeServiceSeqRef = useRef<number>(0);
+  const sessionTokenRef = useRef<number>(0);
+
+  const cancelActiveBodeCoffeeService = useCallback((bumpSession = true) => {
+    bodeServiceTimersRef.current.forEach((cancel) => cancel());
+    bodeServiceTimersRef.current = [];
+    bodeServiceSeqRef.current += 1;
+    if (bumpSession) {
+      sessionTokenRef.current += 1;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
-      bodeServiceTimersRef.current.forEach((cancel) => cancel());
-      bodeServiceTimersRef.current = [];
+      cancelActiveBodeCoffeeService(true);
     };
-  }, []);
+  }, [cancelActiveBodeCoffeeService]);
 
   // Sandbox isolation: jumping via PortalMapModal snapshots the saved campaign and never overwrites localStorage
   const [sandboxCampaignBackup, setSandboxCampaignBackup] = useState<WorldState | null>(null);
@@ -856,6 +865,7 @@ export default function App() {
 
   const enterLoadedWorld = useCallback(
     (loaded: WorldState, slotId: string) => {
+      cancelActiveBodeCoffeeService(true);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -897,7 +907,7 @@ export default function App() {
       cafeAudio.startAmbience('table');
       setScreen('playing');
     },
-    [settings]
+    [settings, cancelActiveBodeCoffeeService]
   );
 
   // Continue the most recent saved slot (or current loaded session)
@@ -916,6 +926,7 @@ export default function App() {
   // Starts a fresh journey in a verified target slot (strictly obeying MAX_SAVE_SLOTS §2)
   const startFreshGameInSlot = useCallback(
     (targetSlotId: string) => {
+      cancelActiveBodeCoffeeService(true);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -946,7 +957,7 @@ export default function App() {
       cafeAudio.startAmbience('desert');
       setScreen('prologue');
     },
-    [settings]
+    [settings, cancelActiveBodeCoffeeService]
   );
 
   // Non-destructive New Game: allocates an empty slot up to MAX_SAVE_SLOTS; if all 6 slots are full, asks player to pick a slot explicitly!
@@ -1121,6 +1132,7 @@ export default function App() {
   const handleDepartVisit = useCallback(() => {
     if (isSandbox) return;
     if (!canDepartCurrentVisit(world)) return;
+    cancelActiveBodeCoffeeService(true);
     setJournalOpen(false);
     setPortalMapOpen(false);
     setUltimoGoleEpisode(null);
@@ -1134,7 +1146,7 @@ export default function App() {
     cafeAudio.playWoodCreak();
     cafeAudio.setAcousticEnvironment('interior');
     setScreen('interval');
-  }, [isSandbox, world, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, world, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
 
   const handleCompleteFarewell = useCallback(() => {
     cafeAudio.playDepartureSequence();
@@ -1161,6 +1173,7 @@ export default function App() {
   }, [isSandbox, activeSlotId, persistWorldToSlot]);
 
   const handleReturnNextMorningFromInterval = useCallback(() => {
+    cancelActiveBodeCoffeeService(true);
     cafeAudio.playThresholdEntry();
     setFreeCafeExplore(false);
     setWorld((prev) => {
@@ -1175,9 +1188,10 @@ export default function App() {
       return next;
     });
     setScreen('playing');
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
 
   const handleSaveAndExitFromInterval = useCallback(() => {
+    cancelActiveBodeCoffeeService(true);
     setWorld((prev) => {
       const finalized = prev.visit.farewellCompleted ? prev : completeFarewellToInterval(prev);
       if (!isSandbox) {
@@ -1189,7 +1203,7 @@ export default function App() {
     setPortalMapOpen(false);
     setIsPaused(false);
     setScreen('title');
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
 
   // Encounter 001 handlers (seated eye-level vertical slice)
   const handleEncounterAdvance = useCallback((choiceId: string) => {
@@ -1219,6 +1233,7 @@ export default function App() {
 
   const handleEncounterSipCup = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = sipCupInEncounter001(prev);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
@@ -1227,6 +1242,7 @@ export default function App() {
 
   const handleEncounterMoveCup = useCallback((logicalX: number, logicalY: number) => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = moveCupInEncounter001(prev, logicalX, logicalY);
       if (res.changed && res.audioCue !== 'none') {
         playEncounterAudioCue(res.audioCue);
@@ -1237,6 +1253,7 @@ export default function App() {
 
   const handleEncounterRefillCup = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = refillCupInEncounter001(prev);
       if (res.changed) playEncounterAudioCue(res.audioCue);
       return res.world;
@@ -1311,6 +1328,7 @@ export default function App() {
 
   const handleMorningSip = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? sipCoffeeInPortal1Morning(prev)
         : sipCoffeeInActiveMorning(prev);
@@ -1321,6 +1339,7 @@ export default function App() {
 
   const handleMorningRefill = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? refillCoffeeInPortal1Morning(prev)
         : refillCoffeeInActiveMorning(prev);
@@ -1633,6 +1652,7 @@ export default function App() {
 
   const handleNudgeCupOnTable = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = nudgeCupOnOakTable(prev);
       if (res.feedback.audioCue === 'ceramic' && !prev.muted) {
         cafeAudio.playMaterialTouch('ceramic');
@@ -1644,6 +1664,7 @@ export default function App() {
   const lastCupSlideSoundAtRef = useRef<number>(0);
   const handleMoveTabletopCupFreely = useCallback((logicalX: number, logicalY: number) => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = moveTabletopCupFreely(prev, logicalX, logicalY);
       if (res.moved && !prev.muted) {
         const now = performance.now();
@@ -1662,6 +1683,7 @@ export default function App() {
 
   const handleSweetenFreeCoffee = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = sweetenFreeCoffeeOnTable(prev);
       if (res.changed && !prev.muted) {
         cafeAudio.playMaterialTouch('silver');
@@ -1672,6 +1694,7 @@ export default function App() {
 
   const handleStirFreeCoffee = useCallback(() => {
     setWorld((prev) => {
+      if (prev.bodeCoffeeService?.active) return prev;
       const res = stirFreeCoffeeOnTable(prev);
       if (res.changed && !prev.muted) {
         cafeAudio.playSpoonStir();
@@ -1767,6 +1790,7 @@ export default function App() {
       handleDepartVisit();
       return;
     }
+    cancelActiveBodeCoffeeService(true);
     cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     cafeAudio.playThresholdEntry();
     setFreeCafeExplore(false);
@@ -1778,10 +1802,13 @@ export default function App() {
       }
       return next;
     });
-  }, [isSandbox, world.dramaturgia.activeEpisodeId, handleDepartVisit]);
+  }, [isSandbox, world.dramaturgia.activeEpisodeId, handleDepartVisit, cancelActiveBodeCoffeeService]);
 
   const handleMoveObject = useCallback((id: TableObjectId, x: number, y: number) => {
     setWorld((prev) => {
+      if (id === 'xicara' && prev.bodeCoffeeService?.active) {
+        return prev;
+      }
       const target = prev.tableObjects[id];
       const movedObjs = moveTableObject(prev.tableObjects, id, x, y);
       const nextTarget = movedObjs[id];
@@ -2014,6 +2041,7 @@ export default function App() {
   // Isolated Sandbox jump from PortalMapModal (NEVER corrupts or overwrites saved campaign)
   const handleJumpToEpisodeSandbox = useCallback(
     (episodeId: EpisodeId) => {
+      cancelActiveBodeCoffeeService(true);
       const isSeated =
         episodeId === '001' ||
         episodeId === '002' ||
@@ -2034,7 +2062,7 @@ export default function App() {
         return session.revisitWorld;
       });
     },
-    [sandboxCampaignBackup]
+    [sandboxCampaignBackup, cancelActiveBodeCoffeeService]
   );
 
   // Campaign progression jump from Optional Companion Aid:
@@ -2060,6 +2088,7 @@ export default function App() {
 
   const handleExitSandbox = useCallback(() => {
     if (!sandboxCampaignBackup) return;
+    cancelActiveBodeCoffeeService(true);
     cafeAudio.playMaterialTouch('paper');
     const restored = applySettingsToWorld(
       exitIsolatedRevisitSession(sandboxCampaignBackup, world),
@@ -2076,9 +2105,10 @@ export default function App() {
     setActiveAnatomiaId(null);
     setIsPaused(false);
     setScreen('playing');
-  }, [sandboxCampaignBackup, world, settings]);
+  }, [sandboxCampaignBackup, world, settings, cancelActiveBodeCoffeeService]);
 
   const handleRestartCurrentScene = useCallback(() => {
+    cancelActiveBodeCoffeeService(true);
     cafeAudio.playMaterialTouch('paper');
     const snapshot = applySettingsToWorld(cloneWorldState(sceneEntrySnapshotRef.current), settings);
     setWorld(snapshot);
@@ -2086,10 +2116,11 @@ export default function App() {
     setIsPaused(false);
     setPauseLeaveTarget(null);
     setScreen('playing');
-  }, [settings]);
+  }, [settings, cancelActiveBodeCoffeeService]);
 
   const handleReturnToMainMenu = useCallback(
     (saveFirst: boolean) => {
+      cancelActiveBodeCoffeeService(true);
       if (saveFirst && !isSandbox && (screen === 'playing' || screen === 'interval')) {
         const ok = persistWorldToSlot(world, activeSlotId);
         if (!ok) {
@@ -2117,11 +2148,21 @@ export default function App() {
       setSaveLoadMode(null);
       setScreen('title');
     },
-    [isSandbox, screen, persistWorldToSlot, world, activeSlotId, sandboxCampaignBackup, settings]
+    [
+      isSandbox,
+      screen,
+      persistWorldToSlot,
+      world,
+      activeSlotId,
+      sandboxCampaignBackup,
+      settings,
+      cancelActiveBodeCoffeeService,
+    ]
   );
 
   const handleExitGame = useCallback(
     (saveFirst: boolean) => {
+      cancelActiveBodeCoffeeService(true);
       if (saveFirst && !isSandbox && (screen === 'playing' || screen === 'interval')) {
         const ok = persistWorldToSlot(world, activeSlotId);
         if (!ok) {
@@ -2153,7 +2194,16 @@ export default function App() {
         setExitFarewellOpen(true);
       }
     },
-    [isSandbox, screen, persistWorldToSlot, world, activeSlotId, sandboxCampaignBackup, settings]
+    [
+      isSandbox,
+      screen,
+      persistWorldToSlot,
+      world,
+      activeSlotId,
+      sandboxCampaignBackup,
+      settings,
+      cancelActiveBodeCoffeeService,
+    ]
   );
 
   const handleUltimoGoleDraftChange = useCallback(
@@ -2442,20 +2492,6 @@ export default function App() {
     setWorld((prev) => reopenSealedLetter007AtLimiar(prev));
   }, []);
 
-  const handleSaveCup008Coffee = useCallback(
-    (input: {
-      name: string;
-      roastNote: string;
-      sugarScoops: number;
-      temperatureLabel: string;
-      stirred: boolean;
-      tastingReflection: string;
-    }) => {
-      setWorld((prev) => saveCup008PersonalCoffee(prev, input));
-    },
-    []
-  );
-
   const handleSaveChairPlacement009 = useCallback((placement: ChairPlacement009) => {
     setWorld((prev) => saveChairPlacement009(prev, placement).world);
   }, []);
@@ -2563,7 +2599,16 @@ export default function App() {
     []
   );
 
-  // Unified 3-phase Bode coffee service orchestrator driven strictly by experienceClock (§5)
+  const handleOpenCoffeeWorkshop = useCallback(() => {
+    setJournalOpen(false);
+    setUltimoGoleEpisode(null);
+    setPersonalStorageOpen(false);
+    setPortalMapOpen(false);
+    setWorkshopRequestNonce((n) => n + 1);
+  }, []);
+
+  // Unified 4-step Bode coffee service orchestrator driven strictly by experienceClock (§5):
+  // delivering (0..1150ms) -> drinking (1150..2250ms) -> returning (2250..3050ms) -> complete (null)
   const triggerTimedBodeCoffeeService = useCallback(
     (baseWorld?: WorldState): BodeCupOfferingResult => {
       const targetWorld = baseWorld ?? worldRef.current;
@@ -2572,50 +2617,65 @@ export default function App() {
         return started;
       }
 
-      bodeServiceTimersRef.current.forEach((cancel) => cancel());
-      bodeServiceTimersRef.current = [];
+      cancelActiveBodeCoffeeService(false);
+      const mySeq = bodeServiceSeqRef.current;
+      const mySession = sessionTokenRef.current;
+
       setWorld(started.world);
       if (!started.world.muted) {
         cafeAudio.playCupSlide();
       }
 
       const cancelDrink = experienceClock.setTimeout(() => {
+        if (bodeServiceSeqRef.current !== mySeq || sessionTokenRef.current !== mySession) {
+          return;
+        }
         setWorld((prev) => consumeBodeCoffeeSip(prev).world);
         if (!worldRef.current.muted) {
           cafeAudio.playSip();
         }
       }, BODE_COFFEE_SERVICE_TIMING.drinkAtMs);
 
-      const cancelReturn = experienceClock.setTimeout(() => {
-        setWorld((prev) => completeBodeCoffeeService(prev).world);
+      const cancelReturnStart = experienceClock.setTimeout(() => {
+        if (bodeServiceSeqRef.current !== mySeq || sessionTokenRef.current !== mySession) {
+          return;
+        }
+        setWorld((prev) => beginBodeCoffeeReturn(prev).world);
         if (!worldRef.current.muted) {
           cafeAudio.playMaterialTouch('ceramic');
         }
-      }, BODE_COFFEE_SERVICE_TIMING.returnAtMs);
+      }, BODE_COFFEE_SERVICE_TIMING.returnStartAtMs);
 
-      bodeServiceTimersRef.current = [cancelDrink, cancelReturn];
+      const cancelComplete = experienceClock.setTimeout(() => {
+        if (bodeServiceSeqRef.current !== mySeq || sessionTokenRef.current !== mySession) {
+          return;
+        }
+        setWorld((prev) => completeBodeCoffeeService(prev).world);
+      }, BODE_COFFEE_SERVICE_TIMING.completeAtMs);
+
+      bodeServiceTimersRef.current = [cancelDrink, cancelReturnStart, cancelComplete];
       return started;
     },
-    []
+    [cancelActiveBodeCoffeeService]
   );
 
   const handleOfferWorkshopCupToBode = useCallback((): BodeCupOfferingResult => {
     return triggerTimedBodeCoffeeService();
   }, [triggerTimedBodeCoffeeService]);
 
-  const handleBrewWorkshopCoffee008 = useCallback((input: CoffeeWorkshopInput) => {
-    setWorld((prev) => brewAndConserveCoffeeWorkshop(prev, input).world);
-  }, []);
+  // §2: Selecting a conserved recipe configures the workshop WITHOUT filling the cup and routes to the workshop
+  const handleRebrewSavedCoffee = useCallback(
+    (drinkId: string) => {
+      setWorld((prev) => selectSavedCoffeeRecipeForWorkshop(prev, drinkId).world);
+      handleOpenCoffeeWorkshop();
+    },
+    [handleOpenCoffeeWorkshop]
+  );
 
-  const handleRebrewSavedCoffee = useCallback((drinkId: string) => {
-    setWorld((prev) => rebrewSavedCoffeeOnTable(prev, drinkId).world);
-  }, []);
-
-  // Unified Caderno offering path: re-brews the saved drink onto the real tabletop cup and runs the exact 3-phase Bode service (§5)
+  // §2: Offering to Bode NEVER auto-prepares a recipe — it offers ONLY the coffee actually in the cup
   const handleOfferCoffeeToBode = useCallback(
-    (drink: CoffeeDrink): string => {
-      const rebrewed = rebrewSavedCoffeeOnTable(worldRef.current, drink.id);
-      const started = triggerTimedBodeCoffeeService(rebrewed.world);
+    (_drink?: CoffeeDrink): string => {
+      const started = triggerTimedBodeCoffeeService();
       return started.reaction;
     },
     [triggerTimedBodeCoffeeService]
@@ -3017,6 +3077,7 @@ export default function App() {
                 onStirWorkshopCup={handleStirWorkshopCup}
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                 onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
+                workshopRequestNonce={workshopRequestNonce}
                 contemplativeActive={rt.contemplativeActive && rt.contemplativeEpisodeId === '001'}
                 onStartContemplative={() => handleStartContemplative('001')}
                 onAdvanceContemplative={handleAdvanceContemplative}
@@ -3118,6 +3179,7 @@ export default function App() {
                 onStirWorkshopCup={handleStirWorkshopCup}
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                 onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
+                workshopRequestNonce={workshopRequestNonce}
                 contemplativeActive={
                   rt.contemplativeActive && rt.contemplativeEpisodeId === activeMorningId
                 }
@@ -3193,6 +3255,7 @@ export default function App() {
                     onStirWorkshopCup={handleStirWorkshopCup}
                     onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                     onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
+                    workshopRequestNonce={workshopRequestNonce}
                     onRelocatePersonalObject={handleRelocateMaterialObject}
                     onOpenPersonalStorage={(initialView = 'gaveta') => {
                       setPersonalStorageView(initialView);
@@ -3386,8 +3449,8 @@ export default function App() {
             onSaveVestige={handleSaveVestige}
             onSavePersonalJar003={handleSavePersonalJar003}
             onSaveSealedLetter007={handleSaveSealedLetter007}
-            onSaveCup008Coffee={handleSaveCup008Coffee}
-            onBrewWorkshopCoffee008={handleBrewWorkshopCoffee008}
+            onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
+            onOpenCoffeeWorkshop={handleOpenCoffeeWorkshop}
             onSaveChairPlacement009={handleSaveChairPlacement009}
             onSaveDoorPaper010={handleSaveDoorPaper010}
             onToggleSavedSilenceCard={handleToggleSavedSilenceCard}

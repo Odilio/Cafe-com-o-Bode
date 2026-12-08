@@ -352,11 +352,32 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
   const activeEpisodeId = parsed.dramaturgia?.activeEpisodeId ?? base.dramaturgia.activeEpisodeId;
   const completedEpisodes = parsed.dramaturgia?.completedEpisodes ?? [];
 
+  const interruptedService =
+    parsed.bodeCoffeeService &&
+    typeof parsed.bodeCoffeeService === 'object' &&
+    parsed.bodeCoffeeService.active
+      ? parsed.bodeCoffeeService
+      : null;
+  const recoveredCupOrigin =
+    interruptedService?.originCupPos &&
+    typeof interruptedService.originCupPos.x === 'number' &&
+    Number.isFinite(interruptedService.originCupPos.x) &&
+    typeof interruptedService.originCupPos.y === 'number' &&
+    Number.isFinite(interruptedService.originCupPos.y)
+      ? {
+          x: interruptedService.originCupPos.x,
+          y: interruptedService.originCupPos.y,
+        }
+      : null;
+
   const hydratedTableObjects = {
     vela: { ...base.tableObjects.vela, ...(parsed.tableObjects?.vela ?? {}) },
     xicara: {
       ...base.tableObjects.xicara,
       ...(parsed.tableObjects?.xicara ?? {}),
+      // §5: If saved mid-delivery/drinking/returning, return cup to its origin coordinates
+      // while preserving its exact persisted fill (never executing a duplicate sip).
+      ...(recoveredCupOrigin ? { x: recoveredCupOrigin.x, y: recoveredCupOrigin.y } : {}),
       liftedInDrag: false,
     },
     bule: { ...base.tableObjects.bule, ...(parsed.tableObjects?.bule ?? {}) },

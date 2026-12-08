@@ -82,6 +82,7 @@ interface Encounter001ViewProps {
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
   onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
+  workshopRequestNonce?: number;
   contemplativeActive?: boolean;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
@@ -131,6 +132,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
   onOfferWorkshopCupToBode,
+  workshopRequestNonce = 0,
   contemplativeActive = false,
   onStartContemplative,
   onAdvanceContemplative,
@@ -158,6 +160,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
   const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (workshopRequestNonce > 0) {
+      setWorkshopOpen(true);
+    }
+  }, [workshopRequestNonce]);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -503,7 +511,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
   // Direct pointer drag manipulation of the real ceramic cup on the oak surface
   const handleCupPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!showPlayerCup || paused) return;
+    if (!showPlayerCup || paused || bodeCoffeeService) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragStartRef.current = {
@@ -1007,15 +1015,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             className={`group absolute z-[21] touch-none focus-visible:outline-2 rounded-full ${
               draggingCup ? 'cursor-grabbing' : 'cursor-grab'
             }`}
+            data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
             style={{
               left: `${cupStagePos.x}px`,
               top: `${cupStagePos.y}px`,
               width: '188px',
+              opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
+              pointerEvents: bodeCoffeeService ? 'none' : 'auto',
               transform: `translate(-50%, -50%) ${draggingCup ? 'scale(1.03)' : 'scale(1)'}`,
               transition:
                 draggingCup || world.reducedMotion
                   ? 'none'
-                  : 'left 620ms ease, top 620ms ease, transform 220ms ease',
+                  : 'left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease, transform 220ms ease',
             }}
           >
             {/* Contact shadow grounding saucer directly onto dark oak grain */}

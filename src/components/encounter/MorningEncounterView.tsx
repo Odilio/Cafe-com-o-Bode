@@ -186,6 +186,7 @@ interface MorningEncounterViewProps {
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
   onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
+  workshopRequestNonce?: number;
   contemplativeActive?: boolean;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
@@ -270,6 +271,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
   onOfferWorkshopCupToBode,
+  workshopRequestNonce = 0,
   contemplativeActive = false,
   onStartContemplative,
   onAdvanceContemplative,
@@ -354,6 +356,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    if (workshopRequestNonce > 0) {
+      setWorkshopOpen(true);
+    }
+  }, [workshopRequestNonce]);
   const spoonDragRef = useRef<{
     pointerId: number;
     lastAngleDeg: number;
@@ -2623,11 +2631,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               style={{
                 left: `${seatedCupStagePos.x - 83}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
-                opacity: bodeCoffeeService?.phase === 'drinking' ? 0.28 : 1,
+                opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
+                pointerEvents: bodeCoffeeService ? 'none' : 'auto',
                 transition:
                   isDraggingCup || world.reducedMotion
                     ? 'none'
-                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease',
+                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
               }}
             >
               <button

@@ -25,6 +25,7 @@ import { NEXT_STAGE_ASSETS } from '../game/nextStageAssets';
 import { STORAGE_LOCATION_LABELS } from '../game/ultimoGole';
 import {
   CorrespondenceDraftState,
+  SpatialPosition2D,
   StorageLocationId,
   WaxSealColor,
   WorldState,
@@ -39,7 +40,11 @@ import {
 interface PersonalStorageModalProps {
   world: WorldState;
   initialView?: 'gaveta' | 'prateleira' | 'correspondencia';
-  onRelocateObject: (objectId: string, newLocation: StorageLocationId) => void;
+  onRelocateObject: (
+    objectId: string,
+    newLocation: StorageLocationId,
+    spatialPos?: SpatialPosition2D
+  ) => void;
   onBreakLetterSeal: (letterId: string) => void;
   onUpdateCorrespondencePaper?: (
     letterId: string,
@@ -209,15 +214,32 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
     setDrawerPulledOpen((prev) => !prev);
   };
 
-  const detectDropLocation = (clientX: number, clientY: number): StorageLocationId | null => {
+  const detectDropTarget = (
+    clientX: number,
+    clientY: number
+  ): { location: StorageLocationId; element: HTMLElement } | null => {
     if (typeof document === 'undefined' || !document.elementsFromPoint) return null;
     const hits = document.elementsFromPoint(clientX, clientY);
     for (const el of hits) {
       const target = (el as HTMLElement).closest?.('[data-drop-location]') as HTMLElement | null;
       const loc = target?.dataset.dropLocation as StorageLocationId | undefined;
-      if (loc) return loc;
+      if (loc && target) return { location: loc, element: target };
     }
     return null;
+  };
+
+  const computeNormalizedDropPos = (
+    clientX: number,
+    clientY: number,
+    el: HTMLElement
+  ): SpatialPosition2D => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return { x: 0.5, y: 0.5 };
+    }
+    const nx = Number(Math.max(0.12, Math.min(0.88, (clientX - rect.left) / rect.width)).toFixed(3));
+    const ny = Number(Math.max(0.2, Math.min(0.8, (clientY - rect.top) / rect.height)).toFixed(3));
+    return { x: nx, y: ny };
   };
 
   const handlePropPointerDown = (
@@ -248,10 +270,10 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
     const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
     const active = dragState.active || dist > 8;
     if (!active) return;
-    const hoverTarget = detectDropLocation(e.clientX, e.clientY);
+    const hit = detectDropTarget(e.clientX, e.clientY);
     setDragState((prev) =>
       prev && prev.pointerId === e.pointerId
-        ? { ...prev, active: true, curX: e.clientX, curY: e.clientY, hoverTarget }
+        ? { ...prev, active: true, curX: e.clientX, curY: e.clientY, hoverTarget: hit?.location ?? null }
         : prev
     );
   };
@@ -265,21 +287,35 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
     }
     if (dragState.active) {
       suppressNextClickRef.current = true;
-      const targetLoc = detectDropLocation(e.clientX, e.clientY) ?? dragState.hoverTarget;
+      // §7: Strictly detect drop target at release point — NO fallback to stale hoverTarget!
+      // Releasing outside any valid drop surface cleanly cancels the relocation.
+      const dropHit = detectDropTarget(e.clientX, e.clientY);
       const { item } = dragState;
-      if (
-        targetLoc &&
-        targetLoc !== item.location &&
-        item.allowedLocations.includes(targetLoc)
-      ) {
-        cafeAudio.playPaperFold();
-        onRelocateObject(item.id, targetLoc);
-        setSelectedId(item.id);
-        flashNotice(
-          `“${item.title}” agora repousa ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`
-        );
-      } else if (targetLoc && !item.allowedLocations.includes(targetLoc)) {
-        flashNotice(`“${item.title}” não pode ser pousado ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`);
+      if (dropHit) {
+        const targetLoc = dropHit.location;
+        const spatialPos = computeNormalizedDropPos(e.clientX, e.clientY, dropHit.element);
+        if (targetLoc === item.location) {
+          // §7: Allow reorganizing spatially within the object's own current space (drawer / shelf)
+          if (dropHit.element.dataset.spatialSurface === 'true') {
+            cafeAudio.playPaperFold();
+            onRelocateObject(item.id, item.location, spatialPos);
+            setSelectedId(item.id);
+            flashNotice(
+              `“${item.title}” reorganizado ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`
+            );
+          }
+        } else if (item.allowedLocations.includes(targetLoc)) {
+          cafeAudio.playPaperFold();
+          onRelocateObject(item.id, targetLoc, spatialPos);
+          setSelectedId(item.id);
+          flashNotice(
+            `“${item.title}” agora repousa ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`
+          );
+        } else {
+          flashNotice(
+            `“${item.title}” não pode ser pousado ${STORAGE_LOCATION_LABELS[targetLoc].toLowerCase()}.`
+          );
+        }
       }
     }
     setDragState(null);
@@ -687,16 +723,21 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                       </div>
 
                       {drawerPulledOpen ? (
-                        <div className="relative min-h-[210px] sm:min-h-[245px] p-5 flex items-center">
+                        <div
+                          data-testid="tactile-drawer-surface"
+                          data-drop-location="gaveta"
+                          data-spatial-surface="true"
+                          className="relative h-[250px] sm:h-[275px] overflow-hidden"
+                        >
                           <img
                             src={NEXT_STAGE_ASSETS.drawerOakInterior}
                             alt="Interior da gaveta pessoal de carvalho forrada com feltro escuro"
                             className="absolute inset-0 w-full h-full object-cover opacity-85 pointer-events-none select-none"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-[#0C0907]/72 via-[#0C0907]/25 to-[#0C0907]/35 pointer-events-none" />
-                          <div className="relative z-10 w-full">
-                            {drawerItems.length === 0 ? (
-                              <div className="max-w-md mx-auto text-center py-8 px-4 bg-[#120F0D]/75 border border-[#B17D43]/26 rounded-sm backdrop-blur-[1px]">
+                          {drawerItems.length === 0 ? (
+                            <div className="relative z-10 h-full flex items-center justify-center p-5">
+                              <div className="max-w-md mx-auto text-center py-6 px-4 bg-[#120F0D]/75 border border-[#B17D43]/26 rounded-sm backdrop-blur-[1px]">
                                 <p className="font-display text-lg text-[#F0E1C6]">
                                   Os compartimentos da gaveta repousam vazios
                                 </p>
@@ -704,51 +745,60 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                                   Cartas, papéis dobrados, frascos ou estudos guardados na gaveta aparecem aqui dentro.
                                 </p>
                               </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center justify-center gap-4 py-3">
-                                {drawerItems.map((item) => {
-                                  const active = selectedObject?.id === item.id;
-                                  const isDraggingThis = dragState?.active && dragState.item.id === item.id;
-                                  return (
-                                    <button
-                                      key={item.id}
-                                      type="button"
-                                      data-testid={`drawer-prop-${item.id}`}
-                                      onPointerDown={(e) => handlePropPointerDown(e, item)}
-                                      onPointerMove={handlePropPointerMove}
-                                      onPointerUp={handlePropPointerUp}
-                                      onPointerCancel={handlePropPointerCancel}
-                                      onClick={() => {
-                                        if (suppressNextClickRef.current) {
-                                          suppressNextClickRef.current = false;
-                                          return;
-                                        }
-                                        cafeAudio.playPaperRustle();
-                                        setSelectedId(item.id);
-                                      }}
-                                      className={`group flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all touch-none select-none backdrop-blur-[2px] ${
-                                        item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                                      } ${
-                                        isDraggingThis
-                                          ? 'opacity-45 border-[#E3C184] bg-[#261D14]/80'
-                                          : active
-                                            ? 'bg-[#261D14]/92 border-[#E3C184] scale-[1.04] shadow-[0_8px_22px_rgba(0,0,0,0.85)]'
-                                            : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
-                                      }`}
-                                    >
-                                      {renderObjectThumb(item, 'md')}
-                                      <span className="max-w-[130px] truncate text-xs font-medium text-[#F4E6CC]">
-                                        {item.title}
-                                      </span>
-                                      <span className="text-[10px] text-[#C9B390]">
-                                        {item.materialStateLabel}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
+                            </div>
+                          ) : (
+                            <div className="relative z-10 w-full h-full">
+                              {drawerItems.map((item) => {
+                                const active = selectedObject?.id === item.id;
+                                const isDraggingThis = dragState?.active && dragState.item.id === item.id;
+                                const clampedX = Math.max(0.14, Math.min(0.86, item.spatialPos.x));
+                                const clampedY = Math.max(0.24, Math.min(0.76, item.spatialPos.y));
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    data-testid={`drawer-prop-${item.id}`}
+                                    data-spatial-x={item.spatialPos.x.toFixed(3)}
+                                    data-spatial-y={item.spatialPos.y.toFixed(3)}
+                                    style={{
+                                      left: `${(clampedX * 100).toFixed(1)}%`,
+                                      top: `${(clampedY * 100).toFixed(1)}%`,
+                                      transform: 'translate(-50%, -50%)',
+                                    }}
+                                    onPointerDown={(e) => handlePropPointerDown(e, item)}
+                                    onPointerMove={handlePropPointerMove}
+                                    onPointerUp={handlePropPointerUp}
+                                    onPointerCancel={handlePropPointerCancel}
+                                    onClick={() => {
+                                      if (suppressNextClickRef.current) {
+                                        suppressNextClickRef.current = false;
+                                        return;
+                                      }
+                                      cafeAudio.playPaperRustle();
+                                      setSelectedId(item.id);
+                                    }}
+                                    className={`absolute group flex flex-col items-center gap-1 px-3 py-2 rounded-sm border transition-colors touch-none select-none backdrop-blur-[2px] ${
+                                      item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                                    } ${
+                                      isDraggingThis
+                                        ? 'opacity-40 border-[#E3C184] bg-[#261D14]/80 z-20'
+                                        : active
+                                          ? 'bg-[#261D14]/92 border-[#E3C184] shadow-[0_8px_22px_rgba(0,0,0,0.85)] z-15'
+                                          : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 z-10'
+                                    }`}
+                                  >
+                                    {renderObjectThumb(item, 'sm')}
+                                    <span className="max-w-[120px] truncate text-[11px] font-medium text-[#F4E6CC]">
+                                      {item.title}
+                                    </span>
+                                    <span className="text-[9.5px] text-[#C9B390] max-w-[120px] truncate">
+                                      {item.materialStateLabel}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <button
@@ -769,15 +819,20 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                     </div>
                   ) : (
                     /* WALNUT WALL SHELF STAGE */
-                    <div className="relative min-h-[215px] sm:min-h-[245px] p-5 flex flex-col justify-end">
+                    <div
+                      data-testid="tactile-shelf-surface"
+                      data-drop-location="prateleira"
+                      data-spatial-surface="true"
+                      className="relative h-[250px] sm:h-[275px] overflow-hidden"
+                    >
                       <img
                         src={NEXT_STAGE_ASSETS.shelfWalnutCafe}
                         alt="Prateleira de madeira escura junto à janela chuvosa da cafeteria"
                         className="absolute inset-0 w-full h-full object-cover opacity-88 pointer-events-none select-none"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#0A0908]/80 via-[#0A0908]/25 to-[#0A0908]/25 pointer-events-none" />
-                      <div className="relative z-10 w-full">
-                        {shelfItems.length === 0 ? (
+                      {shelfItems.length === 0 ? (
+                        <div className="relative z-10 h-full flex items-center justify-center p-5">
                           <div className="max-w-md mx-auto text-center py-6 px-4 bg-[#120F0D]/76 border border-[#B17D43]/26 rounded-sm">
                             <p className="font-display text-lg text-[#F0E1C6]">
                               A prateleira da cafeteria está livre
@@ -786,51 +841,60 @@ export const PersonalStorageModal: React.FC<PersonalStorageModalProps> = ({
                               Pouse aqui o frasco rotulado da terceira manhã, cartas ou criações para vê-los permanecer na sala.
                             </p>
                           </div>
-                        ) : (
-                          <div className="flex flex-wrap items-end justify-center gap-4 pb-2">
-                            {shelfItems.map((item) => {
-                              const active = selectedObject?.id === item.id;
-                              const isDraggingThis = dragState?.active && dragState.item.id === item.id;
-                              return (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  data-testid={`shelf-prop-${item.id}`}
-                                  onPointerDown={(e) => handlePropPointerDown(e, item)}
-                                  onPointerMove={handlePropPointerMove}
-                                  onPointerUp={handlePropPointerUp}
-                                  onPointerCancel={handlePropPointerCancel}
-                                  onClick={() => {
-                                    if (suppressNextClickRef.current) {
-                                      suppressNextClickRef.current = false;
-                                      return;
-                                    }
-                                    cafeAudio.playMaterialTouch('brass_glass');
-                                    setSelectedId(item.id);
-                                  }}
-                                  className={`flex flex-col items-center gap-1.5 px-3.5 py-2.5 rounded-sm border transition-all touch-none select-none backdrop-blur-[2px] ${
-                                    item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                                  } ${
-                                    isDraggingThis
-                                      ? 'opacity-45 border-[#E3C184] bg-[#261D14]/80'
-                                      : active
-                                        ? 'bg-[#261D14]/92 border-[#E3C184] -translate-y-1 shadow-[0_10px_22px_rgba(0,0,0,0.85)]'
-                                        : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 hover:-translate-y-0.5'
-                                  }`}
-                                >
-                                  {renderObjectThumb(item, 'md')}
-                                  <span className="max-w-[130px] truncate text-xs font-medium text-[#F4E6CC]">
-                                    {item.title}
-                                  </span>
-                                  <span className="text-[10px] text-[#C9B390]">
-                                    {item.materialStateLabel}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <div className="relative z-10 w-full h-full">
+                          {shelfItems.map((item) => {
+                            const active = selectedObject?.id === item.id;
+                            const isDraggingThis = dragState?.active && dragState.item.id === item.id;
+                            const clampedX = Math.max(0.14, Math.min(0.86, item.spatialPos.x));
+                            const clampedY = Math.max(0.26, Math.min(0.76, item.spatialPos.y));
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                data-testid={`shelf-prop-${item.id}`}
+                                data-spatial-x={item.spatialPos.x.toFixed(3)}
+                                data-spatial-y={item.spatialPos.y.toFixed(3)}
+                                style={{
+                                  left: `${(clampedX * 100).toFixed(1)}%`,
+                                  top: `${(clampedY * 100).toFixed(1)}%`,
+                                  transform: 'translate(-50%, -50%)',
+                                }}
+                                onPointerDown={(e) => handlePropPointerDown(e, item)}
+                                onPointerMove={handlePropPointerMove}
+                                onPointerUp={handlePropPointerUp}
+                                onPointerCancel={handlePropPointerCancel}
+                                onClick={() => {
+                                  if (suppressNextClickRef.current) {
+                                    suppressNextClickRef.current = false;
+                                    return;
+                                  }
+                                  cafeAudio.playMaterialTouch('brass_glass');
+                                  setSelectedId(item.id);
+                                }}
+                                className={`absolute flex flex-col items-center gap-1 px-3 py-2 rounded-sm border transition-colors touch-none select-none backdrop-blur-[2px] ${
+                                  item.canRelocate ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                                } ${
+                                  isDraggingThis
+                                    ? 'opacity-40 border-[#E3C184] bg-[#261D14]/80 z-20'
+                                    : active
+                                      ? 'bg-[#261D14]/92 border-[#E3C184] shadow-[0_10px_22px_rgba(0,0,0,0.85)] z-15'
+                                      : 'bg-[#15110E]/82 border-[#B17D43]/34 hover:border-[#D8B579]/70 z-10'
+                                }`}
+                              >
+                                {renderObjectThumb(item, 'sm')}
+                                <span className="max-w-[120px] truncate text-[11px] font-medium text-[#F4E6CC]">
+                                  {item.title}
+                                </span>
+                                <span className="text-[9.5px] text-[#C9B390] max-w-[120px] truncate">
+                                  {item.materialStateLabel}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>

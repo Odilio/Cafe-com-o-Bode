@@ -466,8 +466,12 @@ test('§9 Real material coffee workshop reflects cup state, re-brews cleanly, an
     },
   };
   const rebrewed = rebrewSavedCoffeeOnTable(nextMorning, brewed.drink.id);
-  assert.equal(rebrewed.world.tableObjects.xicara.fill, 0.64);
-  assert.equal(rebrewed.world.tableObjects.xicara.sugarScoops, 2);
+  assert.equal(rebrewed.world.tableObjects.xicara.fill, 0);
+  assert.equal(rebrewed.world.tableObjects.xicara.sugarScoops, 0);
+  assert.equal(rebrewed.world.coffeeWorkshopTable?.grain, 'cinza_antiga');
+  assert.equal(rebrewed.world.coffeeWorkshopTable?.vessel, 'barro_escuro');
+  assert.equal(rebrewed.world.coffeeWorkshopTable?.aroma, 'cardamomo');
+  assert.equal(rebrewed.world.coffeeWorkshopTable?.aromaInfusion, true);
 
   const reaction = getBodeMaterialCoffeeReaction(brewed.drink);
   assert.ok(reaction.includes('O Bode'));

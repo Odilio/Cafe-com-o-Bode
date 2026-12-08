@@ -89,6 +89,7 @@ interface MesaVivaViewProps {
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
   onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
+  workshopRequestNonce?: number;
   onOpenPersonalStorage?: (initialView?: 'gaveta' | 'prateleira' | 'correspondencia') => void;
   onRelocatePersonalObject?: (
     objectId: string,
@@ -131,16 +132,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
   onOfferWorkshopCupToBode,
+  workshopRequestNonce = 0,
   onOpenPersonalStorage,
   onRelocatePersonalObject,
   hudHidden = false,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const mesaPersonalSurfaceRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [opticalLabOpen, setOpticalLabOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [personalSurfaceFilter, setPersonalSurfaceFilter] = useState<'mesa' | 'mesa_lateral'>('mesa');
   const [draggingPersonalId, setDraggingPersonalId] = useState<string | null>(null);
+  const [tempPersonalDrag, setTempPersonalDrag] = useState<{
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const personalDragRef = useRef<{
     id: string;
     location: StorageLocationId;
@@ -148,7 +156,14 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
     movedPx: number;
     startX: number;
     startY: number;
+    lastClampedPos: SpatialPosition2D;
   } | null>(null);
+
+  useEffect(() => {
+    if (workshopRequestNonce > 0) {
+      setWorkshopOpen(true);
+    }
+  }, [workshopRequestNonce]);
 
   // Unified optical state derived directly from the live café tabletop (§2)
   const opticalState = useMemo(() => deriveOpticalLabFromTable(world), [world]);
@@ -981,6 +996,9 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent, id: TableObjectId) => {
     e.stopPropagation();
+    if (id === 'xicara' && world.bodeCoffeeService?.active) {
+      return;
+    }
     const obj = objects[id];
     setSelectedId(id);
     cafeAudio.playMaterialTouch(obj.material);
@@ -1175,19 +1193,73 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
           aria-hidden="true"
         />
 
+        {/* LAYER 2B — BODE PRESENCE AT UPPER TABLE RIM DURING 3-PHASE COFFEE SERVICE (§6) */}
+        {world.bodeCoffeeService?.active && (() => {
+          const svc = world.bodeCoffeeService;
+          const bodeSprite =
+            svc.phase === 'delivering'
+              ? ASSETS.bodeServindo
+              : svc.phase === 'drinking'
+                ? ASSETS.bodeBebendo
+                : ASSETS.bodeSorriso;
+          return (
+            <div
+              data-testid="mesa-bode-service-presence"
+              data-service-phase={svc.phase}
+              className="pointer-events-none absolute inset-x-0 top-0 z-[18] flex flex-col items-center pt-1"
+            >
+              <div className="relative flex flex-col items-center">
+                <div
+                  aria-hidden="true"
+                  className="absolute -inset-x-10 top-0 h-44 rounded-b-full bg-radial from-[#0E0A08]/88 via-[#0E0A08]/55 to-transparent"
+                />
+                <img
+                  src={bodeSprite}
+                  alt={
+                    svc.phase === 'delivering'
+                      ? 'O Bode recebe a xícara na borda superior da mesa'
+                      : svc.phase === 'drinking'
+                        ? 'O Bode prova um gole calmo da xícara'
+                        : 'O Bode devolve a xícara à madeira com um sorriso sereno'
+                  }
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="relative w-[190px] sm:w-[220px] h-[165px] sm:h-[185px] object-contain object-top drop-shadow-[0_14px_26px_rgba(0,0,0,0.92)] transition-all duration-500"
+                />
+                {svc.phase === 'returning' && svc.reaction && (
+                  <p
+                    data-testid="mesa-bode-service-reaction"
+                    className="relative -mt-3 max-w-md px-3.5 py-1.5 text-center text-xs italic text-[#F2E3C9] bg-[#140E0A]/92 border border-[#D8B579]/42 rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.85)]"
+                  >
+                    {svc.reaction}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* LAYER 3 — INTERACTIVE TABLE OBJECTS (true transparent RGBA sprites!) */}
         {visibleTableIds.map((id) => {
           const obj = objects[id];
           const isSelected = selectedObj.id === id;
           const isDragging = draggingId === id;
-          const leftPct = (obj.x / TABLE_WIDTH) * 100;
-          const topPct = (obj.y / TABLE_HEIGHT) * 100;
+          const activeService = world.bodeCoffeeService?.active ? world.bodeCoffeeService : null;
+          const isServiceCup = id === 'xicara' && Boolean(activeService);
+          // §6: Top-down perspective-specific coordinates for delivering cup to Bode's hands at the upper rim
+          const atBodeRim =
+            isServiceCup &&
+            (activeService?.phase === 'delivering' || activeService?.phase === 'drinking');
+          const leftPct = atBodeRim ? 50 : (obj.x / TABLE_WIDTH) * 100;
+          const topPct = atBodeRim ? 22 : (obj.y / TABLE_HEIGHT) * 100;
+          const hiddenWhileBodeDrinks = isServiceCup && activeService?.phase === 'drinking';
 
           return (
             <button
               key={id}
               type="button"
               data-testid={`table-obj-${id}`}
+              data-service-phase={id === 'xicara' ? activeService?.phase ?? 'idle' : undefined}
               aria-label={`${obj.name} — ${obj.subtitle}`}
               onPointerDown={(e) => handlePointerDown(e, id)}
               onWheel={(e) => handleWheel(e, id)}
@@ -1214,16 +1286,24 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
               style={{
                 left: `${leftPct}%`,
                 top: `${topPct}%`,
+                opacity: hiddenWhileBodeDrinks ? 0 : 1,
+                pointerEvents: isServiceCup ? 'none' : 'auto',
                 transform: `translate(-50%, -50%) scale(${isDragging ? 1.07 : 1})`,
-                zIndex: isDragging ? 30 : isSelected ? 20 : id === 'papel' || id === 'pano' ? 8 : 12,
+                transition:
+                  isDragging || world.reducedMotion
+                    ? 'transform 100ms ease'
+                    : hiddenWhileBodeDrinks
+                      ? 'left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1), transform 100ms ease'
+                      : 'left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease, transform 100ms ease',
+                zIndex: isDragging ? 30 : isServiceCup ? 22 : isSelected ? 20 : id === 'papel' || id === 'pano' ? 8 : 12,
               }}
-              className={`absolute flex flex-col items-center justify-center rounded-full bg-transparent border-0 p-0 transition-transform duration-100 touch-none ${
+              className={`absolute flex flex-col items-center justify-center rounded-full bg-transparent border-0 p-0 touch-none ${
                 isDragging ? 'cursor-grabbing' : 'cursor-grab'
               }`}
             >
               <TableObjectArt
                 obj={obj}
-                selected={isSelected}
+                selected={isSelected && !isServiceCup}
                 lightLevel={snapshot.totalLight[id]}
                 steamAmount={id === 'espelho' ? snapshot.steamExposure.espelho : 0}
                 starryActive={id === 'xicara' && snapshot.manifestations.ceu_na_xicara.active}
@@ -1236,7 +1316,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                 mirrorSmudged={id === 'espelho' && activeEp === '006' && !rt.scene006MirrorSmudgeAligned}
                 blackLidOn={id === 'xicara' && activeEp === '007' && !rt.scene007BlackLidRemoved}
               />
-              {isSelected && (
+              {isSelected && !isServiceCup && (
                 <span className="mt-0.5 px-2 py-0.5 text-[11px] font-medium tracking-wide text-[#f4e8d1] bg-[#140c08]/92 border border-[#c9974f]/40 rounded-sm whitespace-nowrap pointer-events-none">
                   {obj.name}
                 </span>
@@ -1248,6 +1328,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         {/* LAYER 3B — ALL PERSONAL OBJECTS SPATIALLY PLACED ON THE TABLETOP / SIDE TABLE (§7) */}
         {tabletopPersonalObjects.length > 0 && (
           <div
+            ref={mesaPersonalSurfaceRef}
             data-testid="mesa-returning-objects"
             aria-label="Objetos pessoais dispostos sobre a mesa"
             className="absolute inset-0 z-15 pointer-events-none"
@@ -1282,16 +1363,20 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
             )}
             {activeSurfacePersonalObjects.map((item) => {
               const isDraggingThis = draggingPersonalId === item.id;
+              const livePos =
+                tempPersonalDrag && tempPersonalDrag.id === item.id
+                  ? { x: tempPersonalDrag.x, y: tempPersonalDrag.y }
+                  : item.spatialPos;
               return (
                 <button
                   key={item.id}
                   type="button"
                   data-testid={`mesa-personal-obj-${item.id}`}
-                  data-spatial-x={item.spatialPos.x}
-                  data-spatial-y={item.spatialPos.y}
+                  data-spatial-x={livePos.x.toFixed(3)}
+                  data-spatial-y={livePos.y.toFixed(3)}
                   style={{
-                    left: `${(item.spatialPos.x * 100).toFixed(1)}%`,
-                    top: `${(item.spatialPos.y * 100).toFixed(1)}%`,
+                    left: `${(livePos.x * 100).toFixed(1)}%`,
+                    top: `${(livePos.y * 100).toFixed(1)}%`,
                     transform: 'translate(-50%, -50%)',
                   }}
                   onPointerDown={(e) => {
@@ -1303,6 +1388,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                       movedPx: 0,
                       startX: e.clientX,
                       startY: e.clientY,
+                      lastClampedPos: { ...item.spatialPos },
                     };
                     setDraggingPersonalId(item.id);
                     try {
@@ -1314,16 +1400,23 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                   onPointerMove={(e) => {
                     const drag = personalDragRef.current;
                     if (!drag || drag.id !== item.id || drag.pointerId !== e.pointerId) return;
-                    const rect = stageRef.current?.getBoundingClientRect();
+                    // §7: Measure strictly against the SAME surface container rendering personal objects
+                    const rect = mesaPersonalSurfaceRef.current?.getBoundingClientRect();
                     if (!rect || rect.width <= 0 || rect.height <= 0) return;
                     drag.movedPx = Math.max(
                       drag.movedPx,
                       Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
                     );
-                    if (drag.movedPx > 6 && onRelocatePersonalObject) {
-                      const nx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width));
-                      const ny = Math.max(0.12, Math.min(0.84, (e.clientY - rect.top) / rect.height));
-                      onRelocatePersonalObject(item.id, drag.location, { x: nx, y: ny });
+                    if (drag.movedPx > 6) {
+                      const nx = Number(
+                        Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width)).toFixed(3)
+                      );
+                      const ny = Number(
+                        Math.max(0.12, Math.min(0.84, (e.clientY - rect.top) / rect.height)).toFixed(3)
+                      );
+                      drag.lastClampedPos = { x: nx, y: ny };
+                      // §7: Store preview in local state during drag; persist ONLY on pointer up
+                      setTempPersonalDrag({ id: item.id, x: nx, y: ny });
                     }
                   }}
                   onPointerUp={(e) => {
@@ -1335,18 +1428,25 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
                       // Ignore
                     }
                     const wasClick = drag.movedPx <= 6;
+                    const finalPos = drag.lastClampedPos;
+                    const loc = drag.location;
                     personalDragRef.current = null;
                     setDraggingPersonalId(null);
+                    setTempPersonalDrag(null);
                     if (wasClick) {
                       cafeAudio.playPaperRustle();
                       onOpenPersonalStorage?.('gaveta');
                     } else {
+                      if (onRelocatePersonalObject) {
+                        onRelocatePersonalObject(item.id, loc, finalPos);
+                      }
                       cafeAudio.playMaterialTouch('paper');
                     }
                   }}
                   onPointerCancel={() => {
                     personalDragRef.current = null;
                     setDraggingPersonalId(null);
+                    setTempPersonalDrag(null);
                   }}
                   title={`${item.title} (${item.materialStateLabel}) — arraste sobre a madeira ou clique para abrir`}
                   className={`absolute pointer-events-auto touch-none select-none flex items-center gap-2 px-2.5 py-1.5 bg-[#150e0a]/92 hover:bg-[#231710] border rounded-sm shadow-[0_8px_20px_rgba(0,0,0,0.72)] text-left max-w-[205px] ${

@@ -9,6 +9,10 @@ import {
 } from './types';
 import { EncounterAudioCue } from './encounterEngine';
 import { transferKettleLiquidToCup } from './liquidTransfer';
+import {
+  applyWorkshopBrewIdentityAndDose,
+  checkWorkshopBrewDose,
+} from './coffeeWorkshop';
 
 /**
  * Unified contextual acting & living-world rules for Café com o Bode — Nigredo.
@@ -1593,6 +1597,16 @@ export function tiltKettleForPour(
   pouring: boolean
 ): { world: WorldState; pouring: boolean; impression: string } {
   const current = world.kettleService ?? createRestingKettleService(world);
+  if (world.bodeCoffeeService?.active) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...current, phase: current.phase === 'pouring' ? 'held' : current.phase, tiltDeg: 0 },
+      },
+      pouring: false,
+      impression: 'O Bode está segurando a xícara; aguarde ela voltar à madeira.',
+    };
+  }
   if (!canUseFreeKettleService(world) || current.phase === 'resting') {
     return { world, pouring: false, impression: 'Segure o bule antes de incliná-lo.' };
   }
@@ -1666,19 +1680,41 @@ export function tiltKettleForPour(
 }
 
 /**
- * Progressive, strictly volume-conserving kettle-to-cup pour step (§11 & §5):
- * Re-verifies real cup (x, y) coordinates on every tick so moving the cup out from under
- * the spout stops the pour cleanly without phantom filling.
+ * Progressive, strictly volume-conserving kettle-to-cup pour step (§11, §3 & §5):
+ * - Blocked while `world.bodeCoffeeService?.active` is true.
+ * - Re-verifies real cup (x, y) coordinates on every tick so moving the cup out from under
+ *   the spout stops the pour cleanly without phantom filling.
+ * - Distinguishes two clear modes:
+ *   1. `options?.workshopBrewMode === true`: preparing a new workshop infusion requires
+ *      `>= REQUIRED_BREW_DOSE_GRAMS` (8 g) of freshly ground coffee when the cup is empty,
+ *      consumes 8 g ONCE, and establishes real drink identity via `applyWorkshopBrewIdentityAndDose`.
+ *   2. Default (`!options?.workshopBrewMode`): serving already-brewed coffee from the kettle
+ *      does NOT require grinding, while keeping `currentDrink` fill/heat synchronized if present.
  */
 export function stepFreeKettlePour(
   world: WorldState,
-  dtSec: number
+  dtSec: number,
+  options?: { workshopBrewMode?: boolean }
 ): {
   world: WorldState;
   transferred: number;
-  stoppedReason: 'none' | 'cup_full' | 'kettle_empty' | 'not_pouring';
+  stoppedReason: 'none' | 'cup_full' | 'kettle_empty' | 'not_pouring' | 'insufficient_grounds';
 } {
   const service = world.kettleService;
+  if (world.bodeCoffeeService?.active) {
+    return {
+      world:
+        service && service.phase === 'pouring'
+          ? {
+              ...world,
+              kettleService: { ...service, phase: 'held', tiltDeg: 0 },
+            }
+          : world,
+      transferred: 0,
+      stoppedReason: 'not_pouring',
+    };
+  }
+
   const cup = world.tableObjects.xicara;
   const actuallyOverCup =
     Boolean(service) &&
@@ -1700,6 +1736,24 @@ export function stepFreeKettlePour(
   // Zero or negative dtSec produces zero transfer and zero state mutation (§1).
   if (!Number.isFinite(dtSec) || dtSec <= 0) {
     return { world, transferred: 0, stoppedReason: 'none' };
+  }
+
+  const workshopBrewMode = Boolean(options?.workshopBrewMode);
+  const cupWasEmpty = cup.fill <= 0.02 || !world.currentDrink;
+
+  if (workshopBrewMode && cupWasEmpty) {
+    const doseCheck = checkWorkshopBrewDose(world);
+    if (!doseCheck.ok) {
+      return {
+        world: {
+          ...world,
+          lastObservation: doseCheck.note,
+          kettleService: { ...service, phase: 'held', tiltDeg: 8 },
+        },
+        transferred: 0,
+        stoppedReason: 'insufficient_grounds',
+      };
+    }
   }
 
   const bule = world.tableObjects.bule;
@@ -1729,9 +1783,30 @@ export function stepFreeKettlePour(
   const reachedFull = stoppedReason === 'cup_full';
   const reachedEmpty = stoppedReason === 'kettle_empty';
 
+  const brewUpdate = workshopBrewMode
+    ? applyWorkshopBrewIdentityAndDose(world, {
+        cupWasEmpty,
+        nextCupFill: transfer.nextCupFill,
+        nextCupHeat: transfer.nextCupHeat,
+      })
+    : null;
+
+  const syncedDrink = brewUpdate
+    ? brewUpdate.nextDrink
+    : world.currentDrink
+      ? {
+          ...world.currentDrink,
+          initialFill: transfer.nextCupFill,
+          initialHeat: transfer.nextCupHeat,
+          steamStrength: Number(Math.max(0, Math.min(1, transfer.nextCupHeat)).toFixed(2)),
+        }
+      : null;
+
   return {
     world: {
       ...world,
+      currentDrink: syncedDrink,
+      coffeeWorkshopTable: brewUpdate ? brewUpdate.nextWorkshop : world.coffeeWorkshopTable,
       lastObservation: reachedFull
         ? 'O café escuro alcança a borda da xícara; você endireita o bule com calma.'
         : reachedEmpty
@@ -1749,6 +1824,7 @@ export function stepFreeKettlePour(
           fill: transfer.nextCupFill,
           heat: transfer.nextCupHeat,
           active: transfer.nextCupFill > 0.01,
+          subtitle: brewUpdate ? brewUpdate.cupSubtitle : cup.subtitle,
         },
       },
       kettleService: {
