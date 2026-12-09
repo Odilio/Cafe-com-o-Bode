@@ -16,6 +16,7 @@ import {
   completeFarewellToInterval,
   createIsolatedRevisitSession,
   departCurrentVisit,
+  enterHomeReflection,
   exitIsolatedRevisitSession,
   getAuthoredReturnOpening,
   getEpisodeStagingProfile,
@@ -75,7 +76,9 @@ function completeMorning001(): WorldState {
 }
 
 function completeMorning002(worldAfter001: WorldState): WorldState {
-  let w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(worldAfter001)));
+  let w = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(worldAfter001)))
+  );
   for (let i = 0; i < 20 && !w.dramaturgia.completedEpisodes.includes('002'); i++) {
     const step = getEncounter002Step(w);
     if (step.choices.length === 0) break;
@@ -85,7 +88,9 @@ function completeMorning002(worldAfter001: WorldState): WorldState {
 }
 
 function completeMorning003(worldAfter002: WorldState): WorldState {
-  let w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(worldAfter002)));
+  let w = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(worldAfter002)))
+  );
   for (let i = 0; i < 25 && !w.dramaturgia.completedEpisodes.includes('003'); i++) {
     const step = getEncounter003Step(w);
     if (step.choices.length === 0) break;
@@ -240,8 +245,9 @@ test('Shared visit lifecycle: understated farewell, sensory interval without spo
   assert.equal(reloadedInterval.visit.pendingNextEpisodeId, '002');
   assert.equal(reloadedInterval.dramaturgia.activeEpisodeId, '001');
 
-  // Voluntary return starts 002 once and only once, applying authored return opening
-  const morning002 = beginNextVisitFromInterval(reloadedInterval);
+  // Voluntary return from home reflection starts 002 once and only once, applying authored return opening
+  const home001 = enterHomeReflection(reloadedInterval);
+  const morning002 = beginNextVisitFromInterval(home001);
   assert.equal(morning002.dramaturgia.activeEpisodeId, '002');
   assert.equal(morning002.visit.phase, 'active');
   assert.equal(morning002.encounter002.framing, getAuthoredReturnOpening('002').initialFraming);
@@ -277,7 +283,7 @@ test('Campaign continuity continues cleanly after 003 into 004 without spoilers 
   assert.equal(interval34.visit.pendingNextEpisodeId, '004');
   assert.equal(getVisitDepartureScript(interval34).returnButtonLabel, 'Voltar à cafeteria');
 
-  const morning004 = beginNextVisitFromInterval(interval34);
+  const morning004 = beginNextVisitFromInterval(enterHomeReflection(interval34));
   assert.equal(morning004.dramaturgia.activeEpisodeId, '004');
   assert.equal(morning004.visit.phase, 'active');
   assert.equal(morning004.dramaturgia.medoLabeled, true);
@@ -294,7 +300,9 @@ test('Salon contemplation switches framing cleanly without altering active visit
   assert.equal(backToTable001.encounter001.framing, 'plano_encontro');
   assert.equal(backToTable001.visit.phase, 'lingering');
 
-  const morning002 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done001)));
+  const morning002 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done001)))
+  );
   const wide002 = setActiveMorningFraming(morning002, 'plano_amplo').world;
   assert.equal(wide002.encounter002.framing, 'plano_amplo');
   assert.equal(wide002.dramaturgia.activeEpisodeId, '002');
@@ -307,7 +315,9 @@ test('Salon contemplation switches framing cleanly without altering active visit
 
 test('003 liquid conservation & idempotency across ALL 8 fill levels (0, 0.001, 0.05, 0.051, 0.055, 0.06, 0.08, 1.0)', () => {
   const done002 = completeMorning002(completeMorning001());
-  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  let w003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   // Advance to m003_medo_reaparece through written -> erased -> reappeared
   w003 = advanceEncounter003(w003, 'notar_quadro_003').world;
   w003 = advanceEncounter003(w003, 'apagar_quadro_003').world;
@@ -377,7 +387,9 @@ test('003 liquid conservation & idempotency across ALL 8 fill levels (0, 0.001, 
 
 test('Direct material interactions NEVER fabricate dialogue steps, and verbal answers flow inline (contextualLeadLine) without sidebar hijack', () => {
   const done001 = completeMorning001();
-  const w002 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done001)));
+  const w002 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done001)))
+  );
 
   // Move to m002_luz_excessiva via spoken choice vs physical action
   const spoken002 = advanceEncounter002(w002, 'olhar_mesa_002').world;
@@ -413,7 +425,9 @@ test('Direct material interactions NEVER fabricate dialogue steps, and verbal an
 
   // 003: Question vs gaze at m003_quadro_palavras, and direct jar touch MUST NOT jump step
   const done002 = completeMorning002(done001);
-  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  let w003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   w003 = advanceEncounter003(w003, 'notar_quadro_003').world;
   w003 = advanceEncounter003(w003, 'apagar_quadro_003').world;
   const askedErase = advanceEncounter003(w003, 'perguntar_apagar_003').world;
@@ -468,7 +482,9 @@ test('Single narrative authority (§2 & §13 A/B/C/D): blocks premature closure 
   assert.equal(canDepartCurrentVisit(refused001), true);
 
   // Initial state of 002 (m002_chegada) blocks shortcuts
-  const m002Start = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(refused001)));
+  const m002Start = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(refused001)))
+  );
   assert.equal(m002Start.encounter002.stepId, 'm002_chegada');
   assert.equal(concludeEpisode(m002Start, '002', { outcomeMode: 'realized' }).dramaturgia.completedEpisodes.includes('002'), false);
   assert.equal(concludeEpisode(m002Start, '002', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('002'), false);
@@ -478,7 +494,9 @@ test('Single narrative authority (§2 & §13 A/B/C/D): blocks premature closure 
 
   // Initial state of 003 (m003_chegada) blocks shortcuts
   const done002 = completeMorning002(refused001);
-  const m003Start = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  const m003Start = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   assert.equal(m003Start.encounter003.stepId, 'm003_chegada');
   assert.equal(concludeEpisode(m003Start, '003', { outcomeMode: 'realized' }).dramaturgia.completedEpisodes.includes('003'), false);
   assert.equal(concludeEpisode(m003Start, '003', { outcomeMode: 'observed' }).dramaturgia.completedEpisodes.includes('003'), false);
@@ -510,7 +528,9 @@ test('Single narrative authority (§2 & §13 A/B/C/D): blocks premature closure 
 
 test('003 chalkboard persistence, save/reload mid-scene, fast progression, reducedMotion, and farewell/interval reload guards (§13 I/J/K)', () => {
   const done002 = completeMorning002(completeMorning001());
-  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  let w003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   w003 = { ...w003, reducedMotion: true };
 
   // Stage 1: written — persists across save/reload even in reducedMotion
@@ -584,7 +604,9 @@ test('Unified contemplative participation (§1): blocks unauthorized episode jum
   // Reach 003 legitimately, drain cup to empty (0), and confirm forged contemplativeVerifiedEpisodes CANNOT bypass resistance / Medo
   const done002 = completeMorning002(completeMorning001());
   const m003Empty: WorldState = {
-    ...beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002))),
+    ...beginNextVisitFromInterval(
+      enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+    ),
     tableObjects: {
       ...done002.tableObjects,
       xicara: { ...done002.tableObjects.xicara, fill: 0 },
@@ -648,7 +670,9 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
   assert.equal(routed002.world.visit.phase, 'departed');
   assert.equal(routed002.world.visit.pendingNextEpisodeId, '003');
 
-  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(routed002.world));
+  let w003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(routed002.world))
+  );
   w003 = beginContemplativeScene(w003, '003').world;
   for (let i = 0; i < 25 && w003.dramaturgia.sceneRuntime.contemplativeActive; i++) {
     w003 = advanceContemplativeScene(w003).world;
@@ -660,7 +684,9 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
   assert.equal(routed003.world.visit.pendingNextEpisodeId, '004');
 
   // 004 now also participates in the shared visit farewell flow (001–010), while 011+ preserves direct progression
-  let w004 = beginNextVisitFromInterval(completeFarewellToInterval(routed003.world));
+  let w004 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(routed003.world))
+  );
   assert.equal(w004.dramaturgia.activeEpisodeId, '004');
   // Before completing 004, companion advance MUST be rejected
   assert.equal(routeCompanionAdvance(w004, '005').rejected, true);
@@ -687,7 +713,9 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
 
 test('touchCrackIn003 post-naming description (§7): never describes coffee traces when empty cup stayed dry, and recalls trace when cup leaked', () => {
   const done002 = completeMorning002(completeMorning001());
-  const base003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  const base003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
 
   // Case A: Empty cup (fill = 0) -> no leak -> post-naming touchCrackIn003 MUST stay completely dry
   let dry003: WorldState = {
@@ -844,7 +872,9 @@ test('§8.2 Legitimate refusal of first coffee is strictly respected under conte
 
 test('§8.3 Chalkboard in 003 NEVER writes and erases simultaneously under contemplative participation, and Bode delegates gestures cleanly', () => {
   const done002 = completeMorning002(completeMorning001());
-  let w003 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  let w003 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   assert.equal(w003.encounter003.chalkBoardStage, 'blank');
   assert.equal(w003.encounter003.chalkWordsErased, false);
 
@@ -915,7 +945,9 @@ test('§8.4 Interruption and resumption of contemplative participation mid-encou
 
 test('§8.5 Isolated revisit of completed 001 during active morning 002 NEVER corrupts activeEpisodeId or visit.episodeId', () => {
   const done001 = completeMorning001();
-  const active002 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done001)));
+  const active002 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done001)))
+  );
   assert.equal(active002.dramaturgia.activeEpisodeId, '002');
   assert.equal(active002.visit.episodeId, '002');
   assert.equal(active002.visit.phase, 'active');
@@ -1032,7 +1064,9 @@ test('§7.2 Shared closure cleanup: manual final choice during contemplative acc
 
   // 003: start contemplatively until m003_rotulo_medo, then finish manually via fixar_frasco_prateleira_003
   const done002 = completeMorning002(manualClosed001);
-  let w3 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done002)));
+  let w3 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done002)))
+  );
   w3 = beginContemplativeScene(w3, '003').world;
   for (let i = 0; i < 20 && w3.encounter003.stepId !== 'm003_rotulo_medo'; i++) {
     w3 = advanceContemplativeScene(w3).world;
@@ -1052,7 +1086,9 @@ test('§7.3 Historical coherence of isolated 003 (and 002) revisit: NO premature
   const done002 = completeMorning002(done001);
   const done003 = completeMorning003(done002);
   // Advance legitimately into 004 so campaign is beyond 003 with full 003 traces
-  const active004 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(done003)));
+  const active004 = beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(done003)))
+  );
   assert.equal(active004.dramaturgia.activeEpisodeId, '004');
   assert.equal(active004.dramaturgia.medoLabeled, true);
   assert.ok(active004.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
@@ -1130,7 +1166,8 @@ test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidate
     '009',
     '010',
   ]);
-  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 8);
+  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 9);
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeTituloCanonico'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'prologo'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'objetos'));

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Pause, Sunrise, Clock } from 'lucide-react';
+import { BookOpen, Clock, Image as ImageIcon, Pause, Sunrise } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode } from '../game/dramaturgia';
@@ -9,6 +9,7 @@ import {
   resolveHomeReflectionMoment,
 } from '../game/visitLifecycle';
 import { HomeReflectionMoment, WorldState } from '../game/types';
+import { ShareCardPreviewModal } from './ShareCardPreviewModal';
 
 export interface NormalizedImageRect {
   x: number;
@@ -145,6 +146,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   const [isDawnTransitioning, setIsDawnTransitioning] = useState<boolean>(false);
   const [unavailableMessage, setUnavailableMessage] = useState<string | null>(null);
   const [lingerWhisper, setLingerWhisper] = useState<string | null>(null);
+  const [shareCardOpen, setShareCardOpen] = useState<boolean>(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
     height: typeof window !== 'undefined' ? window.innerHeight : 900,
@@ -622,7 +624,34 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             {isDawnTransitioning ? 'Amanhecendo…' : 'Uma nova manhã'}
           </button>
         </nav>
+
+        {/* Discreet, non-mandatory closing card option (Etapa 7) */}
+        <div className="mt-3 flex justify-center sm:justify-start">
+          <button
+            type="button"
+            data-testid="home-share-card-btn"
+            disabled={controlsBlocked}
+            tabIndex={controlsBlocked ? -1 : 0}
+            onClick={() => {
+              if (controlsBlocked) return;
+              cafeAudio.playPaperRustle();
+              setShareCardOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#BFA988]/75 hover:text-[#E7C992] transition-colors cursor-pointer disabled:opacity-45"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            Guardar ou compartilhar cartão desta xícara
+          </button>
+        </div>
       </section>
+
+      {shareCardOpen && (
+        <ShareCardPreviewModal
+          world={world}
+          episodeId={world.visit.episodeId}
+          onClose={() => setShareCardOpen(false)}
+        />
+      )}
     </main>
   );
 };

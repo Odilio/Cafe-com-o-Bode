@@ -68,7 +68,9 @@ import {
   completeFarewellToInterval,
   createIsolatedRevisitSession,
   departCurrentVisit,
+  enterHomeReflection,
   exitIsolatedRevisitSession,
+  getHomeNextMorningAvailability,
 } from './visitLifecycle';
 
 function stepToNextVisit(w: WorldState): WorldState {
@@ -77,7 +79,9 @@ function stepToNextVisit(w: WorldState): WorldState {
   assert.equal(departed.visit.phase, 'departed');
   const interval = completeFarewellToInterval(departed);
   assert.equal(interval.visit.farewellCompleted, true);
-  return beginNextVisitFromInterval(interval);
+  const atHome = enterHomeReflection(interval);
+  assert.equal(atHome.visit.intervalStage, 'home');
+  return beginNextVisitFromInterval(atHome);
 }
 
 function finish001AcceptingCoffee(base = createInitialWorldState()): WorldState {
@@ -338,10 +342,10 @@ test('Continuous campaign traversal from 001 through 010 preserves farewell/inte
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalCups, 85);
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalPortals, 5);
   assert.equal(NIGREDO_CAMPAIGN_SCOPE.totalRuptures, 5);
-  for (const id of ['001', '002', '003', ...PORTAL1_MORNING_IDS] as const) {
+  for (const id of ['001', '002', '003', ...PORTAL1_MORNING_IDS, '011', '012', '013', '014', '015', '016', '017'] as const) {
     assert.equal(getEpisodeImplementationStatus(id), 'playable');
   }
-  assert.equal(getEpisodeImplementationStatus('011'), 'reference_only');
+  assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
 
   let w = finish001AcceptingCoffee();
   w = stepToNextVisit(w);
@@ -380,22 +384,26 @@ test('Continuous campaign traversal from 001 through 010 preserves farewell/inte
   assert.equal(w.dramaturgia.activeEpisodeId, '010');
   w = finish010(w, true);
 
-  // Departing 010 transitions legitimately into 011 (never artificially blocked!)
-  const w011 = stepToNextVisit(w);
-  assert.equal(w011.dramaturgia.activeEpisodeId, '011');
+  // Departing 010 enters home reflection serenely and now offers playable Cup 011 cleanly
+  const atHome010 = enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w)));
+  assert.equal(atHome010.visit.intervalStage, 'home');
+  assert.equal(atHome010.visit.pendingNextEpisodeId, '011');
+  assert.equal(getHomeNextMorningAvailability(atHome010).available, true);
+  const entered011 = beginNextVisitFromInterval(atHome010);
+  assert.equal(entered011.dramaturgia.activeEpisodeId, '011');
   for (const id of ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'] as const) {
-    assert.ok(w011.dramaturgia.completedEpisodes.includes(id), `Completed list must contain ${id}`);
+    assert.ok(atHome010.dramaturgia.completedEpisodes.includes(id), `Completed list must contain ${id}`);
   }
 
-  // Isolated revisit of 006 from 011 restores exact 006 entry state and returns cleanly to 011
-  const revisit006 = createIsolatedRevisitSession(w011, '006');
+  // Isolated revisit of 006 restores exact 006 entry state and returns cleanly
+  const revisit006 = createIsolatedRevisitSession(atHome010, '006');
   assert.equal(revisit006.revisitWorld.dramaturgia.activeEpisodeId, '006');
   assert.equal(revisit006.revisitWorld.dramaturgia.completedEpisodes.includes('006'), false);
   assert.equal(revisit006.revisitWorld.encounter006.vinylScratchActive, true);
   assert.equal(revisit006.revisitWorld.encounter006.hairlineCrackHeard, false);
 
   const restored = exitIsolatedRevisitSession(revisit006.campaignBackup);
-  assert.equal(restored.dramaturgia.activeEpisodeId, '011');
+  assert.equal(restored.dramaturgia.activeEpisodeId, '010');
   assert.equal(restored.dramaturgia.completedEpisodes.includes('010'), true);
 });
 
@@ -892,10 +900,10 @@ test('§1 Harmonized gothic Bode poses provide dedicated porta and manipulando a
   const manipulando = resolveBodePoseAsset('manipular_objeto');
   const servindo = resolveBodePoseAsset('servir_cafe');
 
-  assert.match(repouso, /bode_nigredo_repouso\.png$/);
-  assert.match(sorriso, /bode_nigredo_sorriso\.png$/);
-  assert.match(porta, /bode_nigredo_porta\.png$/);
-  assert.match(manipulando, /bode_nigredo_manipulando\.png$/);
+  assert.match(repouso, /bode_nigredo_repouso\.webp$/);
+  assert.match(sorriso, /bode_nigredo_sorriso\.webp$/);
+  assert.match(porta, /bode_nigredo_porta\.webp$/);
+  assert.match(manipulando, /bode_nigredo_manipulando\.webp$/);
   assert.notEqual(porta, janela, 'direcionar_porta must have its own pose distinct from olhar_janela');
   assert.notEqual(manipulando, servindo, 'manipular_objeto must have its own pose distinct from servir_cafe');
 });
@@ -1020,32 +1028,32 @@ test('§7 Cup 009 autonomous silent iron-kettle pour decouples staging from dial
 test('§1 Bode cloth-holding sprite is restricted strictly to cloth/napkin contexts and never shown for jars, keys, or sugar bowls', () => {
   assert.doesNotMatch(
     resolveBodePoseAsset('olhar_xicara'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'olhar_xicara must not show the burgundy cloth sprite'
   );
   assert.doesNotMatch(
     resolveBodePoseAsset('empurrar_xicara'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'empurrar_xicara must not show the burgundy cloth sprite'
   );
   assert.match(
     resolveContextualBodePoseAsset('manipular_objeto', '002'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'Cup 002 burgundy cloth manipulation legitimately uses bode_nigredo_manipulando'
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '003'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'Cup 003 jar/chalkboard context must never render the burgundy cloth sprite'
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '007'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'Cup 007 key/knife context must never render the burgundy cloth sprite'
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '008'),
-    /bode_nigredo_manipulando\.png$/,
+    /bode_nigredo_manipulando\.webp$/,
     'Cup 008 sugar-bowl context must never render the burgundy cloth sprite'
   );
 });
@@ -1248,37 +1256,37 @@ test('§4 Contextual Bode cloth-pose resolution verifies actual step/topic activ
   // Genuine cloth/napkin contexts legitimately show the burgundy linen cloth sprite
   assert.match(
     resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { stepId: 'm002_filtrar_luz' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.match(
     resolveContextualBodePoseAsset('manipular_objeto', '005', undefined, { stepId: 'm005_mancha_guardanapo' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.match(
     resolveContextualBodePoseAsset('manipular_objeto', '010', undefined, { stepId: 'm010_guardanapo_escuta' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
 
   // Non-cloth steps/topics even INSIDE cloth episodes MUST fall back to a neutral pose (never show the cloth!)
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { stepId: 'm002_luz_excessiva' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, { activeTopicId: 'colher_polida' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '005', undefined, { stepId: 'm005_apagar_quadro' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '010', undefined, { stepId: 'm010_nao' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
   assert.doesNotMatch(
     resolveContextualBodePoseAsset('manipular_objeto', '009', undefined, { activeTopicId: 'bule_ferro' }),
-    /bode_nigredo_manipulando\.png$/
+    /bode_nigredo_manipulando\.webp$/
   );
 });
 

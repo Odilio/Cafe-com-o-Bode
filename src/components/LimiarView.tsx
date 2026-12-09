@@ -1,10 +1,15 @@
 import React from 'react';
-import { Compass, Eye, Feather, KeyRound, Lock, Mail, Unlock } from 'lucide-react';
+import { BookOpen, Compass, Eye, Feather, KeyRound, Lock, Mail, Unlock } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { isAnatomiaUnveilingUnlocked } from '../game/anatomiaInvisivel';
 import { getEpisode, RUPTURA1_OBJECTS } from '../game/dramaturgia';
 import { canEnterRuptura1Chamber } from '../game/scenes';
-import { isSealedLetter007VisibleAtLimiar } from '../game/materialObjects';
+import {
+  getPersistentObjectsAtLocation,
+  getRecognizableRuptura1Traces,
+  isSealedLetter007VisibleAtLimiar,
+} from '../game/materialObjects';
 import { STORAGE_LOCATION_LABELS } from '../game/ultimoGole';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 
@@ -22,6 +27,7 @@ interface LimiarViewProps {
   onSceneAction: (episodeId: '007', actionId: string, payload?: unknown) => void;
   onAdvanceCampaignEpisode?: () => void;
   onReopenSealedLetter007?: () => void;
+  onOpenDesvelamento1?: () => void;
 }
 
 const RUPTURA1_SEAL =
@@ -39,8 +45,9 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   onRegisterCellarMirror,
   onSelectPerspective,
   onSceneAction,
-  onAdvanceCampaignEpisode,
+  onAdvanceCampaignEpisode: _onAdvanceCampaignEpisode,
   onReopenSealedLetter007,
+  onOpenDesvelamento1,
 }) => {
   const alreadyRegistered = registeredIds.includes('espelho_porao');
   const chosenReflection = dramaturgia.ruptura1ChosenObject
@@ -55,6 +62,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     dramaturgia.completedEpisodes.includes('ruptura_1') || Boolean(chosenReflection);
   const mirrorUncovered = dramaturgia.ruptura1Uncovered || Boolean(chosenReflection);
   const activeEp = getEpisode(dramaturgia.activeEpisodeId);
+  const doorLocationObjects = getPersistentObjectsAtLocation(world, 'porta').filter(
+    (obj) => obj.sourceKind !== 'letter007'
+  );
+  const ruptura1Traces = getRecognizableRuptura1Traces(world);
 
   return (
     <section
@@ -254,6 +265,26 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                       <p className="text-xs sm:text-sm text-[#cbb899] leading-relaxed">
                         Aproxime do vidro escurecido um dos vestígios do Portal I — ou permaneça diante dele em silêncio.
                       </p>
+                      {ruptura1Traces.length > 0 && (
+                        <div
+                          data-testid="ruptura1-recognized-traces"
+                          className="pt-1 flex flex-wrap gap-1.5"
+                        >
+                          {ruptura1Traces.slice(0, 6).map((tr) => (
+                            <span
+                              key={tr.id}
+                              data-origin={tr.origin}
+                              className={`px-2 py-0.5 text-[10px] rounded-sm border ${
+                                tr.origin === 'personal'
+                                  ? 'italic text-[#D8E2C8] bg-[#171813]/85 border-[#9aab76]/35'
+                                  : 'text-[#E3CFAF] bg-[#18110C]/85 border-[#c8964e]/32'
+                              }`}
+                            >
+                              {tr.label} · {tr.locationLabel}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div
@@ -317,15 +348,30 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                         {alreadyRegistered ? 'Registrado no Caderno' : 'Registrar no Caderno'}
                       </button>
 
-                      {!isSandbox && onAdvanceCampaignEpisode && (
-                        <button
-                          type="button"
-                          onClick={onAdvanceCampaignEpisode}
-                          className="px-4 py-2 text-xs font-medium text-[#efe2cb] bg-[#241710] hover:bg-[#352317] border border-[#c8964e]/40 rounded-sm cursor-pointer"
-                        >
-                          Seguir para o Portal II
-                        </button>
-                      )}
+                      {!isSandbox &&
+                        isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') &&
+                        onOpenDesvelamento1 && (
+                          <button
+                            type="button"
+                            data-testid="ruptura1-open-desvelamento-1"
+                            onClick={() => {
+                              cafeAudio.playPaperRustle();
+                              onOpenDesvelamento1();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#f5e7cb] bg-[#2a1b10] hover:bg-[#3a2617] border border-[#d49b4b]/55 rounded-sm cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-[#d49b4b]" />
+                            Ler Desvelamento I — I — O Exílio
+                          </button>
+                        )}
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectPerspective('sala')}
+                        className="px-4 py-2 text-xs font-medium text-[#d7c6ab] bg-[#1a120c] hover:bg-[#271b12] border border-[#c8964e]/30 rounded-sm cursor-pointer"
+                      >
+                        Retornar à Sala
+                      </button>
                     </div>
                   </div>
                 )}
@@ -445,6 +491,27 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Other persistent objects physically left at the cellar threshold ('porta'), excluding letter007 above to avoid duplication */}
+        {doorLocationObjects.length > 0 && (
+          <div
+            data-testid="limiar-threshold-objects"
+            className="max-w-xl flex flex-wrap gap-2"
+          >
+            {doorLocationObjects.map((obj) => (
+              <div
+                key={obj.id}
+                data-testid={`limiar-porta-obj-${obj.id}`}
+                className="px-3 py-2 bg-[#15100B]/90 border border-[#B17D43]/34 rounded-sm text-xs text-[#E4D3B6]"
+              >
+                <span className="font-medium text-[#EBD6B1]">{obj.title}</span>
+                <span className="ml-2 text-[11px] italic text-[#BFA98A]">
+                  {obj.materialStateLabel}
+                </span>
+              </div>
+            ))}
           </div>
         )}
 

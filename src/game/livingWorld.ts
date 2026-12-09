@@ -9,6 +9,7 @@ import {
 } from './types';
 import { EncounterAudioCue } from './encounterEngine';
 import { transferKettleLiquidToCup } from './liquidTransfer';
+import { createCoffeeDrink } from './simulation';
 import {
   applyWorkshopBrewIdentityAndDose,
   checkWorkshopBrewDose,
@@ -254,6 +255,152 @@ export function isBodeCupLifted(
     return getBodeActingPhaseTransform(activity, phase).cupLifted;
   }
   return basePose === 'beber';
+}
+
+export interface BodeReadingUnitCue {
+  speakerRole: 'bode' | 'protagonist' | 'narrator' | 'door_voice' | 'manifestation';
+  text: string;
+  isSensoryContext: boolean;
+}
+
+export interface SynchronizedBodePoseInput {
+  episodeId: EpisodeId;
+  stepId: string;
+  basePose: BodePose;
+  activeUnit?: BodeReadingUnitCue | null;
+  hasProtectedManifestation?: boolean;
+  servicePoseOverride?: BodePose | null;
+  isPouring?: boolean;
+  autonomousPose?: BodePose | null;
+  isDwellingInSilence?: boolean;
+  isFreeLingering?: boolean;
+}
+
+/**
+ * Infers a subtle acting pose for O Bode tied to the active reading unit without
+ * ever inventing dramatic gestures out of thin air.
+ */
+function inferPoseFromReadingUnit(
+  episodeId: EpisodeId,
+  basePose: BodePose,
+  unit: BodeReadingUnitCue
+): BodePose | null {
+  const lower = unit.text.toLowerCase();
+
+  if (unit.speakerRole === 'protagonist') {
+    if (lower.includes('?')) return 'inclinacao_cabeca';
+    return 'escuta';
+  }
+
+  if (unit.speakerRole === 'door_voice') {
+    return 'escuta';
+  }
+
+  if (unit.speakerRole === 'narrator') {
+    if (lower.includes('porta') && (lower.includes('fundo') || lower.includes('entreaberta'))) {
+      return 'direcionar_porta';
+    }
+    if (lower.includes('chuva') || lower.includes('vidro') || lower.includes('janela')) {
+      return 'olhar_janela';
+    }
+    if (
+      lower.includes('vapor') ||
+      lower.includes('colher') ||
+      lower.includes('xícara') ||
+      lower.includes('reflexo')
+    ) {
+      return 'olhar_xicara';
+    }
+    return null;
+  }
+
+  // Speaker is O Bode
+  if (lower.includes('ali atrás') || lower.includes('porta') && episodeId === '001') {
+    return 'direcionar_porta';
+  }
+  if (
+    lower.includes('chuva') ||
+    lower.includes('manhã') ||
+    lower.includes('vidro') ||
+    lower.includes('lá fora')
+  ) {
+    return 'olhar_janela';
+  }
+  if (
+    lower.includes('rótulo') ||
+    lower.includes('catálogo') ||
+    lower.includes('palavra bonita') ||
+    lower.includes('temer antes de conhecer') ||
+    lower.includes('máscara também brilha')
+  ) {
+    return 'sorriso_discreto';
+  }
+  if (
+    lower.includes('xícara') ||
+    lower.includes('café') ||
+    lower.includes('colher') ||
+    lower.includes('prata') ||
+    lower.includes('reflexo') ||
+    lower.includes('vapor')
+  ) {
+    return 'olhar_xicara';
+  }
+  if (
+    lower.includes('pano') ||
+    lower.includes('bule') ||
+    lower.includes('lâmpada') ||
+    (episodeId === '002' && lower.includes('luz'))
+  ) {
+    return episodeId === '002' ? 'manipular_objeto' : 'inclinacao_cabeca';
+  }
+  if (lower.includes('?')) {
+    return 'inclinacao_cabeca';
+  }
+  return basePose;
+}
+
+/**
+ * Resolves O Bode's active pose following the strict 5-level acting hierarchy:
+ * 1. Protected narrative manifestation (e.g., steam staircase, door reveal, protected dramatic pose)
+ * 2. Active material service (delivering/drinking offered cup or pouring coffee)
+ * 3. Gesture synchronized to the active dialogue reading unit
+ * 4. Autonomous living activity (silence / free lingering / idle cycle)
+ * 5. Rest / base pose
+ */
+export function resolveSynchronizedBodePose(input: SynchronizedBodePoseInput): BodePose {
+  // 1. Protected narrative manifestation or protected dramatic beat
+  if (input.hasProtectedManifestation) {
+    return input.basePose;
+  }
+  if (
+    PROTECTED_DRAMATIC_POSES.includes(input.basePose) &&
+    input.stepId !== 'm002_chegada' &&
+    input.stepId !== 'm002_explorar_colher'
+  ) {
+    return input.basePose;
+  }
+
+  // 2. Active material service
+  if (input.servicePoseOverride) {
+    return input.servicePoseOverride;
+  }
+  if (input.isPouring) {
+    return 'servir_cafe';
+  }
+
+  // 3. Gesture tied to active reading unit (during active conversation)
+  if (!input.isDwellingInSilence && !input.isFreeLingering && input.activeUnit) {
+    const unitPose = inferPoseFromReadingUnit(input.episodeId, input.basePose, input.activeUnit);
+    if (unitPose) return unitPose;
+  }
+
+  // 4. Autonomous living activity
+  if (input.autonomousPose) {
+    return input.autonomousPose;
+  }
+
+  // 5. Base / rest
+  return input.basePose ?? 'repouso';
 }
 
 export const BODE_ACTING_TIMING = {
@@ -1672,6 +1819,17 @@ export function tiltKettleForPour(
     ? 'workshop_brew'
     : 'serve_brewed';
 
+  if (nextPourMode === 'workshop_brew' && !isWorkshopBrewActive(world) && realCup.fill > 0.001) {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10, pourMode: undefined },
+      },
+      pouring: false,
+      impression: 'A xícara já contém líquido — termine ou esvazie-a antes de iniciar uma nova infusão.',
+    };
+  }
+
   return {
     world: {
       ...world,
@@ -1710,7 +1868,13 @@ export function stepFreeKettlePour(
 ): {
   world: WorldState;
   transferred: number;
-  stoppedReason: 'none' | 'cup_full' | 'kettle_empty' | 'not_pouring' | 'insufficient_grounds';
+  stoppedReason:
+    | 'none'
+    | 'cup_full'
+    | 'kettle_empty'
+    | 'not_pouring'
+    | 'insufficient_grounds'
+    | 'cup_not_empty';
 } {
   const service = world.kettleService;
   if (world.bodeCoffeeService?.active) {
@@ -1755,6 +1919,21 @@ export function stepFreeKettlePour(
       ? options.workshopBrewMode
       : service.pourMode === 'workshop_brew';
   const needsNewBrew = !isWorkshopBrewActive(world);
+  const cupWasEmpty = cup.fill <= 0.001;
+
+  if (workshopBrewMode && needsNewBrew && !cupWasEmpty) {
+    const note =
+      'A xícara já contém líquido. Termine ou esvazie a xícara antes de iniciar uma nova infusão na oficina.';
+    return {
+      world: {
+        ...world,
+        lastObservation: note,
+        kettleService: { ...service, phase: 'held', tiltDeg: 8, pourMode: undefined },
+      },
+      transferred: 0,
+      stoppedReason: 'cup_not_empty',
+    };
+  }
 
   if (workshopBrewMode && needsNewBrew) {
     const doseCheck = checkWorkshopBrewDose(world);
@@ -1806,16 +1985,51 @@ export function stepFreeKettlePour(
       })
     : null;
 
-  const syncedDrink = brewUpdate
-    ? brewUpdate.nextDrink
-    : world.currentDrink
-      ? {
-          ...world.currentDrink,
-          initialFill: transfer.nextCupFill,
-          initialHeat: transfer.nextCupHeat,
-          steamStrength: Number(Math.max(0, Math.min(1, transfer.nextCupHeat)).toFixed(2)),
-        }
-      : null;
+  const effectiveKettleContent =
+    bule.kettleContent ?? (bule.fill > 0.001 ? { kind: 'narrative_bode' as const } : null);
+
+  let syncedDrink = world.currentDrink;
+  if (brewUpdate) {
+    syncedDrink = brewUpdate.nextDrink;
+  } else if (cupWasEmpty) {
+    if (effectiveKettleContent?.kind === 'authorial_coffee') {
+      syncedDrink = {
+        ...effectiveKettleContent.drink,
+        initialFill: transfer.nextCupFill,
+        initialHeat: transfer.nextCupHeat,
+        steamStrength: Number(Math.max(0, Math.min(1, transfer.nextCupHeat)).toFixed(2)),
+      };
+    } else if (effectiveKettleContent?.kind === 'water') {
+      syncedDrink = null;
+    } else if (effectiveKettleContent?.kind === 'narrative_bode') {
+      const baseBode =
+        effectiveKettleContent.drink ??
+        createCoffeeDrink({
+          grain: 'meia_noite',
+          aroma: 'cedro_fumaca',
+          method: 'bule_cobre',
+          customName: 'Café da Cafeteria',
+          prepMode: 'rapido',
+          origin: 'narrative_bode',
+        });
+      syncedDrink = {
+        ...baseBode,
+        origin: 'narrative_bode',
+        initialFill: transfer.nextCupFill,
+        initialHeat: transfer.nextCupHeat,
+        steamStrength: Number(Math.max(0, Math.min(1, transfer.nextCupHeat)).toFixed(2)),
+      };
+    } else {
+      syncedDrink = null;
+    }
+  } else if (world.currentDrink) {
+    syncedDrink = {
+      ...world.currentDrink,
+      initialFill: transfer.nextCupFill,
+      initialHeat: transfer.nextCupHeat,
+      steamStrength: Number(Math.max(0, Math.min(1, transfer.nextCupHeat)).toFixed(2)),
+    };
+  }
 
   return {
     world: {
@@ -1833,13 +2047,18 @@ export function stepFreeKettlePour(
           ...bule,
           fill: transfer.nextBuleFill,
           active: transfer.nextBuleFill > 0.02,
+          kettleContent: transfer.nextBuleFill <= 0.001 ? null : bule.kettleContent,
         },
         xicara: {
           ...cup,
           fill: transfer.nextCupFill,
           heat: transfer.nextCupHeat,
           active: transfer.nextCupFill > 0.001,
-          subtitle: brewUpdate ? brewUpdate.cupSubtitle : cup.subtitle,
+          subtitle: brewUpdate
+            ? brewUpdate.cupSubtitle
+            : cupWasEmpty && effectiveKettleContent?.kind === 'water'
+              ? 'Água quente na porcelana'
+              : cup.subtitle,
         },
       },
       kettleService: {

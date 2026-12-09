@@ -1,11 +1,13 @@
 import { concludeEpisode } from './dramaturgia';
 import {
   applyBodeIdleCycle,
+  consumeCupLiquidWithReport,
   EncounterAudioCue,
   EncounterBeatView,
   EncounterTransitionResult,
   enterDwellingSilence,
   exitDwellingSilence,
+  normalizeEmptiedCupState,
   replenishKettleFreshBrew,
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
@@ -40,6 +42,8 @@ export function createInitialEncounter001State(): Encounter001State {
     bodeRefillCount: 0,
     pourEventCount: 0,
     sipAnimationNonce: 0,
+    steamManifestationReady: false,
+    steamManifestationPhase: 'idle',
     steamStaircaseActive: false,
     steamSource: 'none',
     doorAttentionDirected: false,
@@ -185,6 +189,7 @@ function makeFirstEncounterCoffee() {
     grindFineness: 68,
     pourRhythm: 72,
     aromaInfusion: true,
+    origin: 'narrative_bode',
   });
 }
 
@@ -194,6 +199,7 @@ function pourEncounterCoffeeConserved(
 ): { world: WorldState; audioCue: EncounterAudioCue; poured: boolean; brewedFresh: boolean } {
   let workingObjects = world.tableObjects;
   let brewedFresh = false;
+  const cupWasEmpty = workingObjects.xicara.fill <= 0.001;
 
   // If the kettle is empty, Bode visibly brews a fresh kettle before pouring — never invents mass invisibly
   if (workingObjects.bule.fill < 0.14) {
@@ -216,7 +222,9 @@ function pourEncounterCoffeeConserved(
     };
   }
 
-  const drink = world.currentDrink ?? makeFirstEncounterCoffee();
+  const drink = cupWasEmpty
+    ? makeFirstEncounterCoffee()
+    : (world.currentDrink ?? makeFirstEncounterCoffee());
   const nextRings =
     world.coffeeRings.length > 0
       ? world.coffeeRings
@@ -332,6 +340,84 @@ export function setEncounter001Framing(
   };
 }
 
+/**
+ * Separates steam staircase readiness (`mov6_escutar_trono`) from execution.
+ * Can be triggered organically in-scene by a real cup gesture (meaningful slide or deliberate touch),
+ * by contemplative observation, or by the direct observation choice — with automatic fallback to
+ * Bode's steaming cup if the player declined coffee or their cup is empty/cold (zero softlock).
+ */
+export function triggerSteamStaircaseManifestationInEncounter001(
+  world: WorldState,
+  trigger: 'cup_gesture' | 'cup_touch' | 'contemplation' | 'direct_choice'
+): EncounterTransitionResult {
+  const enc = world.encounter001;
+  if (
+    world.dramaturgia.activeEpisodeId !== '001' ||
+    enc.stepId !== 'mov6_escutar_trono' ||
+    enc.steamStaircaseActive
+  ) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  const playerCupHot =
+    enc.coffeeServedInEncounter &&
+    world.tableObjects.xicara.fill >= 0.14 &&
+    world.tableObjects.xicara.heat >= 0.3;
+  const source = playerCupHot ? 'player_cup' : 'bode_cup';
+
+  const obs =
+    source === 'player_cup'
+      ? trigger === 'cup_gesture' || trigger === 'cup_touch'
+        ? 'Ao tocar a cerâmica, o vapor da sua xícara hesita sobre a mesa e começa a se dobrar em degraus lentos.'
+        : 'Sem aviso, o vapor que sobe da sua xícara hesita no ar e desenha degraus lentos.'
+      : 'Do café quente diante do Bode, o vapor hesita sobre a madeira e desenha degraus lentos no ar.';
+
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      portal1: {
+        ...world.portal1,
+        observedSteamStairs: true,
+      },
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene001SteamStairsObserved: true,
+        },
+      },
+      encounter001: {
+        ...enc,
+        isDwellingInSilence: false,
+        bodeIdleBehavior: null,
+        activeEverydayReply: null,
+        steamManifestationReady: true,
+        steamManifestationPhase: 'hesitating',
+        steamStaircaseActive: true,
+        steamSource: source,
+        stepId: 'mov7_vapor_escada',
+        framing: 'plano_encontro',
+        bodePose: 'olhar_xicara',
+      },
+    },
+    audioCue: 'steam_presence',
+    changed: true,
+  };
+}
+
+/** Finalizes the staged visual transition (normal steam -> hesitation -> staircase formed). */
+export function completeSteamStaircaseFormationInEncounter001(world: WorldState): WorldState {
+  if (world.encounter001.steamManifestationPhase !== 'hesitating') return world;
+  return {
+    ...world,
+    encounter001: {
+      ...world.encounter001,
+      steamManifestationPhase: 'formed',
+    },
+  };
+}
+
 /** Player touches the ceramic cup directly on the table during the encounter */
 export function touchCupInEncounter001(world: WorldState): EncounterTransitionResult {
   const enc = world.encounter001;
@@ -353,6 +439,16 @@ export function touchCupInEncounter001(world: WorldState): EncounterTransitionRe
     },
   };
 
+  // Etapa 2: At mov6_escutar_trono, deliberate cup contact organically triggers the steam staircase manifestation
+  if (
+    world.dramaturgia.activeEpisodeId === '001' &&
+    enc.stepId === 'mov6_escutar_trono' &&
+    !enc.steamStaircaseActive &&
+    !enc.isDwellingInSilence
+  ) {
+    return triggerSteamStaircaseManifestationInEncounter001(updated, 'cup_touch');
+  }
+
   return { world: updated, audioCue: 'ceramic', changed: true };
 }
 
@@ -360,40 +456,41 @@ export function touchCupInEncounter001(world: WorldState): EncounterTransitionRe
 export function sipCupInEncounter001(world: WorldState): EncounterTransitionResult {
   const enc = world.encounter001;
   const cup = world.tableObjects.xicara;
-  if (!enc.coffeeServedInEncounter || cup.fill <= 0.06) {
+  const consumption = consumeCupLiquidWithReport(cup, 0.24);
+  if (!enc.coffeeServedInEncounter || !consumption.hadLiquid) {
     return {
-      world: {
+      world: normalizeEmptiedCupState({
         ...world,
         lastObservation:
           enc.coffeeOfferStatus === 'waiting'
             ? 'A xícara está vazia sobre o pires. Se quiser café agora, basta pedir ao Bode.'
-            : 'A xícara guarda apenas um último rastro escuro no fundo.',
-      },
+            : 'A xícara está vazia. Se quiser outro café, basta pedir ao Bode ou usar o bule.',
+      }),
       audioCue: 'ceramic',
       changed: false,
     };
   }
 
-  const nextFill = Math.max(0, Number((cup.fill - 0.24).toFixed(2)));
+  const nextFill = Number(consumption.cup.fill.toFixed(4));
   const obs =
     nextFill <= 0.08
-      ? 'Você toma o último gole. O amargor quente permanece na garganta e a xícara repousa quase vazia.'
+      ? 'Você toma o último gole. O amargor quente permanece na garganta e a xícara repousa vazia.'
       : 'Você ergue a xícara e bebe um gole devagar. O café é escuro, firme e aquece por dentro.';
 
-  const updated: WorldState = {
+  const updated: WorldState = normalizeEmptiedCupState({
     ...world,
     lastObservation: obs,
     tableObjects: {
       ...world.tableObjects,
       xicara: {
-        ...cup,
+        ...consumption.cup,
         fill: nextFill,
       },
     },
     narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_primeira', {
       status:
         nextFill <= 0.08
-          ? 'Quase vazia após os goles da primeira conversa'
+          ? 'Vazia após os goles da primeira conversa'
           : 'Com café escuro, já provado na mesa',
       event:
         enc.sipsTaken === 0
@@ -406,7 +503,7 @@ export function sipCupInEncounter001(world: WorldState): EncounterTransitionResu
       sipsTaken: enc.sipsTaken + 1,
       sipAnimationNonce: enc.sipAnimationNonce + 1,
     },
-  };
+  });
 
   return { world: updated, audioCue: 'sip', changed: true };
 }
@@ -434,31 +531,45 @@ export function moveCupInEncounter001(
     ? prevMoved
     : ([...prevMoved, 'xicara'] as typeof prevMoved);
 
-  return {
-    world: {
-      ...world,
-      coffeeRings: nextRings,
-      tableObjects: {
-        ...movedObjs,
-        xicara: {
-          ...nextCup,
-          liftedInDrag: prevCup.liftedInDrag || liftedNow,
-        },
-      },
-      lastObservation: 'A cerâmica desliza com peso quieto sobre a madeira de carvalho.',
-      dramaturgia: {
-        ...world.dramaturgia,
-        sceneRuntime: {
-          ...world.dramaturgia.sceneRuntime,
-          movedObjectsInScene: movedList,
-        },
-      },
-      encounter001: {
-        ...world.encounter001,
-        cupTouched: true,
-        cupMovedInEncounter: true,
+  const movedWorld: WorldState = {
+    ...world,
+    coffeeRings: nextRings,
+    tableObjects: {
+      ...movedObjs,
+      xicara: {
+        ...nextCup,
+        liftedInDrag: prevCup.liftedInDrag || liftedNow,
       },
     },
+    lastObservation: 'A cerâmica desliza com peso quieto sobre a madeira de carvalho.',
+    dramaturgia: {
+      ...world.dramaturgia,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        movedObjectsInScene: movedList,
+      },
+    },
+    encounter001: {
+      ...world.encounter001,
+      cupTouched: true,
+      cupMovedInEncounter: true,
+    },
+  };
+
+  // Etapa 2: Meaningful cup movement (>= 18 logical units, ignoring tiny accidental jitter)
+  // triggers the steam staircase manifestation organically in-scene during mov6_escutar_trono.
+  if (
+    world.dramaturgia.activeEpisodeId === '001' &&
+    world.encounter001.stepId === 'mov6_escutar_trono' &&
+    !world.encounter001.steamStaircaseActive &&
+    !world.encounter001.isDwellingInSilence &&
+    dist >= 18
+  ) {
+    return triggerSteamStaircaseManifestationInEncounter001(movedWorld, 'cup_gesture');
+  }
+
+  return {
+    world: movedWorld,
     audioCue: wasResting && dist > 8 ? 'cup_slide' : 'none',
     changed: dist > 1,
   };
@@ -1087,6 +1198,8 @@ export function advanceEncounter001(
           ...world,
           encounter001: {
             ...baseEnc,
+            steamManifestationReady: true,
+            steamManifestationPhase: 'ready',
             stepId: 'mov6_escutar_trono',
             framing: 'plano_encontro',
             bodePose: 'repouso',
@@ -1099,45 +1212,11 @@ export function advanceEncounter001(
 
     case 'mov6_escutar_trono': {
       // ANTI-SOFTLOCK WITHOUT VIOLATING MATERIAL TRUTH:
-      // - If player's cup has warm coffee, the steam staircase rises from the player's cup.
-      // - If player declined coffee OR finished/cooled their cup, the staircase rises naturally
-      //   from Bode's own steaming cup on the shared oak table — zero forced refill and zero softlock!
-      const playerCupHot =
-        enc.coffeeServedInEncounter &&
-        world.tableObjects.xicara.fill >= 0.14 &&
-        world.tableObjects.xicara.heat >= 0.3;
-      const source = playerCupHot ? 'player_cup' : 'bode_cup';
-
-      return {
-        world: {
-          ...world,
-          lastObservation:
-            source === 'player_cup'
-              ? 'Sem aviso, o vapor que sobe da sua xícara deixa de se dispersar e desenha degraus lentos no ar.'
-              : 'Do café quente diante do Bode, o vapor deixa de se dispersar e desenha degraus lentos sobre a mesa.',
-          portal1: {
-            ...world.portal1,
-            observedSteamStairs: true,
-          },
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene001SteamStairsObserved: true,
-            },
-          },
-          encounter001: {
-            ...baseEnc,
-            steamStaircaseActive: true,
-            steamSource: source,
-            stepId: 'mov7_vapor_escada',
-            framing: 'plano_encontro',
-            bodePose: 'olhar_xicara',
-          },
-        },
-        audioCue: 'steam_presence',
-        changed: true,
-      };
+      // Separate readiness from execution — either direct cup gesture/touch OR observing the steam executes the same transition.
+      return triggerSteamStaircaseManifestationInEncounter001(
+        { ...world, encounter001: baseEnc },
+        'direct_choice'
+      );
     }
 
     case 'mov7_vapor_escada': {
@@ -1148,6 +1227,8 @@ export function advanceEncounter001(
             'No fundo à direita da cafeteria, entre a estante e a parede sombreada, uma porta estreita de madeira escura está entreaberta.',
           encounter001: {
             ...baseEnc,
+            steamManifestationReady: true,
+            steamManifestationPhase: 'formed',
             steamStaircaseActive: true,
             doorAttentionDirected: true,
             stepId: 'mov7_olhar_porta',
@@ -1282,6 +1363,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov1_rua',
         movement: 1,
         movementTitle: 'A rua',
+        beatKind: 'material_action',
         voiceKind: 'narration',
         speaker: null,
         lines: ['Entrei porque chovia.', 'Não do lado de fora.', 'Dentro.'],
@@ -1302,6 +1384,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov2_limiar',
         movement: 2,
         movementTitle: 'O limiar',
+        beatKind: 'reading_advance',
         voiceKind: 'narration',
         speaker: null,
         actingCue: 'bode_preparo_fundo_sem_virar',
@@ -1326,6 +1409,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_contato_preparo',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'preparo_vapor_breve_escada',
@@ -1349,6 +1433,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_pergunta_diabo',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        beatKind: 'reading_advance',
         voiceKind: 'protagonist_speech',
         speaker: 'Você',
         actingCue: 'olhar_frontal_pergunta_direta',
@@ -1370,6 +1455,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_resposta_bode',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        beatKind: 'personal_decision',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'sorriso_seco_sem_triunfo',
@@ -1394,6 +1480,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_retruca_enigma',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'humor_seco_olhar_calmo',
@@ -1417,6 +1504,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov3_pergunta_lugar',
         movement: 3,
         movementTitle: 'O primeiro contato',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'olhar_janela_chuva_manha',
@@ -1440,6 +1528,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov4_oferta_cafe',
         movement: 4,
         movementTitle: 'A mesa',
+        beatKind: 'personal_decision',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'ergue_bule_oferece_sem_insistir',
@@ -1465,6 +1554,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov4_que_cafe',
         movement: 4,
         movementTitle: 'A mesa',
+        beatKind: 'personal_decision',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'resposta_seca_sem_presumir_aceite',
@@ -1489,6 +1579,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov4_aguardar_cafe',
         movement: 4,
         movementTitle: 'A mesa',
+        beatKind: 'personal_decision',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'respeita_espera_bule_fica',
@@ -1498,7 +1589,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         choices: [
           {
             id: 'seguir_sem_cafe',
-            label: '— Eu tento ser bom, calmo… mas existe algo aqui dentro que não cede.',
+            label: '— Eu tento ficar leve, em paz… mas existe algo aqui dentro que não cede.',
             kind: 'speech',
           },
           { id: 'pedir_cafe_agora', label: '— Mudei de ideia. Aceito o café.', kind: 'speech' },
@@ -1517,6 +1608,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov4_mesa_servida',
         movement: 4,
         movementTitle: 'A mesa',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'repouso_apos_servir',
@@ -1526,7 +1618,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         choices: [
           {
             id: 'falar_esforco',
-            label: '— Eu tento ser bom, calmo… mas existe algo aqui dentro que não cede.',
+            label: '— Eu tento ficar leve, em paz… mas existe algo aqui dentro que não cede.',
             kind: 'speech',
           },
         ],
@@ -1544,6 +1636,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov5_pergunta_humana_1',
         movement: 5,
         movementTitle: 'A pergunta humana',
+        beatKind: 'reading_advance',
         voiceKind: 'protagonist_speech',
         speaker: 'Você',
         actingCue: 'bode_escuta_calma',
@@ -1570,6 +1663,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov5_pergunta_humana_2',
         movement: 5,
         movementTitle: 'A pergunta humana',
+        beatKind: 'reading_advance',
         voiceKind: 'protagonist_speech',
         speaker: 'Você',
         actingCue: 'silencio_devolve_pergunta',
@@ -1591,6 +1685,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_raizes',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'inclinacao_suave_voz_baixa',
@@ -1612,6 +1707,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_cao_trancado',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'personal_decision',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'peso_da_frase',
@@ -1646,6 +1742,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_resistencia_sombra',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: cupServed ? 'personal_decision' : 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'resposta_firme_sem_sermao',
@@ -1684,6 +1781,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_toque_xicara',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'reading_advance',
         voiceKind: 'narration',
         speaker: null,
         actingCue: 'detalhe_calor_ceramica',
@@ -1715,6 +1813,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_aceitar_pergunta',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'reading_advance',
         voiceKind: 'protagonist_speech',
         speaker: 'Você',
         actingCue: 'tentativa_de_acordo_limpo',
@@ -1736,6 +1835,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_aceitar_riso',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'riso_curto_seco_manso',
@@ -1757,9 +1857,14 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov6_escutar_trono',
         movement: 6,
         movementTitle: 'A resposta',
+        beatKind: 'material_action',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'voz_firme_madeira_velha',
+        sensoryProse:
+          enc.coffeeServedInEncounter && cup.fill >= 0.14 && cup.heat >= 0.3
+            ? 'Sobre a sua xícara quente, o vapor parece hesitar no ar parado entre vocês.'
+            : 'Sobre o café quente diante do Bode, o vapor parece hesitar no ar parado entre vocês.',
         lines: ['— Escutar não é obedecer. Dar cadeira não é entregar o trono.'],
         bodePose: 'repouso',
         recommendedFraming: 'plano_encontro',
@@ -1778,6 +1883,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_vapor_escada',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        beatKind: 'reading_advance',
         voiceKind: 'narration',
         speaker: null,
         actingCue: 'vapor_organiza_em_degraus',
@@ -1807,6 +1913,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_olhar_porta',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        beatKind: 'material_action',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'direcionar_porta_entreaberta_fundo_direita',
@@ -1834,6 +1941,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov7_luz_desce',
         movement: 7,
         movementTitle: 'O vapor e a porta',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'porta_entreaberta_sem_ordem_de_descer',
@@ -1855,10 +1963,11 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov8_empurra_xicara',
         movement: 8,
         movementTitle: 'O silêncio',
+        beatKind: 'reading_advance',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         actingCue: 'empurra_xicara_fechamento_sereno',
-        lines: ['— Sem plateia. Sem nojo. Sem pressa de sair limpa.'],
+        lines: ['— Sem plateia. Sem nojo. Sem pressa de lavar o que viu.'],
         bodePose: enc.coffeeServedInEncounter ? 'empurrar_xicara' : 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [{ id: 'ficar_a_mesa', label: 'Ficar à mesa', kind: 'action' }],
@@ -1877,6 +1986,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         stepId: 'mov8_silencio_livre',
         movement: 8,
         movementTitle: 'O silêncio',
+        beatKind: 'contemplative_observation',
         voiceKind: null,
         speaker: null,
         lines: [],

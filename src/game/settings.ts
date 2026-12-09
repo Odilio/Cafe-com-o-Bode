@@ -26,6 +26,7 @@ export interface GlobalUserSettings {
   textSize: TextSizePreset;
   textSpeed: TextSpeedMode;
   textAnimationEnabled: boolean;
+  autoAdvanceDialogue: boolean;
   subtitlesEnabled: boolean;
   reducedMotion: boolean;
 }
@@ -48,8 +49,9 @@ export const DEFAULT_AUDIO_SETTINGS = {
 export const DEFAULT_PRESENTATION_SETTINGS = {
   fullscreenPreferred: false,
   textSize: 'normal' as TextSizePreset,
-  textSpeed: 'normal' as TextSpeedMode,
-  textAnimationEnabled: true,
+  textSpeed: 'instant' as TextSpeedMode,
+  textAnimationEnabled: false,
+  autoAdvanceDialogue: false,
   subtitlesEnabled: true,
   reducedMotion: false,
 } as const;
@@ -113,6 +115,10 @@ export function sanitizeGlobalSettings(
       src.textAnimationEnabled,
       DEFAULT_GLOBAL_SETTINGS.textAnimationEnabled
     ),
+    autoAdvanceDialogue: boolOr(
+      src.autoAdvanceDialogue,
+      DEFAULT_GLOBAL_SETTINGS.autoAdvanceDialogue
+    ),
     subtitlesEnabled: boolOr(src.subtitlesEnabled, DEFAULT_GLOBAL_SETTINGS.subtitlesEnabled),
     reducedMotion: boolOr(src.reducedMotion, DEFAULT_GLOBAL_SETTINGS.reducedMotion),
   };
@@ -157,6 +163,7 @@ export function loadGlobalSettings(
           : undefined,
       textSpeed: legacyWorldFallback.textSpeed,
       textAnimationEnabled: legacyWorldFallback.textAnimationEnabled,
+      autoAdvanceDialogue: legacyWorldFallback.autoAdvanceDialogue,
       textSize: legacyWorldFallback.largeText ? 'large' : 'normal',
       reducedMotion: legacyWorldFallback.reducedMotion,
     });
@@ -208,6 +215,7 @@ export function applySettingsToWorld(
     textSfxMuted: !settings.textSfxEnabled,
     textSpeed: settings.textSpeed,
     textAnimationEnabled: settings.textAnimationEnabled,
+    autoAdvanceDialogue: settings.autoAdvanceDialogue,
     largeText: settings.textSize === 'large',
     reducedMotion: settings.reducedMotion,
   };

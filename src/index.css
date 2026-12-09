@@ -162,6 +162,21 @@ body,
   animation: shimmerSlow 4.5s ease-in-out infinite;
 }
 
+@keyframes bodeSubtleBreath {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0px, -2.2px, 0px) rotate(0.22deg);
+  }
+}
+
+.bode-subtle-breath {
+  transform-origin: bottom center;
+  animation: bodeSubtleBreath 7.2s ease-in-out infinite;
+  will-change: transform;
+}
+
 .animate-door-glow {
   animation: doorGlowPulse 4.8s ease-in-out infinite;
 }
@@ -200,6 +215,7 @@ textarea:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-breath,
+  .bode-subtle-breath,
   .animate-flame,
   .animate-shimmer,
   .animate-door-glow {

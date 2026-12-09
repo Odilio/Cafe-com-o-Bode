@@ -87,6 +87,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   const [recipeName, setRecipeName] = useState(ws.recipeName || '');
   const [recipeNote, setRecipeNote] = useState(ws.tastingNote || '');
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+  const [ingredientsExpanded, setIngredientsExpanded] = useState<boolean>(!compact);
+  const [recipeFormExpanded, setRecipeFormExpanded] = useState<boolean>(!compact);
 
   useEffect(() => {
     setRecipeName(ws.recipeName || '');
@@ -171,7 +173,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
       onCrankGrinder('turn');
       return false;
     }
-    cafeAudio.playMaterialTouch('brass_glass');
+    cafeAudio.playHandGrinder();
     onCrankGrinder('turn');
     return true;
   };
@@ -723,82 +725,101 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Next-Brew Grain, Aroma & Vessel */}
-        <div className="space-y-2">
-          <p className="text-[10px] uppercase tracking-[0.15em] text-[#B9A587]">
-            Ingredientes do próximo preparo (não alteram o café já servido)
-          </p>
-          <div className="grid grid-cols-2 gap-1.5">
-            {GRAINS.map((grain) => {
-              const active = ws.grain === grain;
-              return (
-                <button
-                  key={grain}
-                  type="button"
-                  data-testid={`workshop-grain-${grain}`}
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('ceramic');
-                    onSelectGrain(grain);
-                  }}
-                  className={`px-2 py-1.5 text-left text-[11px] rounded-sm border cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
-                      : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
-                  }`}
-                >
-                  {COFFEE_GRAIN_LABELS[grain].split(' (')[0]}
-                </button>
-              );
-            })}
-          </div>
+        {/* Next-Brew Grain, Aroma & Vessel (collapsed behind a discreet toggle during main-scene play) */}
+        <div className="rounded-sm bg-[#1B1612] border border-[#B17D43]/24 p-2 space-y-2">
+          <button
+            type="button"
+            data-testid="workshop-toggle-ingredients-btn"
+            aria-expanded={ingredientsExpanded}
+            onClick={() => setIngredientsExpanded((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-left text-[10.5px] uppercase tracking-[0.13em] text-[#D8B579] hover:text-[#F4E7CF] cursor-pointer"
+          >
+            <span>
+              Grão, aroma e recipiente · {COFFEE_GRAIN_LABELS[ws.grain].split(' (')[0]}
+            </span>
+            <span className="text-[10px] normal-case tracking-normal text-[#B9A587]">
+              {ingredientsExpanded ? 'Recolher' : 'Ajustar'}
+            </span>
+          </button>
 
-          <div className="flex flex-wrap gap-1.5">
-            {AROMAS.map((aroma) => {
-              const active = ws.aroma === aroma && ws.aromaInfusion;
-              return (
-                <button
-                  key={aroma}
-                  type="button"
-                  data-testid={`workshop-aroma-${aroma}`}
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('paper');
-                    onSetAroma(aroma, !active);
-                  }}
-                  className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer ${
-                    active
-                      ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
-                      : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
-                  }`}
-                >
-                  {COFFEE_AROMA_LABELS[aroma]}
-                </button>
-              );
-            })}
-          </div>
+          {ingredientsExpanded && (
+            <div className="space-y-2 pt-1 border-t border-[#B17D43]/20">
+              <p className="text-[10px] text-[#B9A587]">
+                Ingredientes do próximo preparo (não alteram o café já servido)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {GRAINS.map((grain) => {
+                  const active = ws.grain === grain;
+                  return (
+                    <button
+                      key={grain}
+                      type="button"
+                      data-testid={`workshop-grain-${grain}`}
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('ceramic');
+                        onSelectGrain(grain);
+                      }}
+                      className={`px-2 py-1.5 text-left text-[11px] rounded-sm border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
+                          : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
+                      }`}
+                    >
+                      {COFFEE_GRAIN_LABELS[grain].split(' (')[0]}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            {VESSELS.map((vessel) => {
-              const active = ws.vessel === vessel;
-              return (
-                <button
-                  key={vessel}
-                  type="button"
-                  data-testid={`workshop-vessel-${vessel}`}
-                  onClick={() => {
-                    cafeAudio.playMaterialTouch('ceramic');
-                    onSelectVessel(vessel);
-                  }}
-                  className={`px-2 py-1 text-left text-[11px] rounded-sm border cursor-pointer ${
-                    active
-                      ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
-                      : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
-                  }`}
-                >
-                  {COFFEE_VESSEL_LABELS[vessel]}
-                </button>
-              );
-            })}
-          </div>
+              <div className="flex flex-wrap gap-1.5">
+                {AROMAS.map((aroma) => {
+                  const active = ws.aroma === aroma && ws.aromaInfusion;
+                  return (
+                    <button
+                      key={aroma}
+                      type="button"
+                      data-testid={`workshop-aroma-${aroma}`}
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('paper');
+                        onSetAroma(aroma, !active);
+                      }}
+                      className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer ${
+                        active
+                          ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
+                          : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
+                      }`}
+                    >
+                      {COFFEE_AROMA_LABELS[aroma]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {VESSELS.map((vessel) => {
+                  const active = ws.vessel === vessel;
+                  return (
+                    <button
+                      key={vessel}
+                      type="button"
+                      data-testid={`workshop-vessel-${vessel}`}
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('ceramic');
+                        onSelectVessel(vessel);
+                      }}
+                      className={`px-2 py-1 text-left text-[11px] rounded-sm border cursor-pointer ${
+                        active
+                          ? 'bg-[#2E2216] border-[#E3C184] text-[#F5E8D1]'
+                          : 'bg-[#1D1814] border-[#B17D43]/24 text-[#C6B79F] hover:border-[#B17D43]/50'
+                      }`}
+                    >
+                      {COFFEE_VESSEL_LABELS[vessel]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Interactive Sugar Bowl, Silver Spoon & Kettle Pour Strip (§7 exact 2D rim openings) */}
@@ -1008,37 +1029,52 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Conserve existing cup recipe (§4) */}
+        {/* Conserve existing cup recipe (§4 — expandable on request during compact tabletop play) */}
         <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] text-[#D8B579]">
-            <Coffee className="w-3.5 h-3.5" />
-            <span>Conservar receita da xícara atual</span>
-          </div>
-          <input
-            type="text"
-            data-testid="workshop-recipe-name-input"
-            value={recipeName}
-            onChange={(e) => setRecipeName(e.target.value)}
-            placeholder="Nome opcional para o caderno..."
-            className="w-full px-2.5 py-1.5 text-xs bg-[#120F0C] border border-[#B17D43]/30 rounded-sm text-[#F4E7CF] placeholder:text-[#7D6E59]"
-          />
-          <input
-            type="text"
-            data-testid="workshop-recipe-note-input"
-            value={recipeNote}
-            onChange={(e) => setRecipeNote(e.target.value)}
-            placeholder="Nota sensorial opcional..."
-            className="w-full px-2.5 py-1.5 text-xs bg-[#120F0C] border border-[#B17D43]/30 rounded-sm text-[#F4E7CF] placeholder:text-[#7D6E59]"
-          />
           <button
             type="button"
-            data-testid="workshop-conserve-recipe-btn"
-            onClick={handleConserve}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#2C2117] hover:bg-[#3A2B1D] border border-[#D8B579]/45 text-[#F4E7CF] rounded-sm cursor-pointer"
+            data-testid="workshop-toggle-recipe-btn"
+            aria-expanded={recipeFormExpanded}
+            onClick={() => setRecipeFormExpanded((v) => !v)}
+            className="w-full flex items-center justify-between gap-1.5 text-[11px] text-[#D8B579] hover:text-[#F4E7CF] cursor-pointer"
           >
-            <Save className="w-3.5 h-3.5 text-[#D8B579]" />
-            Conservar receita preparada
+            <span className="inline-flex items-center gap-1.5">
+              <Coffee className="w-3.5 h-3.5" />
+              <span>Conservar receita da xícara atual</span>
+            </span>
+            <span className="text-[10px] text-[#B9A587]">
+              {recipeFormExpanded ? 'Recolher' : 'Abrir'}
+            </span>
           </button>
+          {recipeFormExpanded && (
+            <div className="space-y-2 pt-1 border-t border-[#B17D43]/20">
+              <input
+                type="text"
+                data-testid="workshop-recipe-name-input"
+                value={recipeName}
+                onChange={(e) => setRecipeName(e.target.value)}
+                placeholder="Nome opcional para o caderno..."
+                className="w-full px-2.5 py-1.5 text-xs bg-[#120F0C] border border-[#B17D43]/30 rounded-sm text-[#F4E7CF] placeholder:text-[#7D6E59]"
+              />
+              <input
+                type="text"
+                data-testid="workshop-recipe-note-input"
+                value={recipeNote}
+                onChange={(e) => setRecipeNote(e.target.value)}
+                placeholder="Nota sensorial opcional..."
+                className="w-full px-2.5 py-1.5 text-xs bg-[#120F0C] border border-[#B17D43]/30 rounded-sm text-[#F4E7CF] placeholder:text-[#7D6E59]"
+              />
+              <button
+                type="button"
+                data-testid="workshop-conserve-recipe-btn"
+                onClick={handleConserve}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#2C2117] hover:bg-[#3A2B1D] border border-[#D8B579]/45 text-[#F4E7CF] rounded-sm cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 text-[#D8B579]" />
+                Conservar receita preparada
+              </button>
+            </div>
+          )}
         </div>
 
         {feedback && (

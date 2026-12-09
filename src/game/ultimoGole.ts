@@ -814,10 +814,11 @@ export function resolveBookSpreadEpisodeRightSide(params: {
   const isCafeStoredVestige = Boolean(
     vestige &&
       (vestige.location !== 'caderno' ||
-        vestige.kind === 'frasco_pessoal_003' ||
+        vestige.kind === 'frasco_003' ||
+        vestige.kind === 'fogo_006' ||
         vestige.kind === 'carta_lacrada_007' ||
         vestige.kind === 'cafe_escolhido_008' ||
-        vestige.kind === 'cadeira_009' ||
+        vestige.kind === 'lugar_009' ||
         vestige.kind === 'papel_porta_010')
   );
 

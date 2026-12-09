@@ -251,17 +251,23 @@ test('Episode implementation status distinguishes playable scenes from literary 
   assert.equal(getEpisodeImplementationStatus('008'), 'playable');
   assert.equal(getEpisodeImplementationStatus('009'), 'playable');
   assert.equal(getEpisodeImplementationStatus('010'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('011'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('012'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('013'), 'playable');
   assert.equal(getEpisodeImplementationStatus('014'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('015'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('016'), 'playable');
+  assert.equal(getEpisodeImplementationStatus('017'), 'playable');
   assert.equal(getEpisodeImplementationStatus('ruptura_1'), 'playable');
   assert.equal(getEpisodeImplementationStatus('ruptura_2'), 'playable');
 
-  assert.equal(getEpisodeImplementationStatus('011'), 'reference_only');
+  assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
   assert.equal(getEpisodeImplementationStatus('025'), 'reference_only');
   assert.equal(getEpisodeImplementationStatus('035'), 'reference_only');
 
   const w0 = createInitialWorldState();
-  const afterRead = recordReferenceReading(w0, '011');
-  assert.equal(afterRead.dramaturgia.sceneRuntime.episodeOutcomes['011'], 'reference_reading');
-  assert.equal(afterRead.dramaturgia.completedEpisodes.includes('011'), false);
+  const afterRead = recordReferenceReading(w0, '018');
+  assert.equal(afterRead.dramaturgia.sceneRuntime.episodeOutcomes['018'], 'reference_reading');
+  assert.equal(afterRead.dramaturgia.completedEpisodes.includes('018'), false);
   assert.equal(afterRead.portal1.tastedBitterCoffee, false);
 });

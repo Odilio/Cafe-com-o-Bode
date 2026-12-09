@@ -36,12 +36,15 @@ import {
   beginNextVisitFromInterval,
   completeFarewellToInterval,
   departCurrentVisit,
+  enterHomeReflection,
 } from './visitLifecycle';
 import { createInitialWorldState, hydrateWorldState } from './storage';
 import { WorldState } from './types';
 
 function departAndReturnToNextMorning(w: WorldState): WorldState {
-  return beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  return beginNextVisitFromInterval(
+    enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w)))
+  );
 }
 
 function completeMorning001(refuseCoffeeFirst = false): WorldState {

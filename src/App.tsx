@@ -5,16 +5,10 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
-import { ArrivalView } from './components/ArrivalView';
-import { Encounter001View } from './components/Encounter001View';
-import {
-  MorningEncounterView,
-  SharedMorningEpisodeId,
-} from './components/encounter/MorningEncounterView';
-import { PrologueView } from './components/PrologueView';
+import type { SharedMorningEpisodeId } from './components/encounter/MorningEncounterView';
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
-import { VisitIntervalView } from './components/VisitIntervalView';
+import { preloadSceneAssets } from './game/assets';
 import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
@@ -27,6 +21,7 @@ import {
   advanceEncounter001,
   applyBodeIdleCycle,
   askEverydayTopicInEncounter001,
+  completeSteamStaircaseFormationInEncounter001,
   EncounterAudioCue,
   enterCafeIntoEncounter001,
   enterDwellingSilence,
@@ -132,6 +127,23 @@ import {
   syncScene014FromTable,
 } from './game/scenes';
 
+const ArrivalView = lazy(() =>
+  import('./components/ArrivalView').then((m) => ({ default: m.ArrivalView }))
+);
+const Encounter001View = lazy(() =>
+  import('./components/Encounter001View').then((m) => ({ default: m.Encounter001View }))
+);
+const MorningEncounterView = lazy(() =>
+  import('./components/encounter/MorningEncounterView').then((m) => ({
+    default: m.MorningEncounterView,
+  }))
+);
+const PrologueView = lazy(() =>
+  import('./components/PrologueView').then((m) => ({ default: m.PrologueView }))
+);
+const VisitIntervalView = lazy(() =>
+  import('./components/VisitIntervalView').then((m) => ({ default: m.VisitIntervalView }))
+);
 const AnatomiaInvisivelReader = lazy(() =>
   import('./components/AnatomiaInvisivelReader').then((m) => ({
     default: m.AnatomiaInvisivelReader,
@@ -180,6 +192,33 @@ const UltimoGoleModal = lazy(() =>
     default: m.UltimoGoleModal,
   }))
 );
+import {
+  advancePortal1LateMorning,
+  askEverydayTopicInPortal1LateMorning,
+  cutCordWithCleanKnifeIn015,
+  cycleBodeIdleInPortal1LateMorning,
+  enterSilenceInPortal1LateMorning,
+  exitSilenceInPortal1LateMorning,
+  getPortal1LateMorningStep,
+  inspectCellarShelfItemIn016,
+  inspectSmallChairIn017,
+  isPortal1LateMorningId,
+  lightLanternIn016,
+  moveCupFreelyAfterCutIn015,
+  moveCupToSaltBoundaryIn012,
+  moveLanternBeamIn016,
+  moveTableObjectIn017,
+  placeCleanClothIn011,
+  placeWaterBowlIn011,
+  refillCoffeeInPortal1LateMorning,
+  ringBrassBellIn013,
+  rotateMarkedCupIn017,
+  setPortal1LateMorningFraming,
+  sipCoffeeInPortal1LateMorning,
+  startSugarActionIn013,
+  testCupCordTensionIn015,
+  traceSaltSegmentIn012,
+} from './game/morningsPortal1Late';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
 import {
   getAnatomiaUnveiling,
@@ -194,6 +233,7 @@ import {
   conserveTabletopCoffeeRecipe,
   crankGrinderOnTable,
   getCoffeeWorkshopAvailability,
+  getTabletopWorkshopState,
   pourKettleIntoWorkshopCup,
   selectSavedCoffeeRecipeForWorkshop,
   selectWorkshopGrainOnTable,
@@ -255,6 +295,7 @@ import {
   enterHomeReflection,
   exitIsolatedRevisitSession,
   getHomeNextMorningAvailability,
+  lingerInHomeReflection,
   requiresVisitDepartureCycle,
   resolveVisitIntervalStage,
   returnToSameVisitFromFarewell,
@@ -266,6 +307,8 @@ import {
   deletePersonalVestige,
   deletePersonalWritingPage,
   discardUltimoGoleDraft,
+  finalizeTextualDraftToWritingPage,
+  finalizeUltimoGoleWritingPage,
   getDraftMapFromWorld,
   getUnsavedDraftEpisodes,
   isUltimoGoleEpisodeUnlocked,
@@ -283,6 +326,7 @@ import {
 } from './game/ultimoGole';
 import {
   CameraFraming,
+  CellarShelfItemId016,
   ChairPlacement009,
   CoffeeAromaId,
   CoffeeDrink,
@@ -298,6 +342,7 @@ import {
   PaperSheetState,
   PersonalVestigeArtifact,
   PerspectiveId,
+  Portal1ObjectId017,
   StorageLocationId,
   TableObjectId,
   UltimoGoleEpisodeId,
@@ -618,14 +663,40 @@ export default function App() {
     cafeAudio.setPaused(isPaused);
   }, [settings, isPaused]);
 
-  // Determine whether we are currently inside one of the seated eye-level morning encounters (001–010, 014)
+  // Determine whether we are currently inside one of the seated eye-level morning encounters (001–017)
   const activeMorningId = world.dramaturgia.activeEpisodeId;
   const isSharedMorningId =
     activeMorningId === '002' ||
     activeMorningId === '003' ||
     isPortal1MorningId(activeMorningId) ||
+    isPortal1LateMorningId(activeMorningId) ||
     activeMorningId === '014';
   const isSeatedMorningId = activeMorningId === '001' || isSharedMorningId;
+
+  // Stage-aware scene asset & recorded audio preloading (Etapa 8.2)
+  useEffect(() => {
+    if (screen === 'title') {
+      preloadSceneAssets('title');
+      return;
+    }
+    if (screen === 'prologue' || screen === 'arrival') {
+      preloadSceneAssets('encounter');
+      return;
+    }
+    if (screen === 'interval') {
+      preloadSceneAssets('home');
+      return;
+    }
+    if (world.perspective === 'limiar') {
+      preloadSceneAssets('limiar');
+    } else if (world.perspective === 'mesa' || world.perspective === 'bancada') {
+      preloadSceneAssets('table');
+    } else {
+      preloadSceneAssets('encounter');
+    }
+    cafeAudio.preloadPortal1Audio();
+  }, [screen, world.perspective, activeMorningId]);
+
   const isLegacyContemplativeOverlayActive =
     world.dramaturgia.sceneRuntime.contemplativeActive &&
     !isUnifiedContemplativeEpisode(world.dramaturgia.sceneRuntime.contemplativeEpisodeId);
@@ -658,18 +729,22 @@ export default function App() {
       const id = activeMorningId;
       const step = isPortal1MorningId(id)
         ? getPortal1MorningStep(world, id)
-        : id === '002'
-          ? getEncounter002Step(world)
-          : id === '003'
-            ? getEncounter003Step(world)
-            : getEncounter014Step(world);
+        : isPortal1LateMorningId(id)
+          ? getPortal1LateMorningStep(world, id)
+          : id === '002'
+            ? getEncounter002Step(world)
+            : id === '003'
+              ? getEncounter003Step(world)
+              : getEncounter014Step(world);
       const enc = isPortal1MorningId(id)
         ? world[`encounter${id}`]
-        : id === '002'
-          ? world.encounter002
-          : id === '003'
-            ? world.encounter003
-            : world.encounter014;
+        : isPortal1LateMorningId(id)
+          ? world[`encounter${id}`]
+          : id === '002'
+            ? world.encounter002
+            : id === '003'
+              ? world.encounter003
+              : world.encounter014;
       return !step.isFreeLingering && !enc.isDwellingInSilence && step.choices.length > 0;
     }
     return false;
@@ -1234,6 +1309,16 @@ export default function App() {
     setScreen('interval');
   }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
 
+  const handleLingerInHomeReflection = useCallback(() => {
+    setWorld((prev) => {
+      const next = lingerInHomeReflection(prev);
+      if (next !== prev && !isSandbox) {
+        persistWorldToSlot(next, activeSlotId);
+      }
+      return next;
+    });
+  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+
   const handleOpenDomesticNotebook = useCallback(() => {
     setPortalMapOpen(false);
     setJournalOpen(true);
@@ -1303,16 +1388,26 @@ export default function App() {
   }, []);
 
   const handleEncounterEnterSilence = useCallback(() => {
-    setWorld((prev) => enterDwellingSilence(prev).world);
+    setWorld((prev) =>
+      isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+        ? enterSilenceInPortal1LateMorning(prev).world
+        : enterDwellingSilence(prev).world
+    );
   }, []);
 
   const handleEncounterExitSilence = useCallback(() => {
-    setWorld((prev) => exitDwellingSilence(prev).world);
+    setWorld((prev) =>
+      isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+        ? exitSilenceInPortal1LateMorning(prev).world
+        : exitDwellingSilence(prev).world
+    );
   }, []);
 
   const handleEncounterCycleBodeIdle = useCallback(() => {
     setWorld((prev) => {
-      const res = applyBodeIdleCycle(prev);
+      const res = isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+        ? cycleBodeIdleInPortal1LateMorning(prev)
+        : applyBodeIdleCycle(prev);
       if (res.changed && res.audioCue !== 'none') {
         playEncounterAudioCue(res.audioCue);
       }
@@ -1330,19 +1425,21 @@ export default function App() {
     });
   }, []);
 
-  // Shared morning encounter handlers (002–010, 014)
+  // Shared morning encounter handlers (002–017)
   const handleMorningAdvance = useCallback((choiceId: string) => {
     setWorld((prev) => {
       const id = prev.dramaturgia.activeEpisodeId;
       const res = isPortal1MorningId(id)
         ? advancePortal1Morning(prev, id, choiceId)
-        : id === '002'
-          ? advanceEncounter002(prev, choiceId)
-          : id === '003'
-            ? advanceEncounter003(prev, choiceId)
-            : id === '014'
-              ? advanceEncounter014(prev, choiceId)
-              : { world: prev, audioCue: 'none' as const, changed: false };
+        : isPortal1LateMorningId(id)
+          ? advancePortal1LateMorning(prev, id, choiceId)
+          : id === '002'
+            ? advanceEncounter002(prev, choiceId)
+            : id === '003'
+              ? advanceEncounter003(prev, choiceId)
+              : id === '014'
+                ? advanceEncounter014(prev, choiceId)
+                : { world: prev, audioCue: 'none' as const, changed: false };
       if (res.changed && res.audioCue !== 'none') {
         playEncounterAudioCue(res.audioCue, {
           proximity010: res.world.encounter010.spatialZone,
@@ -1356,7 +1453,9 @@ export default function App() {
     setWorld((prev) =>
       isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? setPortal1MorningFraming(prev, framing).world
-        : setActiveMorningFraming(prev, framing).world
+        : isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+          ? setPortal1LateMorningFraming(prev, framing).world
+          : setActiveMorningFraming(prev, framing).world
     );
   }, []);
 
@@ -1365,7 +1464,9 @@ export default function App() {
       if (prev.bodeCoffeeService?.active) return prev;
       const res = isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? sipCoffeeInPortal1Morning(prev)
-        : sipCoffeeInActiveMorning(prev);
+        : isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+          ? sipCoffeeInPortal1LateMorning(prev)
+          : sipCoffeeInActiveMorning(prev);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1376,7 +1477,9 @@ export default function App() {
       if (prev.bodeCoffeeService?.active) return prev;
       const res = isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? refillCoffeeInPortal1Morning(prev)
-        : refillCoffeeInActiveMorning(prev);
+        : isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
+          ? refillCoffeeInPortal1LateMorning(prev)
+          : refillCoffeeInActiveMorning(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1801,13 +1904,136 @@ export default function App() {
       const id = prev.dramaturgia.activeEpisodeId;
       const res = isPortal1MorningId(id)
         ? askEverydayTopicPortal1Morning(prev, id, topicId)
-        : id === '002'
-          ? askEverydayTopicIn002(prev, topicId)
-          : id === '003'
-            ? askEverydayTopicIn003(prev, topicId)
-            : id === '014'
-              ? askEverydayTopicIn014(prev, topicId)
-              : { world: prev, audioCue: 'none' as const, changed: false };
+        : isPortal1LateMorningId(id)
+          ? askEverydayTopicInPortal1LateMorning(prev, topicId)
+          : id === '002'
+            ? askEverydayTopicIn002(prev, topicId)
+            : id === '003'
+              ? askEverydayTopicIn003(prev, topicId)
+              : id === '014'
+                ? askEverydayTopicIn014(prev, topicId)
+                : { world: prev, audioCue: 'none' as const, changed: false };
+      return res.world;
+    });
+  }, []);
+
+  // Portal I late cups (011-013, 015-017) tactile interaction handlers
+  const handlePlaceWaterBowl011 = useCallback(() => {
+    setWorld((prev) => {
+      const res = placeWaterBowlIn011(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handlePlaceCleanCloth011 = useCallback(() => {
+    setWorld((prev) => {
+      const res = placeCleanClothIn011(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleTraceSaltSegment012 = useCallback(() => {
+    setWorld((prev) => {
+      const res = traceSaltSegmentIn012(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveCupToSaltBoundary012 = useCallback(() => {
+    setWorld((prev) => {
+      const res = moveCupToSaltBoundaryIn012(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleStartSugarAction013 = useCallback(() => {
+    setWorld((prev) => {
+      const res = startSugarActionIn013(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleRingBrassBell013 = useCallback(() => {
+    setWorld((prev) => {
+      const res = ringBrassBellIn013(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleTestCupCordTension015 = useCallback(() => {
+    setWorld((prev) => {
+      const res = testCupCordTensionIn015(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleCutCord015 = useCallback((actor: 'player' | 'bode') => {
+    setWorld((prev) => {
+      const res = cutCordWithCleanKnifeIn015(prev, actor);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveCupFreely015 = useCallback(() => {
+    setWorld((prev) => {
+      const res = moveCupFreelyAfterCutIn015(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleLightLantern016 = useCallback(() => {
+    setWorld((prev) => {
+      const res = lightLanternIn016(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveLanternBeam016 = useCallback((x: number, y: number) => {
+    setWorld((prev) => {
+      const res = moveLanternBeamIn016(prev, x, y);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleInspectShelfItem016 = useCallback((item: CellarShelfItemId016) => {
+    setWorld((prev) => {
+      const res = inspectCellarShelfItemIn016(prev, item);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleMoveTableObject017 = useCallback((obj: Portal1ObjectId017, x: number, y: number) => {
+    setWorld((prev) => {
+      const res = moveTableObjectIn017(prev, obj, x, y);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleRotateMarkedCup017 = useCallback(() => {
+    setWorld((prev) => {
+      const res = rotateMarkedCupIn017(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleInspectSmallChair017 = useCallback(() => {
+    setWorld((prev) => {
+      const res = inspectSmallChairIn017(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, []);
@@ -2353,56 +2579,8 @@ export default function App() {
     [limiarResonance]
   );
 
-  const handleBrewDrink = useCallback((drink: CoffeeDrink) => {
-    setWorld((prev) => {
-      const alreadySaved = prev.savedDrinks.some((d) => d.name === drink.name);
-      const nextSaved = alreadySaved ? prev.savedDrinks : [drink, ...prev.savedDrinks].slice(0, 10);
-      const activeId = prev.dramaturgia.activeEpisodeId;
-      const nextNarrativeObjects = updateNarrativeObject(prev.narrativeObjects, 'xicara_primeira', {
-        present: true,
-        status: `Cheia com ${drink.name}`,
-        removeProperties: ['vazia'],
-        addProperties: [
-          drink.prepMode === 'artesanal' ? 'preparo_artesanal' : 'preparo_rapido',
-          'quente',
-        ],
-        event: {
-          episodeId: activeId,
-          text: `Recebeu "${drink.name}" na bancada (${drink.bodyNote}).`,
-        },
-      });
-
-      return {
-        ...prev,
-        currentDrink: drink,
-        savedDrinks: nextSaved,
-        narrativeObjects: nextNarrativeObjects,
-        lastObservation: `Você preparou "${drink.name}". ${drink.bodyNote ?? 'O vapor quente aguarda na xícara sobre a mesa.'}`,
-        tableObjects: {
-          ...prev.tableObjects,
-          xicara: {
-            ...prev.tableObjects.xicara,
-            fill: drink.initialFill ?? 0.9,
-            heat: Math.max(drink.initialHeat ?? 0.88, drink.steamStrength),
-            active: true,
-          },
-          bule: {
-            ...prev.tableObjects.bule,
-            fill: 1.0,
-            heat: 0.96,
-            active: true,
-          },
-        },
-        dramaturgia: {
-          ...prev.dramaturgia,
-          sceneRuntime: {
-            ...prev.dramaturgia.sceneRuntime,
-            brewedInActiveScene: true,
-            scene001FirstCoffeeServed: true,
-          },
-        },
-      };
-    });
+  const handleSelectSavedRecipeForBancada = useCallback((drinkId: string) => {
+    setWorld((prev) => selectSavedCoffeeRecipeForWorkshop(prev, drinkId).world);
   }, []);
 
   const handleOpenJar003 = useCallback(
@@ -2492,6 +2670,40 @@ export default function App() {
       strokes?: InkStroke[];
     }) => {
       setWorld((prev) => upsertPersonalWritingPage(prev, page));
+    },
+    []
+  );
+
+  const handleFinalizeUltimoGoleWritingPage = useCallback(
+    (page: {
+      id?: string;
+      title: string;
+      episodeId?: UltimoGoleEpisodeId;
+      promptLabels?: string[];
+      promptValues?: string[];
+      body: string;
+      strokes?: InkStroke[];
+    }) => {
+      setWorld((prev) =>
+        page.episodeId
+          ? finalizeUltimoGoleWritingPage(prev, {
+              ...page,
+              episodeId: page.episodeId,
+            })
+          : upsertPersonalWritingPage(prev, page)
+      );
+    },
+    []
+  );
+
+  const handleFinalizeTextualDraft = useCallback(
+    (episodeId: UltimoGoleEpisodeId): string | null => {
+      const res = finalizeTextualDraftToWritingPage(worldRef.current, episodeId);
+      if (res.pageId && res.world !== worldRef.current) {
+        cafeAudio.playPaperRustle();
+        setWorld(res.world);
+      }
+      return res.pageId;
     },
     []
   );
@@ -2830,47 +3042,54 @@ export default function App() {
       )}
 
       {screen === 'prologue' && (
-        <PrologueView
-          reducedMotion={settings.reducedMotion}
-          muted={settings.muted}
-          voiceVolume={settings.voiceEnabled ? settings.voiceVolume * settings.masterVolume : 0}
-          textSpeed={settings.textSpeed}
-          textAnimationEnabled={settings.textAnimationEnabled}
-          isReplay={prologueReturnScreen !== null}
-          paused={anyOverlayPaused}
-          onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
-          onOpenPause={openPauseMenu}
-          onComplete={handleCompletePrologue}
-          onSkip={handleSkipPrologue}
-        />
+        <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
+          <PrologueView
+            reducedMotion={settings.reducedMotion}
+            muted={settings.muted}
+            voiceVolume={settings.voiceEnabled ? settings.voiceVolume * settings.masterVolume : 0}
+            textSpeed={settings.textSpeed}
+            textAnimationEnabled={settings.textAnimationEnabled}
+            isReplay={prologueReturnScreen !== null}
+            paused={anyOverlayPaused}
+            onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
+            onOpenPause={openPauseMenu}
+            onComplete={handleCompletePrologue}
+            onSkip={handleSkipPrologue}
+          />
+        </Suspense>
       )}
 
       {screen === 'arrival' && (
-        <ArrivalView
-          reducedMotion={settings.reducedMotion}
-          paused={anyOverlayPaused}
-          contemplativeActive={
-            rt.contemplativeActive && rt.contemplativeEpisodeId === '001'
-          }
-          onEnterDoor={handleEnterFromRain}
-          onOpenPause={openPauseMenu}
-          onStartContemplative={() => handleStartContemplative('001')}
-          onAdvanceContemplative={handleAdvanceContemplative}
-          onCancelContemplative={handleCancelContemplative}
-        />
+        <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
+          <ArrivalView
+            reducedMotion={settings.reducedMotion}
+            paused={anyOverlayPaused}
+            contemplativeActive={
+              rt.contemplativeActive && rt.contemplativeEpisodeId === '001'
+            }
+            onEnterDoor={handleEnterFromRain}
+            onOpenPause={openPauseMenu}
+            onStartContemplative={() => handleStartContemplative('001')}
+            onAdvanceContemplative={handleAdvanceContemplative}
+            onCancelContemplative={handleCancelContemplative}
+          />
+        </Suspense>
       )}
 
       {screen === 'interval' && (
-        <VisitIntervalView
-          world={world}
-          paused={anyOverlayPaused}
-          onOpenPause={openPauseMenu}
-          onCompleteFarewell={handleCompleteFarewell}
-          onStayAtCafe={handleStayFromInterval}
-          onEnterHomeReflection={handleEnterHomeReflection}
-          onOpenDomesticNotebook={handleOpenDomesticNotebook}
-          onReturnNextMorning={handleReturnNextMorningFromInterval}
-        />
+        <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
+          <VisitIntervalView
+            world={world}
+            paused={anyOverlayPaused}
+            onOpenPause={openPauseMenu}
+            onCompleteFarewell={handleCompleteFarewell}
+            onStayAtCafe={handleStayFromInterval}
+            onEnterHomeReflection={handleEnterHomeReflection}
+            onLingerInHome={handleLingerInHomeReflection}
+            onOpenDomesticNotebook={handleOpenDomesticNotebook}
+            onReturnNextMorning={handleReturnNextMorningFromInterval}
+          />
+        </Suspense>
       )}
 
       {screen === 'playing' && (
@@ -3040,6 +3259,7 @@ export default function App() {
             className={`h-full w-full ${anyOverlayPaused ? 'pointer-events-none select-none' : ''}`}
           >
             {isEncounter001Active ? (
+              <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
               <Encounter001View
                 world={world}
                 paused={anyOverlayPaused}
@@ -3101,12 +3321,17 @@ export default function App() {
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                 onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
                 workshopRequestNonce={workshopRequestNonce}
+                onCompleteSteamFormation={() =>
+                  setWorld((prev) => completeSteamStaircaseFormationInEncounter001(prev))
+                }
                 contemplativeActive={rt.contemplativeActive && rt.contemplativeEpisodeId === '001'}
                 onStartContemplative={() => handleStartContemplative('001')}
                 onAdvanceContemplative={handleAdvanceContemplative}
                 onCancelContemplative={handleCancelContemplative}
               />
+              </Suspense>
             ) : isSharedMorningActive && isSharedMorningId ? (
+              <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
               <MorningEncounterView
                 world={world}
                 episodeId={activeMorningId as SharedMorningEpisodeId}
@@ -3214,7 +3439,23 @@ export default function App() {
                 }
                 onAdvanceContemplative={handleAdvanceContemplative}
                 onCancelContemplative={handleCancelContemplative}
+                onPlaceWaterBowl011={handlePlaceWaterBowl011}
+                onPlaceCleanCloth011={handlePlaceCleanCloth011}
+                onTraceSaltSegment012={handleTraceSaltSegment012}
+                onMoveCupToSaltBoundary012={handleMoveCupToSaltBoundary012}
+                onStartSugarAction013={handleStartSugarAction013}
+                onRingBrassBell013={handleRingBrassBell013}
+                onTestCupCordTension015={handleTestCupCordTension015}
+                onCutCord015={handleCutCord015}
+                onMoveCupFreely015={handleMoveCupFreely015}
+                onLightLantern016={handleLightLantern016}
+                onMoveLanternBeam016={handleMoveLanternBeam016}
+                onInspectShelfItem016={handleInspectShelfItem016}
+                onMoveTableObject017={handleMoveTableObject017}
+                onRotateMarkedCup017={handleRotateMarkedCup017}
+                onInspectSmallChair017={handleInspectSmallChair017}
               />
+              </Suspense>
             ) : (
               <Suspense fallback={<div className="h-full w-full bg-[#0e0a07]" />}>
                 {world.perspective === 'sala' && (
@@ -3233,9 +3474,18 @@ export default function App() {
                     currentDrink={world.currentDrink}
                     savedDrinks={world.savedDrinks}
                     buleFill={world.tableObjects.bule.fill}
+                    cupFill={world.tableObjects.xicara.fill}
+                    cupHeat={world.tableObjects.xicara.heat}
+                    workshopState={getTabletopWorkshopState(world)}
                     dramaturgia={world.dramaturgia}
                     narrativeObjects={world.narrativeObjects}
-                    onBrewDrink={handleBrewDrink}
+                    onSelectWorkshopGrain={handleSelectWorkshopGrain}
+                    onCrankGrinder={handleCrankGrinder}
+                    onClearGroundCoffeeBatch={handleClearGroundCoffeeBatch}
+                    onSetWorkshopAroma={handleSetWorkshopAroma}
+                    onPourWorkshopCup={handlePourWorkshopCup}
+                    onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
+                    onSelectSavedRecipe={handleSelectSavedRecipeForBancada}
                     onRefillBule={handleRefillBule}
                     onOpenJar={handleOpenJar003}
                     onLabelMedoJar={handleLabelMedo003}
@@ -3316,6 +3566,7 @@ export default function App() {
                     onSceneAction={handleSceneAction}
                     onAdvanceCampaignEpisode={handleAdvanceCampaignEpisode}
                     onReopenSealedLetter007={handleReopenSealedLetter007}
+                    onOpenDesvelamento1={() => setActiveAnatomiaId('nigredo_1_exilio')}
                   />
                 )}
               </Suspense>
@@ -3410,12 +3661,16 @@ export default function App() {
               }
               onUpdateNotes={(notes) => setWorld((prev) => ({ ...prev, playerNotes: notes }))}
               onUpsertWritingPage={handleUpsertWritingPage}
+              onFinalizeTextualDraft={handleFinalizeTextualDraft}
+              onDiscardEpisodeDraft={handleDiscardUltimoGoleDraft}
               onCreateFreePage={handleCreateFreePage}
               onDeleteWritingPage={handleDeleteWritingPage}
               onReorderWritingPage={handleReorderWritingPage}
-              onRelocateVestige={handleRelocateVestige}
-              onDeleteVestige={handleDeleteVestige}
-              onReopenSealedLetter007={handleReopenSealedLetter007}
+              onRelocateVestige={screen === 'playing' ? handleRelocateVestige : undefined}
+              onDeleteVestige={screen === 'playing' ? handleDeleteVestige : undefined}
+              onReopenSealedLetter007={
+                screen === 'playing' ? handleReopenSealedLetter007 : undefined
+              }
               onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
               onOpenUltimoGole={screen === 'playing' ? handleOpenUltimoGole : undefined}
               onOpenPersonalStorage={
@@ -3483,7 +3738,7 @@ export default function App() {
             onDraftChange={handleUltimoGoleDraftChange}
             onDraftSaved={handleUltimoGoleDraftSaved}
             onDiscardDraft={handleDiscardUltimoGoleDraft}
-            onSaveWritingPage={handleUpsertWritingPage}
+            onSaveWritingPage={handleFinalizeUltimoGoleWritingPage}
             onSaveVestige={handleSaveVestige}
             onSavePersonalJar003={handleSavePersonalJar003}
             onSaveSealedLetter007={handleSaveSealedLetter007}

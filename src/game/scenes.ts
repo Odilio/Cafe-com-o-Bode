@@ -30,6 +30,15 @@ import {
   getPortal1MorningStep,
   isPortal1MorningId,
 } from './morningsPortal1';
+import {
+  createInitialEncounter011State,
+  createInitialEncounter012State,
+  createInitialEncounter013State,
+  createInitialEncounter015State,
+  createInitialEncounter016State,
+  createInitialEncounter017State,
+  isPortal1LateMorningId,
+} from './morningsPortal1Late';
 import { updateNarrativeObject } from './narrativeObjects';
 import { createCoffeeDrink, createInitialTableObjects, evaluateTableSimulation } from './simulation';
 import {
@@ -125,6 +134,7 @@ function makeFirstCoffeeDrink() {
     grindFineness: 68,
     pourRhythm: 72,
     aromaInfusion: true,
+    origin: 'narrative_bode',
   });
 }
 
@@ -1852,7 +1862,9 @@ export function prepareMorningVisitState(
   };
 
   const isSeatedMorning =
-    isUnifiedContemplativeEpisode(nextEpId) || nextEpId === '014';
+    isUnifiedContemplativeEpisode(nextEpId) ||
+    nextEpId === '014' ||
+    isPortal1LateMorningId(nextEpId);
   const nextEp = getEpisode(nextEpId);
   const targetPerspective: PerspectiveId = isSeatedMorning
     ? 'sala'
@@ -1896,10 +1908,34 @@ export function prepareMorningVisitState(
     nextEpId === '010'
       ? { ...createInitialEncounter010State(), framing: resolvedFraming }
       : world.encounter010;
+  const nextEnc011 =
+    nextEpId === '011'
+      ? { ...createInitialEncounter011State(), framing: resolvedFraming }
+      : world.encounter011;
+  const nextEnc012 =
+    nextEpId === '012'
+      ? { ...createInitialEncounter012State(), framing: resolvedFraming }
+      : world.encounter012;
+  const nextEnc013 =
+    nextEpId === '013'
+      ? { ...createInitialEncounter013State(), framing: resolvedFraming }
+      : world.encounter013;
   const nextEnc014 =
     nextEpId === '014'
       ? { ...createInitialEncounter014State(), framing: resolvedFraming }
       : world.encounter014;
+  const nextEnc015 =
+    nextEpId === '015'
+      ? { ...createInitialEncounter015State(), framing: resolvedFraming }
+      : world.encounter015;
+  const nextEnc016 =
+    nextEpId === '016'
+      ? { ...createInitialEncounter016State(), framing: resolvedFraming }
+      : world.encounter016;
+  const nextEnc017 =
+    nextEpId === '017'
+      ? { ...createInitialEncounter017State(), framing: resolvedFraming }
+      : world.encounter017;
 
   return {
     ...entered,
@@ -1924,7 +1960,13 @@ export function prepareMorningVisitState(
     encounter008: nextEnc008,
     encounter009: nextEnc009,
     encounter010: nextEnc010,
+    encounter011: nextEnc011,
+    encounter012: nextEnc012,
+    encounter013: nextEnc013,
     encounter014: nextEnc014,
+    encounter015: nextEnc015,
+    encounter016: nextEnc016,
+    encounter017: nextEnc017,
   };
 }
 

@@ -16,6 +16,7 @@ import {
   describeSimNaoRelation,
   exportPersonalWritingsAsJson,
   exportPersonalWritingsAsText,
+  finalizeUltimoGoleWritingPage,
   flipPaperSheet,
   foldPaperSheet,
   formatSilenceCardPlainText,
@@ -121,7 +122,7 @@ test('§5 Reference #1 (Cup 001): exact prompts, partial writing, legacy migrati
 
   let world = createInitialWorldState();
   // Partial writing (only first prompt filled, second left open) is accepted with zero validation barrier
-  world = upsertPersonalWritingPage(world, {
+  world = finalizeUltimoGoleWritingPage(world, {
     title: 'A primeira página',
     episodeId: '001',
     promptLabels: card001.prompts,

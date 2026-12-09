@@ -232,8 +232,8 @@ export function getWorldTextSettings(world: WorldState): {
   textSfxVolume: number;
 } {
   return {
-    speed: world.textSpeed ?? 'normal',
-    animationEnabled: world.textAnimationEnabled ?? true,
+    speed: world.textSpeed ?? 'instant',
+    animationEnabled: world.textAnimationEnabled ?? false,
     textSfxMuted: world.textSfxMuted ?? false,
     textSfxVolume: typeof world.textSfxVolume === 'number' ? world.textSfxVolume : 0.52,
   };

@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
+import {
+  canAdvanceByBackdropClick,
+  canAutoAdvanceDialogueBeat,
+  computeAutoAdvanceDelayMs,
+  EncounterBeatKind,
+  resolveEncounterBeatKind,
+} from '../../game/encounterEngine';
 import { experienceClock } from '../../game/experienceClock';
 import {
   buildDialogueUnits,
@@ -79,8 +86,16 @@ export interface DialogueBandProps {
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
   onCancelContemplative?: () => void;
+  /** Explicit dramaturgical beat classification (Etapa 1.3) */
+  beatKind?: EncounterBeatKind;
+  /** True while player is dragging/manipulating an object on the table — blocks backdrop & auto-advance */
+  isManipulatingObject?: boolean;
+  /** Monotonic nonce incremented by parent when clicking a non-interactive backdrop area */
+  backdropAdvanceNonce?: number;
   // Notify parent when final unit is fully revealed (for autonomous acting / Cup 009-010 pacing)
   onTextFullyRevealedChange?: (revealed: boolean) => void;
+  // Notify parent whenever the active reading unit changes (Etapa 4.1 Bode acting sync)
+  onActiveUnitChange?: (unit: DialogueReadingUnit | null) => void;
 }
 
 function resolveUnitProfile(
@@ -162,7 +177,11 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   onStartContemplative,
   onAdvanceContemplative,
   onCancelContemplative,
+  beatKind: explicitBeatKind,
+  isManipulatingObject = false,
+  backdropAdvanceNonce = 0,
   onTextFullyRevealedChange,
+  onActiveUnitChange,
 }) => {
   const stepUnits = useMemo(
     () =>
@@ -268,10 +287,34 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     });
   }, [currentUnit]);
 
-  // Inform parent whenever the final unit finishes revealing
+  // Inform parent whenever the final unit finishes revealing or active unit changes (Etapa 4.1)
   useEffect(() => {
     onTextFullyRevealedChange?.(allUnitsRevealed);
   }, [allUnitsRevealed, onTextFullyRevealedChange]);
+
+  useEffect(() => {
+    onActiveUnitChange?.(currentUnit);
+  }, [currentUnit, onActiveUnitChange]);
+
+  const resolvedBeatKind = useMemo(
+    () =>
+      resolveEncounterBeatKind({
+        beatKind: explicitBeatKind,
+        isFreeLingering,
+        choices: choices.map((c) => ({
+          id: c.id,
+          label: c.label,
+          kind: c.kind === 'speech' ? 'speech' : 'action',
+        })),
+      }),
+    [explicitBeatKind, isFreeLingering, choices]
+  );
+
+  const canOneClickContinueChoice =
+    allUnitsRevealed &&
+    resolvedBeatKind === 'reading_advance' &&
+    choices.length === 1 &&
+    !isManipulatingObject;
 
   // Reset dismissed everyday reply when a new reply arrives
   useEffect(() => {
@@ -280,7 +323,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     }
   }, [activeEverydayReply, dismissedReplyText]);
 
-  // Progressive typewriter reveal with per-unit interlocutor timbre & punctuation pauses (governed by experienceClock §6)
+  // Progressive typewriter reveal (opt-in only; instant full text is the default in Etapa 1.1)
   useEffect(() => {
     if (paused || textCadence.immediate || isDwellingInSilence || isFreeLingering || isHallContemplation) {
       return;
@@ -314,24 +357,98 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   const handleAdvanceReading = () => {
     if (!currentUnit) return;
     if (!unitFullyRevealed) {
-      // Click 1: instant reveal without emitting pending character sounds
       setRevealedChars(currentText.length);
       return;
     }
     if (!isLastUnit) {
-      // Click 2: advance to the next reading unit
       setUnitIndex((idx) => Math.min(units.length - 1, idx + 1));
+      return;
+    }
+    if (resolvedBeatKind === 'reading_advance' && choices.length === 1) {
+      onAdvanceChoice(choices[0].id);
     }
   };
 
-  // Keyboard support: Space / Enter completes current unit or advances to next unit
+  // Optional auto-advance governed strictly by experienceClock (Etapa 1.2)
+  const overlayOpen = everydayMenuOpen || historyOpen || auxControlsOpen;
+  useEffect(() => {
+    const allowed = canAutoAdvanceDialogueBeat({
+      autoAdvanceEnabled: Boolean(world.autoAdvanceDialogue),
+      paused,
+      isDwellingInSilence,
+      isFreeLingering,
+      isHallContemplation,
+      isManipulatingObject,
+      overlayOpen,
+      unitFullyRevealed,
+      isLastUnit,
+      beatKind: resolvedBeatKind,
+      choicesCount: choices.length,
+    });
+    if (!allowed || !currentUnit) return;
+    const delayMs = computeAutoAdvanceDelayMs(currentText);
+    return experienceClock.setTimeout(() => {
+      handleAdvanceReading();
+    }, delayMs);
+  }, [
+    world.autoAdvanceDialogue,
+    paused,
+    isDwellingInSilence,
+    isFreeLingering,
+    isHallContemplation,
+    isManipulatingObject,
+    overlayOpen,
+    unitFullyRevealed,
+    isLastUnit,
+    resolvedBeatKind,
+    choices,
+    currentUnit,
+    currentText,
+  ]);
+
+  // Backdrop click advance (strictly when no material action is pending and no manipulation/overlay is active)
+  const prevBackdropNonceRef = useRef<number>(backdropAdvanceNonce);
+  useEffect(() => {
+    if (backdropAdvanceNonce <= prevBackdropNonceRef.current) return;
+    prevBackdropNonceRef.current = backdropAdvanceNonce;
+    const allowed = canAdvanceByBackdropClick({
+      paused,
+      isDwellingInSilence,
+      isFreeLingering,
+      isHallContemplation,
+      isManipulatingObject,
+      overlayOpen,
+      isLastUnit,
+      unitFullyRevealed,
+      beatKind: resolvedBeatKind,
+      choicesCount: choices.length,
+    });
+    if (allowed) {
+      handleAdvanceReading();
+    }
+  }, [
+    backdropAdvanceNonce,
+    paused,
+    isDwellingInSilence,
+    isFreeLingering,
+    isHallContemplation,
+    isManipulatingObject,
+    overlayOpen,
+    isLastUnit,
+    unitFullyRevealed,
+    resolvedBeatKind,
+    choices,
+  ]);
+
+  // Keyboard support: Space / Enter advances current unit or reading_advance beat directly
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (paused || isDwellingInSilence || isFreeLingering || isHallContemplation) return;
+      if (isManipulatingObject || overlayOpen) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.target instanceof HTMLButtonElement) return;
       if (e.key === ' ' || e.key === 'Enter') {
-        if (!unitFullyRevealed || !isLastUnit) {
+        if (!unitFullyRevealed || !isLastUnit || canOneClickContinueChoice) {
           e.preventDefault();
           handleAdvanceReading();
         }
@@ -622,9 +739,10 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         data-unit-index={safeUnitIndex}
         data-unit-count={units.length}
         data-unit-speaker={currentUnit?.speakerLabel ?? 'Na mesa'}
+        data-beat-kind={resolvedBeatKind}
         onClick={(e) => {
           e.stopPropagation();
-          if (!unitFullyRevealed || !isLastUnit) {
+          if (!unitFullyRevealed || !isLastUnit || canOneClickContinueChoice) {
             handleAdvanceReading();
           }
         }}
@@ -785,12 +903,12 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         {/* Active Single Reading Unit Text Body */}
         <div
           data-testid="dialogue-reading-body"
-          className={`min-h-[2.6rem] ${!unitFullyRevealed || !isLastUnit ? 'cursor-pointer' : ''}`}
+          className={`min-h-[2.6rem] ${!unitFullyRevealed || !isLastUnit || canOneClickContinueChoice ? 'cursor-pointer' : ''}`}
         >
           <p className={`${textToneClass} whitespace-pre-line`}>{visibleSlice}</p>
         </div>
 
-        {/* Quiet Sequential Continue Hint when more reading units follow */}
+        {/* Quiet Sequential Continue Hint when more reading units follow (Revelar removed — Etapa 1.1) */}
         {!isLastUnit && (
           <div className="mt-2 flex items-center justify-end">
             <button
@@ -802,7 +920,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
               }}
               className="inline-flex items-center gap-1 text-[11.5px] font-serif-editorial text-[#D8B579] hover:text-[#F4DFB4] transition-colors cursor-pointer"
             >
-              {unitFullyRevealed ? 'Continuar' : 'Revelar'}
+              Continuar
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>

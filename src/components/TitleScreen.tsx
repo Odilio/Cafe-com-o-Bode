@@ -177,12 +177,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       data-testid="title-screen"
       className="relative h-screen w-screen overflow-hidden bg-[#0c0907] select-none"
     >
-      {/* Illustrated Key-Art Backdrop */}
+      {/* Canonical Title Screen Key-Art Painting (exact Nigredo Bode identity behind the oak counter) */}
       <img
-        src={ASSETS.sala}
-        alt="Interior noturno da Cafeteria do Limiar sob chuva e luz de lamparinas"
+        src={ASSETS.bodeTituloCanonico}
+        data-testid="title-canonical-bode-art"
+        alt="O Bode, anfitrião da Cafeteria do Limiar, atrás do balcão de carvalho com o bule de cobre e uma xícara fumegante sob a chuva da manhã"
         referrerPolicy="no-referrer"
-        className="absolute inset-0 h-full w-full object-cover object-center scale-[1.02]"
+        className={`absolute inset-0 h-full w-full object-cover object-right ${freezeAmbient ? '' : 'transition-transform duration-1000'}`}
       />
 
       {/* Measured atmospheric negative-space scrim on the left third + vignette */}
@@ -190,14 +191,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'linear-gradient(95deg, rgba(10, 7, 5, 0.95) 0%, rgba(14, 9, 6, 0.84) 38%, rgba(12, 8, 5, 0.34) 68%, rgba(10, 7, 5, 0.58) 100%)',
+            'linear-gradient(94deg, rgba(10, 8, 6, 0.94) 0%, rgba(12, 10, 8, 0.78) 36%, rgba(12, 10, 8, 0.18) 62%, rgba(10, 8, 6, 0.28) 100%)',
         }}
       />
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse at 68% 48%, rgba(212, 155, 75, 0.14) 0%, rgba(10, 7, 5, 0.55) 75%)',
+            'radial-gradient(ellipse at 74% 46%, rgba(216, 181, 121, 0.09) 0%, rgba(10, 8, 6, 0.42) 78%)',
         }}
       />
 
@@ -207,16 +208,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         className="absolute inset-0 h-full w-full pointer-events-none"
         aria-hidden="true"
       />
-
-      {/* O Bode standing serenely in the right third */}
-      <div className="absolute right-[3%] bottom-0 h-[88vh] max-h-[820px] hidden md:flex items-end pointer-events-none">
-        <img
-          src={ASSETS.bodeAlegorico}
-          alt="O Bode, anfitrião da Cafeteria do Limiar, segurando uma lamparina acesa e uma xícara fumegante"
-          referrerPolicy="no-referrer"
-          className={`h-full w-auto object-contain ${freezeAmbient ? '' : 'animate-breath'} drop-shadow-[0_24px_48px_rgba(0,0,0,0.85)]`}
-        />
-      </div>
 
       {/* Left-third negative-space title lockup & Desktop Menu */}
       <div className="relative z-10 flex h-full flex-col justify-between px-8 py-8 sm:px-14 lg:px-20 max-w-2xl">

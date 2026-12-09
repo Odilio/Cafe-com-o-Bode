@@ -591,6 +591,9 @@ export interface Encounter001State {
   sipAnimationNonce: number;
   steamStaircaseActive: boolean;
   steamSource: 'none' | 'player_cup' | 'bode_cup';
+  /** Etapa 2: separates narrative readiness from in-scene steam staircase manifestation */
+  steamManifestationReady?: boolean;
+  steamManifestationPhase?: 'idle' | 'ready' | 'hesitating' | 'formed';
   doorAttentionDirected: boolean;
   doorDiscovered: boolean;
   cupPushedCloser: boolean;
@@ -731,6 +734,185 @@ export interface Encounter014State {
   rotationCount: number;
   orientationDecision: Encounter014Decision;
   sipTakenIn014: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter011StepId =
+  | 'm011_chegada_marcas'
+  | 'm011_tigela_pano'
+  | 'm011_aproximacao_espaco'
+  | 'm011_animal_bebe'
+  | 'm011_silencio_livre';
+
+export type WoundedAnimalState011 =
+  | 'hidden'
+  | 'watching'
+  | 'retreated'
+  | 'sniffing'
+  | 'drinking';
+
+export interface Encounter011State {
+  stepId: Encounter011StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  bowlPlacedNearDoor: boolean;
+  clothPlacedBesideBowl: boolean;
+  abruptApproachCount: number;
+  gaveSpace: boolean;
+  animalState: WoundedAnimalState011;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter012StepId =
+  | 'm012_chegada_sal'
+  | 'm012_tracar_limite'
+  | 'm012_xicara_fronteira'
+  | 'm012_chama_firme'
+  | 'm012_silencio_livre';
+
+export interface Encounter012State {
+  stepId: Encounter012StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** 0..4 salt boundary segments traced between cup and chair / around candle */
+  saltSegmentsTraced: number;
+  cupStoppedAtBoundary: boolean;
+  flameStabilized: boolean;
+  matchesLitByBode: boolean;
+  voiceSpokeCalmly: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter013StepId =
+  | 'm013_chegada_acucareiro'
+  | 'm013_gesto_interrompido'
+  | 'm013_silencio_sineta'
+  | 'm013_hoje_nao'
+  | 'm013_silencio_livre';
+
+export type SugarAfterNoDecision013 = 'none' | 'set_down' | 'used_later';
+
+export interface Encounter013State {
+  stepId: Encounter013StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  sugarActionStarted: boolean;
+  bellRung: boolean;
+  napkinNoticed: boolean;
+  sugarDecision: SugarAfterNoDecision013;
+  voiceThanked: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter015StepId =
+  | 'm015_chegada_corda'
+  | 'm015_tensao_corda'
+  | 'm015_corte_limpo'
+  | 'm015_xicara_livre'
+  | 'm015_silencio_livre';
+
+export interface Encounter015State {
+  stepId: Encounter015StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  pullTestedAgainstCord: boolean;
+  cordCut: boolean;
+  cutBy: 'none' | 'player' | 'bode';
+  cupMovedFreelyAfterCut: boolean;
+  bodePutKnifeAway: boolean;
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter016StepId =
+  | 'm016_chegada_lampiao'
+  | 'm016_acender_lampiao'
+  | 'm016_descer_degrau'
+  | 'm016_prateleira_porao'
+  | 'm016_silencio_livre';
+
+export type CellarShelfItemId016 =
+  | 'frasco_medo'
+  | 'pano_manchado'
+  | 'faca_limpa'
+  | 'guardanapo_nao';
+
+export interface Encounter016State {
+  stepId: Encounter016StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  lanternLit: boolean;
+  /** 0..100 normalized coordinates across the shadowed cellar threshold & shelf */
+  lanternX: number;
+  lanternY: number;
+  stepsIlluminated: boolean;
+  shelfIlluminated: boolean;
+  inspectedShelfItems: CellarShelfItemId016[];
+  sipsTaken: number;
+  sipAnimationNonce: number;
+  conversationFinished: boolean;
+  exploredEverydayTopics: string[];
+  activeEverydayReply: string | null;
+}
+
+export type Encounter017StepId =
+  | 'm017_chegada_fileira'
+  | 'm017_reorganizar_mesa'
+  | 'm017_xicara_marcada'
+  | 'm017_cadeiras_e_voz'
+  | 'm017_silencio_livre';
+
+export type Portal1ObjectId017 =
+  | 'xicara_marcada'
+  | 'faca_limpa'
+  | 'guardanapo_nao'
+  | 'tigela_agua'
+  | 'lampiao'
+  | 'sal';
+
+export interface Encounter017State {
+  stepId: Encounter017StepId;
+  framing: CameraFraming;
+  bodePose: BodePose;
+  bodeIdleBehavior: BodePose | null;
+  isDwellingInSilence: boolean;
+  /** Free tabletop coordinates (0..100) for accumulated Portal I objects — ZERO "correct" arrangement */
+  objectPositions: Record<Portal1ObjectId017, { x: number; y: number }>;
+  reorganizedCount: number;
+  leftAsIsChosen: boolean;
+  markedCupRotated: boolean;
+  bodeShiftedAdultChair: boolean;
+  smallChairNoticedImmobile: boolean;
+  voiceHeardNotLocked: boolean;
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -1343,6 +1525,7 @@ export interface WorldState {
   textSfxMuted: boolean;
   textSpeed: TextSpeedMode;
   textAnimationEnabled: boolean;
+  autoAdvanceDialogue?: boolean;
   largeText: boolean;
   reducedMotion: boolean;
   showCompanionAid: boolean;
@@ -1364,7 +1547,13 @@ export interface WorldState {
   encounter008: Encounter008State;
   encounter009: Encounter009State;
   encounter010: Encounter010State;
+  encounter011: Encounter011State;
+  encounter012: Encounter012State;
+  encounter013: Encounter013State;
   encounter014: Encounter014State;
+  encounter015: Encounter015State;
+  encounter016: Encounter016State;
+  encounter017: Encounter017State;
   /** Optional everyday free kettle pour session state (§11) */
   kettleService?: KettleServiceState;
   /** Shared overhead light & burgundy cloth occlusion synced between live tabletop and Caderno optical study */

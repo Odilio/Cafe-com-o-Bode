@@ -152,9 +152,9 @@ test('Prologue Movements I–V use harmonized gothic paintings (including black-
   assert.equal(mov4.plateAssetSrc, ASSETS.prologoRetorno);
   assert.equal(mov5.plateAssetSrc, ASSETS.prologoMesaCadeiraAdulta);
   assert.match(ASSETS.prologoDeserto, /prologue_exile_desert_/);
-  assert.match(ASSETS.bodeRepouso, /bode_nigredo_repouso\.png$/);
-  assert.match(ASSETS.bodeServindo, /bode_nigredo_servindo\.png$/);
-  assert.match(ASSETS.bodeBebendo, /bode_nigredo_beber\.png$/);
+  assert.match(ASSETS.bodeRepouso, /bode_nigredo_repouso\.webp$/);
+  assert.match(ASSETS.bodeServindo, /bode_nigredo_servindo\.webp$/);
+  assert.match(ASSETS.bodeBebendo, /bode_nigredo_beber\.webp$/);
 
   for (const mov of PROLOGUE_MOVEMENTS) {
     assert.ok(mov.plateAssetSrc, `Prologue movement ${mov.id} must define plateAssetSrc`);

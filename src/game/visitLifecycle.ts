@@ -643,6 +643,7 @@ export function createIsolatedRevisitSession(
       textSfxMuted: campaignWorld.textSfxMuted,
       textSpeed: campaignWorld.textSpeed,
       textAnimationEnabled: campaignWorld.textAnimationEnabled,
+      autoAdvanceDialogue: campaignWorld.autoAdvanceDialogue,
       largeText: campaignWorld.largeText,
       reducedMotion: campaignWorld.reducedMotion,
     };
@@ -754,6 +755,7 @@ export function exitIsolatedRevisitSession(
     | 'textSfxMuted'
     | 'textSpeed'
     | 'textAnimationEnabled'
+    | 'autoAdvanceDialogue'
     | 'largeText'
     | 'reducedMotion'
     | 'showCompanionAid'
@@ -772,6 +774,7 @@ export function exitIsolatedRevisitSession(
     textSfxMuted: activePreferencesSource.textSfxMuted,
     textSpeed: activePreferencesSource.textSpeed,
     textAnimationEnabled: activePreferencesSource.textAnimationEnabled,
+    autoAdvanceDialogue: activePreferencesSource.autoAdvanceDialogue,
     largeText: activePreferencesSource.largeText,
     reducedMotion: activePreferencesSource.reducedMotion,
     showCompanionAid: activePreferencesSource.showCompanionAid,
@@ -889,6 +892,55 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'A porta baixa delineada atrás da cadeira adulta e a xícara pousada no assoalho diante dela.',
+      };
+    case '011':
+      return {
+        episodeId: '011',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'As três marcas secas perto da fresta, a tigela de água e o pano limpo.',
+      };
+    case '012':
+      return {
+        episodeId: '012',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'A linha fina de sal entre a xícara e a cadeira vazia diante da chama.',
+      };
+    case '013':
+      return {
+        episodeId: '013',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'A sineta de latão, o açucareiro e o guardanapo onde se lê “Não”.',
+      };
+    case '014':
+      return {
+        episodeId: '014',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'A xícara marcada com lasca antiga e fissura sobre a madeira.',
+      };
+    case '015':
+      return {
+        episodeId: '015',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'A corda áspera ligando a alça da xícara à cadeira vazia e a faca limpa.',
+      };
+    case '016':
+      return {
+        episodeId: '016',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'O lampião de latão apagado e o primeiro degrau de pedra atrás da fresta.',
+      };
+    case '017':
+      return {
+        episodeId: '017',
+        initialFraming: 'plano_encontro',
+        startsInWideHall: false,
+        focalMotivation: 'A fileira rígida de vestígios do Portal I e a Cadeira Pequena voltada à parede.',
       };
     default:
       return {
@@ -1437,6 +1489,111 @@ export function getVisitDepartureScript(world: WorldState): VisitDepartureScript
         ],
         continuityTraces: [],
         returnButtonLabel: returnLabel,
+      };
+    case '011':
+      return {
+        completedEpisodeId: '011',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'A tigela de água fica onde está perto da fresta. O Bode apenas acena sem apressar o passo.',
+        bodeFarewellLines: ['— Deixe a água onde está. Até outra manhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Você fecha a porta devagar para não sobressaltar o que respira lá dentro. A garoa segue mansa na calçada.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '012':
+      return {
+        completedEpisodeId: '012',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O fio de sal segue nítido na madeira e a chama queima reta enquanto você se levanta.',
+        bodeFarewellLines: ['— Até amanhã.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'A calçada úmida parece mais larga quando o contorno dentro da sala não precisa mais gritar.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '013':
+      return {
+        completedEpisodeId: '013',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'A sineta de latão repousa quieta junto ao guardanapo dobrado. O Bode inclina a cabeça.',
+        bodeFarewellLines: ['— Hoje bastou.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Você sai para o ar frio da rua carregando a leveza rara de um não sem explicação.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '014':
+      return {
+        completedEpisodeId: '014',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O Bode pousa a xícara marcada com cuidado na prateleira baixa, sem esconder a lasca.',
+        bodeFarewellLines: ['— Até logo.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'As gotas escorrem pela vitrine escura enquanto você retorna devagar para casa.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '015':
+      return {
+        completedEpisodeId: '015',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'A faca pequena já está limpa e guardada. As duas pontas da corda repousam soltas junto à cadeira.',
+        bodeFarewellLines: ['— Caminhe livre.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'O ar da rua parece entrar mais fundo depois que o nó se desfez sem estrondo.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '016':
+      return {
+        completedEpisodeId: '016',
+        nextEpisodeId,
+        farewellHeading: 'Saída da cafeteria',
+        bodeFarewellObservation:
+          'O lampião continua em fogo baixo junto ao balcão, iluminando apenas o necessário.',
+        bodeFarewellLines: ['— A escada não fecha atrás de você.'],
+        intervalHeading: 'Lá fora, na chuva',
+        intervalProse: [
+          'Na rua úmida, a memória do primeiro degrau de pedra acompanha o ritmo calmo dos passos.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: returnLabel,
+      };
+    case '017':
+      return {
+        completedEpisodeId: '017',
+        nextEpisodeId,
+        farewellHeading: 'Antes da Câmara do Porão',
+        bodeFarewellObservation:
+          'A porta do porão permanece entreaberta sem tranca. O Bode aguarda junto ao limiar.',
+        bodeFarewellLines: ['— Quando estiver pronto, o Espelho do Porão está lá embaixo.'],
+        intervalHeading: 'Na soleira do Portal I',
+        intervalProse: [
+          'Todas as dezessete xícaras de Luz e Sombra ficaram sobre a madeira. O retorno conduz agora ao Espelho do Porão.',
+        ],
+        continuityTraces: [],
+        returnButtonLabel: nextEpisodeId === 'ruptura_1' ? 'Descer ao Espelho do Porão' : returnLabel,
       };
     default: {
       const ep = getEpisode(activeId);

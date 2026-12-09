@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
-import { Coffee, Droplets, Flame, Sparkles, Tag } from 'lucide-react';
+import { Coffee, Droplets, Flame, Sparkles, Tag, Trash2 } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import {
+  ConserveCoffeeRecipeResult,
+  describeGrindLevel,
+  describeHeatLevel,
+  hasAuthorialDrinkIdentity,
+  isGroundBatchCompatibleWithSelection,
+  REQUIRED_BREW_DOSE_GRAMS,
+} from '../game/coffeeWorkshop';
 import { APOTHECARY_JARS_003 } from '../game/scenes';
 import {
-  BREW_METHODS,
   COFFEE_AROMAS,
   COFFEE_GRAINS,
   createCoffeeDrink,
 } from '../game/simulation';
 import {
-  BrewMethodId,
   CoffeeAromaId,
   CoffeeDrink,
   CoffeeGrainId,
@@ -19,15 +25,25 @@ import {
   NarrativeObjectId,
   NarrativeObjectState,
   PerspectiveId,
+  TabletopWorkshopDraftState,
 } from '../game/types';
 
 interface BancadaViewProps {
   currentDrink: CoffeeDrink | null;
   savedDrinks: CoffeeDrink[];
   buleFill: number;
+  cupFill: number;
+  cupHeat: number;
+  workshopState: TabletopWorkshopDraftState;
   dramaturgia: DramaturgiaState;
   narrativeObjects: Record<NarrativeObjectId, NarrativeObjectState>;
-  onBrewDrink: (drink: CoffeeDrink) => void;
+  onSelectWorkshopGrain: (grain: CoffeeGrainId) => void;
+  onCrankGrinder: (mode?: 'finer' | 'coarser' | 'turn') => void;
+  onClearGroundCoffeeBatch: () => void;
+  onSetWorkshopAroma: (aroma: CoffeeAromaId, infused: boolean) => void;
+  onPourWorkshopCup: () => void;
+  onConserveWorkshopRecipe: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
+  onSelectSavedRecipe: (drinkId: string) => void;
   onRefillBule: () => void;
   onOpenJar: (jarId: JarId) => void;
   onTouchCrack003: () => void;
@@ -37,7 +53,6 @@ interface BancadaViewProps {
 
 const GRAIN_IDS: CoffeeGrainId[] = ['meia_noite', 'cinza_antiga', 'raiz_funda', 'orvalho_vidro'];
 const AROMA_IDS: CoffeeAromaId[] = ['cardamomo', 'laranja_queimada', 'musgo_doce', 'cedro_fumaca'];
-const METHOD_IDS: BrewMethodId[] = ['sifao', 'prensa', 'bule_cobre'];
 
 const JAR_GLASS_TINTS: Record<JarId, string> = {
   cinza_umida: '#2b2d30',
@@ -46,39 +61,46 @@ const JAR_GLASS_TINTS: Record<JarId, string> = {
   cedro_antigo: '#312117',
 };
 
-type BancadaMode = 'artesanal' | 'simplificado';
-
 export const BancadaView: React.FC<BancadaViewProps> = ({
   currentDrink,
   savedDrinks,
   buleFill,
+  cupFill,
+  cupHeat,
+  workshopState,
   dramaturgia,
   narrativeObjects,
-  onBrewDrink,
+  onSelectWorkshopGrain,
+  onCrankGrinder,
+  onClearGroundCoffeeBatch,
+  onSetWorkshopAroma,
+  onPourWorkshopCup,
+  onConserveWorkshopRecipe,
+  onSelectSavedRecipe,
   onRefillBule,
   onOpenJar,
   onTouchCrack003,
   onLabelMedoJar,
   onSelectPerspective,
 }) => {
-  const [mode, setMode] = useState<BancadaMode>('artesanal');
-  const [grain, setGrain] = useState<CoffeeGrainId>(currentDrink?.grain ?? 'meia_noite');
-  const [aroma, setAroma] = useState<CoffeeAromaId>(currentDrink?.aroma ?? 'cardamomo');
-  const [method, setMethod] = useState<BrewMethodId>(currentDrink?.method ?? 'sifao');
-  const [customName, setCustomName] = useState<string>('');
-  const [justBrewed, setJustBrewed] = useState<boolean>(false);
-
-  // Tactile artisanal progression state
-  const [grindLevel, setGrindLevel] = useState<number>(0); // 0..3
-  const [pourLevel, setPourLevel] = useState<number>(0); // 0..3
-  const [aromaAdded, setAromaAdded] = useState<boolean>(false);
+  const [customName, setCustomName] = useState<string>(workshopState.recipeName || '');
+  const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
   const [activeJarNote, setActiveJarNote] = useState<string | null>(null);
 
   const rt = dramaturgia.sceneRuntime;
+  const grain = workshopState.grain;
+  const aroma = workshopState.aroma;
+  const aromaAdded = workshopState.aromaInfusion;
+  const grindFineness = workshopState.grindFineness;
+  const groundGrams = workshopState.groundCoffeeGrams ?? 0;
+  const groundBatch = workshopState.groundBatch ?? null;
+  const batchCompatible = isGroundBatchCompatibleWithSelection(workshopState);
+  const hasEnoughGrounds = groundGrams >= REQUIRED_BREW_DOSE_GRAMS;
   const selectedGrain = COFFEE_GRAINS[grain];
   const selectedAroma = COFFEE_AROMAS[aroma];
-  const selectedMethod = BREW_METHODS[method];
   const bulePct = Math.round(buleFill * 100);
+  const cupPct = Math.round(cupFill * 100);
+  const hasAuthorialCup = cupFill > 0.02 && hasAuthorialDrinkIdentity(currentDrink);
 
   // Progressive narrative gating: apothecary jars & chalkboard enter once Xícara 003 is introduced
   const jarsIntroduced =
@@ -88,59 +110,48 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
     dramaturgia.medoLabeled ||
     narrativeObjects.frasco_medo.present;
 
-  const grindFineness = [24, 48, 74, 96][grindLevel] ?? 62;
-  const pourRhythm = [28, 54, 78, 96][pourLevel] ?? 65;
-
   const previewDrink = createCoffeeDrink({
     grain,
     aroma,
-    method,
+    method: grindFineness >= 72 ? 'bule_cobre' : grindFineness >= 44 ? 'sifao' : 'prensa',
     customName,
-    prepMode: mode === 'artesanal' ? 'artesanal' : 'rapido',
+    prepMode: 'artesanal',
     grindFineness,
-    pourRhythm,
-    aromaInfusion: mode === 'artesanal' ? aromaAdded : true,
+    pourRhythm: 64,
+    aromaInfusion: aromaAdded,
+    origin: 'bancada',
   });
-
-  const handleBrew = () => {
-    const drink = createCoffeeDrink({
-      grain,
-      aroma,
-      method,
-      customName,
-      prepMode: mode === 'artesanal' ? 'artesanal' : 'rapido',
-      grindFineness,
-      pourRhythm,
-      aromaInfusion: mode === 'artesanal' ? aromaAdded : true,
-    });
-    cafeAudio.playPour();
-    onBrewDrink(drink);
-    setJustBrewed(true);
-    setCustomName('');
-    setGrindLevel(0);
-    setPourLevel(0);
-    setAromaAdded(false);
-    window.setTimeout(() => setJustBrewed(false), 1800);
-  };
-
-  const handleRebrewSaved = (drink: CoffeeDrink) => {
-    setGrain(drink.grain);
-    setAroma(drink.aroma);
-    setMethod(drink.method);
-    cafeAudio.playPour();
-    onBrewDrink({ ...drink, createdAt: Date.now() });
-    setJustBrewed(true);
-    window.setTimeout(() => setJustBrewed(false), 1600);
-  };
 
   const handleGrindStep = () => {
     cafeAudio.playMaterialTouch('ceramic');
-    setGrindLevel((prev) => Math.min(3, prev + 1));
+    onCrankGrinder('turn');
+    setFeedbackNote(null);
   };
 
   const handlePourStep = () => {
     cafeAudio.playPour();
-    setPourLevel((prev) => Math.min(3, prev + 1));
+    onPourWorkshopCup();
+    setFeedbackNote(null);
+  };
+
+  const handleConserve = () => {
+    const res = onConserveWorkshopRecipe(customName.trim() || undefined);
+    if (res.ok && res.drink) {
+      cafeAudio.playPaperRustle();
+      setFeedbackNote(`Receita “${res.drink.name}” conservada no Caderno do Porão.`);
+      setCustomName('');
+    } else if (res.reason) {
+      setFeedbackNote(res.reason);
+    }
+  };
+
+  const handleSelectSaved = (drink: CoffeeDrink) => {
+    cafeAudio.playMaterialTouch('paper');
+    onSelectSavedRecipe(drink.id);
+    setCustomName(drink.name);
+    setFeedbackNote(
+      `Receita “${drink.name}” separada na bancada. Moa o grão e despeje a água do bule quando quiser prepará-la.`
+    );
   };
 
   const handleJarClick = (jarId: JarId) => {
@@ -150,8 +161,6 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
       setActiveJarNote(def.sensoryText);
     }
   };
-
-  const isArtisanalReady = grindLevel >= 1 && pourLevel >= 1;
 
   return (
     <section
@@ -175,57 +184,25 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
       />
 
       <div className="relative z-10 h-full w-full max-w-6xl mx-auto px-4 sm:px-8 py-4 flex flex-col gap-4 overflow-y-auto nigredo-scroll">
-        {/* Top quiet heading & mode switch */}
+        {/* Top quiet heading & real kettle refill */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#f4e8d2] tracking-wide">
               Bancada Artesanal
             </h1>
             <p className="text-sm text-[#c8b698] mt-1">
-              Sem receita obrigatória — moa o grão, regule o ritmo da água e sirva sem pressa.
+              Sem receita obrigatória — moa o grão no funil, despeje a água do bule e conserve somente o que realmente preparou.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div
-              role="tablist"
-              aria-label="Modo de preparo na bancada"
-              className="flex items-center bg-[#140d08]/92 border border-[#c8964e]/35 rounded-sm p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'artesanal'}
-                onClick={() => setMode('artesanal')}
-                className={`px-3 py-1 text-xs font-medium rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
-                  mode === 'artesanal'
-                    ? 'bg-[#d49b4b] text-[#150d08]'
-                    : 'text-[#cdbba0] hover:text-[#f4e7d0]'
-                }`}
-              >
-                Preparo Artesanal
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'simplificado'}
-                onClick={() => setMode('simplificado')}
-                className={`px-3 py-1 text-xs font-medium rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
-                  mode === 'simplificado'
-                    ? 'bg-[#d49b4b] text-[#150d08]'
-                    : 'text-[#cdbba0] hover:text-[#f4e7d0]'
-                }`}
-              >
-                Configurador Rápido
-              </button>
-            </div>
-
             <button
               type="button"
               data-testid="bancada-refill-bule"
               onClick={() => {
                 cafeAudio.playPour();
                 onRefillBule();
+                setFeedbackNote('Bule de cobre abastecido com água quente para a oficina.');
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#f2e4cb] bg-[#24160e]/92 hover:bg-[#362216] border border-[#c8964e]/40 rounded-sm cursor-pointer whitespace-nowrap"
             >
@@ -411,325 +388,187 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
           </div>
         )}
 
-        {/* MAIN BREWING WORKSPACE (Artisanal Craft OR Simplified Configurator) */}
+        {/* MAIN MATERIAL WORKSHOP ON THE BANCADA (unified with Tabletop Coffee Workshop) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch pb-4">
           <div className="lg:col-span-7 bg-[#160e09]/92 border border-[#c8964e]/35 rounded-sm p-5 flex flex-col gap-4">
-            {mode === 'artesanal' ? (
-              <>
-                <div>
-                  <div className="flex items-baseline justify-between gap-2 mb-2">
-                    <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
-                      1. Escolher e Moer o Grão
-                    </h2>
-                    <span className="text-xs text-[#bfa98a]">
-                      {grindLevel === 0
-                        ? 'Grão inteiro (moagem grossa)'
-                        : grindLevel === 1
-                          ? 'Moagem grossa'
-                          : grindLevel === 2
-                            ? 'Moagem média equilibrada'
-                            : 'Moagem fina e densa'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {GRAIN_IDS.map((id) => {
-                      const g = COFFEE_GRAINS[id];
-                      const active = grain === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('ceramic');
-                            setGrain(id);
-                            setGrindLevel(0);
-                          }}
-                          className={`px-3 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          <div className="text-sm font-medium">{g.label}</div>
-                          <div className="text-[11px] text-[#a89479] mt-0.5 line-clamp-1">{g.note}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-2.5 flex items-center gap-3">
+            {/* Step 1: Grain & Grinder */}
+            <div>
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
+                  1. Escolher e Moer o Grão
+                </h2>
+                <span className="text-xs text-[#bfa98a]">
+                  {describeGrindLevel(grindFineness)} ({grindFineness}%) · {groundGrams} g no funil
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {GRAIN_IDS.map((id) => {
+                  const g = COFFEE_GRAINS[id];
+                  const active = grain === id;
+                  return (
                     <button
+                      key={id}
                       type="button"
-                      data-testid="artisanal-grind-btn"
-                      onClick={handleGrindStep}
-                      className="px-3.5 py-1.5 text-xs font-medium text-[#f2e4cb] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/45 rounded-sm cursor-pointer whitespace-nowrap"
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('ceramic');
+                        onSelectWorkshopGrain(id);
+                      }}
+                      className={`px-3 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
+                          : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
+                      }`}
                     >
-                      {grindLevel < 3 ? 'Girar Moedor Manual' : 'Pó fino pronto no filtro'}
+                      <div className="text-sm font-medium">{g.label}</div>
+                      <div className="text-[11px] text-[#a89479] mt-0.5 line-clamp-1">{g.note}</div>
                     </button>
-                    <div className="flex-1 h-1.5 bg-[#110a06] border border-[#c8964e]/25 rounded-sm overflow-hidden">
-                      <div
-                        className="h-full bg-[#c99145] transition-all duration-300"
-                        style={{ width: `${(grindLevel / 3) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t border-[#c8964e]/20 pt-3">
-                  <div className="flex items-baseline justify-between gap-2 mb-2">
-                    <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
-                      2. Instrumento e Ritmo da Água
-                    </h2>
-                    <span className="text-xs text-[#bfa98a]">
-                      {pourLevel === 0
-                        ? 'Despejo breve'
-                        : pourLevel === 1
-                          ? 'Pré-infusão (blooming)'
-                          : pourLevel === 2
-                            ? 'Extração serena'
-                            : 'Despejo lento em espiral'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {METHOD_IDS.map((id) => {
-                      const m = BREW_METHODS[id];
-                      const active = method === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('copper');
-                            setMethod(id);
-                          }}
-                          className={`px-3 py-1.5 text-center rounded-sm border text-xs sm:text-sm transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-2.5 flex items-center gap-3">
-                    <button
-                      type="button"
-                      data-testid="artisanal-pour-btn"
-                      onClick={handlePourStep}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#f2e4cb] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/45 rounded-sm cursor-pointer whitespace-nowrap"
-                    >
-                      <Droplets className="w-3.5 h-3.5 text-[#d49b4b]" />
-                      {pourLevel === 0
-                        ? 'Verter 1º fio (Blooming)'
-                        : pourLevel < 3
-                          ? 'Continuar vertendo água'
-                          : 'Infusão assentada'}
-                    </button>
-                    <div className="flex-1 h-1.5 bg-[#110a06] border border-[#c8964e]/25 rounded-sm overflow-hidden">
-                      <div
-                        className="h-full bg-[#e3aa58] transition-all duration-300"
-                        style={{ width: `${(pourLevel / 3) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t border-[#c8964e]/20 pt-3">
-                  <div className="flex items-baseline justify-between gap-2 mb-2">
-                    <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
-                      3. Nota Aromática
-                    </h2>
-                    <span className="text-xs text-[#bfa98a]">
-                      {aromaAdded ? `Infundido: ${selectedAroma.label}` : 'Opcional (extrato puro)'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {AROMA_IDS.map((id) => {
-                      const a = COFFEE_AROMAS[id];
-                      const active = aroma === id && aromaAdded;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('paper');
-                            if (aroma === id && aromaAdded) {
-                              setAromaAdded(false);
-                            } else {
-                              setAroma(id);
-                              setAromaAdded(true);
-                            }
-                          }}
-                          className={`px-3 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          <div className="text-sm font-medium">{a.label}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end border-t border-[#c8964e]/20 pt-3">
-                  <div className="flex-1">
-                    <label
-                      htmlFor="coffee-custom-name"
-                      className="block text-xs text-[#bfa98a] mb-1.5"
-                    >
-                      Nome da sua xícara (opcional)
-                    </label>
-                    <input
-                      id="coffee-custom-name"
-                      type="text"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      maxLength={36}
-                      placeholder="Ex.: Silêncio de Cobre"
-                      className="w-full px-3.5 py-2 text-sm text-[#f4e8d2] bg-[#100a06] border border-[#c8964e]/35 rounded-sm placeholder:text-[#7e6d56]"
-                    />
-                  </div>
+                  );
+                })}
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="artisanal-grind-btn"
+                  onClick={handleGrindStep}
+                  className="px-3.5 py-1.5 text-xs font-medium text-[#f2e4cb] bg-[#2a1b11] hover:bg-[#3a2618] border border-[#c8964e]/45 rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  Girar Moedor (+4 g)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCrankGrinder('coarser')}
+                  className="px-2.5 py-1.5 text-xs text-[#cbb89a] bg-[#1d130d] hover:bg-[#2a1b12] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  Mais grossa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCrankGrinder('finer')}
+                  className="px-2.5 py-1.5 text-xs text-[#cbb89a] bg-[#1d130d] hover:bg-[#2a1b12] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  Mais fina
+                </button>
+                {groundBatch && (
                   <button
                     type="button"
-                    data-testid="artisanal-serve-btn"
-                    onClick={handleBrew}
-                    className={`flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      isArtisanalReady
-                        ? 'text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60]'
-                        : 'text-[#f2e4cb] bg-[#2e1e13] hover:bg-[#3f291a] border border-[#d49b4b]/50'
-                    }`}
+                    onClick={onClearGroundCoffeeBatch}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#cbb89a] bg-[#1d130d] hover:bg-[#2e1912] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
                   >
-                    <Flame className="w-4 h-4" />
-                    {isArtisanalReady ? 'Servir Café Artesanal' : 'Servir Agora'}
+                    <Trash2 className="w-3 h-3" />
+                    Esvaziar funil ({groundBatch.grams} g)
                   </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-[#ebd9b8] mb-2">
-                    1. Grão ou Infusão
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    {GRAIN_IDS.map((id) => {
-                      const g = COFFEE_GRAINS[id];
-                      const active = grain === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('ceramic');
-                            setGrain(id);
-                          }}
-                          className={`px-3.5 py-2.5 text-left rounded-sm border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          <div className="text-sm font-medium">{g.label}</div>
-                          <div className="text-xs text-[#a89479] mt-0.5 line-clamp-1">{g.note}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                )}
+              </div>
+              {!batchCompatible && groundBatch && (
+                <p className="mt-1.5 text-[11px] italic text-[#dfbe87]">
+                  O funil guarda {groundBatch.grams} g de {COFFEE_GRAINS[groundBatch.grain].label} ({describeGrindLevel(groundBatch.grindFineness)}). Use este lote ou esvazie o funil antes de moer o novo grão.
+                </p>
+              )}
+            </div>
 
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-[#ebd9b8] mb-2">
-                    2. Nota Aromática
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    {AROMA_IDS.map((id) => {
-                      const a = COFFEE_AROMAS[id];
-                      const active = aroma === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('paper');
-                            setAroma(id);
-                          }}
-                          className={`px-3.5 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          <div className="text-sm font-medium">{a.label}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-[#ebd9b8] mb-2">
-                    3. Instrumento
-                  </h2>
-                  <div className="grid grid-cols-3 gap-2">
-                    {METHOD_IDS.map((id) => {
-                      const m = BREW_METHODS[id];
-                      const active = method === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            cafeAudio.playMaterialTouch('copper');
-                            setMethod(id);
-                          }}
-                          className={`px-3 py-2 text-center rounded-sm border text-sm transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
-                              : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end pt-1">
-                  <div className="flex-1">
-                    <label
-                      htmlFor="coffee-custom-name-quick"
-                      className="block text-xs text-[#bfa98a] mb-1.5"
+            {/* Step 2: Aroma */}
+            <div className="border-t border-[#c8964e]/20 pt-3">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
+                  2. Nota Aromática
+                </h2>
+                <span className="text-xs text-[#bfa98a]">
+                  {aromaAdded ? `Infundido: ${selectedAroma.label}` : 'Opcional (extrato puro)'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {AROMA_IDS.map((id) => {
+                  const a = COFFEE_AROMAS[id];
+                  const active = aroma === id && aromaAdded;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        cafeAudio.playMaterialTouch('paper');
+                        if (aroma === id && aromaAdded) {
+                          onSetWorkshopAroma(id, false);
+                        } else {
+                          onSetWorkshopAroma(id, true);
+                        }
+                      }}
+                      className={`px-3 py-2 text-left rounded-sm border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#2e1e13] border-[#d49b4b] text-[#f5e7ce]'
+                          : 'bg-[#1c120c] border-[#c8964e]/25 text-[#c7b59a] hover:bg-[#261810]'
+                      }`}
                     >
-                      Nome da sua criação (opcional)
-                    </label>
-                    <input
-                      id="coffee-custom-name-quick"
-                      type="text"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      maxLength={36}
-                      placeholder="Ex.: Silêncio de Cobre"
-                      className="w-full px-3.5 py-2 text-sm text-[#f4e8d2] bg-[#100a06] border border-[#c8964e]/35 rounded-sm placeholder:text-[#7e6d56]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="quick-serve-btn"
-                    onClick={handleBrew}
-                    className="flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Flame className="w-4 h-4" />
-                    Preparar Café
-                  </button>
-                </div>
-              </>
-            )}
+                      <div className="text-sm font-medium">{a.label}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 3: Material Pour from Kettle into Cup */}
+            <div className="border-t border-[#c8964e]/20 pt-3">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <h2 className="font-display text-lg font-semibold text-[#ebd9b8]">
+                  3. Despejo Real do Bule na Xícara
+                </h2>
+                <span className="text-xs text-[#bfa98a]">
+                  Bule {bulePct}% · Xícara {cupPct}% ({describeHeatLevel(cupHeat).toLowerCase()})
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="artisanal-pour-btn"
+                  onClick={handlePourStep}
+                  className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  <Droplets className="w-3.5 h-3.5" />
+                  Despejar Água na Infusão
+                </button>
+                <span className="text-xs text-[#bfa98a]">
+                  {hasEnoughGrounds
+                    ? `Dose pronta (${groundGrams} g disponíveis; ${REQUIRED_BREW_DOSE_GRAMS} g por preparo).`
+                    : `Moa ao menos ${REQUIRED_BREW_DOSE_GRAMS} g antes de iniciar uma nova infusão.`}
+                </span>
+              </div>
+            </div>
+
+            {/* Step 4: Conserve Real Cup Recipe */}
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end border-t border-[#c8964e]/20 pt-3">
+              <div className="flex-1">
+                <label
+                  htmlFor="coffee-custom-name"
+                  className="block text-xs text-[#bfa98a] mb-1.5"
+                >
+                  Nome da receita (opcional — conserva a xícara realmente preparada)
+                </label>
+                <input
+                  id="coffee-custom-name"
+                  type="text"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  maxLength={36}
+                  placeholder="Ex.: Silêncio de Cobre"
+                  className="w-full px-3.5 py-2 text-sm text-[#f4e8d2] bg-[#100a06] border border-[#c8964e]/35 rounded-sm placeholder:text-[#7e6d56]"
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="artisanal-serve-btn"
+                onClick={handleConserve}
+                className={`flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  hasAuthorialCup
+                    ? 'text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60]'
+                    : 'text-[#f2e4cb] bg-[#2e1e13] hover:bg-[#3f291a] border border-[#d49b4b]/50'
+                }`}
+              >
+                <Flame className="w-4 h-4" />
+                Conservar Receita Real
+              </button>
+            </div>
           </div>
 
-          {/* Right: Live Sensory Extraction Preview & Saved Creations */}
+          {/* Right: Live Cup & Saved Creations */}
           <div className="lg:col-span-5 bg-[#160e09]/92 border border-[#c8964e]/35 rounded-sm p-5 flex flex-col justify-between gap-4">
             <div className="flex flex-col items-center text-center">
               <div className="relative w-36 h-36 flex items-center justify-center">
@@ -737,17 +576,15 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                   className="absolute inset-4 rounded-full pointer-events-none"
                   style={{
                     background: `radial-gradient(circle, ${selectedGrain.colorHex} 0%, rgba(212,155,75,${
-                      0.14 + pourLevel * 0.08
+                      0.14 + cupFill * 0.24
                     }) 65%, transparent 100%)`,
                   }}
                 />
                 <img
                   src={ASSETS.xicara}
-                  alt="Xícara preparada na bancada"
+                  alt="Xícara na bancada"
                   referrerPolicy="no-referrer"
-                  className={`w-32 h-32 object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)] transition-transform duration-300 ${
-                    justBrewed ? 'scale-105' : 'scale-100'
-                  }`}
+                  className="w-32 h-32 object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)]"
                 />
               </div>
 
@@ -755,43 +592,39 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                 className="font-display text-2xl font-semibold text-[#f3e5cb] mt-1"
                 style={{ textWrap: 'balance' }}
               >
-                {customName.trim() ||
-                  (currentDrink &&
-                  currentDrink.grain === grain &&
-                  currentDrink.aroma === aroma &&
-                  currentDrink.method === method
-                    ? currentDrink.name
-                    : `${selectedGrain.label} · ${selectedAroma.label}`)}
+                {currentDrink && cupFill > 0.02
+                  ? currentDrink.name
+                  : customName.trim() || `${selectedGrain.label} · ${selectedAroma.label}`}
               </h3>
               <p className="text-xs text-[#bfa98a] mt-1">
-                {selectedMethod.label} · Vapor {Math.round(previewDrink.steamStrength * 100)}% · Calor{' '}
-                {Math.round(previewDrink.initialHeat * 100)}% · Volume{' '}
-                {Math.round(previewDrink.initialFill * 100)}%
+                Xícara {cupPct}% · Calor {Math.round(cupHeat * 100)}% · Bule {bulePct}%
               </p>
               <p className="text-xs italic text-[#e1caa2] mt-2 leading-relaxed max-w-sm">
-                {previewDrink.bodyNote}
+                {workshopState.lastGestureNote || previewDrink.bodyNote}
               </p>
               <p className="text-xs text-[#c7b59a] mt-1.5 leading-relaxed max-w-sm">
                 {selectedGrain.note} {selectedAroma.note}
               </p>
 
-              {justBrewed && (
-                <p className="mt-3 flex items-center gap-1.5 text-sm italic text-[#e8be74]">
-                  <Sparkles className="w-4 h-4" />
-                  Café servido na xícara da Mesa Viva com suas propriedades de extração.
+              {feedbackNote && (
+                <p className="mt-3 flex items-center gap-1.5 text-xs italic text-[#e8be74]">
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>{feedbackNote}</span>
                 </p>
               )}
             </div>
 
             {savedDrinks.length > 0 && (
               <div className="border-t border-[#c8964e]/25 pt-3">
-                <p className="text-xs text-[#b7a385] mb-2">Receitas já preparadas nesta cafeteria</p>
-                <div className="flex flex-wrap gap-2">
-                  {savedDrinks.slice(0, 4).map((d) => (
+                <p className="text-xs text-[#b7a385] mb-2">
+                  Receitas conservadas nesta cafeteria ({savedDrinks.length})
+                </p>
+                <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto nigredo-scroll">
+                  {savedDrinks.map((d) => (
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => handleRebrewSaved(d)}
+                      onClick={() => handleSelectSaved(d)}
                       className="flex items-center gap-1.5 px-3 py-1 text-xs text-[#eadbc2] bg-[#23170f] hover:bg-[#322115] border border-[#c8964e]/30 rounded-sm cursor-pointer whitespace-nowrap"
                     >
                       <Coffee className="w-3.5 h-3.5 text-[#d49b4b]" />
@@ -815,7 +648,7 @@ export const BancadaView: React.FC<BancadaViewProps> = ({
                 onClick={() => onSelectPerspective('sala')}
                 className="px-4 py-2 text-sm text-[#eee0c7] bg-[#241710] hover:bg-[#332116] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
               >
-                Servir na Sala
+                Voltar à Sala
               </button>
             </div>
           </div>

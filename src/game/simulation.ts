@@ -3,6 +3,7 @@ import {
   CoffeeAromaId,
   CoffeeDrink,
   CoffeeGrainId,
+  KettleLiquidContent,
   ManifestationId,
   ManifestationState,
   TableObjectId,
@@ -115,6 +116,7 @@ export function createInitialTableObjects(): Record<TableObjectId, TableObjectSt
       fill: 0.9,
       heat: 0.95,
       maturation: 0,
+      kettleContent: { kind: 'narrative_bode' },
     },
     xicara: {
       id: 'xicara',
@@ -733,6 +735,7 @@ export function pourFromBule(
       y: separatedBulePos.y,
       fill: nextBuleFill,
       active: nextBuleFill >= 0.08,
+      kettleContent: nextBuleFill <= 0.001 ? null : bule.kettleContent,
     };
     return {
       objects: { ...objects, xicara: nextXicara, bule: nextBule },
@@ -755,6 +758,7 @@ export function pourFromBule(
     y: separatedBulePos.y,
     fill: nextBuleFill,
     active: nextBuleFill >= 0.08,
+    kettleContent: nextBuleFill <= 0.001 ? null : bule.kettleContent,
   };
   return {
     objects: { ...objects, planta: nextPlanta, bule: nextBule },
@@ -768,7 +772,8 @@ export function pourFromBule(
 
 export function refillBule(
   objects: Record<TableObjectId, TableObjectState>,
-  heat = 0.98
+  heat = 0.98,
+  content: KettleLiquidContent = { kind: 'water' }
 ): Record<TableObjectId, TableObjectState> {
   return {
     ...objects,
@@ -777,6 +782,7 @@ export function refillBule(
       fill: 1,
       heat: Math.max(0.5, Math.min(1, heat)),
       active: true,
+      kettleContent: content,
     },
   };
 }
@@ -845,6 +851,7 @@ export function createCoffeeDrink(params: {
   grindFineness?: number; // 0..100
   pourRhythm?: number; // 0..100
   aromaInfusion?: boolean;
+  origin?: CoffeeDrink['origin'];
 }): CoffeeDrink {
   const g = COFFEE_GRAINS[params.grain];
   const a = COFFEE_AROMAS[params.aroma];
@@ -914,5 +921,6 @@ export function createCoffeeDrink(params: {
     initialFill,
     initialHeat,
     bodyNote,
+    ...(params.origin ? { origin: params.origin } : {}),
   };
 }

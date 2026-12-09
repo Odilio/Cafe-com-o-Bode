@@ -13,6 +13,14 @@ import {
   createInitialEncounter009State,
   createInitialEncounter010State,
 } from './morningsPortal1';
+import {
+  createInitialEncounter011State,
+  createInitialEncounter012State,
+  createInitialEncounter013State,
+  createInitialEncounter015State,
+  createInitialEncounter016State,
+  createInitialEncounter017State,
+} from './morningsPortal1Late';
 import { computeDetachedLidPosition007 } from './livingWorld';
 import { createInitialNarrativeObjects } from './narrativeObjects';
 import { createInitialTableObjects, distanceBetween, normalizeAngle } from './simulation';
@@ -162,8 +170,9 @@ export function createInitialWorldState(): WorldState {
     voiceVolume: 0.78,
     textSfxVolume: 0.52,
     textSfxMuted: false,
-    textSpeed: 'normal',
-    textAnimationEnabled: true,
+    textSpeed: 'instant',
+    textAnimationEnabled: false,
+    autoAdvanceDialogue: false,
     largeText: false,
     reducedMotion: false,
     showCompanionAid: false,
@@ -241,7 +250,13 @@ export function createInitialWorldState(): WorldState {
     encounter008: createInitialEncounter008State(),
     encounter009: createInitialEncounter009State(),
     encounter010: createInitialEncounter010State(),
+    encounter011: createInitialEncounter011State(),
+    encounter012: createInitialEncounter012State(),
+    encounter013: createInitialEncounter013State(),
     encounter014: createInitialEncounter014State(),
+    encounter015: createInitialEncounter015State(),
+    encounter016: createInitialEncounter016State(),
+    encounter017: createInitialEncounter017State(),
     personalNotebook: createInitialPersonalNotebookState(),
   };
 }
@@ -412,6 +427,10 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       typeof parsed.textAnimationEnabled === 'boolean'
         ? parsed.textAnimationEnabled
         : base.textAnimationEnabled,
+    autoAdvanceDialogue:
+      typeof parsed.autoAdvanceDialogue === 'boolean'
+        ? parsed.autoAdvanceDialogue
+        : base.autoAdvanceDialogue,
     // Keep legacy cadeiraTurned strictly bound to Ruptura II so it can never conflict with canon
     cadeiraTurned: isRuptura2Enacted,
     prologueSeen:
@@ -657,9 +676,40 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         ? parsed.encounter010!.heardEvents
         : base.encounter010.heardEvents,
     },
+    encounter011: {
+      ...base.encounter011,
+      ...(parsed.encounter011 ?? {}),
+    },
+    encounter012: {
+      ...base.encounter012,
+      ...(parsed.encounter012 ?? {}),
+    },
+    encounter013: {
+      ...base.encounter013,
+      ...(parsed.encounter013 ?? {}),
+    },
     encounter014: {
       ...base.encounter014,
       ...(parsed.encounter014 ?? {}),
+    },
+    encounter015: {
+      ...base.encounter015,
+      ...(parsed.encounter015 ?? {}),
+    },
+    encounter016: {
+      ...base.encounter016,
+      ...(parsed.encounter016 ?? {}),
+      inspectedShelfItems: Array.isArray(parsed.encounter016?.inspectedShelfItems)
+        ? parsed.encounter016!.inspectedShelfItems
+        : base.encounter016.inspectedShelfItems,
+    },
+    encounter017: {
+      ...base.encounter017,
+      ...(parsed.encounter017 ?? {}),
+      objectPositions: {
+        ...base.encounter017.objectPositions,
+        ...(parsed.encounter017?.objectPositions ?? {}),
+      },
     },
     personalNotebook: (() => {
       const baseNb = createInitialPersonalNotebookState();

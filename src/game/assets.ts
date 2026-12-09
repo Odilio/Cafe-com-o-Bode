@@ -12,17 +12,19 @@ import { BodePose, EpisodeId } from './types';
  * changing only a single path here without altering component or narrative logic.
  */
 export const ASSETS = {
-  // Allegorical lantern Bode (Title screen / archival emblem)
+  // Allegorical lantern Bode (reserved for symbolic prologue / archival emblem)
   bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
-  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — harmonized proportions across all 7 poses)
-  bode: '/assets/runtime/bode/bode_nigredo_repouso.png',
-  bodeRepouso: '/assets/runtime/bode/bode_nigredo_repouso.png',
-  bodeSorriso: '/assets/runtime/bode/bode_nigredo_sorriso.png',
-  bodeBebendo: '/assets/runtime/bode/bode_nigredo_beber.png',
-  bodeJanela: '/assets/runtime/bode/bode_nigredo_janela.png',
-  bodePorta: '/assets/runtime/bode/bode_nigredo_porta.png',
-  bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.png',
-  bodeManipulando: '/assets/runtime/bode/bode_nigredo_manipulando.png',
+  // Canonical Title Screen key-art painting matching the in-game Nigredo Bode identity
+  bodeTituloCanonico: '/assets/runtime/bode/bode_titulo_canonico.webp',
+  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — 820x1080 RGBA WebP across all 7 poses)
+  bode: '/assets/runtime/bode/bode_nigredo_repouso.webp',
+  bodeRepouso: '/assets/runtime/bode/bode_nigredo_repouso.webp',
+  bodeSorriso: '/assets/runtime/bode/bode_nigredo_sorriso.webp',
+  bodeBebendo: '/assets/runtime/bode/bode_nigredo_beber.webp',
+  bodeJanela: '/assets/runtime/bode/bode_nigredo_janela.webp',
+  bodePorta: '/assets/runtime/bode/bode_nigredo_porta.webp',
+  bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.webp',
+  bodeManipulando: '/assets/runtime/bode/bode_nigredo_manipulando.webp',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -129,7 +131,7 @@ export type BodeManipulationContext =
 
 /**
  * Infers which physical object/utensil O Bode is actually handling during a given beat or topic (§4).
- * Ensures the burgundy linen cloth sprite (`bode_nigredo_manipulando.png`) is only used when
+ * Ensures the burgundy linen cloth sprite (`bode_nigredo_manipulando.webp`) is only used when
  * cloth or napkin manipulation genuinely applies — never for spoons alone, jars, keys, kettles, or knives.
  */
 export function inferBodeManipulationContext(
@@ -191,7 +193,7 @@ export function resolveBodePoseAsset(
     case 'servir_cafe':
       return get('bodeServindo');
     case 'manipular_objeto':
-      // `bode_nigredo_manipulando.png` holds a burgundy linen cloth — reserve exclusively for cloth/napkin manipulation
+      // `bode_nigredo_manipulando.webp` holds a burgundy linen cloth — reserve exclusively for cloth/napkin manipulation
       return get('bodeManipulando');
     case 'olhar_xicara':
     case 'empurrar_xicara':
@@ -307,6 +309,7 @@ export const BODE_ART_INTEGRATION_SLOTS: readonly ArtAssetKey[] = [
   'bodePorta',
   'bodeServindo',
   'bodeManipulando',
+  'bodeTituloCanonico',
   'bodeAlegorico',
 ];
 
@@ -484,3 +487,52 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
     currentFallback: 'Batente baixo de madeira escura com marcas discretas atrás da cadeira adulta',
   },
 ];
+
+const preloadedImageUrls = new Set<string>();
+
+/**
+ * Etapa 8.2: Non-blocking background image preloader invoked during scene transitions
+ * so the next morning's artwork or domestic reflection plate warms cleanly without blocking first paint.
+ */
+export function preloadSceneAssets(
+  context: 'title' | 'table' | 'encounter' | 'home' | 'sala' | 'limiar' | EpisodeId
+): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  const urls: Array<string | null> = [];
+  if (context === 'title') {
+    urls.push(ASSETS.bodeTituloCanonico, ASSETS.cafeteriaHabitada);
+  } else if (context === 'table') {
+    urls.push(ASSETS.mesa, ASSETS.xicara);
+  } else if (context === 'home') {
+    urls.push(ASSETS.casaMesaLuminaria, ASSETS.casaJanelaNoite, ASSETS.casaMadrugadaMesa);
+  } else if (context === 'sala') {
+    urls.push(ASSETS.sala, ASSETS.bodeRepouso);
+  } else if (context === 'limiar' || context === 'ruptura_1') {
+    urls.push(ASSETS.porao, ASSETS.bodePorta);
+  } else if (context === '002') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.bodeManipulando, ASSETS.reflexoCafe002, ASSETS.reflexoColher002);
+  } else if (context === '003') {
+    urls.push(ASSETS.cenarioManha003, ASSETS.frascoEscuroAberto003);
+  } else if (context === '004') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.cadeiraAdulta004, ASSETS.gatoPreto004);
+  } else if (context === '006') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.vitrola006);
+  } else {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.bodeRepouso,
+      ASSETS.bodeServindo,
+      ASSETS.bodeBebendo,
+      ASSETS.xicara
+    );
+  }
+
+  for (const url of urls) {
+    if (!url || preloadedImageUrls.has(url)) continue;
+    preloadedImageUrls.add(url);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+}
+

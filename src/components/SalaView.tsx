@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS, resolveBodePoseAsset } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { EPISODE_ORDER } from '../game/dramaturgia';
+import {
+  getCafeAuthorialTraces,
+  getPersistedChair009Position,
+  getPersistentObjectsAtLocation,
+} from '../game/materialObjects';
 import { getDialogueNode } from '../game/narrative';
 import { canAccessLimiarPerspective } from '../game/scenes';
 import { BodePose, CharacterId, DialogueChoice, PerspectiveId, WorldState } from '../game/types';
@@ -129,6 +134,10 @@ export const SalaView: React.FC<SalaViewProps> = ({
   const doorRevealReady =
     rt.scene001SteamStairsObserved || rt.cellarDoorDiscovered || world.limiarMirrorAwakened;
   const adultChairPresent = world.dramaturgia.adultChairPlaced || world.narrativeObjects.cadeira_vazia.present;
+  const adultChairPosition = getPersistedChair009Position(world);
+  const authorialTraces = getCafeAuthorialTraces(world);
+  const shelfAuthorialTraces = authorialTraces.filter((t) => t.location === 'prateleira');
+  const shelfPersonalObjects = getPersistentObjectsAtLocation(world, 'prateleira');
   const catPresent = rt.scene004CatArrived;
   const salaBodePose: BodePose = currentNode
     ? currentNode.characterId === 'bode'
@@ -249,11 +258,26 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </div>
         )}
 
-        {/* Adult Empty Chair introduced in 004 / 009 — distinct from Cadeira Pequena */}
+        {/* Adult Empty Chair introduced in 004 / 009 — distinct from Cadeira Pequena, honoring persisted placement */}
         {adultChairPresent && !currentNode && (
           <div
             data-testid="sala-adult-empty-chair"
-            className="absolute left-[46%] bottom-[26%] flex flex-col items-center opacity-90"
+            data-chair-position={adultChairPosition}
+            className="absolute bottom-[26%] flex flex-col items-center opacity-90 transition-all duration-500"
+            style={{
+              left:
+                adultChairPosition === 'inclinada_janela'
+                  ? '38%'
+                  : adultChairPosition === 'afastada'
+                    ? '52%'
+                    : '46%',
+              transform:
+                adultChairPosition === 'inclinada_janela'
+                  ? 'rotate(-10deg)'
+                  : adultChairPosition === 'afastada'
+                    ? 'scale(0.94)'
+                    : 'none',
+            }}
           >
             <svg viewBox="0 0 64 72" className="w-14 h-16 drop-shadow-[0_10px_18px_rgba(0,0,0,0.8)]" aria-hidden="true">
               <path
@@ -267,8 +291,43 @@ export const SalaView: React.FC<SalaViewProps> = ({
               <line x1="46" y1="45" x2="48" y2="66" stroke="#5c3e22" strokeWidth="2.4" />
             </svg>
             <span className="px-2 py-0.5 text-[10px] text-[#d9c8ab] bg-[#140d08]/88 border border-[#c8964e]/30 rounded-sm whitespace-nowrap">
-              Cadeira Vazia (Adulta)
+              {adultChairPosition === 'inclinada_janela'
+                ? 'Cadeira Adulta · Janela'
+                : adultChairPosition === 'afastada'
+                  ? 'Cadeira Adulta · Ao lado'
+                  : 'Cadeira Vazia (Adulta)'}
             </span>
+          </div>
+        )}
+
+        {/* Persistent Shelf Traces (prateleira only — distinguishes authorial Medo jar from personal shelf objects without duplicating other locations) */}
+        {!currentNode && (shelfAuthorialTraces.length > 0 || shelfPersonalObjects.length > 0) && (
+          <div
+            data-testid="sala-shelf-traces"
+            className="absolute right-[18%] top-[23%] flex flex-wrap max-w-[220px] gap-1.5 pointer-events-none"
+          >
+            {shelfAuthorialTraces.map((trace) => (
+              <span
+                key={trace.id}
+                data-testid={`sala-trace-${trace.id}`}
+                data-origin="authorial"
+                title={trace.detail}
+                className="px-2 py-0.5 text-[10px] text-[#E6D3B2] bg-[#140d08]/88 border border-[#c8964e]/42 rounded-sm"
+              >
+                {trace.label}
+              </span>
+            ))}
+            {shelfPersonalObjects.map((obj) => (
+              <span
+                key={obj.id}
+                data-testid={`sala-personal-shelf-${obj.id}`}
+                data-origin="personal"
+                title={`${obj.title} · ${obj.materialStateLabel}`}
+                className="px-2 py-0.5 text-[10px] italic text-[#D9C7A6] bg-[#181410]/88 border border-[#9aab76]/40 rounded-sm"
+              >
+                {obj.title}
+              </span>
+            ))}
           </div>
         )}
 

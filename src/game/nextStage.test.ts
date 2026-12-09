@@ -197,11 +197,12 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
   const emptyOffer = offerTabletopCupToBode(world);
   assert.equal(emptyOffer.accepted, false);
 
-  // Grind 8 g, pour, add sugar without stirring, and offer
+  // Grind 8 g, pour into empty cup, add sugar without stirring, and offer
   world = {
     ...world,
     tableObjects: {
       ...world.tableObjects,
+      xicara: { ...world.tableObjects.xicara, fill: 0, active: false },
       bule: { ...world.tableObjects.bule, fill: 0.95, heat: 0.92 },
     },
     currentDrink: null,

@@ -11,6 +11,9 @@ import {
   consumeBodeCoffeeSip,
   crankGrinderOnTable,
   getCoffeeWorkshopAvailability,
+  getTabletopWorkshopState,
+  hasAuthorialDrinkIdentity,
+  isWorkshopBrewActive,
   pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
   REQUIRED_BREW_DOSE_GRAMS,
@@ -21,6 +24,16 @@ import {
   startBodeCoffeeService,
   stirCupOnWorkshopTable,
 } from './coffeeWorkshop';
+import {
+  advanceEncounter001,
+  enterCafeIntoEncounter001,
+  getEncounter001Step,
+  requestOrRefillCoffeeInEncounter001,
+  sipCupInEncounter001,
+} from './encounter001';
+import { createCoffeeDrink, refillBule } from './simulation';
+import { sipCoffeeInActiveMorning } from './mornings';
+import { sipCoffeeInPortal1Morning } from './morningsPortal1';
 import { createBodeCoffeeServiceCoordinator } from './bodeServiceCoordinator';
 import { saveCorrespondenceDraft } from './correspondence';
 import { createExperienceClock } from './experienceClock';
@@ -1564,3 +1577,350 @@ test('§11.9 Contato 2D da colher: movimentos acima/abaixo no mesmo X geram zero
     'cup'
   );
 });
+
+test('§7: Legacy groundCoffeeGrams migration preserves real batch without phantom 12g fallback', () => {
+  const base = createInitialWorldState();
+
+  // Case 1: Legacy save with groundCoffeeGrams = 8 and no groundBatch key
+  const legacyWithGrams = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+  legacyWithGrams.coffeeWorkshopTable = {
+    grain: 'raiz_funda',
+    grindFineness: 70,
+    groundCoffeeGrams: 8,
+    aroma: 'cardamomo',
+    vessel: 'barro_fosco',
+  };
+  const hydratedWithGrams = hydrateWorldState(legacyWithGrams);
+  const wsWithGrams = getTabletopWorkshopState(hydratedWithGrams);
+  assert.equal(wsWithGrams.groundCoffeeGrams, 8);
+  assert.deepEqual(wsWithGrams.groundBatch, {
+    grain: 'raiz_funda',
+    grindFineness: 70,
+    grams: 8,
+  });
+
+  // Case 2: Save with explicit groundBatch: null stays empty (0g)
+  const withExplicitNull = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+  withExplicitNull.coffeeWorkshopTable = {
+    grain: 'meia_noite',
+    grindFineness: 55,
+    groundCoffeeGrams: 12,
+    groundBatch: null,
+  };
+  const hydratedNull = hydrateWorldState(withExplicitNull);
+  const wsNull = getTabletopWorkshopState(hydratedNull);
+  assert.equal(wsNull.groundBatch, null);
+  assert.equal(wsNull.groundCoffeeGrams, 0);
+
+  // Case 3: Legacy save with NEITHER groundBatch NOR groundCoffeeGrams stays 0g (no phantom 12g!)
+  const missingBoth = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+  missingBoth.coffeeWorkshopTable = {
+    grain: 'meia_noite',
+    grindFineness: 55,
+  };
+  const hydratedEmpty = hydrateWorldState(missingBoth);
+  const wsEmpty = getTabletopWorkshopState(hydratedEmpty);
+  assert.equal(wsEmpty.groundBatch, null);
+  assert.equal(wsEmpty.groundCoffeeGrams, 0);
+});
+
+function createSeatedEncounter001WithCoffee(): WorldState {
+  let w = enterCafeIntoEncounter001(createInitialWorldState()).world;
+  // Advance past mov2_limiar so protagonist sits at the table before requesting coffee
+  for (let i = 0; i < 4 && (w.encounter001.stepId === 'mov1_rua' || w.encounter001.stepId === 'mov2_limiar'); i++) {
+    const step = getEncounter001Step(w);
+    if (step.choices.length === 0) break;
+    w = advanceEncounter001(w, step.choices[0].id).world;
+  }
+  return requestOrRefillCoffeeInEncounter001(w).world;
+}
+
+test('§8: Beverage provenance distinguishes narrative Bode coffee from authorial coffee and migrates legacy savedDrinks', () => {
+  // Narrative coffee served in Encounter 001 is explicitly 'narrative_bode'
+  const served = createSeatedEncounter001WithCoffee();
+  assert.equal(served.currentDrink?.origin, 'narrative_bode');
+  assert.equal(hasAuthorialDrinkIdentity(served.currentDrink), false);
+
+  // Attempting to conserve Bode's narrative coffee MUST fail
+  const conserveBodeAttempt = conserveTabletopCoffeeRecipe(served, 'Tentativa sobre café do Bode');
+  assert.equal(conserveBodeAttempt.ok, false);
+  assert.equal(conserveBodeAttempt.drink, null);
+
+  // A bare createCoffeeDrink without explicit origin has origin === undefined and is NOT accepted as authorial
+  const bareDrink = createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cardamomo',
+    method: 'bule_cobre',
+    customName: 'Sem origem',
+  });
+  assert.equal(bareDrink.origin, undefined);
+  assert.equal(hasAuthorialDrinkIdentity(bareDrink), false);
+
+  // Legacy savedDrinks without origin migrate contextually on hydrateWorldState
+  const legacySave = JSON.parse(JSON.stringify(served)) as WorldState;
+  legacySave.savedDrinks = [bareDrink];
+  const hydrated = hydrateWorldState(legacySave);
+  assert.equal(hydrated.savedDrinks.length, 1);
+  assert.equal(hasAuthorialDrinkIdentity(hydrated.savedDrinks[0]), true);
+  assert.ok(
+    hydrated.savedDrinks[0].origin === 'workshop' || hydrated.savedDrinks[0].origin === 'bancada'
+  );
+});
+
+test('§9: Emptying cup clears currentDrink & activeBrew across all sip paths, workshop pour requires empty cup to begin, and kettle content governs served identity', () => {
+  // 1) Encounter 001 sip to empty clears currentDrink
+  let w001 = createSeatedEncounter001WithCoffee();
+  assert.ok(w001.currentDrink);
+  for (let i = 0; i < 10 && w001.tableObjects.xicara.fill > 0.001; i++) {
+    w001 = sipCupInEncounter001(w001).world;
+  }
+  assert.equal(w001.tableObjects.xicara.fill, 0);
+  assert.equal(w001.currentDrink, null);
+  assert.equal(w001.coffeeWorkshopTable?.activeBrew ?? null, null);
+
+  // 2) Active Morning (002) sip to empty clears currentDrink
+  let w002: WorldState = {
+    ...createInitialWorldState(),
+    dramaturgia: {
+      ...createInitialWorldState().dramaturgia,
+      activeEpisodeId: '002',
+    },
+    currentDrink: createCoffeeDrink({
+      grain: 'meia_noite',
+      aroma: 'cardamomo',
+      method: 'bule_cobre',
+      customName: 'Café da Manhã 002',
+      origin: 'narrative_bode',
+    }),
+    tableObjects: {
+      ...createInitialWorldState().tableObjects,
+      xicara: { ...createInitialWorldState().tableObjects.xicara, fill: 0.4, heat: 0.8 },
+    },
+  };
+  for (let i = 0; i < 10 && w002.tableObjects.xicara.fill > 0.001; i++) {
+    w002 = sipCoffeeInActiveMorning(w002).world;
+  }
+  assert.equal(w002.tableObjects.xicara.fill, 0);
+  assert.equal(w002.currentDrink, null);
+
+  // 3) Portal 1 Morning (005) sip to empty clears currentDrink
+  let w005: WorldState = {
+    ...createInitialWorldState(),
+    dramaturgia: {
+      ...createInitialWorldState().dramaturgia,
+      activeEpisodeId: '005',
+    },
+    currentDrink: createCoffeeDrink({
+      grain: 'raiz_funda',
+      aroma: 'cedro_fumaca',
+      method: 'bule_cobre',
+      customName: 'Café da Manhã 005',
+      origin: 'narrative_bode',
+    }),
+    tableObjects: {
+      ...createInitialWorldState().tableObjects,
+      xicara: { ...createInitialWorldState().tableObjects.xicara, fill: 0.4, heat: 0.8 },
+    },
+  };
+  for (let i = 0; i < 10 && w005.tableObjects.xicara.fill > 0.001; i++) {
+    w005 = sipCoffeeInPortal1Morning(w005).world;
+  }
+  assert.equal(w005.tableObjects.xicara.fill, 0);
+  assert.equal(w005.currentDrink, null);
+
+  // 4) Workshop pour refuses starting a NEW infusion when cup is not empty (e.g. Bode narrative coffee present)
+  let wBlocked = createWorkshopReadyWorld();
+  wBlocked = {
+    ...wBlocked,
+    currentDrink: createCoffeeDrink({
+      grain: 'raiz_funda',
+      aroma: 'cardamomo',
+      method: 'bule_cobre',
+      customName: 'Café do Bode',
+      origin: 'narrative_bode',
+    }),
+    tableObjects: {
+      ...wBlocked.tableObjects,
+      xicara: { ...wBlocked.tableObjects.xicara, fill: 0.45, heat: 0.8 },
+      bule: {
+        ...wBlocked.tableObjects.bule,
+        fill: 0.9,
+        heat: 0.9,
+        kettleContent: { kind: 'water' },
+      },
+    },
+  };
+  wBlocked = selectWorkshopGrainOnTable(wBlocked, 'meia_noite').world;
+  wBlocked = crankGrinderOnTable(wBlocked, 'turn').world;
+  wBlocked = crankGrinderOnTable(wBlocked, 'turn').world;
+  const groundsBeforeBlocked = getTabletopWorkshopState(wBlocked).groundCoffeeGrams ?? 0;
+  assert.equal(groundsBeforeBlocked >= REQUIRED_BREW_DOSE_GRAMS, true);
+
+  const blockedPour = pourKettleIntoWorkshopCup(wBlocked, 0.3);
+  assert.equal(blockedPour.stoppedReason, 'cup_not_empty');
+  assert.equal(blockedPour.transferred, 0);
+  assert.equal(blockedPour.world.currentDrink?.origin, 'narrative_bode');
+  assert.equal(getTabletopWorkshopState(blockedPour.world).groundCoffeeGrams, groundsBeforeBlocked);
+
+  // Free kettle workshop mode ALSO refuses when cup is non-empty and not in activeBrew
+  let freeBlockedWorld = pickUpKettle(wBlocked).world;
+  freeBlockedWorld = moveHeldKettle(
+    freeBlockedWorld,
+    freeBlockedWorld.tableObjects.xicara.x + 20,
+    freeBlockedWorld.tableObjects.xicara.y - 10
+  ).world;
+  const tiltBlocked = tiltKettleForPour(freeBlockedWorld, true, { workshopBrewMode: true });
+  assert.notEqual(tiltBlocked.world.kettleService?.phase, 'pouring');
+  // Even if kettleService.phase were forced to 'pouring', stepFreeKettlePour directly refuses with 'cup_not_empty'
+  const forcedPourWorld: WorldState = {
+    ...freeBlockedWorld,
+    kettleService: {
+      ...freeBlockedWorld.kettleService!,
+      phase: 'pouring',
+    },
+  };
+  const freeBlocked = stepFreeKettlePour(forcedPourWorld, 0.2, { workshopBrewMode: true });
+  assert.equal(freeBlocked.stoppedReason, 'cup_not_empty');
+  assert.equal(freeBlocked.transferred, 0);
+
+  // 5) Once cup is emptied, starting workshop infusion succeeds and continuing activeBrew works
+  const wBrew: WorldState = {
+    ...wBlocked,
+    currentDrink: null,
+    tableObjects: {
+      ...wBlocked.tableObjects,
+      xicara: { ...wBlocked.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+  };
+  const firstPour = pourKettleIntoWorkshopCup(wBrew, 0.35);
+  assert.equal(firstPour.stoppedReason, 'none');
+  assert.equal(firstPour.transferred > 0.3, true);
+  assert.equal(firstPour.world.currentDrink?.origin, 'workshop');
+  assert.equal(isWorkshopBrewActive(firstPour.world), true);
+
+  // Continuing the active infusion in the same cup IS permitted
+  const secondPour = pourKettleIntoWorkshopCup(firstPour.world, 0.25);
+  assert.equal(secondPour.stoppedReason, 'none');
+  assert.equal(secondPour.transferred > 0.2, true);
+
+  // Bode drinking the cup down to 0 clears both currentDrink and activeBrew
+  let wDrunk: WorldState = {
+    ...secondPour.world,
+    tableObjects: {
+      ...secondPour.world.tableObjects,
+      xicara: { ...secondPour.world.tableObjects.xicara, fill: 0.12 },
+    },
+  };
+  const startedSip = startBodeCoffeeService(wDrunk);
+  assert.equal(startedSip.accepted, true);
+  wDrunk = completeBodeCoffeeService(consumeBodeCoffeeSip(startedSip.world).world).world;
+  assert.equal(wDrunk.tableObjects.xicara.fill, 0);
+  assert.equal(wDrunk.currentDrink, null);
+  assert.equal(wDrunk.coffeeWorkshopTable?.activeBrew ?? null, null);
+
+  // 6) Non-workshop kettle service into an empty cup follows bule.kettleContent accurately
+  const waterKettleObjects = refillBule({
+    ...wDrunk.tableObjects,
+    xicara: { ...wDrunk.tableObjects.xicara, fill: 0, heat: 0.2 },
+  });
+  const waterKettleWorld: WorldState = {
+    ...wDrunk,
+    currentDrink: null,
+    tableObjects: waterKettleObjects,
+  };
+  assert.equal(waterKettleWorld.tableObjects.bule.kettleContent?.kind, 'water');
+  let heldWater = pickUpKettle(waterKettleWorld).world;
+  heldWater = moveHeldKettle(
+    heldWater,
+    heldWater.tableObjects.xicara.x + 20,
+    heldWater.tableObjects.xicara.y - 10
+  ).world;
+  heldWater = tiltKettleForPour(heldWater, true).world;
+  const pouredWater = stepFreeKettlePour(heldWater, 0.3, { workshopBrewMode: false });
+  assert.equal(pouredWater.transferred > 0.05, true);
+  // Pouring plain water into an empty cup must NOT invent a coffee currentDrink
+  assert.equal(pouredWater.world.currentDrink, null);
+
+  // Pouring from a kettle containing narrative Bode coffee produces narrative_bode cup identity
+  const bodeKettleWorld: WorldState = {
+    ...waterKettleWorld,
+    tableObjects: {
+      ...waterKettleWorld.tableObjects,
+      bule: {
+        ...waterKettleWorld.tableObjects.bule,
+        fill: 0.8,
+        heat: 0.9,
+        kettleContent: { kind: 'narrative_bode' },
+      },
+    },
+  };
+  let heldBodeKettle = pickUpKettle(bodeKettleWorld).world;
+  heldBodeKettle = moveHeldKettle(
+    heldBodeKettle,
+    heldBodeKettle.tableObjects.xicara.x + 20,
+    heldBodeKettle.tableObjects.xicara.y - 10
+  ).world;
+  heldBodeKettle = tiltKettleForPour(heldBodeKettle, true).world;
+  const pouredBode = stepFreeKettlePour(heldBodeKettle, 0.3, { workshopBrewMode: false });
+  assert.equal(pouredBode.world.currentDrink?.origin, 'narrative_bode');
+});
+
+test('§10: Conserved coffee recipes are never truncated at 10, and selecting a recipe for workshop never creates liquid', () => {
+  let w = createWorkshopReadyWorld();
+  w = {
+    ...w,
+    currentDrink: null,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, fill: 0, heat: 0.2 },
+      bule: { ...w.tableObjects.bule, fill: 1, heat: 0.94, kettleContent: { kind: 'water' } },
+    },
+  };
+
+  for (let idx = 1; idx <= 12; idx++) {
+    let prep: WorldState = {
+      ...w,
+      currentDrink: null,
+      coffeeWorkshopTable: {
+        ...getTabletopWorkshopState(w),
+        activeBrew: null,
+        groundBatch: null,
+        groundCoffeeGrams: 0,
+      },
+      tableObjects: {
+        ...w.tableObjects,
+        xicara: { ...w.tableObjects.xicara, fill: 0, heat: 0.2 },
+        bule: { ...w.tableObjects.bule, fill: 1, heat: 0.94, kettleContent: { kind: 'water' } },
+      },
+    };
+    prep = selectWorkshopGrainOnTable(prep, idx % 2 === 0 ? 'raiz_funda' : 'meia_noite').world;
+    prep = crankGrinderOnTable(prep, 'turn').world;
+    prep = crankGrinderOnTable(prep, 'turn').world;
+    prep = pourKettleIntoWorkshopCup(prep, 0.6).world;
+    const saved = conserveTabletopCoffeeRecipe(prep, `Receita Real ${idx}`, `Anotação ${idx}`);
+    assert.equal(saved.ok, true, `Recipe ${idx} should conserve`);
+    assert.ok(saved.drink, `Recipe ${idx} should return saved drink`);
+    w = saved.world;
+  }
+
+  assert.equal(w.savedDrinks.length, 12);
+  assert.ok(w.savedDrinks.some((d) => d.name === 'Receita Real 1'));
+  assert.ok(w.savedDrinks.some((d) => d.name === 'Receita Real 12'));
+
+  // Selecting a saved recipe for workshop does NOT create liquid in empty cup or empty kettle
+  const dryWorld: WorldState = {
+    ...w,
+    currentDrink: null,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, fill: 0, heat: 0.2 },
+      bule: { ...w.tableObjects.bule, fill: 0, heat: 0.2, kettleContent: null },
+    },
+  };
+  const selected = selectSavedCoffeeRecipeForWorkshop(dryWorld, w.savedDrinks[0].id);
+  assert.equal(selected.world.tableObjects.xicara.fill, 0);
+  assert.equal(selected.world.tableObjects.bule.fill, 0);
+  assert.equal(getTabletopWorkshopState(selected.world).recipeName, w.savedDrinks[0].name);
+});
+
+

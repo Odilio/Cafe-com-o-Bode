@@ -9,6 +9,7 @@ import {
   getEncounter001Step,
   inspectCellarDoorInEncounter001,
 } from './encounter001';
+import { advanceEncounter002 } from './mornings';
 import {
   createInitialWorldState,
   hydrateWorldState,
@@ -16,8 +17,14 @@ import {
   saveWorldToSlot,
 } from './storage';
 import {
+  discardUltimoGoleDraft,
+  finalizeTextualDraftToWritingPage,
+  finalizeUltimoGoleWritingPage,
+  getTextualEpisodeDraftForNotebook,
+  resolveBookSpreadEpisodeRightSide,
   savePersonalJar003,
   saveSealedLetter007,
+  setUltimoGoleDraft,
   upsertPersonalWritingPage,
 } from './ultimoGole';
 import {
@@ -26,9 +33,12 @@ import {
   departCurrentVisit,
   enterHomeReflection,
   getHomeNextMorningAvailability,
+  lingerInHomeReflection,
+  resolveHomeReflectionMoment,
   resolveVisitIntervalStage,
   returnToSameVisitFromFarewell,
 } from './visitLifecycle';
+import { HOME_PLATES, projectCoverImageRect } from '../components/HomeReflectionView';
 import { PaperSheetState, WorldState } from './types';
 
 function makeSealedPaper(promptValue: string, body: string): PaperSheetState {
@@ -232,46 +242,49 @@ test('§8.8.5 & §8.8.7: Advance to next morning from home without writing anyth
 });
 
 test('§8.8.8: Home recollection blocks advancement cleanly with discreet message when next episode is unimplemented or unavailable', () => {
-  // Case A: After Cup 010, next episode in EPISODE_ORDER is '011' (reference_only / unimplemented)
-  let w010 = completeMorning001();
-  w010 = {
-    ...w010,
+  // Case A: After Ruptura I, next episode in EPISODE_ORDER is '018' (Portal II — reference_only / unimplemented)
+  let wPortal1End = completeMorning001();
+  wPortal1End = {
+    ...wPortal1End,
     dramaturgia: {
-      ...w010.dramaturgia,
-      activeEpisodeId: '010',
-      completedEpisodes: ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'],
+      ...wPortal1End.dramaturgia,
+      activeEpisodeId: 'ruptura_1',
+      completedEpisodes: [
+        '001', '002', '003', '004', '005', '006', '007', '008', '009', '010',
+        '011', '012', '013', '014', '015', '016', '017', 'ruptura_1',
+      ],
       sceneRuntime: {
-        ...w010.dramaturgia.sceneRuntime,
+        ...wPortal1End.dramaturgia.sceneRuntime,
         episodeOutcomes: {
-          ...w010.dramaturgia.sceneRuntime.episodeOutcomes,
-          '010': 'realized',
+          ...wPortal1End.dramaturgia.sceneRuntime.episodeOutcomes,
+          ruptura_1: 'realized',
         },
       },
     },
     visit: {
-      visitNumber: 10,
-      episodeId: '010',
+      visitNumber: 18,
+      episodeId: 'ruptura_1',
       phase: 'departed',
       lingeredAfterConclusion: true,
-      pendingNextEpisodeId: '011',
+      pendingNextEpisodeId: '018',
       farewellCompleted: true,
       intervalStage: 'home',
     },
   };
 
-  const avail010 = getHomeNextMorningAvailability(w010);
-  assert.equal(avail010.available, false);
-  assert.ok(avail010.unavailableNotice && avail010.unavailableNotice.length > 10);
+  const avail018 = getHomeNextMorningAvailability(wPortal1End);
+  assert.equal(avail018.available, false);
+  assert.ok(avail018.unavailableNotice && avail018.unavailableNotice.length > 10);
 
-  const blocked010 = beginNextVisitFromInterval(w010);
-  assert.equal(blocked010, w010);
-  assert.equal(resolveVisitIntervalStage(blocked010.visit), 'home');
+  const blocked018 = beginNextVisitFromInterval(wPortal1End);
+  assert.equal(blocked018, wPortal1End);
+  assert.equal(resolveVisitIntervalStage(blocked018.visit), 'home');
 
   // Case B: pendingNextEpisodeId is null (end of sequence)
   const wNoNext: WorldState = {
-    ...w010,
+    ...wPortal1End,
     visit: {
-      ...w010.visit,
+      ...wPortal1End.visit,
       pendingNextEpisodeId: null,
     },
   };
@@ -291,3 +304,345 @@ test('§8.3 & §8.6: Domestic assets are registered and home acoustic environmen
   cafeAudio.playHomeArrival();
   assert.equal(cafeAudio.getAcousticEnvironment(), 'home');
 });
+
+test('§1: Ordinary notebook editing preserves O Último Gole drafts; explicit continuation incorporates Cup 001 & paper strokes without converting material drafts', () => {
+  let w = completeMorning001();
+  // Save a Cup 001 draft with both prompts and body
+  w = setUltimoGoleDraft(w, '001', {
+    prompt001A: 'Cheguei cansado da rua',
+    prompt001B: 'Quero ouvir o silêncio do porão',
+    body001: 'Rascunho ainda aberto da primeira xícara.',
+  });
+
+  // Also save a Cup 002 paper draft with strokes and a Cup 003 material jar draft
+  const stroke002 = {
+    id: 'stroke-draft-002',
+    color: '#2b1b0f',
+    width: 2,
+    points: [
+      { x: 12, y: 18 },
+      { x: 48, y: 52 },
+    ],
+  };
+  w = setUltimoGoleDraft(w, '002', {
+    paper002: {
+      frontTitle: 'Rosto de chuva',
+      frontPromptValues: ['Algo que guardei'],
+      frontBody: 'Traços da segunda manhã',
+      backPromptValues: [],
+      backBody: '',
+      activeSide: 'front',
+      strokes: [stroke002],
+      foldLevel: 0,
+      torn: false,
+      keptHalf: 'both',
+      inEnvelope: false,
+      sealed: false,
+      waxColor: 'bordo',
+      sealBroken: false,
+    },
+  });
+  w = setUltimoGoleDraft(w, '003', {
+    jarLabel003: 'Neblina no vidro',
+    jarNote003: 'Guardado na prateleira',
+    jarLoc003: 'prateleira',
+  });
+
+  const atHome = enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w)));
+
+  // Creating an empty page or editing an ordinary page MUST NOT delete draft or mark closing completed
+  const withEmptyPage = upsertPersonalWritingPage(atHome, {
+    id: 'ultimo_gole_writing_001',
+    episodeId: '001',
+    title: 'Notas da Xícara 001',
+    body: '',
+  });
+  assert.ok(withEmptyPage.personalNotebook.draftsByEpisode?.['001']);
+  assert.equal(withEmptyPage.personalNotebook.completedClosings.includes('001'), false);
+
+  const withOrdinaryEdit = upsertPersonalWritingPage(withEmptyPage, {
+    id: 'ultimo_gole_writing_001',
+    episodeId: '001',
+    title: 'Notas da Xícara 001',
+    body: 'Primeira frase escrita em casa.',
+  });
+  assert.ok(withOrdinaryEdit.personalNotebook.draftsByEpisode?.['001']);
+  assert.equal(withOrdinaryEdit.personalNotebook.completedClosings.includes('001'), false);
+
+  // Material drafts (e.g. 003 jar) must NEVER be converted into textual notebook drafts
+  assert.equal(getTextualEpisodeDraftForNotebook(withOrdinaryEdit, '003'), null);
+
+  // Cup 001 textual preview exposes prompt001A, prompt001B, and body001
+  const preview001 = getTextualEpisodeDraftForNotebook(withOrdinaryEdit, '001');
+  assert.ok(preview001);
+  assert.deepEqual(preview001.promptValues, [
+    'Cheguei cansado da rua',
+    'Quero ouvir o silêncio do porão',
+  ]);
+  assert.equal(preview001.body, 'Rascunho ainda aberto da primeira xícara.');
+
+  // Explicit continuation incorporates draft into existing page without duplicating, removes draft, and marks closing
+  const continued001 = finalizeTextualDraftToWritingPage(withOrdinaryEdit, '001');
+  assert.equal(continued001.pageId, 'ultimo_gole_writing_001');
+  assert.equal(
+    continued001.world.personalNotebook.writings.filter((p) => p.episodeId === '001').length,
+    1
+  );
+  const mergedPage001 = continued001.world.personalNotebook.writings.find(
+    (p) => p.episodeId === '001'
+  );
+  assert.ok(mergedPage001);
+  assert.match(mergedPage001.body, /Primeira frase escrita em casa/);
+  assert.match(mergedPage001.body, /Rascunho ainda aberto da primeira xícara/);
+  assert.deepEqual(mergedPage001.promptValues, [
+    'Cheguei cansado da rua',
+    'Quero ouvir o silêncio do porão',
+  ]);
+  assert.equal(continued001.world.personalNotebook.draftsByEpisode?.['001'], undefined);
+  assert.equal(continued001.world.personalNotebook.completedClosings.includes('001'), true);
+
+  // Cup 002 paper draft continuation preserves strokes
+  const continued002 = finalizeTextualDraftToWritingPage(continued001.world, '002');
+  const page002 = continued002.world.personalNotebook.writings.find((p) => p.episodeId === '002');
+  assert.ok(page002);
+  assert.equal(page002.strokes?.length, 1);
+  assert.equal(page002.strokes?.[0].id, 'stroke-draft-002');
+  assert.equal(continued002.world.personalNotebook.draftsByEpisode?.['002'], undefined);
+
+  // Explicit discard removes draft without marking closing
+  const withDraft005 = setUltimoGoleDraft(continued002.world, '005', {
+    simNao005: {
+      simPos: { x: 25, y: 50 },
+      naoPos: { x: 75, y: 50 },
+      topCard: 'sim',
+      phrase: 'Talvez amanhã',
+    },
+  });
+  const afterDiscard = discardUltimoGoleDraft(withDraft005, '005');
+  assert.equal(afterDiscard.personalNotebook.draftsByEpisode?.['005'], undefined);
+  assert.equal(afterDiscard.personalNotebook.completedClosings.includes('005'), false);
+
+  // Explicit finalizeUltimoGoleWritingPage records closing
+  const explicitFinal = finalizeUltimoGoleWritingPage(afterDiscard, {
+    episodeId: '005',
+    title: 'Entre o Sim e o Não',
+    body: 'Feito no momento certo.',
+  });
+  assert.equal(explicitFinal.personalNotebook.completedClosings.includes('005'), true);
+});
+
+test('§2: Sealed Cup 007 letter never exposes text or strokes in café or home spreads; domestic mode hides café-stored vestige contents', () => {
+  const secretStroke = {
+    id: 'secret-stroke-007',
+    color: '#2b1b0f',
+    width: 2,
+    points: [
+      { x: 5, y: 5 },
+      { x: 60, y: 60 },
+    ],
+  };
+  const sealedPaper: PaperSheetState = {
+    ...makeSealedPaper('Segredo selado sob cera', 'Texto confidencial da carta 007'),
+    strokes: [secretStroke],
+  };
+  let w = completeMorning001();
+  w = saveSealedLetter007(w, sealedPaper, 'gaveta');
+  w = savePersonalJar003(w, 'Chuva antiga', 'prateleira', 'Nota no rótulo do frasco');
+
+  const sealedVestige = w.personalNotebook.vestiges.find((v) => v.kind === 'carta_lacrada_007');
+  assert.ok(sealedVestige);
+
+  // In café mode, sealed letter STILL hides text and strokes
+  const cafeSealedSpread = resolveBookSpreadEpisodeRightSide({
+    episodeTitle: 'Xícara 007',
+    vestige: sealedVestige,
+    domesticMode: false,
+  });
+  assert.equal(cafeSealedSpread.rightStrokes, undefined);
+  assert.equal(cafeSealedSpread.rightBody.includes('Texto confidencial'), false);
+  assert.equal(cafeSealedSpread.rightBody.includes('Segredo selado'), false);
+
+  // In domestic mode, sealed letter ALSO hides text and strokes
+  const homeSealedSpread = resolveBookSpreadEpisodeRightSide({
+    episodeTitle: 'Xícara 007',
+    vestige: sealedVestige,
+    domesticMode: true,
+  });
+  assert.equal(homeSealedSpread.rightStrokes, undefined);
+  assert.equal(homeSealedSpread.rightBody.includes('Texto confidencial'), false);
+
+  // Even an UNSEALED café-stored letter or jar in domestic mode must not expose its café paper text/strokes
+  const unsealedCafeLetter = {
+    ...sealedVestige,
+    paper: { ...sealedPaper, sealed: false, sealBroken: true },
+  };
+  const homeUnsealedSpread = resolveBookSpreadEpisodeRightSide({
+    episodeTitle: 'Xícara 007',
+    vestige: unsealedCafeLetter,
+    domesticMode: true,
+  });
+  assert.equal(homeUnsealedSpread.rightStrokes, undefined);
+  assert.equal(homeUnsealedSpread.rightBody.includes('Texto confidencial'), false);
+
+  const jarVestige = w.personalNotebook.vestiges.find((v) => v.kind === 'frasco_003');
+  assert.ok(jarVestige);
+  const homeJarSpread = resolveBookSpreadEpisodeRightSide({
+    episodeTitle: 'Xícara 003',
+    vestige: jarVestige,
+    domesticMode: true,
+  });
+  assert.equal(homeJarSpread.rightLabel, 'Lembrança da cafeteria');
+  assert.equal(homeJarSpread.rightStrokes, undefined);
+});
+
+test('§3: Linear domestic night progression persists homeMoment without modulo cycling', () => {
+  const memoryStore = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => memoryStore.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      memoryStore.set(k, v);
+    },
+    removeItem: (k: string) => {
+      memoryStore.delete(k);
+    },
+  };
+
+  const atHome = enterHomeReflection(
+    completeFarewellToInterval(departCurrentVisit(completeMorning001()))
+  );
+  assert.equal(resolveHomeReflectionMoment(atHome.visit), 'mesa_luminaria');
+
+  // First "Ficar um pouco mais": lamp -> night window
+  const atWindow = lingerInHomeReflection(atHome);
+  assert.equal(atWindow.visit.homeMoment, 'janela_noite');
+  assert.equal(resolveHomeReflectionMoment(atWindow.visit), 'janela_noite');
+
+  // Repeated lingering stays at window indefinitely (never wraps back to mesa_luminaria or jumps to madrugada_mesa)
+  const stillAtWindow = lingerInHomeReflection(lingerInHomeReflection(atWindow));
+  assert.equal(stillAtWindow.visit.homeMoment, 'janela_noite');
+  assert.equal(resolveHomeReflectionMoment(stillAtWindow.visit), 'janela_noite');
+
+  // Save & reload preserves homeMoment === 'janela_noite'
+  saveWorldToSlot('slot_night', stillAtWindow, { label: 'Noite à janela', storage: mockStorage });
+  const reloaded = loadWorldFromSlot('slot_night', mockStorage);
+  assert.equal(reloaded.ok, true);
+  assert.equal(reloaded.state?.visit.homeMoment, 'janela_noite');
+  assert.equal(resolveHomeReflectionMoment(reloaded.state!.visit), 'janela_noite');
+
+  // Advancing to next morning clears homeMoment
+  const nextMorning = beginNextVisitFromInterval(reloaded.state!);
+  assert.equal(nextMorning.visit.homeMoment, undefined);
+});
+
+test('§4: Visit lifecycle enforces farewell -> street -> home -> next morning sequence and rejects mismatched episodes', () => {
+  const after001 = completeMorning001();
+
+  // Cannot complete farewell before departing
+  assert.equal(completeFarewellToInterval(after001), after001);
+
+  const inFarewell = departCurrentVisit(after001);
+  // Cannot jump directly from farewell into home without crossing street
+  assert.equal(enterHomeReflection(inFarewell), inFarewell);
+
+  const inStreet = completeFarewellToInterval(inFarewell);
+  // For consolidated morning 001 -> 002, cannot skip home directly from street
+  assert.equal(beginNextVisitFromInterval(inStreet), inStreet);
+
+  const atHome = enterHomeReflection(inStreet);
+  // completeFarewellToInterval must NOT regress home back to street
+  assert.equal(completeFarewellToInterval(atHome), atHome);
+  assert.equal(resolveVisitIntervalStage(atHome.visit), 'home');
+
+  // Mismatched pendingNextEpisodeId (e.g. '014' while after '001') is blocked
+  const mismatched: WorldState = {
+    ...atHome,
+    visit: {
+      ...atHome.visit,
+      pendingNextEpisodeId: '014',
+    },
+  };
+  const availMismatch = getHomeNextMorningAvailability(mismatched);
+  assert.equal(availMismatch.available, false);
+  assert.equal(beginNextVisitFromInterval(mismatched), mismatched);
+});
+
+test('§5: projectCoverImageRect aligns all 3 home notebook hotspots accurately across 16:9, desktop, and portrait viewports', () => {
+  const desktopViewports = [
+    { w: 1920, h: 1080 },
+    { w: 1440, h: 900 },
+    { w: 1280, h: 720 },
+  ];
+
+  assert.equal(HOME_PLATES.length, 3);
+  for (const plate of HOME_PLATES) {
+    for (const vp of desktopViewports) {
+      const box = projectCoverImageRect(plate.notebookRect, vp.w, vp.h, 16 / 9);
+      assert.ok(box.width > 40, `${plate.id} width too small at ${vp.w}x${vp.h}`);
+      assert.ok(box.height > 30, `${plate.id} height too small at ${vp.w}x${vp.h}`);
+      const centerX = box.left + box.width / 2;
+      const centerY = box.top + box.height / 2;
+      assert.ok(
+        centerX >= 0 && centerX <= vp.w,
+        `${plate.id} hotspot centerX ${centerX} outside [0, ${vp.w}]`
+      );
+      assert.ok(
+        centerY >= 0 && centerY <= vp.h,
+        `${plate.id} hotspot centerY ${centerY} outside [0, ${vp.h}]`
+      );
+    }
+
+    // Portrait mobile (390x844): verify exact object-cover mathematical projection
+    const portraitBox = projectCoverImageRect(plate.notebookRect, 390, 844, 16 / 9);
+    const expectedRenderW = 844 * (16 / 9);
+    const expectedOffsetX = (390 - expectedRenderW) / 2;
+    assert.ok(
+      Math.abs(portraitBox.left - (expectedOffsetX + plate.notebookRect.x * expectedRenderW)) < 0.01
+    );
+    assert.ok(Math.abs(portraitBox.top - plate.notebookRect.y * 844) < 0.01);
+  }
+});
+
+test('§11 Continuity: Notes written at home after Cup 001 remain preserved when reaching home after Cup 002', () => {
+  let w = enterHomeReflection(completeFarewellToInterval(departCurrentVisit(completeMorning001())));
+  w = upsertPersonalWritingPage(w, {
+    id: 'ultimo_gole_writing_001',
+    episodeId: '001',
+    title: 'Notas da Xícara 001',
+    body: 'Lembrança firme da primeira manhã.',
+  });
+
+  // Advance to Cup 002, play Morning 002 to legitimate closure, then depart -> street -> home
+  w = beginNextVisitFromInterval(w);
+  assert.equal(w.dramaturgia.activeEpisodeId, '002');
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
+  w = advanceEncounter002(w, 'erguer_pano_002').world;
+  w = advanceEncounter002(w, 'retirar_pano_002').world;
+  w = advanceEncounter002(w, 'observar_contraste_002').world;
+  w = advanceEncounter002(w, 'permanecer_manha_002').world;
+  assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
+
+  w = enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w)));
+
+  assert.equal(resolveVisitIntervalStage(w.visit), 'home');
+  assert.equal(w.visit.pendingNextEpisodeId, '003');
+  assert.equal(resolveHomeReflectionMoment(w.visit), 'mesa_luminaria');
+
+  // Add Cup 002 note at home
+  w = upsertPersonalWritingPage(w, {
+    id: 'ultimo_gole_writing_002',
+    episodeId: '002',
+    title: 'Notas da Xícara 002',
+    body: 'Segunda manhã guardada no caderno.',
+  });
+
+  assert.equal(
+    w.personalNotebook.writings.find((p) => p.episodeId === '001')?.body,
+    'Lembrança firme da primeira manhã.'
+  );
+  assert.equal(
+    w.personalNotebook.writings.find((p) => p.episodeId === '002')?.body,
+    'Segunda manhã guardada no caderno.'
+  );
+});
+

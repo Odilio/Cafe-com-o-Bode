@@ -5,8 +5,10 @@ import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
 import {
+  BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
   resolveMusicalMoodForEncounter,
+  resolveSynchronizedBodePose,
 } from '../game/livingWorld';
 import { evaluateTableSimulation } from '../game/simulation';
 import { canOpenUltimoGoleForEpisode } from '../game/ultimoGole';
@@ -86,6 +88,7 @@ interface Encounter001ViewProps {
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
   onOfferWorkshopCupToBode?: () => BodeCupOfferingResult;
   workshopRequestNonce?: number;
+  onCompleteSteamFormation?: () => void;
   contemplativeActive?: boolean;
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
@@ -137,6 +140,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onConserveWorkshopRecipe,
   onOfferWorkshopCupToBode,
   workshopRequestNonce = 0,
+  onCompleteSteamFormation,
   contemplativeActive = false,
   onStartContemplative,
   onAdvanceContemplative,
@@ -165,6 +169,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
   const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
+  const [backdropAdvanceNonce, setBackdropAdvanceNonce] = useState<number>(0);
+  const [activeReadingUnit, setActiveReadingUnit] = useState<BodeReadingUnitCue | null>(null);
+  const [steamFormationRatio, setSteamFormationRatio] = useState<number>(
+    enc.steamStaircaseActive ? 1 : 0
+  );
 
   useEffect(() => {
     if (workshopRequestNonce > 0 && workshopAvailability.allowed) {
@@ -255,6 +264,34 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       }
     }
   }, [enc.pourEventCount, world.reducedMotion]);
+
+  // Etapa 2: Staged visual transition (normal steam -> hesitation -> staircase) via experienceClock
+  useEffect(() => {
+    if (!enc.steamStaircaseActive && !step.showSteamStaircase) {
+      setSteamFormationRatio(0);
+      return;
+    }
+    if (world.reducedMotion || enc.steamManifestationPhase === 'formed') {
+      setSteamFormationRatio(1);
+      return;
+    }
+    setSteamFormationRatio(0.28);
+    const t1 = experienceClock.setTimeout(() => setSteamFormationRatio(0.62), 360);
+    const t2 = experienceClock.setTimeout(() => {
+      setSteamFormationRatio(1);
+      onCompleteSteamFormation?.();
+    }, 920);
+    return () => {
+      t1();
+      t2();
+    };
+  }, [
+    enc.steamStaircaseActive,
+    enc.steamManifestationPhase,
+    step.showSteamStaircase,
+    world.reducedMotion,
+    onCompleteSteamFormation,
+  ]);
 
   // Living Café Idle Cycle: while dwelling in silence or lingering, O Bode calmly sips, glances at rain, and rests
   // Governed by experienceClock (§8: do NOT include `paused` in deps so pause freezes remaining ms without resetting).
@@ -464,8 +501,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         drawWisps(1210, 420, 0.48, 0.68);
         drawWisps(392, 610, 0.32, 0.56);
       } else {
-        // 1. Subtle steady warmth rising from Bode's own cup on the left across the oak table
-        drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.52, 0.72);
+        // 1. Subtle steady warmth rising from Bode's own cup on the left across the oak table (reacts to Bode sipping/acting)
+        const bodeSippingNow =
+          world.bodeCoffeeService?.phase === 'drinking' ||
+          enc.bodeIdleBehavior === 'beber' ||
+          enc.bodePose === 'beber';
+        const bodeLookingAtCup =
+          enc.bodeIdleBehavior === 'olhar_xicara' || enc.bodePose === 'olhar_xicara';
+        const bodeSteamBoost = bodeSippingNow ? 0.24 : bodeLookingAtCup ? 0.68 : 0.52;
+        drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, bodeSteamBoost, 0.72);
 
         // 2. Early brief vapor staircase foreshadowing during Movimento III while Bode prepares coffee (BEFORE devil question!)
         if (step.steamForeshadowPulse) {
@@ -479,18 +523,30 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           drawWisps(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 1);
         }
 
-        // 4. Movimento VII & VIII extraordinary vapor staircase (from player's cup OR Bode's cup — zero softlock!)
+        // 3b. Readiness shimmer during mov6_escutar_trono before the staircase manifests (hesitation cue)
+        if (enc.stepId === 'mov6_escutar_trono' && !enc.steamStaircaseActive) {
+          const playerCupHot =
+            enc.coffeeServedInEncounter && cup.fill >= 0.14 && cup.heat >= 0.3;
+          const rx = playerCupHot ? cupStagePos.x : BODE_CUP_STAGE_POS.x + 8;
+          const ry = playerCupHot ? cupStagePos.y - 54 : BODE_CUP_STAGE_POS.y - 38;
+          const readyPulse = 0.22 + 0.18 * Math.max(0, Math.sin(phase * 1.1));
+          drawStaircase(rx, ry, readyPulse, 3);
+        }
+
+        // 4. Movimento VII & VIII extraordinary vapor staircase (staged hesitation -> formed, from player's cup OR Bode's cup)
         if (step.showSteamStaircase || enc.steamStaircaseActive) {
+          const stageSteps = steamFormationRatio < 0.5 ? 3 : steamFormationRatio < 0.9 ? 5 : 7;
+          const stageIntensity = Math.max(0.38, steamFormationRatio);
           if (
             enc.steamSource === 'player_cup' &&
             enc.coffeeServedInEncounter &&
             cup.fill > 0.08 &&
             cup.heat > 0.22
           ) {
-            const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
-            drawStaircase(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 7);
+            const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45) * stageIntensity;
+            drawStaircase(cupStagePos.x, cupStagePos.y - 54, heatAlpha, stageSteps);
           } else if (enc.steamSource === 'bode_cup' || enc.steamStaircaseActive) {
-            drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86, 7);
+            drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86 * stageIntensity, stageSteps);
           }
         }
       }
@@ -514,6 +570,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     enc.steamSource,
     step.showSteamStaircase,
     step.steamForeshadowPulse,
+    steamFormationRatio,
     cup.fill,
     cup.heat,
     cupStagePos.x,
@@ -582,16 +639,29 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         ? 'beber'
         : 'sorriso_discreto'
     : null;
-  const effectiveBodePose: BodePose =
-    servicePoseOverride ??
-    (isPouringAnim
-      ? 'servir_cafe'
-      : enc.isDwellingInSilence || step.isFreeLingering
-        ? enc.bodeIdleBehavior ?? enc.bodePose
-        : enc.bodePose);
+  const hasProtectedManifestation =
+    enc.stepId === 'mov7_vapor_escada' ||
+    enc.stepId === 'mov7_olhar_porta' ||
+    enc.stepId === 'mov8_empurra_xicara' ||
+    enc.steamManifestationPhase === 'hesitating';
+  const effectiveBodePose: BodePose = resolveSynchronizedBodePose({
+    episodeId: '001',
+    stepId: enc.stepId,
+    basePose: enc.bodePose,
+    activeUnit: activeReadingUnit,
+    hasProtectedManifestation,
+    servicePoseOverride,
+    isPouring: isPouringAnim,
+    autonomousPose:
+      enc.isDwellingInSilence || step.isFreeLingering ? enc.bodeIdleBehavior : null,
+    isDwellingInSilence: enc.isDwellingInSilence,
+    isFreeLingering: step.isFreeLingering,
+  });
 
   const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
+  const isManipulatingTableObject =
+    draggingCup || Boolean(world.kettleService && world.kettleService.phase !== 'resting');
 
   const canClickDoor =
     step.canInspectDoor || enc.doorAttentionDirected || enc.doorDiscovered;
@@ -628,11 +698,30 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       data-bode-pose={effectiveBodePose}
       data-dwelling-silence={enc.isDwellingInSilence ? 'true' : 'false'}
       data-steam-staircase={step.showSteamStaircase || enc.steamStaircaseActive ? 'true' : 'false'}
+      data-steam-phase={enc.steamManifestationPhase ?? (enc.steamStaircaseActive ? 'formed' : 'idle')}
       data-steam-foreshadow={step.steamForeshadowPulse ? 'true' : 'false'}
       data-door-discovered={enc.doorDiscovered ? 'true' : 'false'}
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] select-none"
-      onClick={() => {
-        if (cupMenuOpen) setCupMenuOpen(false);
+      onClick={(e) => {
+        if (cupMenuOpen) {
+          setCupMenuOpen(false);
+          return;
+        }
+        if (everydayMenuOpen) {
+          setEverydayMenuOpen(false);
+          return;
+        }
+        // Etapa 1: Click on non-interactive backdrop advances reading beats when no manipulation/overlay is open
+        const target = e.target as HTMLElement | null;
+        if (
+          !paused &&
+          !hudHidden &&
+          !workshopOpen &&
+          !isManipulatingTableObject &&
+          !target?.closest('button, a, input, textarea, [role="button"], [data-testid="encounter-dialogue-area"]')
+        ) {
+          setBackdropAdvanceNonce((n) => n + 1);
+        }
       }}
     >
       {/* UNIFIED 1600x900 SHARED WORLD-SPACE STAGE — Aspect-ratio-proof spatial unity */}
@@ -683,8 +772,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           }}
         />
 
-        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox (seated perspective only — never active during wide threshold arrival or wide salon contemplation) */}
-        {!showWideHallScene && (
+        {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox — Etapa 3.1: strictly mounted & focusable ONLY when canClickDoor is true (remains part of backdrop art beforehand) */}
+        {!showWideHallScene && canClickDoor && (
           <button
             type="button"
             data-testid="encounter-cellar-door"
@@ -697,7 +786,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             aria-label={
               enc.doorDiscovered
                 ? 'Observar a porta estreita e entreaberta do porão ao fundo'
-                : 'Olhar para o recanto escuro ao fundo à direita'
+                : 'Observar a porta entreaberta indicada pelo Bode ao fundo à direita'
             }
             style={{
               left: `${DOOR_STAGE_RECT.left}px`,
@@ -705,19 +794,19 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               width: `${DOOR_STAGE_RECT.width}px`,
               height: `${DOOR_STAGE_RECT.height}px`,
             }}
-            className={`group absolute z-[6] rounded-t-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/40 transition-opacity duration-700 ${
-              canClickDoor ? 'cursor-pointer' : 'cursor-default'
-            }`}
+            className="group absolute z-[6] cursor-pointer rounded-t-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/40 transition-opacity duration-700"
           >
-            {canClickDoor && (
-              <span
-                className="pointer-events-none absolute inset-0 rounded-t-[120px] opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-                style={{
-                  background:
-                    'radial-gradient(ellipse at 50% 45%, rgba(216, 181, 121, 0.14) 0%, rgba(216, 181, 121, 0) 72%)',
-                }}
-              />
-            )}
+            <span
+              className={`pointer-events-none absolute inset-0 rounded-t-[120px] transition-opacity duration-700 ${
+                enc.doorDiscovered
+                  ? 'opacity-0 group-hover:opacity-100'
+                  : 'opacity-65 group-hover:opacity-100'
+              }`}
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 45%, rgba(216, 181, 121, 0.16) 0%, rgba(216, 181, 121, 0) 72%)',
+              }}
+            />
             <span className="sr-only">Porta estreita entreaberta ao fundo</span>
           </button>
         )}
@@ -776,25 +865,31 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
-          <img
-            src={activePose.src}
-            alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
-            referrerPolicy="no-referrer"
-            className={`h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
-              !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
+          <div
+            className={`h-full w-auto flex items-end justify-center ${
+              !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
             }`}
-            style={{
-              transform: activePose.transformStyle,
-              filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined,
-              maskImage: showWideHallScene
-                ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                : undefined,
-              WebkitMaskImage: showWideHallScene
-                ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                : undefined,
-              transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 450ms ease-out',
-            }}
-          />
+          >
+            <img
+              src={activePose.src}
+              alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
+              referrerPolicy="no-referrer"
+              className={`h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
+                !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
+              }`}
+              style={{
+                transform: activePose.transformStyle,
+                filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined,
+                maskImage: showWideHallScene
+                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                  : undefined,
+                WebkitMaskImage: showWideHallScene
+                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                  : undefined,
+                transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 450ms ease-out, opacity 350ms ease-out',
+              }}
+            />
+          </div>
         </div>
 
         {/* Soft ambient occlusion & frontal oak tabletop ONLY when seated at the shared table (NEVER on mov2_limiar or wide salon contemplation!) */}
@@ -1435,6 +1530,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         world={world}
         episodeId="001"
         stepId={step.stepId}
+        beatKind={step.beatKind}
         speaker={step.speaker}
         voiceKind={step.voiceKind}
         sensoryProse={step.sensoryProse}
@@ -1453,6 +1549,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         }
         currentFraming={enc.framing}
         paused={paused}
+        isManipulatingObject={isManipulatingTableObject}
+        backdropAdvanceNonce={backdropAdvanceNonce}
+        onActiveUnitChange={setActiveReadingUnit}
         cardTestId="encounter-dialogue-area"
         choiceTestIdPrefix="encounter-choice-"
         activeEverydayReply={enc.activeEverydayReply}

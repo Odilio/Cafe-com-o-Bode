@@ -101,7 +101,7 @@ describe('Section 10 — Independent Settings Persistence & Audio Mixer', () => 
     assert.equal(sanitized.masterVolume, 1);
     assert.equal(sanitized.musicVolume, 0);
     assert.equal(sanitized.textSize, 'normal');
-    assert.equal(sanitized.textSpeed, 'normal');
+    assert.equal(sanitized.textSpeed, 'instant');
   });
 
   it('reports explicit error when settings storage fails without throwing', () => {

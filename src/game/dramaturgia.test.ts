@@ -35,6 +35,7 @@ import {
   beginNextVisitFromInterval,
   completeFarewellToInterval,
   departCurrentVisit,
+  enterHomeReflection,
 } from './visitLifecycle';
 import { createCoffeeDrink, evaluateTableSimulation } from './simulation';
 import { createInitialWorldState } from './storage';
@@ -169,7 +170,7 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
     '001',
     'Direct advance without Farewell + Interval is blocked for 001'
   );
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
   assert.equal(w.dramaturgia.sceneRuntime.scene002GlareActive, true);
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
@@ -181,10 +182,10 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   w = advanceEncounter002(w, 'permanecer_manha_002').world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), true);
 
-  // Explicit Farewell + Interval enters 003 (perspective switch stays in 002 lingering)
+  // Explicit Farewell + Interval + Home enters 003 (perspective switch stays in 002 lingering)
   w = navigateToPerspective(w, 'bancada');
   assert.equal(w.dramaturgia.activeEpisodeId, '002');
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   assert.equal(w.narrativeObjects.frasco_medo.present, true);
   w = advanceEncounter003(w, 'notar_quadro_003').world;
@@ -201,8 +202,8 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.dramaturgia.completedEpisodes.includes('003'), true);
   assert.ok(w.narrativeObjects.frasco_medo.properties.includes('rotulado_medo'));
 
-  // Explicit Farewell + Interval continues campaign past 003 into 004 (shared seated morning + visit lifecycle)
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  // Explicit Farewell + Interval + Home continues campaign past 003 into 004 (shared seated morning + visit lifecycle)
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '004');
   assert.equal(w.narrativeObjects.xicara_segunda.present, true);
   w = advancePortal1Morning(w, '004', 'notar_duas_xicaras_004').world;
@@ -215,7 +216,7 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.dramaturgia.completedEpisodes.includes('004'), true);
 
   // Visit departure + return 004 -> 005
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '005');
   assert.equal(w.jardineiraArrived, true, 'Helena enters organically once campaign moves past 004');
   w = advancePortal1Morning(w, '005', 'tentar_limpar_acucar_005').world;
@@ -228,7 +229,7 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.portal1.sugarCleaned, false, '005 sugar MUST stay sticky rather than magically clean');
 
   // Visit departure + return 005 -> 006
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '006');
   w = advancePortal1Morning(w, '006', 'observar_xicara_espelho_006').world;
   w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
@@ -240,7 +241,7 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   assert.equal(w.narrativeObjects.xicara_rachada.present, true);
 
   // Visit departure + return 006 -> 007
-  w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w)));
+  w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '007');
   assert.equal(w.narrativeObjects.tampa_preta.present, true);
   w = advancePortal1Morning(w, '007', 'destampar_xicara_007').world;
@@ -313,8 +314,8 @@ test('Unified contemplative participation enforces authorization, steps real 001
   assert.equal(w1.encounter001.doorDiscovered, true);
   assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['001'], 'observed');
 
-  // Legitimately progress via Farewell -> Interval -> 002 (unified contemplative) -> Farewell -> Interval -> 003 (unified contemplative)
-  let w2 = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w1)));
+  // Legitimately progress via Farewell -> Interval -> Home -> 002 (unified contemplative) -> Farewell -> Interval -> Home -> 003 (unified contemplative)
+  let w2 = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w1))));
   assert.equal(w2.dramaturgia.activeEpisodeId, '002');
   w2 = beginContemplativeScene(w2, '002').world;
   for (let i = 0; i < 25 && w2.dramaturgia.sceneRuntime.contemplativeActive; i++) {
@@ -326,7 +327,7 @@ test('Unified contemplative participation enforces authorization, steps real 001
   assert.equal(w2.encounter002.lampFlickered, true);
   assert.equal(w2.encounter002.reflectionSmileState, 'settled_true');
 
-  let w = beginNextVisitFromInterval(completeFarewellToInterval(departCurrentVisit(w2)));
+  let w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w2))));
   assert.equal(w.dramaturgia.activeEpisodeId, '003');
   w = beginContemplativeScene(w, '003').world;
   assert.equal(w.dramaturgia.sceneRuntime.contemplativeActive, true);

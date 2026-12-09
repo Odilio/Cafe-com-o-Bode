@@ -36,20 +36,20 @@ function wrapCanvasText(
 }
 
 /**
- * Generates a high-resolution artistic parchment PNG of the Gole de Silêncio card
- * strictly locally in the browser — zero network upload, zero external dependencies.
+ * Generates a high-resolution 1080×1350 artistic parchment PNG of the Gole de Silêncio card
+ * strictly locally in the browser via `canvas.toBlob` — zero network upload, zero private text.
  */
-function exportSilenceCardAsPng(episodeId: UltimoGoleEpisodeId): boolean {
+async function exportSilenceCardAsPng(episodeId: UltimoGoleEpisodeId): Promise<boolean> {
   if (typeof document === 'undefined') return false;
   const spec = GOLE_DE_SILENCIO_CARDS[episodeId];
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
-  canvas.height = 1440;
+  canvas.height = 1350;
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
 
   // Aged cotton parchment radial base
-  const bg = ctx.createRadialGradient(540, 620, 120, 540, 720, 920);
+  const bg = ctx.createRadialGradient(540, 590, 120, 540, 675, 880);
   bg.addColorStop(0, '#EFE4CE');
   bg.addColorStop(0.65, '#E2D2B4');
   bg.addColorStop(1, '#C7B08A');
@@ -59,94 +59,124 @@ function exportSilenceCardAsPng(episodeId: UltimoGoleEpisodeId): boolean {
   // Subtle dark gothic vignette border
   ctx.strokeStyle = 'rgba(72, 48, 25, 0.52)';
   ctx.lineWidth = 4;
-  ctx.strokeRect(54, 54, 972, 1332);
+  ctx.strokeRect(54, 54, 972, 1242);
   ctx.strokeStyle = 'rgba(130, 92, 46, 0.36)';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(72, 72, 936, 1296);
+  ctx.strokeRect(72, 72, 936, 1206);
 
   // Delicate coffee-cup emblem at top center
   ctx.strokeStyle = 'rgba(66, 44, 24, 0.72)';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(540, 168, 26, 0, Math.PI, false);
+  ctx.arc(540, 162, 26, 0, Math.PI, false);
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(504, 198);
-  ctx.lineTo(576, 198);
+  ctx.moveTo(504, 192);
+  ctx.lineTo(576, 192);
   ctx.stroke();
 
   // Header kicker
   ctx.fillStyle = '#6B4F30';
   ctx.textAlign = 'center';
   ctx.font = '500 22px Georgia, serif';
-  ctx.fillText('CAFÉ COM O BODE · NIGREDO', 540, 260);
+  ctx.fillText('CAFÉ COM O BODE · PORTAL I · NIGREDO', 540, 250);
 
   ctx.fillStyle = '#3B2816';
   ctx.font = 'italic 28px Georgia, serif';
-  ctx.fillText(spec.cupLabel, 540, 316);
+  ctx.fillText(spec.cupLabel, 540, 304);
 
   // Title
   ctx.fillStyle = '#1E130A';
-  ctx.font = '600 54px Georgia, serif';
-  ctx.fillText(spec.closingTitle, 540, 404);
+  ctx.font = '600 52px Georgia, serif';
+  ctx.fillText(spec.closingTitle, 540, 388);
 
   // Ornamental divider
   ctx.strokeStyle = 'rgba(110, 76, 38, 0.45)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(320, 448);
-  ctx.lineTo(760, 448);
+  ctx.moveTo(320, 430);
+  ctx.lineTo(760, 430);
   ctx.stroke();
 
   // Epigraph
   ctx.fillStyle = '#3B2816';
   ctx.font = 'italic 30px Georgia, serif';
   const epigraphLines = wrapCanvasText(ctx, `“${spec.epigraph}”`, 780);
-  let y = 528;
+  let y = 506;
   for (const line of epigraphLines) {
     ctx.fillText(line, 540, y);
     y += 44;
   }
 
   // Prompts
-  y += 54;
+  y += 48;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#24160B';
-  ctx.font = '500 32px Georgia, serif';
+  ctx.font = '500 31px Georgia, serif';
   for (const prompt of spec.prompts) {
     const promptLines = wrapCanvasText(ctx, prompt, 790);
     for (const line of promptLines) {
       ctx.fillText(line, 145, y);
-      y += 46;
+      y += 44;
     }
-    // Delicate ink writing line beneath each prompt
     ctx.strokeStyle = 'rgba(104, 74, 42, 0.34)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(145, y + 18);
-    ctx.lineTo(935, y + 18);
+    ctx.moveTo(145, y + 16);
+    ctx.lineTo(935, y + 16);
     ctx.stroke();
-    y += 78;
+    y += 70;
   }
 
   // Footer quiet invitation
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5C442B';
-  ctx.font = 'italic 24px Georgia, serif';
+  ctx.font = 'italic 23px Georgia, serif';
   const footLines = wrapCanvasText(ctx, spec.quietInvitation, 800);
-  let fy = 1235;
+  let fy = 1165;
   for (const line of footLines) {
     ctx.fillText(line, 540, fy);
     fy += 34;
   }
 
-  const dataUrl = canvas.toDataURL('image/png');
+  const blob = await new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((b) => resolve(b), 'image/png');
+    } else {
+      resolve(null);
+    }
+  });
+  if (!blob) return false;
+
+  const filename = `gole-de-silencio-${episodeId}.png`;
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File !== 'undefined'
+  ) {
+    try {
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `Café com o Bode — ${spec.cupLabel}`,
+          text: `“${spec.epigraph}”`,
+          files: [file],
+        });
+        return true;
+      }
+    } catch {
+      // Fall back smoothly to local PNG download
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = `gole-de-silencio-${episodeId}.png`;
+  link.href = url;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   return true;
 }
 
@@ -184,8 +214,8 @@ export const GoleDeSilencioCard: React.FC<GoleDeSilencioCardProps> = ({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleExportPng = () => {
-    const ok = exportSilenceCardAsPng(episodeId);
+  const handleExportPng = async () => {
+    const ok = await exportSilenceCardAsPng(episodeId);
     if (ok) {
       cafeAudio.playPaperFold();
       setExported(true);

@@ -44,9 +44,26 @@ export type MorningAudioVariation =
   | '008'
   | '009'
   | '010'
-  | '014';
+  | '011'
+  | '012'
+  | '013'
+  | '014'
+  | '015'
+  | '016'
+  | '017';
 
 export type DoorVoiceLine010 = 'nao' | 'chega' | 'eu_avisei';
+
+export type RecordedAudioAssetKey =
+  | 'ambience_rain_street'
+  | 'ambience_rain_window'
+  | 'music_portal1_contemplative'
+  | 'music_portal1_cellar'
+  | 'sfx_coffee_pour'
+  | 'sfx_hand_grinder'
+  | 'sfx_porcelain_contact'
+  | 'sfx_wood_creak'
+  | 'sfx_page_turn';
 
 export interface ProvisionalAudioAssetEntry {
   key: string;
@@ -61,16 +78,44 @@ export const AUDIO_ASSET_SLOTS: Record<DoorVoiceLine010, string> = {
   eu_avisei: '/assets/runtime/audio/voice_010_eu_avisei.mp3',
 };
 
+export const RECORDED_AUDIO_ASSETS: Record<RecordedAudioAssetKey, string> = {
+  ambience_rain_street: '/assets/runtime/audio/ambience_rain_street.mp3',
+  ambience_rain_window: '/assets/runtime/audio/ambience_rain_window.mp3',
+  music_portal1_contemplative: '/assets/runtime/audio/music_portal1_contemplative.mp3',
+  music_portal1_cellar: '/assets/runtime/audio/music_portal1_cellar.mp3',
+  sfx_coffee_pour: '/assets/runtime/audio/sfx_coffee_pour.mp3',
+  sfx_hand_grinder: '/assets/runtime/audio/sfx_hand_grinder.mp3',
+  sfx_porcelain_contact: '/assets/runtime/audio/sfx_porcelain_contact.mp3',
+  sfx_wood_creak: '/assets/runtime/audio/sfx_wood_creak.mp3',
+  sfx_page_turn: '/assets/runtime/audio/sfx_page_turn.mp3',
+};
+
 /**
  * Explicit registry of audio assets (kept transparent alongside PROVISIONAL_ART_ASSETS).
- * Cup 010 carries three integrated oak-muffled vocal recordings while preserving synthesized fallback.
+ * Portal I integrates looping rain ambience, original felt-piano/cello themes, foley SFX,
+ * and Cup 010 vocal recordings while preserving Web Audio synthesis strictly as fallback.
  */
 export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
   {
     key: 'nigredo_main_theme',
-    context: 'Tema gótico principal da Cafeteria do Limiar (piano com feltro, violoncelo melódico, harmônio distante e celesta)',
-    status: 'procedural_provisional',
-    currentImplementation: 'Motivo original em Ré dórico/menor via Web Audio com sete estados musicais e silêncios generosos',
+    context: 'Tema gótico principal do Portal I (piano com feltro e violoncelo em Ré dórico/menor + variação do porão)',
+    status: 'integrated_studio_recording',
+    currentImplementation:
+      'Faixas instrumentais originais (/assets/runtime/audio/music_portal1_contemplative.mp3 e music_portal1_cellar.mp3) com crossfade por humor musical e fallback procedural exclusivo quando ausente',
+  },
+  {
+    key: 'portal1_rain_ambience',
+    context: 'Ambiência contínua de chuva na rua e chuva abafada na vidraça da cafeteria',
+    status: 'integrated_studio_recording',
+    currentImplementation:
+      'Loops contínuos (/assets/runtime/audio/ambience_rain_street.mp3 e ambience_rain_window.mp3) sem sobreposição com ruído procedural',
+  },
+  {
+    key: 'portal1_foley_sfx',
+    context: 'Foley material da cafeteria (servir café, moedor manual, porcelana, madeira, virar página)',
+    status: 'integrated_studio_recording',
+    currentImplementation:
+      'Efeitos materiais gravados (/assets/runtime/audio/sfx_*.mp3) com fallback procedural automático',
   },
   {
     key: 'voice_010_nao',
@@ -132,6 +177,20 @@ class CafeAudioEngine {
   private studioVoiceRawBytes = new Map<DoorVoiceLine010, ArrayBuffer | null>();
   private studioVoiceChecked = new Set<DoorVoiceLine010>();
   private studioVoiceInFlight = new Map<DoorVoiceLine010, Promise<AudioBuffer | null>>();
+
+  // Etapa 6: Recorded audio buffers & dedicated non-doubling buses
+  private recordedBuffers = new Map<RecordedAudioAssetKey, AudioBuffer | null>();
+  private recordedRawBytes = new Map<RecordedAudioAssetKey, ArrayBuffer | null>();
+  private recordedChecked = new Set<RecordedAudioAssetKey>();
+  private recordedInFlight = new Map<RecordedAudioAssetKey, Promise<AudioBuffer | null>>();
+
+  private recordedRainStreetGain: GainNode | null = null;
+  private recordedRainWindowGain: GainNode | null = null;
+  private recordedRainActive = false;
+
+  private recordedMusicContemplativeGain: GainNode | null = null;
+  private recordedMusicCellarGain: GainNode | null = null;
+  private recordedMusicActive = false;
 
   private currentEnv: AcousticEnvironment = 'street';
   private morningVariation: MorningAudioVariation = '001';
@@ -324,14 +383,307 @@ class CafeAudioEngine {
    */
   public setRuptureMusicLayer(level: 0 | 1 | 2): void {
     this.ruptureMusicLayer = level;
+    this.updateRecordedMusicMix();
   }
 
   public setMusicalMood(mood: MusicalMood): void {
     this.musicalMood = mood;
+    this.updateRecordedMusicMix();
   }
 
   public getMusicalMood(): MusicalMood {
     return this.musicalMood;
+  }
+
+  /**
+   * Etapa 6: Non-blocking recorded buffer loader (safe headlessly in Node tests).
+   * Fetched raw bytes remain cached until AudioContext unlocks.
+   */
+  private async tryLoadRecordedAsset(key: RecordedAudioAssetKey): Promise<AudioBuffer | null> {
+    if (this.recordedBuffers.has(key)) {
+      return this.recordedBuffers.get(key) ?? null;
+    }
+    const existing = this.recordedInFlight.get(key);
+    if (existing) return existing;
+    if (typeof fetch === 'undefined') return null;
+
+    const work = (async (): Promise<AudioBuffer | null> => {
+      try {
+        let rawBytes = this.recordedRawBytes.get(key);
+        if (!this.recordedChecked.has(key)) {
+          this.recordedChecked.add(key);
+          const res = await fetch(RECORDED_AUDIO_ASSETS[key]);
+          if (!res.ok) {
+            this.recordedRawBytes.set(key, null);
+            this.recordedBuffers.set(key, null);
+            return null;
+          }
+          const contentType = res.headers.get('content-type') ?? '';
+          if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
+            this.recordedRawBytes.set(key, null);
+            this.recordedBuffers.set(key, null);
+            return null;
+          }
+          rawBytes = await res.arrayBuffer();
+          if (!rawBytes || rawBytes.byteLength === 0) {
+            this.recordedRawBytes.set(key, null);
+            this.recordedBuffers.set(key, null);
+            return null;
+          }
+          this.recordedRawBytes.set(key, rawBytes);
+        }
+        if (!rawBytes || rawBytes.byteLength === 0) {
+          this.recordedRawBytes.set(key, null);
+          this.recordedBuffers.set(key, null);
+          return null;
+        }
+        const ctx = this.ctx;
+        if (!ctx) return null;
+        const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
+        this.recordedBuffers.set(key, decoded);
+        return decoded;
+      } catch {
+        this.recordedRawBytes.set(key, null);
+        this.recordedBuffers.set(key, null);
+        return null;
+      } finally {
+        this.recordedInFlight.delete(key);
+      }
+    })();
+
+    this.recordedInFlight.set(key, work);
+    return work;
+  }
+
+  public async preloadPortal1Audio(): Promise<Record<RecordedAudioAssetKey, boolean>> {
+    const keys = Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[];
+    const results = await Promise.all(keys.map((k) => this.tryLoadRecordedAsset(k)));
+    const status = {} as Record<RecordedAudioAssetKey, boolean>;
+    keys.forEach((k, idx) => {
+      status[k] = Boolean(results[idx] || this.recordedRawBytes.get(k));
+    });
+    return status;
+  }
+
+  public getRecordedAudioStatus(): {
+    recordedRainActive: boolean;
+    recordedMusicActive: boolean;
+    assets: Record<RecordedAudioAssetKey, 'decoded' | 'fetched' | 'fallback' | 'unchecked'>;
+  } {
+    const keys = Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[];
+    const assets = {} as Record<RecordedAudioAssetKey, 'decoded' | 'fetched' | 'fallback' | 'unchecked'>;
+    for (const k of keys) {
+      if (this.recordedBuffers.get(k)) assets[k] = 'decoded';
+      else if (this.recordedRawBytes.get(k)) assets[k] = 'fetched';
+      else if (this.recordedChecked.has(k)) assets[k] = 'fallback';
+      else assets[k] = 'unchecked';
+    }
+    return {
+      recordedRainActive: this.recordedRainActive,
+      recordedMusicActive: this.recordedMusicActive,
+      assets,
+    };
+  }
+
+  /**
+   * Computes non-doubling target gains for recorded rain and music loops based on environment & mood.
+   */
+  private computeRecordedRainTargets(env: AcousticEnvironment): { street: number; window: number } {
+    switch (env) {
+      case 'desert':
+        return { street: 0.0, window: 0.0 };
+      case 'street':
+        return { street: 0.36, window: 0.02 };
+      case 'interior':
+        return { street: 0.03, window: 0.28 };
+      case 'home':
+        return { street: 0.01, window: 0.17 };
+      case 'cellar':
+        return { street: 0.0, window: 0.06 };
+      case 'table':
+      default:
+        return { street: 0.02, window: 0.22 };
+    }
+  }
+
+  private computeRecordedMusicTargets(): { contemplative: number; cellar: number } {
+    if (
+      this.currentEnv === 'street' ||
+      this.currentEnv === 'desert' ||
+      this.currentEnv === 'home' ||
+      (this.morningVariation === '006' && this.vinylLoopActive)
+    ) {
+      return { contemplative: 0, cellar: 0 };
+    }
+    const quietMorningScale =
+      this.morningVariation === '010'
+        ? 0.34
+        : this.morningVariation === '009' || this.morningVariation === '013'
+          ? 0.52
+          : 1.0;
+    const moodScale =
+      this.musicalMood === 'permanencia' || this.musicalMood === 'despedida'
+        ? 0.58
+        : this.musicalMood === 'chegada'
+          ? 0.78
+          : 0.92;
+    const useCellarTheme =
+      this.currentEnv === 'cellar' ||
+      this.musicalMood === 'aproximacao_porao' ||
+      this.musicalMood === 'manifestacao' ||
+      this.ruptureMusicLayer >= 1;
+    if (useCellarTheme) {
+      return {
+        contemplative: 0.08 * quietMorningScale * moodScale,
+        cellar: 0.42 * quietMorningScale * moodScale,
+      };
+    }
+    return {
+      contemplative: 0.44 * quietMorningScale * moodScale,
+      cellar: 0.0,
+    };
+  }
+
+  private updateRecordedRainMix(tau = 0.65): void {
+    if (!this.ctx || !this.recordedRainActive) return;
+    const now = this.ctx.currentTime;
+    const targets = this.computeRecordedRainTargets(this.currentEnv);
+    if (this.recordedRainStreetGain) {
+      this.recordedRainStreetGain.gain.setTargetAtTime(targets.street, now, tau);
+    }
+    if (this.recordedRainWindowGain) {
+      this.recordedRainWindowGain.gain.setTargetAtTime(targets.window, now, tau);
+    }
+    // Guarantee zero doubling with procedural rain bed once recorded rain is active
+    if (this.rainLevelGain) {
+      this.rainLevelGain.gain.setTargetAtTime(0.0, now, 0.35);
+    }
+  }
+
+  private updateRecordedMusicMix(tau = 0.85): void {
+    if (!this.ctx || !this.recordedMusicActive) return;
+    const now = this.ctx.currentTime;
+    const targets = this.computeRecordedMusicTargets();
+    if (this.recordedMusicContemplativeGain) {
+      this.recordedMusicContemplativeGain.gain.setTargetAtTime(targets.contemplative, now, tau);
+    }
+    if (this.recordedMusicCellarGain) {
+      this.recordedMusicCellarGain.gain.setTargetAtTime(targets.cellar, now, tau);
+    }
+  }
+
+  private activateRecordedAmbienceAndMusic(): void {
+    if (!this.ctx || !this.ambienceGain || !this.musicGain) return;
+    // Load & mount recorded looping rain (silencing procedural rain immediately once ready)
+    void Promise.all([
+      this.tryLoadRecordedAsset('ambience_rain_street'),
+      this.tryLoadRecordedAsset('ambience_rain_window'),
+    ]).then(([streetBuf, windowBuf]) => {
+      if (!this.ctx || !this.ambienceGain || this.recordedRainActive) return;
+      if (!streetBuf && !windowBuf) return;
+      const now = this.ctx.currentTime;
+      if (streetBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = streetBuf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        src.connect(g);
+        g.connect(this.ambienceGain);
+        src.start(now);
+        this.recordedRainStreetGain = g;
+      }
+      if (windowBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = windowBuf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        src.connect(g);
+        g.connect(this.ambienceGain);
+        src.start(now);
+        this.recordedRainWindowGain = g;
+      }
+      this.recordedRainActive = true;
+      this.updateRecordedRainMix(0.8);
+    });
+
+    // Load & mount recorded Portal I original piano/cello loops (silencing procedural motifs once ready)
+    void Promise.all([
+      this.tryLoadRecordedAsset('music_portal1_contemplative'),
+      this.tryLoadRecordedAsset('music_portal1_cellar'),
+    ]).then(([contempBuf, cellarBuf]) => {
+      if (!this.ctx || !this.musicGain || this.recordedMusicActive) return;
+      if (!contempBuf && !cellarBuf) return;
+      const now = this.ctx.currentTime;
+      if (contempBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = contempBuf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        src.connect(g);
+        g.connect(this.musicGain);
+        src.start(now);
+        this.recordedMusicContemplativeGain = g;
+      }
+      if (cellarBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = cellarBuf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        src.connect(g);
+        g.connect(this.musicGain);
+        src.start(now);
+        this.recordedMusicCellarGain = g;
+      }
+      this.recordedMusicActive = true;
+      this.updateRecordedMusicMix(1.1);
+    });
+
+    // Warm up foley SFX buffers in background
+    const sfxKeys: RecordedAudioAssetKey[] = [
+      'sfx_coffee_pour',
+      'sfx_hand_grinder',
+      'sfx_porcelain_contact',
+      'sfx_wood_creak',
+      'sfx_page_turn',
+    ];
+    sfxKeys.forEach((k) => {
+      void this.tryLoadRecordedAsset(k);
+    });
+  }
+
+  /**
+   * Plays a decoded recorded foley buffer once on the SFX bus and returns true.
+   * Returns false if not yet decoded so the caller cleanly falls back to WebAudio synthesis
+   * without EVER doubling recorded + synthesized sound.
+   */
+  private playRecordedSfxIfReady(key: RecordedAudioAssetKey, gainLevel = 0.52, rateJitter = 0.04): boolean {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return false;
+    const buf = this.recordedBuffers.get(key);
+    if (!buf) {
+      if (!this.recordedChecked.has(key)) {
+        void this.tryLoadRecordedAsset(key);
+      }
+      return false;
+    }
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 1 + (Math.random() * 2 - 1) * rateJitter;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gainLevel, now);
+      src.connect(g);
+      g.connect(target);
+      src.start(now);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -553,6 +905,8 @@ class CafeAudioEngine {
   }
 
   private playNigredoMotifPhrase(): void {
+    // Etapa 6: Never double procedural music when recorded original Portal I themes are active
+    if (this.recordedMusicActive) return;
     if (
       this.isAudioOutputBlocked() ||
       !this.ctx ||
@@ -671,7 +1025,18 @@ class CafeAudioEngine {
           { freq: 261.63, offset: 2.2, dur: 4.2, amp: 0.015 },
         ],
       ],
+      '011': [themeB, themeA],
+      '012': [themeA, themeB],
+      '013': [
+        [
+          { freq: 220.0, offset: 0.0, dur: 3.8, amp: 0.022 },
+          { freq: 293.66, offset: 2.0, dur: 4.0, amp: 0.022 },
+        ],
+      ],
       '014': [themeA, themeB],
+      '015': [themeB, themeA],
+      '016': [themeB, themeA],
+      '017': [themeA, themeB],
     };
 
     const phrases = phraseBanks[this.morningVariation] ?? [themeA, themeB];
@@ -1037,6 +1402,7 @@ class CafeAudioEngine {
     this.scheduleNextNigredoMotif();
     this.scheduleNextCellarDrop();
     this.scheduleNextHomeAmbienceCue();
+    this.activateRecordedAmbienceAndMusic();
   }
 
   public setAcousticEnvironment(env: AcousticEnvironment): void {
@@ -1045,36 +1411,43 @@ class CafeAudioEngine {
     const now = this.ctx.currentTime;
     const tau = 0.65;
 
+    if (this.recordedRainActive) {
+      this.updateRecordedRainMix(tau);
+    }
+    if (this.recordedMusicActive) {
+      this.updateRecordedMusicMix(0.9);
+    }
+
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
       if (env === 'desert') {
         this.rainFilter.frequency.setTargetAtTime(160, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.002, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.002, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.125, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.004, now, tau);
       } else if (env === 'street') {
         this.rainFilter.frequency.setTargetAtTime(1450, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.145, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.145, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.052, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.001, now, tau);
       } else if (env === 'home') {
         // Domestic sanctuary: rain muffled behind apartment window glass, gentle night air, café room tone absent
         this.rainFilter.frequency.setTargetAtTime(315, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.044, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.044, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.008, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.002, now, tau);
       } else if (env === 'interior') {
         this.rainFilter.frequency.setTargetAtTime(420, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.068, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.068, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.004, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.012, now, tau);
       } else if (env === 'cellar') {
         this.rainFilter.frequency.setTargetAtTime(175, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.018, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.018, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.001, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.02, now, tau);
       } else {
         this.rainFilter.frequency.setTargetAtTime(290, now, tau);
-        this.rainLevelGain.gain.setTargetAtTime(0.048, now, tau);
+        this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.048, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.002, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.014, now, tau);
       }
@@ -1091,9 +1464,17 @@ class CafeAudioEngine {
     if (!this.ctx || !this.isStarted) return;
     const now = this.ctx.currentTime;
     const tau = 0.85;
+    if (this.recordedRainActive) {
+      if (this.recordedRainStreetGain) {
+        this.recordedRainStreetGain.gain.setTargetAtTime(t * 0.36, now, tau);
+      }
+      if (this.recordedRainWindowGain) {
+        this.recordedRainWindowGain.gain.setTargetAtTime(t * 0.02, now, tau);
+      }
+    }
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
       this.rainFilter.frequency.setTargetAtTime(160 + t * 1290, now, tau);
-      this.rainLevelGain.gain.setTargetAtTime(0.002 + t * 0.143, now, tau);
+      this.rainLevelGain.gain.setTargetAtTime(this.recordedRainActive ? 0 : 0.002 + t * 0.143, now, tau);
       this.windLevelGain.gain.setTargetAtTime(0.125 - t * 0.073, now, tau);
       this.roomToneGain.gain.setTargetAtTime(0.004 - t * 0.003, now, tau);
     }
@@ -1137,6 +1518,7 @@ class CafeAudioEngine {
 
   public setMorningVariation(variation: MorningAudioVariation): void {
     this.morningVariation = variation;
+    this.updateRecordedMusicMix();
   }
 
   public getMorningVariation(): MorningAudioVariation {
@@ -1477,6 +1859,9 @@ class CafeAudioEngine {
   }
 
   public playMaterialTouch(material: ObjectMaterial): void {
+    if (material === 'ceramic' && this.playRecordedSfxIfReady('sfx_porcelain_contact', 0.44, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -1608,6 +1993,9 @@ class CafeAudioEngine {
   }
 
   public playPour(): void {
+    if (this.playRecordedSfxIfReady('sfx_coffee_pour', 0.56, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -1679,7 +2067,40 @@ class CafeAudioEngine {
     });
   }
 
+  /** Manual wooden/brass hand coffee bean grinder foley (recorded primary + procedural fallback) */
+  public playHandGrinder(): void {
+    if (this.playRecordedSfxIfReady('sfx_hand_grinder', 0.52, 0.05)) {
+      return;
+    }
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.34);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (0.55 + 0.45 * Math.sin(t * 24));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 920;
+    filter.Q.value = 1.8;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.052, now);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+  }
+
   public playWoodCreak(): void {
+    if (this.playRecordedSfxIfReady('sfx_wood_creak', 0.48, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -1960,6 +2381,7 @@ class CafeAudioEngine {
     } else if (wasActive && options?.reason === 'crack_stop' && !this.isAudioOutputBlocked()) {
       this.playVinylStylusLift();
     }
+    this.updateRecordedMusicMix(0.65);
   }
 
   public getVinylStylusLiftCount(): number {
@@ -2438,6 +2860,9 @@ class CafeAudioEngine {
 
   /** Delicate rag-paper rustle for flipping pages or opening loose sheets (§9) */
   public playPaperRustle(): void {
+    if (this.playRecordedSfxIfReady('sfx_page_turn', 0.44, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;

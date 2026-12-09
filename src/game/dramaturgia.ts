@@ -1197,7 +1197,13 @@ export const PLAYABLE_EPISODE_IDS: readonly EpisodeId[] = [
   '008',
   '009',
   '010',
+  '011',
+  '012',
+  '013',
   '014',
+  '015',
+  '016',
+  '017',
   'ruptura_1',
   'ruptura_2',
 ];
@@ -1371,6 +1377,33 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
         text: 'Surgiu logo atrás da cadeira adulta vazia, com uma xícara posta na soleira.',
       },
     });
+  } else if (episodeId === '011') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_atras_cadeira', {
+      present: true,
+      status: 'Entreaberta com três marcas secas de sangue escuro na soleira',
+      event: {
+        episodeId: '011',
+        text: 'Olhos claros e uma pata surgiram atrás da fresta; tigela de água e pano limpo foram deixados sem pressa.',
+      },
+    });
+  } else if (episodeId === '012') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextObjects = {
+      ...nextObjects,
+      vela: { ...nextObjects.vela, active: true },
+    };
+  } else if (episodeId === '013') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'guardanapo_pequeno', {
+      present: true,
+      status: 'Dobrado ao lado da sineta de latão com uma palavra escrita: “Não”',
+      event: {
+        episodeId: '013',
+        text: 'Reapareceu sobre a mesa ao lado da sineta de latão e do açucareiro.',
+      },
+    });
   } else if (episodeId === '014') {
     ensureWarmCupIfNeeded();
     if (!alreadyDone && !prevRt.scene014MarkExamined) {
@@ -1390,6 +1423,42 @@ export function enterEpisode(world: WorldState, episodeId: EpisodeId): WorldStat
         ? 'Marca e fissura observadas de perto; pronta para orientação'
         : 'Pousada com a lasca voltada para frente; ainda segura café quente',
       event: { episodeId: '014', text: 'Retornou à mesa exibindo sua lasca, mancha e fissura antiga.' },
+    });
+  } else if (episodeId === '015') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_vazia', {
+      present: true,
+      status: 'Cadeira adulta vazia ligada inicialmente à alça da xícara por uma corda áspera',
+      event: {
+        episodeId: '015',
+        text: 'Uma corda prendeu a xícara à perna da cadeira vazia até o corte limpo.',
+      },
+    });
+  } else if (episodeId === '016') {
+    ensureWarmCupIfNeeded();
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+      present: true,
+      status: 'Entreaberta revelando o primeiro degrau de pedra e a prateleira do porão',
+      event: {
+        episodeId: '016',
+        text: 'O lampião de latão desceu a luz baixa sobre o primeiro degrau e a prateleira.',
+      },
+    });
+  } else if (episodeId === '017') {
+    ensureWarmCupIfNeeded();
+    nextAdultChairPlaced = true;
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'cadeira_pequena', {
+      present: true,
+      status: 'Imóvel e voltada para a parede — distinta da cadeira adulta vazia à mesa',
+      event: {
+        episodeId: '017',
+        text: 'Permaneceu voltada para a parede enquanto a mesa dos vestígios do Portal I era revista.',
+      },
+    });
+    nextNarrativeObjects = updateNarrativeObject(nextNarrativeObjects, 'porta_porao', {
+      present: true,
+      status: 'Entreaberta sem tranca, pronta para o Espelho do Porão',
     });
   } else if (episodeId === '018' && !alreadyDone) {
     nextObjects = {

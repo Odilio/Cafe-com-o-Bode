@@ -1,8 +1,10 @@
 import { concludeEpisode } from './dramaturgia';
 import {
+  consumeCupLiquidWithReport,
   EncounterAudioCue,
   EncounterBeatView,
   EncounterTransitionResult,
+  normalizeEmptiedCupState,
   replenishKettleFreshBrew,
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
@@ -312,7 +314,7 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         speaker: 'O Bode',
         sensoryProse: enc.clothOnLamp
           ? 'O pano bordô já amortiza parte do facho branco acima da mesa. A sala ficou menos clara, mas cada contorno sobre o carvalho ficou mais visível.'
-          : 'Na prata polida, o reflexo insiste num sorriso forçado e duro sob a lâmpada branca. Sobre a madeira repousa o pano bordô.',
+          : 'Na prata polida, o reflexo insiste num sorriso forçado e duro sob a lâmpada branca. Sobre a madeira repousa o pano bordô ao alcance da mão.',
         lines: withLeadLine(
           enc.contextualLeadLine,
           enc.clothOnLamp
@@ -322,7 +324,7 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
               ]
             : [
                 '— Principalmente a luz. Brilho demais não revela; achata tudo que precisa de sombra para ter contorno.',
-                '— Experimente usar o pano bordô como anteparo parcial junto à luminária branca — sem encostar no vidro — e veja o que muda na mesa.',
+                '— A luz também precisa aprender quando deve parar.',
               ]
         ),
         bodePose: enc.clothOnLamp ? 'inclinacao_cabeca' : 'manipular_objeto',
@@ -2476,27 +2478,28 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
     };
   }
   const cup = world.tableObjects.xicara;
-  if (cup.fill <= 0.06) {
+  const consumption = consumeCupLiquidWithReport(cup, 0.24);
+  if (!consumption.hadLiquid) {
     return {
-      world: {
+      world: normalizeEmptiedCupState({
         ...world,
-        lastObservation: 'Resta apenas o último rastro escuro no fundo da porcelana marcada.',
-      },
+        lastObservation: 'A porcelana marcada está vazia.',
+      }),
       audioCue: 'ceramic',
       changed: false,
     };
   }
 
-  const nextFill = Math.max(0, Number((cup.fill - 0.24).toFixed(2)));
+  const nextFill = Number(consumption.cup.fill.toFixed(4));
   const facingCode =
     enc.orientationDecision === 'mark_visible' ? 'mark_toward_self' : 'intact_toward_self';
 
-  const staged: WorldState = {
+  const staged: WorldState = normalizeEmptiedCupState({
     ...world,
     tableObjects: {
       ...world.tableObjects,
       xicara: {
-        ...cup,
+        ...consumption.cup,
         fill: nextFill,
       },
     },
@@ -2524,7 +2527,7 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
       bodePose: 'sorriso_discreto',
       framing: 'plano_encontro',
     },
-  };
+  });
 
   const concluded = concludeEpisode(staged, '014', {
     variation: enc.orientationDecision,
@@ -2677,17 +2680,18 @@ export function sipCoffeeInActiveMorning(world: WorldState): EncounterTransition
     return { world, audioCue: 'none', changed: false };
   }
   const cup = world.tableObjects.xicara;
-  if (cup.fill <= 0.06) {
+  const consumption = consumeCupLiquidWithReport(cup, 0.24);
+  if (!consumption.hadLiquid) {
     return {
-      world: {
+      world: normalizeEmptiedCupState({
         ...world,
-        lastObservation: 'A xícara guarda apenas um último rastro escuro. Pode pedir mais ao Bode quando quiser.',
-      },
+        lastObservation: 'A xícara está vazia. Pode pedir mais ao Bode quando quiser.',
+      }),
       audioCue: 'ceramic',
       changed: false,
     };
   }
-  const nextFill = Math.max(0, Number((cup.fill - 0.24).toFixed(2)));
+  const nextFill = Number(consumption.cup.fill.toFixed(4));
   const obs =
     nextFill <= 0.08
       ? 'Você toma o último gole da manhã. O calor repousa no fundo da cerâmica.'
@@ -2695,31 +2699,37 @@ export function sipCoffeeInActiveMorning(world: WorldState): EncounterTransition
 
   if (active === '002') {
     return {
-      world: {
+      world: normalizeEmptiedCupState({
         ...world,
         lastObservation: obs,
-        tableObjects: { ...world.tableObjects, xicara: { ...cup, fill: nextFill } },
+        tableObjects: {
+          ...world.tableObjects,
+          xicara: { ...consumption.cup, fill: nextFill },
+        },
         encounter002: {
           ...world.encounter002,
           sipsTaken: world.encounter002.sipsTaken + 1,
           sipAnimationNonce: world.encounter002.sipAnimationNonce + 1,
         },
-      },
+      }),
       audioCue: 'sip',
       changed: true,
     };
   }
   return {
-    world: {
+    world: normalizeEmptiedCupState({
       ...world,
       lastObservation: obs,
-      tableObjects: { ...world.tableObjects, xicara: { ...cup, fill: nextFill } },
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: { ...consumption.cup, fill: nextFill },
+      },
       encounter003: {
         ...world.encounter003,
         sipsTaken: world.encounter003.sipsTaken + 1,
         sipAnimationNonce: world.encounter003.sipAnimationNonce + 1,
       },
-    },
+    }),
     audioCue: 'sip',
     changed: true,
   };
@@ -2731,6 +2741,7 @@ export function refillCoffeeInActiveMorning(world: WorldState): EncounterTransit
     return { world, audioCue: 'none', changed: false };
   }
   let objects = world.tableObjects;
+  const cupWasEmpty = objects.xicara.fill <= 0.001;
   let brewedFresh = false;
   if (objects.bule.fill <= 0.06) {
     objects = replenishKettleFreshBrew(objects);
@@ -2750,15 +2761,15 @@ export function refillCoffeeInActiveMorning(world: WorldState): EncounterTransit
   const obs = brewedFresh
     ? 'O Bode prepara café novo no bule de cobre e renova sua xícara sem pressa.'
     : 'O Bode inclina o bule de cobre e serve mais café quente na sua xícara.';
-  const drink =
-    world.currentDrink ??
-    createCoffeeDrink({
-      grain: 'meia_noite',
-      aroma: 'cedro_fumaca',
-      method: 'bule_cobre',
-      customName: active === '002' ? 'Café da Segunda Manhã' : 'Café da Terceira Manhã',
-      prepMode: 'artesanal',
-    });
+  const narrativeDrink = createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    customName: active === '002' ? 'Café da Segunda Manhã' : 'Café da Terceira Manhã',
+    prepMode: 'artesanal',
+    origin: 'narrative_bode',
+  });
+  const drink = cupWasEmpty ? narrativeDrink : (world.currentDrink ?? narrativeDrink);
 
   if (active === '002') {
     return {

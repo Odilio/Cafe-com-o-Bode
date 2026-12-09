@@ -6,6 +6,17 @@ export type EncounterVoiceKind = 'narration' | 'protagonist_speech' | 'bode_spee
 
 export type EncounterChoiceKind = 'speech' | 'action';
 
+/**
+ * Explicit dramaturgical beat classification (Etapa 1.3):
+ * Separates pure reading continuation from personal decisions, material actions,
+ * and contemplative observation without inferring solely from `choices.length`.
+ */
+export type EncounterBeatKind =
+  | 'reading_advance'
+  | 'personal_decision'
+  | 'material_action'
+  | 'contemplative_observation';
+
 export type EncounterAudioCue =
   | 'threshold'
   | 'pour'
@@ -56,6 +67,8 @@ export interface EncounterBeatView<TStepId extends string = string> {
   bodePose: BodePose;
   recommendedFraming: CameraFraming;
   choices: EncounterChoiceSpec[];
+  /** Explicit beat classification (Etapa 1.3) */
+  beatKind?: EncounterBeatKind;
   /** Whether the player may pause conversation to dwell freely in real silence */
   allowDwellingSilence: boolean;
   canManipulateCup: boolean;
@@ -104,6 +117,96 @@ export function validateEncounterChoice<TStepId extends string>(
   return { valid: true, choice: found };
 }
 
+const PURE_READING_CONTINUATION_LABEL_RE =
+  /^(continuar|continuar ouvindo|aguardar|aguardar a resposta|escutar|acompanhar o silêncio|ficar à mesa|ouvir|seguir)$/i;
+
+/**
+ * Resolves the explicit beat kind without relying solely on `choices.length`.
+ * Prefers the authored `beat.beatKind` field whenever declared.
+ */
+export function resolveEncounterBeatKind(beat: {
+  beatKind?: EncounterBeatKind;
+  isFreeLingering?: boolean;
+  choices: readonly Pick<EncounterChoiceSpec, 'id' | 'label' | 'kind'>[];
+}): EncounterBeatKind {
+  if (beat.beatKind) return beat.beatKind;
+  if (beat.isFreeLingering || beat.choices.length === 0) {
+    return 'contemplative_observation';
+  }
+  if (beat.choices.length > 1) {
+    return 'personal_decision';
+  }
+  const only = beat.choices[0];
+  if (only && PURE_READING_CONTINUATION_LABEL_RE.test(only.label.trim())) {
+    return 'reading_advance';
+  }
+  return 'material_action';
+}
+
+/**
+ * Computes calm, readable auto-advance duration (ms) proportional to the active reading unit's text length.
+ * Used strictly with `experienceClock` so pausing freezes the remaining duration without drift.
+ */
+export function computeAutoAdvanceDelayMs(text: string): number {
+  const len = text.trim().length;
+  return Math.round(Math.min(7600, Math.max(2200, 1550 + len * 44)));
+}
+
+export interface AutoAdvanceGateParams {
+  autoAdvanceEnabled: boolean;
+  paused: boolean;
+  isDwellingInSilence: boolean;
+  isFreeLingering: boolean;
+  isHallContemplation: boolean;
+  isManipulatingObject: boolean;
+  overlayOpen: boolean;
+  unitFullyRevealed: boolean;
+  isLastUnit: boolean;
+  beatKind: EncounterBeatKind;
+  choicesCount: number;
+}
+
+/**
+ * Pure guard deciding whether optional auto-advance may progress the active dialogue unit.
+ * NEVER auto-answers personal decisions, material actions, or contemplative pauses.
+ */
+export function canAutoAdvanceDialogueBeat(params: AutoAdvanceGateParams): boolean {
+  if (!params.autoAdvanceEnabled) return false;
+  if (params.paused) return false;
+  if (params.isDwellingInSilence || params.isFreeLingering || params.isHallContemplation) {
+    return false;
+  }
+  if (params.isManipulatingObject || params.overlayOpen) return false;
+  if (!params.unitFullyRevealed) return false;
+  if (!params.isLastUnit) return true;
+  return params.beatKind === 'reading_advance' && params.choicesCount === 1;
+}
+
+/**
+ * Pure guard deciding whether clicking on a non-interactive scene backdrop may advance reading.
+ * Never advances during object manipulation, overlays, personal decisions, or pending material actions.
+ */
+export function canAdvanceByBackdropClick(params: {
+  paused: boolean;
+  isDwellingInSilence: boolean;
+  isFreeLingering: boolean;
+  isHallContemplation: boolean;
+  isManipulatingObject: boolean;
+  overlayOpen: boolean;
+  isLastUnit: boolean;
+  unitFullyRevealed: boolean;
+  beatKind: EncounterBeatKind;
+  choicesCount: number;
+}): boolean {
+  if (params.paused) return false;
+  if (params.isDwellingInSilence || params.isFreeLingering || params.isHallContemplation) {
+    return false;
+  }
+  if (params.isManipulatingObject || params.overlayOpen) return false;
+  if (!params.unitFullyRevealed || !params.isLastUnit) return true;
+  return params.beatKind === 'reading_advance' && params.choicesCount === 1;
+}
+
 type SeatedEncounterKey =
   | 'encounter001'
   | 'encounter002'
@@ -115,7 +218,13 @@ type SeatedEncounterKey =
   | 'encounter008'
   | 'encounter009'
   | 'encounter010'
-  | 'encounter014';
+  | 'encounter011'
+  | 'encounter012'
+  | 'encounter013'
+  | 'encounter014'
+  | 'encounter015'
+  | 'encounter016'
+  | 'encounter017';
 
 function getSeatedEncounterKey(episodeId: WorldState['dramaturgia']['activeEpisodeId']): SeatedEncounterKey {
   switch (episodeId) {
@@ -137,8 +246,20 @@ function getSeatedEncounterKey(episodeId: WorldState['dramaturgia']['activeEpiso
       return 'encounter009';
     case '010':
       return 'encounter010';
+    case '011':
+      return 'encounter011';
+    case '012':
+      return 'encounter012';
+    case '013':
+      return 'encounter013';
     case '014':
       return 'encounter014';
+    case '015':
+      return 'encounter015';
+    case '016':
+      return 'encounter016';
+    case '017':
+      return 'encounter017';
     default:
       return 'encounter001';
   }
@@ -287,6 +408,7 @@ export function transferCoffeeFromKettleToCup(
         ...bule,
         fill: nextBuleFill,
         active: nextBuleFill > 0.02,
+        kettleContent: nextBuleFill <= 0.001 ? null : bule.kettleContent,
       },
       xicara: {
         ...cup,
@@ -370,6 +492,50 @@ export function replenishKettleFreshBrew(
       fill: 0.96,
       heat: 0.96,
       active: true,
+      kettleContent: { kind: 'narrative_bode' },
+    },
+  };
+}
+
+/**
+ * §9: Normalizes an emptied cup consistently across every sip / consumption path.
+ * Whenever `xicara.fill <= 0.001`, clears `currentDrink`, `coffeeWorkshopTable.activeBrew`,
+ * and cup liquid residue (`sugarScoops`, `stirred`, `active`) so stale beverage identity
+ * never leaks into subsequent pours or recipes.
+ */
+export function normalizeEmptiedCupState(world: WorldState): WorldState {
+  const cup = world.tableObjects.xicara;
+  if (cup.fill > 0.001) {
+    return world;
+  }
+  const hasWorkshopActiveBrew = Boolean(world.coffeeWorkshopTable?.activeBrew);
+  const needsCupReset =
+    cup.fill !== 0 ||
+    cup.active ||
+    (cup.sugarScoops ?? 0) !== 0 ||
+    Boolean(cup.stirred);
+  if (!needsCupReset && world.currentDrink === null && !hasWorkshopActiveBrew) {
+    return world;
+  }
+  return {
+    ...world,
+    currentDrink: null,
+    coffeeWorkshopTable:
+      world.coffeeWorkshopTable && hasWorkshopActiveBrew
+        ? {
+            ...world.coffeeWorkshopTable,
+            activeBrew: null,
+          }
+        : world.coffeeWorkshopTable,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        fill: 0,
+        active: false,
+        sugarScoops: 0,
+        stirred: false,
+      },
     },
   };
 }

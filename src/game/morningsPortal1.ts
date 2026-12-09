@@ -4,6 +4,7 @@ import {
   EncounterBeatView,
   EncounterTransitionResult,
   MIN_DRINKABLE_VOLUME,
+  normalizeEmptiedCupState,
   replenishKettleFreshBrew,
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
@@ -2904,7 +2905,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
         };
       }
       return {
-        world: {
+        world: normalizeEmptiedCupState({
           ...world,
           tableObjects: {
             ...world.tableObjects,
@@ -2933,7 +2934,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             bodePose: 'escuta',
             framing: 'plano_aproximado',
           },
-        },
+        }),
         audioCue: 'sip',
         changed: true,
       };
@@ -2995,7 +2996,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
         };
       }
       return {
-        world: {
+        world: normalizeEmptiedCupState({
           ...world,
           tableObjects: {
             ...world.tableObjects,
@@ -3025,7 +3026,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
             bodePose: 'olhar_xicara',
             framing: 'plano_encontro',
           },
-        },
+        }),
         audioCue: 'sip',
         changed: true,
       };
@@ -3116,6 +3117,7 @@ function advanceEncounter008(world: WorldState, choiceId: string): EncounterTran
           method: 'bule_cobre',
           customName: 'Café Amargo da Oitava Manhã',
           prepMode: 'artesanal',
+          origin: 'narrative_bode',
         });
       const nextDrink =
         choice === 'sweetened'
@@ -4896,7 +4898,7 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
         : 'Você ergue a xícara e bebe devagar no ritmo quieto da manhã.';
 
   return {
-    world: {
+    world: normalizeEmptiedCupState({
       ...world,
       lastObservation: obs,
       tableObjects: {
@@ -4912,7 +4914,7 @@ export function sipCoffeeInPortal1Morning(world: WorldState): EncounterTransitio
         sipsTaken: enc.sipsTaken + 1,
         sipAnimationNonce: enc.sipAnimationNonce + 1,
       },
-    },
+    }),
     audioCue: 'sip',
     changed: true,
   };
@@ -4924,6 +4926,7 @@ export function refillCoffeeInPortal1Morning(world: WorldState): EncounterTransi
     return { world, audioCue: 'none', changed: false };
   }
   let objects = world.tableObjects;
+  const cupWasEmpty = objects.xicara.fill <= 0.001;
   let brewedFresh = false;
   if (objects.bule.fill <= 0.06) {
     objects = replenishKettleFreshBrew(objects);
@@ -4949,15 +4952,15 @@ export function refillCoffeeInPortal1Morning(world: WorldState): EncounterTransi
     | 'encounter009'
     | 'encounter010';
   const enc = world[key];
-  const drink =
-    world.currentDrink ??
-    createCoffeeDrink({
-      grain: 'meia_noite',
-      aroma: 'cedro_fumaca',
-      method: 'bule_cobre',
-      customName: `Café da Manhã ${active}`,
-      prepMode: 'artesanal',
-    });
+  const narrativeDrink = createCoffeeDrink({
+    grain: 'meia_noite',
+    aroma: 'cedro_fumaca',
+    method: 'bule_cobre',
+    customName: `Café da Manhã ${active}`,
+    prepMode: 'artesanal',
+    origin: 'narrative_bode',
+  });
+  const drink = cupWasEmpty ? narrativeDrink : (world.currentDrink ?? narrativeDrink);
 
   return {
     world: {

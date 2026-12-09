@@ -9,6 +9,7 @@ import {
   TabletopWorkshopDraftState,
   WorldState,
 } from './types';
+import { normalizeEmptiedCupState } from './encounterEngine';
 import {
   LiquidTransferStopReason,
   transferKettleLiquidToCup,
@@ -243,11 +244,11 @@ export function rebrewSavedCoffeeOnTable(
 }
 
 /**
- * Checks whether a CoffeeDrink carries genuine authorial preparation identity
- * (as opposed to null or neutral narrative coffee served by O Bode).
+ * §8: Checks whether a CoffeeDrink carries genuine authorial preparation identity
+ * (`'workshop'` or `'bancada'`). Rejects null, `'narrative_bode'`, and `undefined` origin.
  */
 export function hasAuthorialDrinkIdentity(drink: CoffeeDrink | null | undefined): drink is CoffeeDrink {
-  return Boolean(drink && drink.origin !== 'narrative_bode');
+  return Boolean(drink && (drink.origin === 'workshop' || drink.origin === 'bancada'));
 }
 
 /**
@@ -437,16 +438,23 @@ export function isGroundBatchCompatibleWithSelection(ws: TabletopWorkshopDraftSt
 
 export function getTabletopWorkshopState(world: WorldState): TabletopWorkshopDraftState {
   if (world.coffeeWorkshopTable) {
-    const merged: TabletopWorkshopDraftState = {
+    const rawWs = world.coffeeWorkshopTable;
+    const rawHasGroundBatch =
+      Object.prototype.hasOwnProperty.call(rawWs, 'groundBatch') &&
+      rawWs.groundBatch !== undefined;
+    // §7: Resolve groundBatch BEFORE default `groundBatch: null` overwrites absent legacy field
+    const mergedForResolution: TabletopWorkshopDraftState = {
       ...DEFAULT_TABLETOP_WORKSHOP,
-      ...world.coffeeWorkshopTable,
+      ...rawWs,
+      groundBatch: rawHasGroundBatch ? rawWs.groundBatch : undefined,
     };
-    const batch = resolveWorkshopGroundBatch(merged);
+    const batch = resolveWorkshopGroundBatch(mergedForResolution);
     return {
-      ...merged,
+      ...DEFAULT_TABLETOP_WORKSHOP,
+      ...rawWs,
       groundBatch: batch,
       groundCoffeeGrams: batch ? batch.grams : 0,
-      activeBrew: merged.activeBrew ?? null,
+      activeBrew: rawWs.activeBrew ?? null,
     };
   }
   const cur = hasAuthorialDrinkIdentity(world.currentDrink) ? world.currentDrink : null;
@@ -802,6 +810,7 @@ export function setWorkshopAromaOnTable(
 export type WorkshopPourStopReason =
   | LiquidTransferStopReason
   | 'insufficient_grounds'
+  | 'cup_not_empty'
   | 'service_active'
   | 'narrative_protected';
 
@@ -966,6 +975,26 @@ export function pourKettleIntoWorkshopCup(
   const bule = world.tableObjects.bule;
   const needsNewBrew = !isWorkshopBrewActive(world);
 
+  if (needsNewBrew && cup.fill > 0.001) {
+    const note =
+      'A xícara já contém líquido. Termine ou esvazie a xícara antes de iniciar uma nova infusão na oficina.';
+    return {
+      world: {
+        ...world,
+        coffeeWorkshopTable: {
+          ...prev,
+          lastGestureNote: note,
+        },
+        lastObservation: note,
+      },
+      fill: cup.fill,
+      heat: cup.heat,
+      transferred: 0,
+      stoppedReason: 'cup_not_empty',
+      note,
+    };
+  }
+
   if (needsNewBrew) {
     const doseCheck = checkWorkshopBrewDose(world);
     if (!doseCheck.ok) {
@@ -1039,6 +1068,7 @@ export function pourKettleIntoWorkshopCup(
         ...bule,
         fill: transfer.nextBuleFill,
         active: transfer.nextBuleFill > 0.02,
+        kettleContent: transfer.nextBuleFill <= 0.001 ? null : bule.kettleContent,
       },
       xicara: {
         ...cup,
@@ -1482,33 +1512,35 @@ export function consumeBodeCoffeeSip(world: WorldState): {
   const nextFill = Number(Math.max(0, cup.fill - sipAmount).toFixed(4));
   const cupEmptied = nextFill <= 0.001;
 
+  const nextWorld = normalizeEmptiedCupState({
+    ...world,
+    servedBodeCount: world.servedBodeCount + 1,
+    bodeCoffeeService: {
+      ...svc,
+      phase: 'drinking',
+      sipConsumed: true,
+    },
+    coffeeWorkshopTable:
+      cupEmptied && world.coffeeWorkshopTable?.activeBrew
+        ? {
+            ...world.coffeeWorkshopTable,
+            activeBrew: null,
+          }
+        : world.coffeeWorkshopTable,
+    tableObjects: {
+      ...world.tableObjects,
+      xicara: {
+        ...cup,
+        fill: nextFill,
+        active: nextFill > 0.01,
+      },
+    },
+    lastObservation: 'O Bode prova um gole calmo da sua xícara.',
+  });
+
   return {
     consumed: sipAmount,
-    world: {
-      ...world,
-      servedBodeCount: world.servedBodeCount + 1,
-      bodeCoffeeService: {
-        ...svc,
-        phase: 'drinking',
-        sipConsumed: true,
-      },
-      coffeeWorkshopTable:
-        cupEmptied && world.coffeeWorkshopTable?.activeBrew
-          ? {
-              ...world.coffeeWorkshopTable,
-              activeBrew: null,
-            }
-          : world.coffeeWorkshopTable,
-      tableObjects: {
-        ...world.tableObjects,
-        xicara: {
-          ...cup,
-          fill: nextFill,
-          active: nextFill > 0.01,
-        },
-      },
-      lastObservation: 'O Bode prova um gole calmo da sua xícara.',
-    },
+    world: nextWorld,
   };
 }
 

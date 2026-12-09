@@ -502,7 +502,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                 </div>
               </div>
 
-              {/* Toggles: Progressive text animation, Subtitles, Reduced Motion */}
+              {/* Toggles: Progressive text animation, Auto-Advance, Subtitles, Reduced Motion */}
               <div className="space-y-2">
                 <button
                   type="button"
@@ -510,20 +510,47 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                   aria-pressed={settings.textAnimationEnabled}
                   onClick={() => {
                     cafeAudio.playUiTick();
-                    onUpdateSettings({ textAnimationEnabled: !settings.textAnimationEnabled });
+                    const nextAnim = !settings.textAnimationEnabled;
+                    onUpdateSettings({
+                      textAnimationEnabled: nextAnim,
+                      textSpeed: nextAnim && settings.textSpeed === 'instant' ? 'normal' : nextAnim ? settings.textSpeed : 'instant',
+                    });
                   }}
                   className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-left bg-[#191B21] hover:bg-[#21242D] border border-[#B17D43]/22 rounded-sm transition-colors cursor-pointer"
                 >
                   <div>
                     <span className="block text-sm text-[#EFE3CE]">
-                      Aparecimento progressivo das letras
+                      Digitação progressiva (opcional)
                     </span>
                     <span className="block text-[11.5px] text-[#9E917E]">
-                      Se desativado, cada unidade de fala surge inteira de imediato.
+                      Por padrão o texto surge integral de imediato; ative para revelar letra a letra.
                     </span>
                   </div>
                   <span className="text-xs font-medium text-[#D8B579] shrink-0">
-                    {settings.textAnimationEnabled ? 'Progressivo' : 'Imediato'}
+                    {settings.textAnimationEnabled ? 'Progressivo' : 'Integral'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="options-auto-advance-btn"
+                  aria-pressed={settings.autoAdvanceDialogue}
+                  onClick={() => {
+                    cafeAudio.playUiTick();
+                    onUpdateSettings({ autoAdvanceDialogue: !settings.autoAdvanceDialogue });
+                  }}
+                  className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-left bg-[#191B21] hover:bg-[#21242D] border border-[#B17D43]/22 rounded-sm transition-colors cursor-pointer"
+                >
+                  <div>
+                    <span className="block text-sm text-[#EFE3CE]">
+                      Avanço automático da leitura
+                    </span>
+                    <span className="block text-[11.5px] text-[#9E917E]">
+                      Avança trechos de leitura conforme o tamanho do texto; pausa em menus, gestos e decisões pessoais.
+                    </span>
+                  </div>
+                  <span className="text-xs font-medium text-[#D8B579] shrink-0">
+                    {settings.autoAdvanceDialogue ? 'Ativo' : 'Manual'}
                   </span>
                 </button>
 

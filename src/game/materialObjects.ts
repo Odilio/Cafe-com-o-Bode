@@ -641,3 +641,118 @@ export function getDiegeticUltimoGolePropForEpisode(
     available: canOpenUltimoGoleForEpisode(world, episodeId),
   };
 }
+
+export interface CafeAuthorialTrace {
+  id: 'pano_manchado_002' | 'frasco_medo_003' | 'marcas_005' | 'cadeira_adulta_009';
+  episodeId: EpisodeId;
+  location: 'mesa' | 'prateleira' | 'sala';
+  origin: 'authorial';
+  label: string;
+  detail: string;
+  chairPosition?: ChairPlacementKind009;
+}
+
+/**
+ * Projects authoritative environmental café traces (distinct from optional personal creations)
+ * strictly from genuinely lived events — never fabricating unmade traces.
+ */
+export function getCafeAuthorialTraces(world: WorldState): CafeAuthorialTrace[] {
+  const traces: CafeAuthorialTrace[] = [];
+  const completed = world.dramaturgia.completedEpisodes;
+
+  if (completed.includes('002') || world.encounter002.hadFilteredLamp) {
+    traces.push({
+      id: 'pano_manchado_002',
+      episodeId: '002',
+      location: 'mesa',
+      origin: 'authorial',
+      label: 'Pano bordô manchado',
+      detail: 'Conserva a marca escura da luminária da segunda manhã.',
+    });
+  }
+
+  if (world.dramaturgia.medoLabeled || world.encounter003.jarPlacedOnShelf) {
+    traces.push({
+      id: 'frasco_medo_003',
+      episodeId: '003',
+      location: 'prateleira',
+      origin: 'authorial',
+      label: 'Frasco “Medo”',
+      detail: 'Rótulo autoral conservado na estante da cafeteria.',
+    });
+  }
+
+  if (
+    completed.includes('005') ||
+    world.encounter005.napkinState === 'torn_sticky' ||
+    world.encounter005.chalkStage === 'erased'
+  ) {
+    traces.push({
+      id: 'marcas_005',
+      episodeId: '005',
+      location: 'mesa',
+      origin: 'authorial',
+      label: 'Vestígio do açúcar limpo',
+      detail: 'Sinal sutil na madeira desde a quinta manhã.',
+    });
+  }
+
+  if (world.dramaturgia.adultChairPlaced || world.narrativeObjects.cadeira_vazia.present) {
+    const chairPos = getPersistedChair009Position(world);
+    const posLabel =
+      chairPos === 'inclinada_janela'
+        ? 'inclinada para a janela'
+        : chairPos === 'afastada'
+          ? 'discreta ao lado'
+          : 'junto à mesa';
+    traces.push({
+      id: 'cadeira_adulta_009',
+      episodeId: '009',
+      location: 'sala',
+      origin: 'authorial',
+      label: `Cadeira adulta (${posLabel})`,
+      detail: 'Mantém o lugar escolhido para a ausência na nona manhã.',
+      chairPosition: chairPos,
+    });
+  }
+
+  return traces;
+}
+
+export interface Ruptura1TraceSummary {
+  id: string;
+  label: string;
+  origin: 'authorial' | 'personal';
+  locationLabel: string;
+}
+
+/**
+ * Returns real Portal I traces (authorial + genuine personal creations) recognizable at Ruptura I.
+ * Never invents personal artifacts the player chose not to create.
+ */
+export function getRecognizableRuptura1Traces(world: WorldState): Ruptura1TraceSummary[] {
+  const out: Ruptura1TraceSummary[] = [];
+  for (const trace of getCafeAuthorialTraces(world)) {
+    out.push({
+      id: trace.id,
+      label: trace.label,
+      origin: 'authorial',
+      locationLabel:
+        trace.location === 'prateleira'
+          ? 'Estante'
+          : trace.location === 'sala'
+            ? 'Sala'
+            : 'Mesa',
+    });
+  }
+  for (const item of buildPersistentMaterialCatalog(world)) {
+    if (item.category === 'mobiliario') continue;
+    out.push({
+      id: item.id,
+      label: item.title,
+      origin: 'personal',
+      locationLabel: item.locationLabel,
+    });
+  }
+  return out;
+}

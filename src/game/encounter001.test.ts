@@ -279,7 +279,7 @@ test('12. Descoberta da porta estreita entreaberta NÃO encerra a conversa prema
   assert.equal(mov8.audioCue, 'cup_slide');
   assert.ok(
     getEncounter001Step(mov8.world).lines[0].includes(
-      'Sem plateia. Sem nojo. Sem pressa de sair limpa.'
+      'Sem plateia. Sem nojo. Sem pressa de lavar o que viu.'
     )
   );
 
