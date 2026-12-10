@@ -859,9 +859,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           }`}
           style={{
             left: showWideHallScene ? '1188px' : '515px',
-            bottom: showWideHallScene ? '372px' : '220px',
+            bottom: showWideHallScene ? '372px' : '252px',
             width: showWideHallScene ? '310px' : '570px',
-            height: showWideHallScene ? '335px' : '585px',
+            height: showWideHallScene ? '335px' : '568px',
             transition: world.reducedMotion
               ? 'none'
               : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',

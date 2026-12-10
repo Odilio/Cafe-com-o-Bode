@@ -1806,9 +1806,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               }`}
               style={{
                 left: isHallContemplation || isHallMid007 ? '1188px' : isBodeBehindCounter007 ? '568px' : '530px',
-                bottom: isHallContemplation || isHallMid007 ? '372px' : isBodeBehindCounter007 ? '272px' : '224px',
+                bottom: isHallContemplation || isHallMid007 ? '372px' : isBodeBehindCounter007 ? '284px' : '256px',
                 width: isHallContemplation || isHallMid007 ? '310px' : isBodeBehindCounter007 ? '468px' : '540px',
-                height: isHallContemplation || isHallMid007 ? '335px' : isBodeBehindCounter007 ? '500px' : '580px',
+                height: isHallContemplation || isHallMid007 ? '335px' : isBodeBehindCounter007 ? '492px' : '564px',
                 transition: world.reducedMotion
                   ? 'none'
                   : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',

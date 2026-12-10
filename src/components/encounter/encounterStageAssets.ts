@@ -52,27 +52,27 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   servir_cafe: {
     src: resolveBodePoseAsset('servir_cafe'),
-    transformStyle: 'translate3d(0px, 26px, 0) scale(1.044)',
+    transformStyle: 'translate3d(0px, -36px, 0) scale(0.92)',
     altPose: 'servindo café escuro com o bule',
   },
   empurrar_xicara: {
     src: resolveBodePoseAsset('empurrar_xicara'),
-    transformStyle: 'translate3d(7px, 6px, 0) scale(1.016) rotate(1.1deg)',
+    transformStyle: 'translate3d(7px, 4px, 0) scale(1.012) rotate(1.1deg)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
     src: resolveBodePoseAsset('beber'),
-    transformStyle: 'translate3d(-2px, 4px, 0) scale(1.01) rotate(0.5deg)',
+    transformStyle: 'translate3d(-2px, 0px, 0) scale(1.004) rotate(0.4deg)',
     altPose: 'segurando a própria xícara de café com calma',
   },
   direcionar_porta: {
     src: resolveBodePoseAsset('direcionar_porta'),
-    transformStyle: 'translate3d(4px, 1px, 0) scale(1)',
+    transformStyle: 'translate3d(4px, 0px, 0) scale(1)',
     altPose: 'voltando o olhar em direção à porta entreaberta ao fundo',
   },
   manipular_objeto: {
     src: resolveBodePoseAsset('manipular_objeto'),
-    transformStyle: 'translate3d(0px, 3px, 0) scale(1.006)',
+    transformStyle: 'translate3d(0px, -42px, 0) scale(0.91)',
     altPose: 'segurando o pano com calma junto à mesa',
   },
 };
