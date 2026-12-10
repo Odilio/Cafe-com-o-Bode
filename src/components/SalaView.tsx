@@ -10,6 +10,12 @@ import {
 import { getDialogueNode } from '../game/narrative';
 import { canAccessLimiarPerspective } from '../game/scenes';
 import { BodePose, CharacterId, DialogueChoice, PerspectiveId, WorldState } from '../game/types';
+import {
+  EnvelopePropArt,
+  LabeledJarPropArt,
+  LoosePaperPropArt,
+  NotebookPropArt,
+} from './PersonalObjectArt';
 
 interface SalaViewProps {
   world: WorldState;
@@ -300,33 +306,61 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </div>
         )}
 
-        {/* Persistent Shelf Traces (prateleira only — distinguishes authorial Medo jar from personal shelf objects without duplicating other locations) */}
+        {/* Persistent Shelf Traces — physical graphic objects resting on the wood shelf (Item 13) */}
         {!currentNode && (shelfAuthorialTraces.length > 0 || shelfPersonalObjects.length > 0) && (
           <div
             data-testid="sala-shelf-traces"
-            className="absolute right-[18%] top-[23%] flex flex-wrap max-w-[220px] gap-1.5 pointer-events-none"
+            className="absolute right-[16%] top-[20%] flex items-end gap-3 pointer-events-none"
           >
             {shelfAuthorialTraces.map((trace) => (
-              <span
+              <div
                 key={trace.id}
                 data-testid={`sala-trace-${trace.id}`}
                 data-origin="authorial"
                 title={trace.detail}
-                className="px-2 py-0.5 text-[10px] text-[#E6D3B2] bg-[#140d08]/88 border border-[#c8964e]/42 rounded-sm"
+                className="relative flex flex-col items-center"
               >
-                {trace.label}
-              </span>
+                <div className="relative w-12 h-14 flex items-end justify-center">
+                  <img
+                    src={ASSETS.frascoEscuroAberto003}
+                    alt={trace.label}
+                    draggable={false}
+                    className="w-11 h-13 object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.86)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-2.5 px-1.5 py-[1px] bg-[#E8DAC0]/92 border border-[#7E5A32]/65 text-[7px] font-serif tracking-wider text-[#261A10] -rotate-2 shadow-sm"
+                  >
+                    Medo
+                  </span>
+                </div>
+                <span className="sr-only">{trace.label}</span>
+              </div>
             ))}
             {shelfPersonalObjects.map((obj) => (
-              <span
+              <div
                 key={obj.id}
                 data-testid={`sala-personal-shelf-${obj.id}`}
                 data-origin="personal"
                 title={`${obj.title} · ${obj.materialStateLabel}`}
-                className="px-2 py-0.5 text-[10px] italic text-[#D9C7A6] bg-[#181410]/88 border border-[#9aab76]/40 rounded-sm"
+                className="relative flex flex-col items-center"
               >
-                {obj.title}
-              </span>
+                <div className="w-10 h-11 flex items-end justify-center drop-shadow-[0_7px_12px_rgba(0,0,0,0.85)]">
+                  {obj.category === 'frasco' ? (
+                    <LabeledJarPropArt label={obj.title} className="w-9 h-10" />
+                  ) : obj.category === 'carta' ? (
+                    <EnvelopePropArt
+                      state={obj.sealed ? 'sealed' : obj.sealBroken ? 'broken_seal' : 'folded'}
+                      className="w-10 h-8"
+                    />
+                  ) : obj.category === 'caderno' ? (
+                    <NotebookPropArt className="w-9 h-9" />
+                  ) : (
+                    <LoosePaperPropArt className="w-8 h-10" />
+                  )}
+                </div>
+                <span className="sr-only">{obj.title}</span>
+              </div>
             ))}
           </div>
         )}

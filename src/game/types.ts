@@ -441,9 +441,10 @@ export interface DramaturgiaState {
   medoLabeled: boolean;
   sugarSweetenedAfter: boolean;
   adultChairPlaced: boolean;
-  /** Ruptura I — O Espelho do Porão */
+  /** Ruptura I — O Espelho do Porão (6 explicit persistent stages; never concludes prematurely on object click) */
   ruptura1Uncovered: boolean;
   ruptura1ChosenObject: string | null;
+  ruptura1Stage?: 'covered' | 'uncovered' | 'object_approached' | 'manifested' | 'sealed' | 'concluded';
   /** Portal II — Ordem e Caos lasting material states */
   struckRuleIndex: number | null;
   agendaStained: boolean;
@@ -766,6 +767,13 @@ export interface Encounter011State {
   abruptApproachCount: number;
   gaveSpace: boolean;
   animalState: WoundedAnimalState011;
+  /** True when the camera transitions down to the low door perspective */
+  doorPerspectiveActive?: boolean;
+  /** Water level in the shallow bowl (1.0 full -> 0.54 after autonomous drinking) */
+  waterLevel?: number;
+  /** Logical tabletop/floor coordinates (0..100) for bowl and cloth */
+  bowlPos?: { x: number; y: number };
+  clothPos?: { x: number; y: number };
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -786,12 +794,17 @@ export interface Encounter012State {
   bodePose: BodePose;
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
-  /** 0..4 salt boundary segments traced between cup and chair / around candle */
+  /** Salt boundary is already present on arrival (4); optional reinforcement remains non-mandatory */
   saltSegmentsTraced: number;
   cupStoppedAtBoundary: boolean;
   flameStabilized: boolean;
   matchesLitByBode: boolean;
   voiceSpokeCalmly: boolean;
+  /** Physical cup horizontal position relative to the salt line (0..100) & ripple nonce */
+  cupPositionX?: number;
+  cupOscillationNonce?: number;
+  /** Optional free salt sprinkle count after manifestation (never mandatory) */
+  optionalSaltSprinkles?: number;
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -819,6 +832,9 @@ export interface Encounter013State {
   napkinNoticed: boolean;
   sugarDecision: SugarAfterNoDecision013;
   voiceThanked: boolean;
+  /** Spoon/sugar-bowl visual position frozen when brass bell interrupts */
+  sugarSpoonLifted?: boolean;
+  bellRingNonce?: number;
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -844,6 +860,13 @@ export interface Encounter015State {
   cutBy: 'none' | 'player' | 'bode';
   cupMovedFreelyAfterCut: boolean;
   bodePutKnifeAway: boolean;
+  /** Physical cup drag coordinates (0..100) constrained by cord length until cut */
+  cupX?: number;
+  cupY?: number;
+  /** Clean knife position & Bode cleanup stage ('on_table' | 'cleaning' | 'put_away') */
+  knifePos?: { x: number; y: number };
+  bodeKnifeStage?: 'on_table' | 'cleaning' | 'put_away';
+  cordStretchIntensity?: number;
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -864,6 +887,8 @@ export type CellarShelfItemId016 =
   | 'faca_limpa'
   | 'guardanapo_nao';
 
+export type Encounter016DescentView = 'table' | 'door_threshold' | 'cellar_steps';
+
 export interface Encounter016State {
   stepId: Encounter016StepId;
   framing: CameraFraming;
@@ -871,9 +896,13 @@ export interface Encounter016State {
   bodeIdleBehavior: BodePose | null;
   isDwellingInSilence: boolean;
   lanternLit: boolean;
-  /** 0..100 normalized coordinates across the shadowed cellar threshold & shelf */
+  /** 0..100 normalized 2D coordinates across the cellar scene */
   lanternX: number;
   lanternY: number;
+  /** Distinct spatial camera view for Cup 016 (table -> door threshold -> subterranean cellar steps) */
+  descentView?: Encounter016DescentView;
+  /** 0 = upstairs, 1 = first wet stone step, 2 = two steps down facing cellar shelf */
+  stepsDescended?: 0 | 1 | 2;
   stepsIlluminated: boolean;
   shelfIlluminated: boolean;
   inspectedShelfItems: CellarShelfItemId016[];
@@ -911,6 +940,10 @@ export interface Encounter017State {
   leftAsIsChosen: boolean;
   markedCupRotated: boolean;
   bodeShiftedAdultChair: boolean;
+  /** One-shot flags ensuring Bode's visual table actions occur once and never replay on re-render */
+  bodeKnifePushedAside?: boolean;
+  bodeCupNudgedOutOfLine?: boolean;
+  adultChairOffsetX?: number;
   smallChairNoticedImmobile: boolean;
   voiceHeardNotLocked: boolean;
   sipsTaken: number;

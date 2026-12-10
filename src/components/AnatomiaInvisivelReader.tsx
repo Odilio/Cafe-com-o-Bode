@@ -135,7 +135,8 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
             >
               <BookOpen className="w-8 h-8 mx-auto text-[#D8B579]/75" aria-hidden="true" />
               <p className="font-display italic text-xl text-[#F2E4CB]">
-                Desvelamento {unveiling.order} de 22 · {unveiling.title}
+                Desvelamento {unveiling.romanIndex} de 22 —{' '}
+                {unveiling.title.replace(/^[IVX]+\s*—\s*/, '')}
               </p>
               <p className="text-sm text-[#CFC0A8] leading-relaxed">
                 Este espaço autoral está reservado exclusivamente para o manuscrito oficial de{' '}

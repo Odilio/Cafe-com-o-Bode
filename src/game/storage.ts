@@ -217,6 +217,7 @@ export function createInitialWorldState(): WorldState {
       adultChairPlaced: false,
       ruptura1Uncovered: false,
       ruptura1ChosenObject: null,
+      ruptura1Stage: 'covered',
       struckRuleIndex: null,
       agendaStained: false,
       napkinUnfolded: false,
@@ -545,6 +546,15 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     dramaturgia: {
       ...base.dramaturgia,
       ...(parsed.dramaturgia ?? {}),
+      ruptura1Stage:
+        parsed.dramaturgia?.ruptura1Stage ??
+        (parsed.dramaturgia?.completedEpisodes?.includes('ruptura_1')
+          ? 'concluded'
+          : parsed.dramaturgia?.ruptura1ChosenObject
+            ? 'manifested'
+            : parsed.dramaturgia?.ruptura1Uncovered
+              ? 'uncovered'
+              : 'covered'),
       smallChairOrientation: canonicalSmallChairOrientation,
       cadeiraPequenaSideways: isRuptura2Enacted,
       sceneRuntime: mergedRuntime,
@@ -683,6 +693,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
     encounter012: {
       ...base.encounter012,
       ...(parsed.encounter012 ?? {}),
+      saltSegmentsTraced: 4,
     },
     encounter013: {
       ...base.encounter013,

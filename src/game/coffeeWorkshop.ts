@@ -809,10 +809,53 @@ export function setWorkshopAromaOnTable(
 
 export type WorkshopPourStopReason =
   | LiquidTransferStopReason
+  | 'kettle_not_water'
   | 'insufficient_grounds'
   | 'cup_not_empty'
   | 'service_active'
   | 'narrative_protected';
+
+/**
+ * Item 21: Explicitly fills the copper kettle with hot water for coffee workshop infusion.
+ */
+export function fillKettleWithHotWaterOnTable(world: WorldState): {
+  world: WorldState;
+  ok: boolean;
+  note: string;
+} {
+  if (world.bodeCoffeeService?.active) {
+    return {
+      world,
+      ok: false,
+      note: 'Aguarde o Bode devolver a xícara antes de reabastecer o bule.',
+    };
+  }
+  const prev = getTabletopWorkshopState(world);
+  const bule = world.tableObjects.bule;
+  const note = 'O bule de cobre foi cheio com água quente fumegante para o preparo do café.';
+  return {
+    ok: true,
+    note,
+    world: {
+      ...world,
+      coffeeWorkshopTable: {
+        ...prev,
+        lastGestureNote: note,
+      },
+      tableObjects: {
+        ...world.tableObjects,
+        bule: {
+          ...bule,
+          fill: 1,
+          heat: 0.96,
+          active: true,
+          kettleContent: { kind: 'water' },
+        },
+      },
+      lastObservation: note,
+    },
+  };
+}
 
 /**
  * Verifies whether enough freshly ground coffee (`>= REQUIRED_BREW_DOSE_GRAMS`)
@@ -974,6 +1017,27 @@ export function pourKettleIntoWorkshopCup(
   const prev = getTabletopWorkshopState(world);
   const bule = world.tableObjects.bule;
   const needsNewBrew = !isWorkshopBrewActive(world);
+
+  // Item 21: Workshop infusion strictly requires hot water in the kettle (never brews over narrative/ready coffee).
+  if (bule.fill > 0.005 && bule.kettleContent?.kind !== 'water') {
+    const note =
+      'O bule contém café pronto, não água quente. Encha o bule com água quente antes de passar uma nova infusão na oficina.';
+    return {
+      world: {
+        ...world,
+        coffeeWorkshopTable: {
+          ...prev,
+          lastGestureNote: note,
+        },
+        lastObservation: note,
+      },
+      fill: cup.fill,
+      heat: cup.heat,
+      transferred: 0,
+      stoppedReason: 'kettle_not_water',
+      note,
+    };
+  }
 
   if (needsNewBrew && cup.fill > 0.001) {
     const note =

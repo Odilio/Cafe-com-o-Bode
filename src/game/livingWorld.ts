@@ -1819,6 +1819,18 @@ export function tiltKettleForPour(
     ? 'workshop_brew'
     : 'serve_brewed';
 
+  if (nextPourMode === 'workshop_brew' && world.tableObjects.bule.kettleContent?.kind !== 'water') {
+    return {
+      world: {
+        ...world,
+        kettleService: { ...current, phase: 'held', overCup: true, tiltDeg: 10, pourMode: undefined },
+      },
+      pouring: false,
+      impression:
+        'O bule contém café pronto, não água quente — reabasteça o bule com água quente antes de iniciar uma nova infusão.',
+    };
+  }
+
   if (nextPourMode === 'workshop_brew' && !isWorkshopBrewActive(world) && realCup.fill > 0.001) {
     return {
       world: {
@@ -1872,6 +1884,7 @@ export function stepFreeKettlePour(
     | 'none'
     | 'cup_full'
     | 'kettle_empty'
+    | 'kettle_not_water'
     | 'not_pouring'
     | 'insufficient_grounds'
     | 'cup_not_empty';
@@ -1921,6 +1934,22 @@ export function stepFreeKettlePour(
   const needsNewBrew = !isWorkshopBrewActive(world);
   const cupWasEmpty = cup.fill <= 0.001;
 
+  const bule = world.tableObjects.bule;
+
+  if (workshopBrewMode && bule.fill > 0.001 && bule.kettleContent?.kind !== 'water') {
+    const note =
+      'O bule contém café pronto, não água quente. Encha o bule com água quente na bancada ou na oficina antes de passar uma nova infusão.';
+    return {
+      world: {
+        ...world,
+        lastObservation: note,
+        kettleService: { ...service, phase: 'held', tiltDeg: 8, pourMode: undefined },
+      },
+      transferred: 0,
+      stoppedReason: 'kettle_not_water',
+    };
+  }
+
   if (workshopBrewMode && needsNewBrew && !cupWasEmpty) {
     const note =
       'A xícara já contém líquido. Termine ou esvazie a xícara antes de iniciar uma nova infusão na oficina.';
@@ -1949,8 +1978,6 @@ export function stepFreeKettlePour(
       };
     }
   }
-
-  const bule = world.tableObjects.bule;
   const clampedDt = Math.min(0.6, dtSec);
   const desiredCupFraction = clampedDt * 0.34;
 
@@ -2121,10 +2148,16 @@ export interface LivingCafeMomentOutcome {
 }
 
 export function isBlackCatPresentInCafe(world: WorldState): boolean {
-  const epNum = Number.parseInt(world.dramaturgia.activeEpisodeId, 10);
+  const activeId = world.dramaturgia.activeEpisodeId;
+  // Item 10: Distinct from the wounded animal behind the low door in Cup 011
+  // and absent during the subterranean cellar descent in Cup 016.
+  if (activeId === '011') return false;
+  if (activeId === '016' && world.encounter016?.descentView === 'cellar_steps') return false;
+
+  const epNum = Number.parseInt(activeId, 10);
   return (
     world.encounter004.saucerDropsPoured ||
-    world.dramaturgia.activeEpisodeId === '004' ||
+    activeId === '004' ||
     world.dramaturgia.completedEpisodes.includes('004') ||
     (Number.isFinite(epNum) && epNum >= 4)
   );
@@ -2318,35 +2351,35 @@ export const AUTONOMOUS_CAT_BEHAVIORS: Record<
   resting_under_table: {
     id: 'resting_under_table',
     poseKind: 'curled',
-    leftPx: 1028,
-    topPx: 378,
+    leftPx: 1036,
+    topPx: 506,
     widthPx: 146,
     flipX: false,
-    ariaLabel: 'O gato preto repousa enrolado na penumbra morna ao lado do balcão',
+    ariaLabel: 'O gato preto repousa enrolado sobre as tábuas escuras ao lado do balcão',
   },
   observing_window: {
     id: 'observing_window',
     poseKind: 'sitting',
-    leftPx: 146,
-    topPx: 358,
-    widthPx: 138,
+    leftPx: 148,
+    topPx: 366,
+    widthPx: 136,
     flipX: false,
-    ariaLabel: 'O gato preto observa a chuva escorrer pela janela alta',
+    ariaLabel: 'O gato preto observa a chuva escorrer apoiado junto à janela alta',
   },
   sniffing_chair: {
     id: 'sniffing_chair',
     poseKind: 'walking',
-    leftPx: 1196,
-    topPx: 356,
-    widthPx: 148,
+    leftPx: 1188,
+    topPx: 484,
+    widthPx: 146,
     flipX: true,
-    ariaLabel: 'O gato preto fareja em silêncio perto da cadeira entalhada',
+    ariaLabel: 'O gato preto fareja em silêncio junto aos pés da cadeira entalhada',
   },
   walking_floor: {
     id: 'walking_floor',
     poseKind: 'walking',
     leftPx: 416,
-    topPx: 374,
+    topPx: 498,
     widthPx: 144,
     flipX: false,
     ariaLabel: 'O gato preto caminha devagar sobre a madeira escura do salão',

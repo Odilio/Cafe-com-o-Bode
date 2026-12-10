@@ -700,15 +700,30 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
   assert.equal(routed004.world.visit.phase, 'departed');
   assert.equal(routed004.world.visit.pendingNextEpisodeId, '005');
 
-  // Once in 011 (outside 001–010), companion aid preserves direct episode progression
-  const w011: WorldState = {
+  // 011 now also belongs to the consolidated Portal I visit sequence (001–017)
+  const w011Done: WorldState = {
     ...w004,
-    dramaturgia: { ...w004.dramaturgia, activeEpisodeId: '011' },
+    dramaturgia: {
+      ...w004.dramaturgia,
+      activeEpisodeId: '011',
+      completedEpisodes: [...w004.dramaturgia.completedEpisodes, '011'],
+    },
   };
-  const direct012 = routeCompanionAdvance(w011, '012');
-  assert.equal(direct012.routedToVisitFlow, false);
-  assert.equal(direct012.enteredDirectly, true);
-  assert.equal(direct012.world.dramaturgia.activeEpisodeId, '012');
+  const routed011 = routeCompanionAdvance(w011Done, '012');
+  assert.equal(routed011.routedToVisitFlow, true);
+  assert.equal(routed011.enteredDirectly, false);
+  assert.equal(routed011.world.visit.phase, 'departed');
+  assert.equal(routed011.world.visit.pendingNextEpisodeId, '012');
+
+  // Portal II episodes (018+) stay outside CONSOLIDATED_MORNING_SEQUENCE and preserve direct progression
+  const w018: WorldState = {
+    ...w004,
+    dramaturgia: { ...w004.dramaturgia, activeEpisodeId: '018' },
+  };
+  const direct019 = routeCompanionAdvance(w018, '019');
+  assert.equal(direct019.routedToVisitFlow, false);
+  assert.equal(direct019.enteredDirectly, true);
+  assert.equal(direct019.world.dramaturgia.activeEpisodeId, '019');
 });
 
 test('touchCrackIn003 post-naming description (§7): never describes coffee traces when empty cup stayed dry, and recalls trace when cup leaked', () => {

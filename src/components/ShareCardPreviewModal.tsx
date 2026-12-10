@@ -40,6 +40,7 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
   );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rendering, setRendering] = useState(true);
 
   const payload = useMemo(
     () =>
@@ -51,8 +52,18 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
   );
 
   useEffect(() => {
-    if (!canvasRef.current) return;
-    renderShareCardToCanvas(canvasRef.current, payload);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let cancelled = false;
+    setRendering(true);
+    void renderShareCardToCanvas(canvas, payload).finally(() => {
+      if (!cancelled) {
+        setRendering(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [payload]);
 
   useEffect(() => {
@@ -208,18 +219,18 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
               <button
                 type="button"
                 data-testid="share-card-share-btn"
-                disabled={busy}
+                disabled={busy || rendering}
                 onClick={handleShare}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium bg-[#D8B579] hover:bg-[#E7C992] text-[#15120F] rounded-sm transition-colors cursor-pointer disabled:opacity-55"
               >
                 <Share2 className="w-4 h-4" />
-                Compartilhar cartão
+                {rendering ? 'Preparando pintura...' : 'Compartilhar cartão'}
               </button>
 
               <button
                 type="button"
                 data-testid="share-card-download-btn"
-                disabled={busy}
+                disabled={busy || rendering}
                 onClick={handleDownloadOnly}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm bg-[#211D18] hover:bg-[#2C261F] text-[#EFE3CE] border border-[#B17D43]/35 rounded-sm transition-colors cursor-pointer disabled:opacity-55"
               >

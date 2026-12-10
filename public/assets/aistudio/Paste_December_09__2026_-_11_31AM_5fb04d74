@@ -1,0 +1,888 @@
+# Café com o Bode — Consolidação artística e narrativa do Portal I
+
+## Objetivo desta etapa
+
+Elevar a qualidade das xícaras 011–017, realizar materialmente suas manifestações, corrigir a direção sonora e concluir a Ruptura I.
+
+Trabalhar incrementalmente sobre o código atual.
+
+Não ampliar o jogo para o Portal II. Não reconstruir a oficina, o caderno, o menu, o salvamento ou o recolhimento.
+
+Utilizar os manuscritos finais como fonte dos acontecimentos, diálogos e epígrafes. Não substituir passagens autorais por frases motivacionais genéricas ou instruções de jogo atribuídas ao Bode.
+
+---
+
+# FASE 1 — Realização das novas manhãs
+
+## 1. Corrigir a estrutura de apresentação
+
+Arquivos:
+
+- `src/game/morningsPortal1Late.ts`
+- `src/components/encounter/Portal1LateStageProps.tsx`
+- `src/components/encounter/MorningEncounterView.tsx`
+- `src/App.tsx`
+
+O componente `Portal1LateStageProps.tsx` apresenta atualmente as manifestações através de painéis, botões e representações provisórias.
+
+Substituir essas apresentações por objetos gráficos posicionados nas superfícies correspondentes.
+
+Não basta transformar cada botão existente em uma imagem clicável.
+
+A interação deverá utilizar o movimento, o contato, a orientação ou a relação material que corresponde ao acontecimento narrativo.
+
+Aproveitar a estrutura de ponteiros, enquadramentos e manipulação existente em `MorningEncounterView`.
+
+Organizar as coordenadas dos objetos em relação à superfície da cena, não à janela do navegador.
+
+Ao utilizar `setPointerCapture`, liberar a captura e o estado de manipulação em `pointerup`, `pointercancel` e desmontagem do componente.
+
+Conservar os comandos acessíveis por teclado e as alternativas de manipulação simplificada.
+
+## 2. Recuperar a dramaturgia literária
+
+Arquivo: `src/game/morningsPortal1Late.ts`.
+
+Revisar os conteúdos retornados por:
+
+- `getEncounter011Step`
+- `getEncounter012Step`
+- `getEncounter013Step`
+- `getEncounter015Step`
+- `getEncounter016Step`
+- `getEncounter017Step`
+
+As manhãs foram excessivamente condensadas durante a adaptação.
+
+Recuperar dos manuscritos os diálogos essenciais, organizando-os em acontecimentos encenados.
+
+Não apresentar toda a pergunta humana como uma longa parede de texto quando ela puder ser distribuída naturalmente pelo encontro.
+
+Utilizar as falas já escritas no livro.
+
+Separar claramente:
+
+- Narração da cena.
+- Fala do protagonista.
+- Fala do Bode.
+- Orientação acessível de interação.
+
+Por exemplo, em `m016_acender_lampiao`, o código atribui ao Bode a instrução “Leve o lampião até o primeiro degrau e à prateleira do porão”.
+
+Essa orientação deve sair da fala do personagem.
+
+O Bode deve utilizar as falas correspondentes do manuscrito, enquanto a possibilidade de mover a lamparina será comunicada pela composição visual e pela interação.
+
+Utilizar `beatKind` para distinguir leitura, escolha, observação e ação material.
+
+A leitura poderá avançar através da infraestrutura atual de diálogo.
+
+Uma manifestação importante não poderá ocorrer somente porque foi pressionado um comando de continuação textual.
+
+Não aumentar artificialmente a quantidade de cliques para igualar a Xícara 001.
+
+## 3. Xícara 011 — O Animal Ferido
+
+### Composição visual
+
+Em `Portal1LateStageProps.tsx`, substituir o painel `cup011-blood-marks`.
+
+Produzir ou integrar:
+
+- Três pequenas marcas de sangue seco sobre o chão.
+- Uma representação da porta baixa entreaberta.
+- A sombra interior da abertura.
+- Dois olhos baixos.
+- Parte de uma pata ferida.
+- Uma tigela rasa com água.
+- Um pano limpo dobrado.
+
+Não representar o animal inteiro nem determinar sua espécie.
+
+A tigela e o pano devem começar sobre a mesa, conforme o manuscrito.
+
+Utilizar uma transição para uma perspectiva próxima à porta quando o jogador decidir aproximar-se.
+
+### Interação
+
+Conectar o arraste da tigela a `placeWaterBowlIn011`.
+
+Conectar a colocação do pano a `placeCleanClothIn011`.
+
+Validar o destino de cada objeto antes de alterar o estado.
+
+A tigela colocada deve aparecer fisicamente junto à abertura.
+
+A aproximação deliberadamente brusca poderá executar `approachAnimalAbruptlyIn011`, produzindo um recuo visual da pata ou dos olhos.
+
+Não interpretar simples movimentos rápidos do cursor como agressão.
+
+Não exigir que o jogador assuste o animal.
+
+A ação de retornar à mesa e deixar espaço deverá utilizar `stepBackAndGiveSpaceIn011`.
+
+Corrigir essa função: atualmente ela estabelece `bowlPlacedNearDoor: true` e `clothPlacedBesideBowl: true` automaticamente.
+
+Afastar-se não deve criar nem transportar os objetos que ainda não foram colocados.
+
+O animal poderá começar a beber quando as condições materiais do acontecimento estiverem satisfeitas.
+
+Representar:
+
+- Aproximação discreta do focinho.
+- Ondulações na água.
+- Redução do nível da tigela.
+- Som breve de consumo.
+- Diminuição do rosnado.
+
+Utilizar `experienceClock` para a sequência de aproximação e consumo.
+
+O jogador não deverá cumprir uma espera artificial prolongada.
+
+### Diálogo
+
+Recuperar especialmente as passagens autorais sobre a pressa, a água, a distância e a diferença entre casa e jaula.
+
+Encerrar a manifestação com a fala original:
+
+“Pare de negar água ao que tentou manter você vivo.”
+
+## 4. Xícara 012 — A Raiva que Guardava o Limite
+
+O manuscrito estabelece que a linha de sal já existe quando o protagonista chega.
+
+Modificar a apresentação inicial para representar essa condição.
+
+Remover a barra de progresso de `cup012-salt-boundary` e a exigência de quatro cliques consecutivos em `cup012-trace-salt-btn`.
+
+Não substituir esses quatro cliques por quatro segmentos obrigatórios de arraste.
+
+O jogador deverá encontrar uma fronteira já existente sobre a madeira.
+
+Representar o sal como pequenos cristais, sem uma grande faixa branca geométrica.
+
+O Bode deverá manipular um fósforo durante as passagens correspondentes do diálogo.
+
+Utilizar uma camada de chama e fumaça sobre o fósforo, sem produzir fogo excessivo ou transformar a manifestação em espetáculo.
+
+A voz atrás da porta deve recuperar as falas do manuscrito:
+
+“Eu disse para parar.”
+
+“Eu avisei.”
+
+Conectar o movimento real da xícara a `moveCupToSaltBoundaryIn012`.
+
+Ao alcançar a linha:
+
+1. A xícara encontra resistência.
+2. O líquido oscila discretamente.
+3. A posição do recipiente é limitada pela fronteira.
+4. A cena alcança a passagem de diálogo correspondente.
+
+Adequar as condições de domínio que atualmente dependem dos segmentos de sal traçados.
+
+A manipulação facultativa do sal poderá permanecer disponível depois da manifestação, sem constituir um objetivo de preenchimento.
+
+## 5. Xícara 013 — O Primeiro Não
+
+Conservar visualmente a linha de sal da manhã anterior.
+
+Substituir os botões `cup013-brass-bell` e `cup013-sugar-bowl` por objetos gráficos.
+
+O guardanapo com a palavra Não deverá possuir uma representação física sobre a mesa.
+
+Conectar `startSugarActionIn013` à manipulação efetiva do açucareiro ou da colher.
+
+Durante essa ação, apresentar a voz atrás da porta.
+
+Permitir tocar no sino.
+
+Conectar o contato ao comando `ringBrassBellIn013`.
+
+O toque deverá interromper a ação de adoçar:
+
+- Suspender o movimento.
+- Produzir um som metálico reconhecível.
+- Conservar a posição dos utensílios.
+- Apresentar a resposta “Hoje não”, conforme o manuscrito.
+
+A decisão posterior sobre o açúcar deverá continuar disponível.
+
+Não atribuir pontuação, penalidade moral ou avaliação psicológica à escolha.
+
+## 6. Xícara 014 — A Marca na Xícara
+
+Trabalhar somente na apresentação da rotação e do consumo.
+
+Arquivos:
+
+- `src/components/encounter/MorningEncounterView.tsx`
+- Lógica existente de `syncScene014FromTable`.
+
+O recurso `xicara_014_marcada.webp` já existe.
+
+Produzir, se necessário, uma segunda perspectiva da mesma porcelana, mostrando seu lado intacto.
+
+Não utilizar apenas o espelhamento horizontal de toda a imagem como substituto da rotação física.
+
+A marca deverá possuir uma localização coerente em relação à borda e à asa.
+
+Ao beber pelo lado intacto, conservar a lasca.
+
+Remover indicadores excessivamente técnicos da orientação da xícara quando a própria imagem conseguir comunicar essa informação.
+
+Preservar a fala literária:
+
+“A cicatriz tem memória. Não tem coroa.”
+
+## 7. Xícara 015 — A Faca Limpa
+
+Substituir os controles `cup015-test-cord-btn`, `cup015-clean-knife` e `cup015-move-free-btn`.
+
+Produzir os recursos gráficos da faca e da corda, utilizando a xícara e a cadeira adulta existentes.
+
+A corda deve ligar materialmente a asa da xícara ao pé da cadeira vazia.
+
+Não utilizar a Cadeira Pequena.
+
+### Resistência
+
+Integrar a restrição ao arraste da xícara existente.
+
+Antes do corte, limitar o deslocamento à extensão da corda.
+
+Quando o jogador tentar ultrapassar esse limite:
+
+- Executar `testCupCordTensionIn015`.
+- Representar a corda esticada.
+- Produzir um rangido discreto.
+- Representar a ondulação do café.
+
+Não executar repetidamente a manifestação narrativa a cada evento de ponteiro.
+
+### Corte
+
+Permitir aproximar a faca da região da corda.
+
+A faca não deverá possuir outras interações de corte no cenário.
+
+Ao completar o gesto válido, executar `cutCordWithCleanKnifeIn015`.
+
+Representar a separação das fibras.
+
+A restrição de deslocamento da xícara deve desaparecer.
+
+O movimento posterior deverá executar `moveCupFreelyAfterCutIn015`.
+
+### Encerramento
+
+Representar o Bode recolhendo a faca, limpando-a e guardando-a.
+
+Não manter a faca disponível indefinidamente após o encerramento autoral.
+
+Recuperar a passagem original:
+
+“Ferramenta na mesa. Não trono no centro.”
+
+## 8. Xícara 016 — A Luz que Desce
+
+Esta manhã deverá receber a principal intervenção artística da etapa.
+
+### Problema atual
+
+Em `MorningEncounterView.tsx`, a perspectiva específica do porão é associada principalmente a `isCellarThreshold007`.
+
+A Xícara 016 permanece no enquadramento da cafeteria enquanto `cup016-cellar-panel`, em `Portal1LateStageProps.tsx`, representa a descida através de um painel.
+
+Não ampliar esse painel.
+
+Criar uma perspectiva narrativa própria para a descida, utilizando a infraestrutura de mudança de enquadramento existente.
+
+### Recursos gráficos
+
+Aproveitar `public/assets/runtime/cenarios/porta_porao.webp` como referência e imagem de passagem.
+
+Produzir uma composição adicional para o interior dos primeiros degraus do porão.
+
+A composição deverá mostrar:
+
+- Pedra úmida.
+- Degraus descendo para a escuridão.
+- Madeira envelhecida.
+- Uma pequena prateleira.
+- Espaço coerente para os vestígios.
+- Escuridão suficiente para que a iluminação possua importância.
+
+Produzir a lamparina como objeto recortado, com vidro, chama e estrutura de latão.
+
+Evitar utilizar uma lanterna elétrica moderna.
+
+### Sequência
+
+Primeiro: o jogador encontra a lamparina apagada sobre a mesa.
+
+Segundo: acende a lamparina.
+
+Terceiro: aproxima-se da porta.
+
+Quarto: ilumina o primeiro degrau.
+
+Quinto: desce, através de uma mudança suave de perspectiva.
+
+Sexto: ilumina e reconhece os objetos da prateleira.
+
+Sétimo: alcança o diálogo final e pode retornar.
+
+O manuscrito permite a descida de dois degraus. Não reduzir a experiência à observação da porta.
+
+Também não antecipar a Câmara do Espelho.
+
+### Domínio e interação
+
+Em `moveLanternBeamIn016`, a iluminação ainda utiliza:
+
+`clampedX <= 46`
+
+`clampedX >= 52`
+
+Substituir essas condições por regiões bidimensionais correspondentes à composição utilizada.
+
+O feixe deve possuir uma posição efetiva e interseção com os elementos da imagem.
+
+Conectar os movimentos da lamparina ao estado `lanternX` e `lanternY`.
+
+Não deslocar automaticamente a iluminação para um objeto apenas porque seu nome foi selecionado.
+
+Em `inspectCellarShelfItemIn016`, acrescentar a verificação de que a lamparina está acesa e de que o objeto se encontra visível na região iluminada.
+
+A função não deverá estabelecer `lanternLit: true` ou `shelfIlluminated: true` como consequência automática de inspecionar um objeto inacessível.
+
+Utilizar os vestígios correspondentes ao manuscrito: frasco nomeado, pano, faca recolhida e guardanapo do primeiro não.
+
+### Bode
+
+O Bode permanece no alto da escada.
+
+Não manter o retrato frontal sobreposto ao cenário subterrâneo.
+
+Utilizar seu retrato somente nos enquadramentos correspondentes à sua posição.
+
+As falas poderão continuar através da faixa narrativa, com sua presença sonora sugerida à distância.
+
+Preservar a passagem:
+
+“Conseguir descer sem cuspir em si mesmo.”
+
+## 9. Xícara 017 — Antes da Ordem
+
+Substituir `cup017-table-board` e os objetos de `OBJECT_017_LABELS` por representações gráficas.
+
+A composição inicial deve apresentar os objetos alinhados.
+
+Utilizar `encounter017.objectPositions` como fonte das posições.
+
+Permitir reorganizar os objetos ou deixá-los como estão.
+
+Não exigir uma quantidade mínima arbitrária de movimentos para que o jogador possa prosseguir.
+
+### Atuação do Bode
+
+Recuperar os acontecimentos do manuscrito:
+
+- O Bode observa a organização.
+- Gira a xícara para tornar a lasca novamente visível.
+- Afasta a faca da fileira.
+- Desloca a cadeira adulta.
+- Empurra a xícara para fora do alinhamento.
+
+Essas ações precisam produzir mudanças visuais nos próprios objetos.
+
+Não apenas estabelecer flags como `bodeShiftedAdultChair` sem apresentar o deslocamento correspondente.
+
+As ações do Bode deverão acontecer uma única vez, nos momentos literários adequados.
+
+Não reiniciar os movimentos quando o componente renderizar novamente.
+
+A Cadeira Pequena permanece voltada para a parede.
+
+A porta atrás da cadeira adulta deverá permanecer entreaberta.
+
+Não apresentar a organização final como solução de quebra-cabeça.
+
+Encerrar a manhã preparando a Ruptura I.
+
+---
+
+# FASE 2 — Personagens, arte e memória
+
+## 10. Separar o gato do animal ferido
+
+Arquivos:
+
+- `src/components/encounter/MorningEncounterView.tsx`
+- `src/game/livingWorld.ts`
+
+O gato atualmente é renderizado em `autonomous-cafe-cat` sempre que `isBlackCatPresentInCafe` retorna verdadeiro.
+
+Acrescentar uma condição contextual de apresentação e comportamento.
+
+Durante a manifestação da Xícara 011, não representar o gato cotidiano no mesmo enquadramento da porta e do animal ferido.
+
+Durante a descida da Xícara 016, conservar o gato na cafeteria.
+
+Não permitir que seu sprite acompanhe a mudança de perspectiva para o porão.
+
+O gato poderá reaparecer naturalmente durante momentos livres.
+
+Não identificar literariamente o animal ferido como gato.
+
+### Coordenadas
+
+Revisar `AUTONOMOUS_CAT_BEHAVIORS`.
+
+O comportamento `resting_under_table` utiliza `leftPx: 1028`, `topPx: 378` e `widthPx: 146`.
+
+Essas coordenadas devem ser verificadas em relação ao fundo em que são utilizadas.
+
+O gato precisa repousar sobre uma superfície reconhecível, com sombra de contato e escala coerente.
+
+Não utilizar as mesmas coordenadas em todos os enquadramentos.
+
+Não alterar sua presença narrativa introduzida na Xícara 004.
+
+## 11. Proteger as manifestações da atuação autônoma
+
+Em `MorningEncounterView.tsx`, `hasProtectedManifestation` não contempla adequadamente as novas manhãs.
+
+Acrescentar os estados protegidos das manifestações 011–017.
+
+Incluir os novos arrastes em `isManipulatingAnyObject`.
+
+Durante esses acontecimentos, o coordenador autônomo não deve substituir indevidamente:
+
+- A pose autoral do Bode.
+- A posição dos objetos.
+- A movimentação da câmera.
+- A presença do gato.
+- O enquadramento da manifestação.
+
+A atuação autônoma poderá retornar durante o repouso.
+
+Utilizar o coordenador existente.
+
+Não criar um segundo sistema de comportamento dos personagens.
+
+## 12. Revisar a arte necessária
+
+Produzir apenas os recursos que ainda faltam para realizar as manifestações:
+
+- Porta baixa entreaberta, com interior escuro.
+- Marcas discretas no chão.
+- Fragmentos visuais do animal ferido.
+- Tigela rasa com água.
+- Pano limpo.
+- Caixa de fósforos e fósforo.
+- Sino de latão.
+- Faca limpa.
+- Corda tensionada e cortada, preferencialmente renderizada de forma dinâmica.
+- Lamparina apagada e acesa.
+- Interior dos primeiros degraus do porão.
+- Prateleira subterrânea.
+- Espelho coberto e descoberto.
+
+Aproveitar os recursos existentes de xícaras, cadeira, frasco, tecidos e utensílios quando forem adequados.
+
+Utilizar a família canônica do Bode de casaco escuro como referência para todas as novas imagens cotidianas.
+
+Não produzir outra família completa de poses.
+
+Revisar o acabamento das composições, especialmente perspectiva, escala, sombras de contato e oclusão.
+
+## 13. Tornar os vestígios reconhecíveis
+
+Arquivos:
+
+- `src/game/materialObjects.ts`
+- `src/components/SalaView.tsx`
+- `src/components/encounter/MorningEncounterView.tsx`
+
+Utilizar `getCafeAuthorialTraces` para representar os vestígios narrativos com imagens, não somente etiquetas.
+
+Na prateleira, apresentar os frascos e objetos como elementos físicos do cenário.
+
+Na mesa, apresentar as marcas que efetivamente permanecem conforme a narrativa.
+
+Distinguir o objeto canônico da história de uma criação pessoal do jogador.
+
+Não fabricar uma criação pessoal inexistente.
+
+Não duplicar os objetos que já possuem uma identidade persistente.
+
+---
+
+# FASE 3 — Produção sonora
+
+## 14. Substituir os áudios provisórios
+
+Diretório:
+
+`public/assets/runtime/audio/`
+
+Conservar os nomes utilizados pelo motor existente.
+
+Substituir:
+
+`music_portal1_contemplative.mp3`
+
+Por um tema instrumental de aproximadamente dois a três minutos, com piano íntimo, violoncelo e espaço entre as frases.
+
+`music_portal1_cellar.mp3`
+
+Por uma variação mais sombria e espaçada do mesmo tema.
+
+`ambience_rain_street.mp3`
+
+Por ambiência de chuva natural, com gotas reconhecíveis e água sobre superfícies externas.
+
+`ambience_rain_window.mp3`
+
+Por uma ambiência de chuva percebida a partir de um espaço interior.
+
+Preferir gravações estéreo e loops suficientemente longos para evitar repetição perceptível.
+
+Substituir também os efeitos existentes por gravações naturais dos objetos correspondentes:
+
+- Café sendo despejado.
+- Moedor manual.
+- Contato de porcelana.
+- Madeira rangendo.
+- Movimento de páginas.
+
+Não produzir novos arquivos a partir dos mesmos osciladores ou ruídos filtrados e apresentá-los como gravações reais.
+
+Utilizar composições próprias, gravações licenciadas ou bibliotecas instrumentais licenciadas.
+
+Não reutilizar músicas de Coffee Talk ou de outros jogos.
+
+### Proveniência
+
+Atualizar `docs/AUDIO_PROVENANCE.md` com a origem efetiva de cada arquivo:
+
+- Autor ou fornecedor.
+- Tipo de produção.
+- Fonte.
+- Licença.
+- Eventuais exigências de atribuição.
+
+Se não houver recursos sonoros adequados disponíveis nesta implementação, conservar os arquivos provisórios e declarar essa pendência.
+
+Não apresentar a produção sonora como concluída sem substituir e avaliar os recursos.
+
+## 15. Corrigir o fallback individual do áudio
+
+Arquivo: `src/game/audio.ts`.
+
+Funções:
+
+- `activateRecordedAmbienceAndMusic`
+- `updateRecordedRainMix`
+- `updateRecordedMusicMix`
+
+O carregamento de somente uma faixa atualmente ativa a categoria inteira através de `recordedRainActive` ou `recordedMusicActive`.
+
+Corrigir a disponibilidade individual dos recursos.
+
+Ao solicitar uma faixa indisponível, utilizar o fallback correspondente.
+
+Não desativar a alternativa procedural apenas porque outra faixa da mesma categoria foi carregada.
+
+Não produzir duplicação entre áudio gravado e síntese.
+
+Acrescentar transições suaves entre rua, cafeteria, casa e porão.
+
+Preservar o silêncio durante as passagens que dependem dele.
+
+Validar áudio, volume, pausa e retomada no navegador.
+
+---
+
+# FASE 4 — Cartões de encerramento
+
+## 16. Redesenhar a composição gráfica
+
+Arquivos:
+
+- `src/game/shareCard.ts`
+- `src/components/ShareCardPreviewModal.tsx`
+- `src/game/assets.ts`
+
+Manter o formato PNG de 1080 × 1350.
+
+Substituir o fundo exclusivamente construído por gradientes por uma composição que utilize as pinturas existentes.
+
+Criar uma associação entre episódio, imagem e região de interesse do enquadramento.
+
+Exemplos:
+
+- Xícara 011: porta, tigela e animal.
+- Xícara 012: sal e chama.
+- Xícara 013: sino e guardanapo.
+- Xícara 014: porcelana marcada.
+- Xícara 015: faca e corda.
+- Xícara 016: lamparina e escadaria.
+- Xícara 017: mesa e vestígios.
+- Ruptura I: espelho.
+
+Quando uma pintura específica ainda não existir, utilizar uma composição do Bode canônico ou da cafeteria.
+
+Não utilizar o retrato de uma versão descartada do personagem.
+
+### Hierarquia
+
+Adotar como referência inicial:
+
+- Marca: 28–32 px.
+- Número da xícara: 80–100 px.
+- Frase principal: 64–84 px, ajustada ao comprimento.
+- Título: 36–44 px.
+- Identificação do portal: 26–30 px.
+
+A frase deverá constituir o elemento tipográfico dominante.
+
+Utilizar contraste suficiente entre texto e pintura.
+
+Preservar margens de segurança e impedir que textos longos sejam cortados.
+
+### Renderização
+
+`renderShareCardToCanvas` atualmente é síncrona.
+
+A inclusão de imagens exige que o recurso esteja carregado e decodificado antes da renderização.
+
+Adaptar a operação de renderização para aguardar a imagem.
+
+Atualizar tanto `ShareCardPreviewModal` quanto `exportShareCardBlob`.
+
+A imagem exportada precisa corresponder à prévia.
+
+Bloquear a exportação enquanto a composição estiver incompleta.
+
+Impedir que um carregamento antigo sobrescreva a prévia de outro episódio.
+
+Utilizar somente imagens locais ou autorizadas para exportação pelo canvas.
+
+## 17. Recuperar as epígrafes originais
+
+Em `PORTAL1_ADDITIONAL_AUTHORIAL_PHRASES`, substituir as frases adaptadas pelas epígrafes dos manuscritos:
+
+011 — Nem todo rosnado é ameaça. Às vezes é dor sem idioma.
+
+012 — A raiva que você enterra vira incêndio. A raiva que você escuta pode virar fronteira.
+
+013 — Um não dito a tempo salva o corpo de precisar gritar depois.
+
+014 — A ferida conta onde doeu. Não deixe que ela escolha seu nome inteiro.
+
+015 — A lâmina não é culpa da mão que ainda não aprendeu a usá-la.
+
+016 — A luz que só brilha no alto ainda tem medo do que precisa tocar.
+
+017 — Cuidado: depois de ver o escuro, muita gente chama de ordem a vontade de nunca mais sentir medo.
+
+Conferir também a frase da Ruptura I com o manuscrito canônico correspondente.
+
+Não utilizar automaticamente `literaryBase` como se fosse uma citação literal do livro.
+
+### Privacidade
+
+Conservar o cartão exclusivamente autoral como configuração padrão.
+
+A inclusão de desenho pessoal deverá exigir escolha consciente.
+
+Não incluir escritos privados, respostas, rascunhos ou objetos lacrados.
+
+Não transformar o compartilhamento em etapa obrigatória do encerramento da manhã.
+
+---
+
+# FASE 5 — Encerramento do Portal I
+
+## 18. Corrigir a continuidade das novas manhãs
+
+Arquivo: `src/game/visitLifecycle.ts`.
+
+Ampliar `CONSOLIDATED_MORNING_SEQUENCE` para incluir 011–017.
+
+Verificar os caminhos de progressão em `App.tsx`.
+
+As novas manhãs devem participar do ciclo de despedida, recolhimento e retorno.
+
+A passagem da 017 para a Ruptura I deverá possuir tratamento próprio.
+
+A ruptura não deve começar como uma décima oitava manhã comum.
+
+Preservar a restauração das partidas salvas entre esses acontecimentos.
+
+## 19. Realizar a Ruptura I diante do espelho
+
+Arquivos:
+
+- `src/components/LimiarView.tsx`
+- `src/game/dramaturgia.ts`
+- `src/App.tsx`
+
+Substituir `ruptura1-object-grid` como apresentação principal.
+
+Utilizar uma composição do espelho coberto pelo tecido e dos vestígios materialmente presentes.
+
+Permitir retirar o tecido.
+
+Permitir aproximar um objeto do espelho.
+
+Utilizar `RUPTURA1_OBJECTS` como fundamento das manifestações correspondentes.
+
+As imagens do vidro deverão responder à aproximação do objeto.
+
+Não apresentar imediatamente apenas um cartão textual explicando seu significado.
+
+Preservar a possibilidade de permanecer em silêncio.
+
+Não exigir que todos os objetos sejam examinados.
+
+### Corrigir a conclusão prematura
+
+Em `applyEpisodeAction`, no caso `ruptura1_object`, o código atualmente chama `concludeEpisode` imediatamente após selecionar um objeto.
+
+Isso significa que a ruptura é considerada concluída antes da experiência correspondente e do selo.
+
+Separar essas etapas:
+
+1. Descobrir o espelho.
+2. Escolher ou aproximar um vestígio.
+3. Realizar a manifestação.
+4. Permanecer diante do resultado.
+5. Apresentar o selo.
+6. Registrar a conclusão.
+
+Utilizar o estado persistente da ruptura para que essa sequência possa ser interrompida e retomada.
+
+Não liberar o desvelamento somente porque um botão de seleção foi pressionado.
+
+Impedir que o jogador tenha de repetir toda a experiência depois de carregar uma partida.
+
+## 20. Incorporar O Exílio
+
+Arquivo: `src/game/anatomiaInvisivel.ts`.
+
+O campo `manuscriptParagraphs` de `nigredo_1_exilio` ainda permanece nulo.
+
+Incorporar exclusivamente o manuscrito autoral definitivo fornecido pelo responsável pela obra.
+
+Não utilizar uma versão anterior por conveniência.
+
+Não inventar trechos para preencher a ausência do manuscrito.
+
+A apresentação deverá ocorrer depois da conclusão efetiva da Ruptura I.
+
+O texto deve ser apresentado como uma revelação literária contínua na voz do Bode.
+
+Não transformar o desvelamento em conversa, questionário ou exercício obrigatório.
+
+Corrigir também o título duplicado “Desvelamento I — I — O Exílio”.
+
+---
+
+# FASE 6 — Correção residual
+
+## 21. Procedência da água na oficina
+
+Arquivos:
+
+- `src/game/coffeeWorkshop.ts`
+- `src/game/livingWorld.ts`
+
+Corrigir `pourKettleIntoWorkshopCup` e o caminho `workshop_brew` de `stepFreeKettlePour`.
+
+Uma nova infusão não pode utilizar café narrativo previamente existente no bule como se fosse água.
+
+Verificar `kettleContent`.
+
+Disponibilizar um abastecimento explícito de água quando necessário.
+
+Não consumir pó nem transformar a identidade do líquido quando a preparação for inválida.
+
+Não desenvolver outras mecânicas de oficina nesta etapa.
+
+---
+
+# FASE 7 — Validação da experiência
+
+## 22. Validar primeiro as manhãs 011 e 016
+
+Antes de replicar o tratamento gráfico pelas demais, concluir duas experiências representativas:
+
+- 011: interação delicada com objetos e personagem oculto.
+- 016: mudança espacial, iluminação e reconhecimento de vestígios.
+
+Testar ambas no navegador.
+
+Verificar que o Bode não é coberto por painéis, que os objetos pertencem às superfícies e que o jogador compreende o que pode fazer.
+
+Somente considerar esses modelos concluídos quando as manifestações forem perceptíveis visualmente e sonoramente.
+
+Utilizar a solução validada nas demais manhãs.
+
+## 23. Testar a campanha completa
+
+Executar uma partida contínua da introdução à conclusão do Portal I, sem utilizar o sandbox para saltar as manhãs.
+
+Verificar:
+
+- Quantidade de ações destinadas exclusivamente ao avanço textual.
+- Correspondência entre gestos e manifestações.
+- Comportamento do Bode durante as falas.
+- Continuidade visual dos vestígios.
+- Separação entre gato e animal ferido.
+- Descida efetiva ao porão.
+- Progressão entre as manhãs.
+- Recolhimento.
+- Pausa durante manipulações.
+- Salvamento durante manifestações.
+- Reabertura de partidas.
+- Cartão com e sem desenho pessoal.
+- Falha de carregamento individual de áudio.
+- Conclusão da ruptura somente após o selo.
+- Liberação correta do desvelamento.
+
+Testar também gestos inválidos.
+
+Uma soltura fora da região de destino não poderá avançar a narrativa.
+
+Uma interação repetida não poderá duplicar um acontecimento já concluído.
+
+## 24. Entrega técnica
+
+Executar:
+
+`npm test`
+
+`npm run typecheck`
+
+`npm run build`
+
+Apresentar os resultados efetivamente obtidos.
+
+Fornecer capturas das manifestações 011, 012, 015, 016 e 017, do espelho e dos novos cartões.
+
+Registrar quais recursos gráficos e sonoros foram realmente incorporados.
+
+Não declarar concluídas funcionalidades que existam somente como flags, testes de domínio, componentes provisórios ou arquivos de áudio sintetizados.
+
+Não ampliar o número de episódios.
+
+## Critério central
+
+A próxima versão deve fazer o jogador reconhecer que esteve diante do animal, encontrou uma fronteira, interrompeu um gesto, girou uma xícara, libertou um objeto, desceu ao porão e encarou um espelho.
+
+Não apenas que pressionou os botões correspondentes.

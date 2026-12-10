@@ -57,7 +57,14 @@ export type ConsolidatedMorningId =
   | '007'
   | '008'
   | '009'
-  | '010';
+  | '010'
+  | '011'
+  | '012'
+  | '013'
+  | '014'
+  | '015'
+  | '016'
+  | '017';
 
 export const CONSOLIDATED_MORNING_SEQUENCE: readonly ConsolidatedMorningId[] = [
   '001',
@@ -70,6 +77,13 @@ export const CONSOLIDATED_MORNING_SEQUENCE: readonly ConsolidatedMorningId[] = [
   '008',
   '009',
   '010',
+  '011',
+  '012',
+  '013',
+  '014',
+  '015',
+  '016',
+  '017',
 ] as const;
 
 export function isConsolidatedMorningId(
@@ -584,10 +598,12 @@ function buildHistoricallyCoherentMorningRevisit(
         scene009SilentPourDone: targetIdx >= 9,
         scene009ChairCreaked: targetIdx >= 9,
         scene009ThroneDistinguished: targetIdx >= 9,
-        scene010DoorBehindChairNoticed: false,
+        scene010DoorBehindChairNoticed: targetIdx >= 10,
         scene010VoiceEventsHeard: [],
         scene010DoorCupReductionStage: 0,
         scene010NapkinChoice: 'untouched',
+        scene014MarkExamined: targetIdx >= 14,
+        scene014FacingChoice: targetIdx >= 14 ? 'mark_toward_self' : 'none',
         contemplativeActive: false,
         contemplativeEpisodeId: null,
         contemplativeBeatIndex: 0,
@@ -650,48 +666,6 @@ export function createIsolatedRevisitSession(
     return { campaignBackup, revisitWorld };
   }
 
-  if (targetEpisodeId === '014') {
-    const authoredOpening = getAuthoredReturnOpening(targetEpisodeId);
-    const prepared = prepareMorningVisitState(
-      {
-        ...working,
-        playerNotes: '',
-        personalNotebook: {
-          ...working.personalNotebook,
-          draftsByEpisode: {},
-        },
-      },
-      targetEpisodeId,
-      authoredOpening.initialFraming
-    );
-    const revisitWorld: WorldState = {
-      ...prepared,
-      visit: {
-        ...prepared.visit,
-        episodeId: targetEpisodeId,
-        phase: 'active',
-        lingeredAfterConclusion: false,
-        pendingNextEpisodeId: null,
-        farewellCompleted: false,
-      },
-      dramaturgia: {
-        ...prepared.dramaturgia,
-        completedEpisodes: prepared.dramaturgia.completedEpisodes.filter(
-          (id) => id !== targetEpisodeId
-        ),
-        sceneRuntime: {
-          ...prepared.dramaturgia.sceneRuntime,
-          contemplativeActive: false,
-          contemplativeEpisodeId: null,
-          contemplativeBeatIndex: 0,
-          scene014MarkExamined: false,
-          scene014FacingChoice: 'none',
-        },
-      },
-    };
-    return { campaignBackup, revisitWorld };
-  }
-
   const ep = getEpisode(targetEpisodeId);
   let entered = enterEpisode(working, targetEpisodeId);
   if (targetEpisodeId === 'ruptura_1') {
@@ -702,6 +676,7 @@ export function createIsolatedRevisitSession(
         completedEpisodes: entered.dramaturgia.completedEpisodes.filter(
           (id) => id !== 'ruptura_1'
         ),
+        ruptura1Stage: 'covered',
         ruptura1Uncovered: false,
         ruptura1ChosenObject: null,
       },

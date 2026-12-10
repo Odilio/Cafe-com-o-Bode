@@ -406,19 +406,42 @@ test('Xícara 019 strikes a fictional house rule while keeping text intact and c
   assert.equal(w1.dramaturgia.sceneRuntime.episodeOutcomes['019'], 'realized');
 });
 
-test('Ruptura I completes with either a Portal I vestige object or silent observation', () => {
+test('Ruptura I completes with either a Portal I vestige object or silent observation through explicit non-premature stages', () => {
   assert.ok(RUPTURA1_OBJECTS.length >= 10);
   const w0 = createInitialWorldState();
-  const wObj = applyEpisodeAction(w0, 'ruptura_1', 'ruptura1_object', 'xicara_rachada');
+  const wUncovered = applyEpisodeAction(w0, 'ruptura_1', 'ruptura1_uncover');
+  assert.equal(wUncovered.dramaturgia.ruptura1Uncovered, true);
+  assert.equal(wUncovered.dramaturgia.ruptura1Stage, 'uncovered');
+  assert.equal(wUncovered.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+
+  const wObj = applyEpisodeAction(wUncovered, 'ruptura_1', 'ruptura1_object', 'xicara_rachada');
   assert.equal(wObj.dramaturgia.ruptura1ChosenObject, 'xicara_rachada');
   assert.equal(wObj.limiarMirrorAwakened, true);
-  assert.equal(wObj.dramaturgia.completedEpisodes.includes('ruptura_1'), true);
-  assert.equal(wObj.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'realized');
+  assert.equal(wObj.dramaturgia.ruptura1Stage, 'manifested');
+  // Approaching an object manifests the response WITHOUT prematurely concluding Ruptura I
+  assert.equal(wObj.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
 
-  const wSilent = applyEpisodeAction(w0, 'ruptura_1', 'observe');
-  assert.equal(wSilent.dramaturgia.ruptura1ChosenObject, 'silencio');
-  assert.equal(wSilent.dramaturgia.completedEpisodes.includes('ruptura_1'), true);
-  assert.equal(wSilent.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'observed');
+  const wSealed = applyEpisodeAction(wObj, 'ruptura_1', 'ruptura1_seal');
+  assert.equal(wSealed.dramaturgia.ruptura1Stage, 'sealed');
+  assert.equal(wSealed.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+
+  const wConcluded = applyEpisodeAction(wSealed, 'ruptura_1', 'ruptura1_conclude');
+  assert.equal(wConcluded.dramaturgia.ruptura1Stage, 'concluded');
+  assert.equal(wConcluded.dramaturgia.completedEpisodes.includes('ruptura_1'), true);
+  assert.equal(wConcluded.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'realized');
+
+  const wSilentManifest = applyEpisodeAction(wUncovered, 'ruptura_1', 'observe');
+  assert.equal(wSilentManifest.dramaturgia.ruptura1ChosenObject, 'silencio');
+  assert.equal(wSilentManifest.dramaturgia.ruptura1Stage, 'manifested');
+  assert.equal(wSilentManifest.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+
+  const wSilentConcluded = applyEpisodeAction(
+    applyEpisodeAction(wSilentManifest, 'ruptura_1', 'ruptura1_seal'),
+    'ruptura_1',
+    'ruptura1_conclude'
+  );
+  assert.equal(wSilentConcluded.dramaturgia.completedEpisodes.includes('ruptura_1'), true);
+  assert.equal(wSilentConcluded.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'observed');
 });
 
 test('Xícara 036 thermometer cools coffee across measurements while drinking early completes without penalty', () => {

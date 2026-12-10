@@ -1626,7 +1626,7 @@ export function isEpisodeSatisfiedByWorld(
     case '017':
       return portal1.tableReorganizedFreely;
     case 'ruptura_1':
-      return dramaturgia.ruptura1ChosenObject !== null;
+      return resolveRuptura1Stage(dramaturgia) === 'concluded';
     case '018': {
       const rotatedDuringScene =
         angleDelta(tableObjects.colher.angle, rt.enteredSpoonAngle) >= 10 ||
@@ -2169,10 +2169,34 @@ export function markEpisodeCompleted(
  * For lived scenes 001-007, NEVER fabricates prerequisites retroactively:
  * real scene actions in scenes.ts must happen first.
  */
+export type EpisodeActionMode =
+  | 'primary'
+  | 'secondary'
+  | 'observe'
+  | 'rule'
+  | 'ruptura1_uncover'
+  | 'ruptura1_object'
+  | 'ruptura1_seal'
+  | 'ruptura1_conclude'
+  | 'thermometer';
+
+/**
+ * Item 19: Resolves the canonical 6-stage Ruptura I progression with full legacy-save compatibility.
+ */
+export function resolveRuptura1Stage(
+  d: WorldState['dramaturgia']
+): 'covered' | 'uncovered' | 'object_approached' | 'manifested' | 'sealed' | 'concluded' {
+  if (d.completedEpisodes.includes('ruptura_1')) return 'concluded';
+  if (d.ruptura1Stage) return d.ruptura1Stage;
+  if (d.ruptura1ChosenObject) return 'manifested';
+  if (d.ruptura1Uncovered) return 'uncovered';
+  return 'covered';
+}
+
 export function applyEpisodeAction(
   world: WorldState,
   id: EpisodeId,
-  mode: 'primary' | 'secondary' | 'observe' | 'rule' | 'ruptura1_object' | 'thermometer',
+  mode: EpisodeActionMode,
   payload?: string | number
 ): WorldState {
   const ep = getEpisode(id);
@@ -2196,6 +2220,23 @@ export function applyEpisodeAction(
         customObservation: `Você acompanhou a cena em silêncio. ${ep.outcome}`,
         outcomeMode: 'observed',
       });
+    }
+
+    if (id === 'ruptura_1') {
+      const foundSilence = RUPTURA1_OBJECTS.find((o) => o.id === 'silencio');
+      return {
+        ...world,
+        limiarMirrorAwakened: true,
+        lastObservation:
+          foundSilence?.reflection ??
+          'Você não ergue objeto algum. Apenas sustenta o olhar no espelho escurecido do porão.',
+        dramaturgia: {
+          ...d,
+          ruptura1Stage: 'manifested',
+          ruptura1Uncovered: true,
+          ruptura1ChosenObject: 'silencio',
+        },
+      };
     }
 
     let base: WorldState = world;
@@ -2238,20 +2279,76 @@ export function applyEpisodeAction(
     });
   }
 
+  if (mode === 'ruptura1_uncover' && id === 'ruptura_1') {
+    const currentStage = resolveRuptura1Stage(d);
+    if (currentStage !== 'covered') return world;
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation:
+        'O pano escuro desliza devagar da moldura. O espelho do porão permanece escurecido, sem corrigir o que está diante dele.',
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'uncovered',
+        ruptura1Uncovered: true,
+      },
+    };
+  }
+
   if (mode === 'ruptura1_object' && id === 'ruptura_1' && typeof payload === 'string') {
     const found = RUPTURA1_OBJECTS.find((o) => o.id === payload) ?? RUPTURA1_OBJECTS[0];
+    // Item 19: Approaching a vestige (or silence) manifests the mirror response WITHOUT
+    // prematurely concluding Ruptura I or unlocking Desvelamento I.
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation: found.reflection,
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'manifested',
+        ruptura1Uncovered: true,
+        ruptura1ChosenObject: found.id,
+      },
+    };
+  }
+
+  if (mode === 'ruptura1_seal' && id === 'ruptura_1') {
+    const stage = resolveRuptura1Stage(d);
+    if (stage === 'covered' || !d.ruptura1ChosenObject) return world;
+    if (stage === 'concluded') return world;
+    const sealText =
+      ep.seal ?? 'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.';
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation: sealText,
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'sealed',
+        ruptura1Uncovered: true,
+      },
+    };
+  }
+
+  if (mode === 'ruptura1_conclude' && id === 'ruptura_1') {
+    const stage = resolveRuptura1Stage(d);
+    if (stage !== 'sealed') return world;
+    const found =
+      RUPTURA1_OBJECTS.find((o) => o.id === d.ruptura1ChosenObject) ?? RUPTURA1_OBJECTS[0];
     const next: WorldState = {
       ...world,
       limiarMirrorAwakened: true,
       dramaturgia: {
         ...d,
+        ruptura1Stage: 'concluded',
         ruptura1Uncovered: true,
         ruptura1ChosenObject: found.id,
       },
     };
     return concludeEpisode(next, 'ruptura_1', {
       variation: found.id,
-      customObservation: found.reflection,
+      customObservation: ep.seal ?? found.reflection,
+      outcomeMode: found.id === 'silencio' ? 'observed' : 'realized',
     });
   }
 

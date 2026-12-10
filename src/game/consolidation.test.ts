@@ -17,6 +17,7 @@ import {
   conserveTabletopCoffeeRecipe,
   crankGrinderOnTable,
   deriveCoffeeWorkshopFromCup,
+  fillKettleWithHotWaterOnTable,
   getBodeMaterialCoffeeReaction,
   pourKettleIntoWorkshopCup,
   rebrewSavedCoffeeOnTable,
@@ -472,6 +473,7 @@ test('§9 Real material coffee workshop reflects cup state, re-brews cleanly, an
       },
     },
   };
+  prepWorld = fillKettleWithHotWaterOnTable(prepWorld).world;
   prepWorld = selectWorkshopGrainOnTable(prepWorld, 'cinza_antiga').world;
   prepWorld = setWorkshopAromaOnTable(prepWorld, 'cardamomo', true).world;
   prepWorld = selectWorkshopVesselOnTable(prepWorld, 'barro_escuro').world;

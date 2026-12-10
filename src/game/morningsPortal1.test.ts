@@ -1290,7 +1290,7 @@ test('§4 Contextual Bode cloth-pose resolution verifies actual step/topic activ
   );
 });
 
-test('§8 Cup 010 integrates all three real studio vocal MP3 recordings on disk and registers their integrated status', () => {
+test('§8 Cup 010 ships all three vocal MP3 files on disk and registers their honest procedural_provisional provenance', () => {
   for (const key of ['nao', 'chega', 'eu_avisei'] as const) {
     const publicRel = AUDIO_ASSET_SLOTS[key].replace(/^\//, '');
     const fullPath = path.join(process.cwd(), 'public', publicRel);
@@ -1298,10 +1298,10 @@ test('§8 Cup 010 integrates all three real studio vocal MP3 recordings on disk 
     const stat = fs.statSync(fullPath);
     assert.ok(stat.size > 4000, `Cup 010 vocal file ${key} must contain real audio bytes (got ${stat.size})`);
   }
-  const integratedVoices = PROVISIONAL_AUDIO_ASSETS.filter(
-    (entry) => entry.key.startsWith('voice_010_') && entry.status === 'integrated_studio_recording'
+  const provisionalVoices = PROVISIONAL_AUDIO_ASSETS.filter(
+    (entry) => entry.key.startsWith('voice_010_') && entry.status === 'procedural_provisional'
   );
-  assert.equal(integratedVoices.length, 3);
+  assert.equal(provisionalVoices.length, 3);
 });
 
 

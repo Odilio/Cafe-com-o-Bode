@@ -193,6 +193,7 @@ const UltimoGoleModal = lazy(() =>
   }))
 );
 import {
+  advanceAnimalDrinkingIn011,
   advancePortal1LateMorning,
   askEverydayTopicInPortal1LateMorning,
   cutCordWithCleanKnifeIn015,
@@ -213,10 +214,12 @@ import {
   refillCoffeeInPortal1LateMorning,
   ringBrassBellIn013,
   rotateMarkedCupIn017,
+  setCellarDescentViewIn016,
   setPortal1LateMorningFraming,
   sipCoffeeInPortal1LateMorning,
   startSugarActionIn013,
   testCupCordTensionIn015,
+  toggleDoorPerspectiveIn011,
   traceSaltSegmentIn012,
 } from './game/morningsPortal1Late';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
@@ -1918,17 +1921,33 @@ export default function App() {
   }, []);
 
   // Portal I late cups (011-013, 015-017) tactile interaction handlers
-  const handlePlaceWaterBowl011 = useCallback(() => {
+  const handlePlaceWaterBowl011 = useCallback((pos?: { x: number; y: number }) => {
     setWorld((prev) => {
-      const res = placeWaterBowlIn011(prev);
+      const res = placeWaterBowlIn011(prev, pos);
+      if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handlePlaceCleanCloth011 = useCallback((pos?: { x: number; y: number }) => {
+    setWorld((prev) => {
+      const res = placeCleanClothIn011(prev, pos);
+      if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleToggleDoorPerspective011 = useCallback((active: boolean) => {
+    setWorld((prev) => {
+      const res = toggleDoorPerspectiveIn011(prev, active);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, []);
 
-  const handlePlaceCleanCloth011 = useCallback(() => {
+  const handleAdvanceAnimalDrinking011 = useCallback(() => {
     setWorld((prev) => {
-      const res = placeCleanClothIn011(prev);
+      const res = advanceAnimalDrinkingIn011(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1942,9 +1961,9 @@ export default function App() {
     });
   }, []);
 
-  const handleMoveCupToSaltBoundary012 = useCallback(() => {
+  const handleMoveCupToSaltBoundary012 = useCallback((targetX?: number) => {
     setWorld((prev) => {
-      const res = moveCupToSaltBoundaryIn012(prev);
+      const res = moveCupToSaltBoundaryIn012(prev, targetX);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1966,25 +1985,28 @@ export default function App() {
     });
   }, []);
 
-  const handleTestCupCordTension015 = useCallback(() => {
+  const handleTestCupCordTension015 = useCallback((dragPos?: { x: number; y: number }) => {
     setWorld((prev) => {
-      const res = testCupCordTensionIn015(prev);
+      const res = testCupCordTensionIn015(prev, dragPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, []);
 
-  const handleCutCord015 = useCallback((actor: 'player' | 'bode') => {
-    setWorld((prev) => {
-      const res = cutCordWithCleanKnifeIn015(prev, actor);
-      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
-      return res.world;
-    });
-  }, []);
+  const handleCutCord015 = useCallback(
+    (actor: 'player' | 'bode', knifePos?: { x: number; y: number }) => {
+      setWorld((prev) => {
+        const res = cutCordWithCleanKnifeIn015(prev, actor, knifePos);
+        if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    []
+  );
 
-  const handleMoveCupFreely015 = useCallback(() => {
+  const handleMoveCupFreely015 = useCallback((targetPos?: { x: number; y: number }) => {
     setWorld((prev) => {
-      const res = moveCupFreelyAfterCutIn015(prev);
+      const res = moveCupFreelyAfterCutIn015(prev, targetPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1997,6 +2019,17 @@ export default function App() {
       return res.world;
     });
   }, []);
+
+  const handleSetCellarDescentView016 = useCallback(
+    (view: 'table' | 'door_threshold' | 'cellar_steps') => {
+      setWorld((prev) => {
+        const res = setCellarDescentViewIn016(prev, view);
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    []
+  );
 
   const handleMoveLanternBeam016 = useCallback((x: number, y: number) => {
     setWorld((prev) => {
@@ -2259,7 +2292,9 @@ export default function App() {
       activeId === '002' ||
       activeId === '003' ||
       isPortal1MorningId(activeId) ||
-      activeId === '014'
+      isPortal1LateMorningId(activeId) ||
+      activeId === '014' ||
+      activeId === 'ruptura_1'
     ) {
       return;
     }
@@ -2506,7 +2541,16 @@ export default function App() {
   const handleEpisodeAction = useCallback(
     (
       episodeId: EpisodeId,
-      mode: 'primary' | 'secondary' | 'observe' | 'rule' | 'ruptura1_object' | 'thermometer',
+      mode:
+        | 'primary'
+        | 'secondary'
+        | 'observe'
+        | 'rule'
+        | 'ruptura1_uncover'
+        | 'ruptura1_object'
+        | 'ruptura1_seal'
+        | 'ruptura1_conclude'
+        | 'thermometer',
       payload?: string | number
     ) => {
       if (episodeId === '013' || episodeId === '035') {
@@ -3316,6 +3360,7 @@ export default function App() {
                 onSelectWorkshopVessel={handleSelectWorkshopVessel}
                 onSetWorkshopAroma={handleSetWorkshopAroma}
                 onPourWorkshopCup={handlePourWorkshopCup}
+                onRefillKettleWater={handleRefillBule}
                 onAddWorkshopSugar={handleAddWorkshopSugar}
                 onStirWorkshopCup={handleStirWorkshopCup}
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
@@ -3424,6 +3469,7 @@ export default function App() {
                 onSelectWorkshopVessel={handleSelectWorkshopVessel}
                 onSetWorkshopAroma={handleSetWorkshopAroma}
                 onPourWorkshopCup={handlePourWorkshopCup}
+                onRefillKettleWater={handleRefillBule}
                 onAddWorkshopSugar={handleAddWorkshopSugar}
                 onStirWorkshopCup={handleStirWorkshopCup}
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
@@ -3441,6 +3487,8 @@ export default function App() {
                 onCancelContemplative={handleCancelContemplative}
                 onPlaceWaterBowl011={handlePlaceWaterBowl011}
                 onPlaceCleanCloth011={handlePlaceCleanCloth011}
+                onToggleDoorPerspective011={handleToggleDoorPerspective011}
+                onAdvanceAnimalDrinking011={handleAdvanceAnimalDrinking011}
                 onTraceSaltSegment012={handleTraceSaltSegment012}
                 onMoveCupToSaltBoundary012={handleMoveCupToSaltBoundary012}
                 onStartSugarAction013={handleStartSugarAction013}
@@ -3449,6 +3497,7 @@ export default function App() {
                 onCutCord015={handleCutCord015}
                 onMoveCupFreely015={handleMoveCupFreely015}
                 onLightLantern016={handleLightLantern016}
+                onSetCellarDescentView016={handleSetCellarDescentView016}
                 onMoveLanternBeam016={handleMoveLanternBeam016}
                 onInspectShelfItem016={handleInspectShelfItem016}
                 onMoveTableObject017={handleMoveTableObject017}
@@ -3526,6 +3575,7 @@ export default function App() {
                     onSelectWorkshopVessel={handleSelectWorkshopVessel}
                     onSetWorkshopAroma={handleSetWorkshopAroma}
                     onPourWorkshopCup={handlePourWorkshopCup}
+                    onRefillKettleWater={handleRefillBule}
                     onAddWorkshopSugar={handleAddWorkshopSugar}
                     onStirWorkshopCup={handleStirWorkshopCup}
                     onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
@@ -3551,9 +3601,11 @@ export default function App() {
                       setWorld((prev) => ({
                         ...prev,
                         limiarMirrorAwakened: true,
-                        lastObservation: 'O Bode retira o pano escuro diante do Espelho do Porão.',
+                        lastObservation:
+                          'O pano escuro desliza devagar da moldura. O espelho do porão aguarda sem pressa.',
                         dramaturgia: {
                           ...prev.dramaturgia,
+                          ruptura1Stage: 'uncovered',
                           ruptura1Uncovered: true,
                         },
                       }))
@@ -3561,6 +3613,8 @@ export default function App() {
                     onSelectRuptura1Object={(objectId) =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_object', objectId)
                     }
+                    onSealRuptura1={() => handleEpisodeAction('ruptura_1', 'ruptura1_seal')}
+                    onConcludeRuptura1={() => handleEpisodeAction('ruptura_1', 'ruptura1_conclude')}
                     onRegisterCellarMirror={() => handleRegisterManifestation('espelho_porao')}
                     onSelectPerspective={handleSelectPerspective}
                     onSceneAction={handleSceneAction}

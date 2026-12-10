@@ -87,6 +87,7 @@ interface MesaVivaViewProps {
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
+  onRefillKettleWater?: () => void;
   onAddWorkshopSugar?: () => void;
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
@@ -131,6 +132,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
+  onRefillKettleWater,
   onAddWorkshopSugar,
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
@@ -2383,6 +2385,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
             onSelectVessel={(v) => onSelectWorkshopVessel?.(v)}
             onSetAroma={(a, inf) => onSetWorkshopAroma?.(a, inf)}
             onPourKettle={() => onPourWorkshopCup?.()}
+            onRefillKettleWater={onRefillKettleWater}
             onAddSugar={() => onAddWorkshopSugar?.()}
             onStirCup={() => onStirWorkshopCup?.()}
             onConserveRecipe={(name, note) =>

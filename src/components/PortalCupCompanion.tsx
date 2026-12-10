@@ -20,7 +20,16 @@ interface PortalCupCompanionProps {
   onGoToPerspective: (p: PerspectiveId) => void;
   onEpisodeAction: (
     episodeId: EpisodeId,
-    mode: 'primary' | 'secondary' | 'observe' | 'rule' | 'ruptura1_object' | 'thermometer',
+    mode:
+      | 'primary'
+      | 'secondary'
+      | 'observe'
+      | 'rule'
+      | 'ruptura1_uncover'
+      | 'ruptura1_object'
+      | 'ruptura1_seal'
+      | 'ruptura1_conclude'
+      | 'thermometer',
     payload?: string | number
   ) => void;
   onRecordReferenceReading?: (episodeId: EpisodeId) => void;

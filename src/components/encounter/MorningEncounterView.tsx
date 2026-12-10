@@ -203,6 +203,7 @@ interface MorningEncounterViewProps {
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
+  onRefillKettleWater?: () => void;
   onAddWorkshopSugar?: () => void;
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
@@ -212,16 +213,19 @@ interface MorningEncounterViewProps {
   onStartContemplative?: () => void;
   onAdvanceContemplative?: () => void;
   onCancelContemplative?: () => void;
-  onPlaceWaterBowl011?: () => void;
-  onPlaceCleanCloth011?: () => void;
+  onPlaceWaterBowl011?: (pos?: { x: number; y: number }) => void;
+  onPlaceCleanCloth011?: (pos?: { x: number; y: number }) => void;
+  onToggleDoorPerspective011?: (active: boolean) => void;
+  onAdvanceAnimalDrinking011?: () => void;
   onTraceSaltSegment012?: () => void;
-  onMoveCupToSaltBoundary012?: () => void;
+  onMoveCupToSaltBoundary012?: (targetX?: number) => void;
   onStartSugarAction013?: () => void;
   onRingBrassBell013?: () => void;
-  onTestCupCordTension015?: () => void;
-  onCutCord015?: (actor: 'player' | 'bode') => void;
-  onMoveCupFreely015?: () => void;
+  onTestCupCordTension015?: (dragPos?: { x: number; y: number }) => void;
+  onCutCord015?: (actor: 'player' | 'bode', knifePos?: { x: number; y: number }) => void;
+  onMoveCupFreely015?: (targetPos?: { x: number; y: number }) => void;
   onLightLantern016?: () => void;
+  onSetCellarDescentView016?: (view: 'table' | 'door_threshold' | 'cellar_steps') => void;
   onMoveLanternBeam016?: (x: number, y: number) => void;
   onInspectShelfItem016?: (item: CellarShelfItemId016) => void;
   onMoveTableObject017?: (obj: Portal1ObjectId017, x: number, y: number) => void;
@@ -304,6 +308,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
+  onRefillKettleWater,
   onAddWorkshopSugar,
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
@@ -315,6 +320,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onCancelContemplative,
   onPlaceWaterBowl011,
   onPlaceCleanCloth011,
+  onToggleDoorPerspective011,
+  onAdvanceAnimalDrinking011,
   onTraceSaltSegment012,
   onMoveCupToSaltBoundary012,
   onStartSugarAction013,
@@ -323,6 +330,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onCutCord015,
   onMoveCupFreely015,
   onLightLantern016,
+  onSetCellarDescentView016,
   onMoveLanternBeam016,
   onInspectShelfItem016,
   onMoveTableObject017,
@@ -392,6 +400,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isDraggingJar003, setIsDraggingJar003] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [isWorkshopManipulating, setIsWorkshopManipulating] = useState(false);
+  const [isLateStageManipulating, setIsLateStageManipulating] = useState(false);
   const [autonomousCatBehavior, setAutonomousCatBehavior] = useState<AutonomousCatBehaviorId | null>(null);
   const [backdropAdvanceNonce, setBackdropAdvanceNonce] = useState(0);
   const [activeReadingUnit, setActiveReadingUnit] = useState<BodeReadingUnitCue | null>(null);
@@ -492,16 +501,23 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         (world.encounter007.spatialZone === 'cellar_threshold' ? 'cellar_threshold' : 'table')
       : 'table';
 
+  const isSubterranean016 =
+    episodeId === '016' && (world.encounter016.descentView ?? 'table') === 'cellar_steps';
+  const isDoorPerspective011 =
+    episodeId === '011' && Boolean(world.encounter011.doorPerspectiveActive);
+
   useEffect(() => {
     const isCellar007 = episodeId === '007' && spatialStage007 === 'cellar_threshold';
     const isHallMid007Now = episodeId === '007' && spatialStage007 === 'hall_mid';
     cafeAudio.setAcousticEnvironment(
-      isCellar007 ? 'cellar' : isHallMid007Now ? 'interior' : 'table'
+      isCellar007 || isSubterranean016 ? 'cellar' : isHallMid007Now ? 'interior' : 'table'
     );
     if (episodeId === '007') {
       cafeAudio.setSpatialProximity(spatialStage007);
     } else if (episodeId === '010') {
       cafeAudio.setSpatialProximity(world.encounter010.spatialZone);
+    } else if (isSubterranean016) {
+      cafeAudio.setSpatialProximity('cellar_threshold');
     } else {
       cafeAudio.setSpatialProximity('table');
     }
@@ -512,7 +528,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         stepId: encState.stepId,
         isFreeLingering: step.isFreeLingering,
         isDwellingInSilence: encState.isDwellingInSilence,
-        isCellarZone: isCellar007,
+        isCellarZone: isCellar007 || isSubterranean016,
       })
     );
   }, [
@@ -521,6 +537,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     step.isFreeLingering,
     encState.isDwellingInSilence,
     spatialStage007,
+    isSubterranean016,
     world.encounter010.spatialZone,
   ]);
 
@@ -795,7 +812,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     isDraggingCloth002 ||
     isDraggingCork003 ||
     isDraggingJar003 ||
-    isWorkshopManipulating;
+    isWorkshopManipulating ||
+    isLateStageManipulating;
   const hasProtectedManifestation =
     isLampFlickering ||
     isSilentPourAnimating009 ||
@@ -803,7 +821,27 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     (episodeId === '004' &&
       world.encounter004.catTrajectoryPhase !== 'absent' &&
       world.encounter004.catTrajectoryPhase !== 'curled_under_table') ||
-    (episodeId === '010' && Boolean(world.encounter010.listeningSessionActive));
+    (episodeId === '010' && Boolean(world.encounter010.listeningSessionActive)) ||
+    (episodeId === '011' &&
+      (Boolean(world.encounter011.doorPerspectiveActive) ||
+        world.encounter011.animalState === 'sniffing' ||
+        world.encounter011.animalState === 'drinking' ||
+        world.encounter011.animalState === 'retreated')) ||
+    (episodeId === '012' &&
+      (world.encounter012.stepId === 'm012_tracar_limite' ||
+        world.encounter012.stepId === 'm012_xicara_fronteira')) ||
+    (episodeId === '013' &&
+      (world.encounter013.sugarActionStarted || world.encounter013.bellRung) &&
+      world.encounter013.stepId !== 'm013_silencio_livre') ||
+    (episodeId === '015' &&
+      (world.encounter015.pullTestedAgainstCord || world.encounter015.cordCut) &&
+      world.encounter015.stepId !== 'm015_silencio_livre') ||
+    (episodeId === '016' &&
+      (world.encounter016.lanternLit || isSubterranean016) &&
+      world.encounter016.stepId !== 'm016_silencio_livre') ||
+    (episodeId === '017' &&
+      (world.encounter017.stepId === 'm017_reorganizar_mesa' ||
+        world.encounter017.stepId === 'm017_xicara_marcada'));
 
   // Subtle sensory whisper when Bode completes sipping an offered cup in 3-phase service (§5)
   useEffect(() => {
@@ -1201,6 +1239,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     isDraggingCork003 ||
     isDraggingJar003 ||
     isWorkshopManipulating ||
+    isLateStageManipulating ||
     Boolean(world.kettleService && world.kettleService.phase !== 'resting');
   const persistentShelfObjects = useMemo(
     () => getPersistentObjectsAtLocation(world, 'prateleira'),
@@ -1660,8 +1699,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </button>
           )}
 
-          {/* Autonomous Black Cat Living in the Café Room (once introduced in 004, outside scripted 004 arrival §6) */}
+          {/* Autonomous Black Cat Living in the Café Room (never competes with Cup 011 wounded animal or Cup 016 cellar descent — Item 10) */}
           {!isCellarThreshold007 &&
+            !isSubterranean016 &&
+            !isDoorPerspective011 &&
+            episodeId !== '011' &&
             isBlackCatPresentInCafe(world) &&
             (episodeId !== '004' || world.encounter004.catTrajectoryPhase === 'curled_under_table') &&
             (() => {
@@ -1690,18 +1732,22 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       : 'left 1800ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms ease',
                   }}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-3 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]"
+                  />
                   <img
                     src={catAsset}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="w-full h-auto object-contain opacity-90 drop-shadow-[0_10px_18px_rgba(0,0,0,0.85)]"
+                    className="relative w-full h-auto object-contain opacity-92 drop-shadow-[0_10px_18px_rgba(0,0,0,0.85)]"
                   />
                 </div>
               );
             })()}
 
-          {/* Dark Gothic Nigredo Bode — clickable host for everyday conversation, 3-phase acting arc & 3-phase coffee service */}
-          {!isCellarThreshold007 && (
+          {/* Dark Gothic Nigredo Bode — hidden in cellar descent (007/016) & low floor door perspective (011) */}
+          {!isCellarThreshold007 && !isSubterranean016 && !isDoorPerspective011 && (
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
@@ -1796,36 +1842,56 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Persistent Café Shelf & Table Traces across subsequent mornings (Etapa 3.2 — strictly non-duplicated by location) */}
-          {!isHallContemplation && !isAwayFromTable007 && episodeId !== '014' && (
+          {/* Persistent Café Shelf & Table Traces across subsequent mornings (Item 13 — physical graphic props distinguishing authorial vs personal items) */}
+          {!isHallContemplation && !isAwayFromTable007 && !isSubterranean016 && !isDoorPerspective011 && episodeId !== '014' && (
             <>
-              {/* Shelf traces (prateleira): authorial Medo jar (post-003) + personal shelf items */}
+              {/* Shelf traces (prateleira): physical Medo apothecary jar (post-003) + personal shelf items */}
               {(episodeId !== '003' &&
                 (authorialCafeTraces.some((t) => t.id === 'frasco_medo_003') ||
                   persistentShelfObjects.length > 0)) && (
                 <div
                   data-testid="morning-shelf-traces"
-                  className="pointer-events-none absolute left-[640px] top-[236px] z-[9] flex flex-wrap max-w-[290px] gap-1.5"
+                  className="pointer-events-none absolute left-[636px] top-[212px] z-[9] flex items-end gap-2.5"
                 >
                   {authorialCafeTraces
                     .filter((t) => t.id === 'frasco_medo_003')
                     .map((tr) => (
-                      <span
+                      <div
                         key={tr.id}
                         data-origin="authorial"
-                        className="px-2 py-0.5 text-[10px] text-[#E6D4B4]/88 bg-[#14110E]/82 border border-[#B17D43]/34 rounded-sm"
+                        title={tr.label}
+                        className="relative flex flex-col items-center"
                       >
-                        {tr.label}
-                      </span>
+                        <img
+                          src={ASSETS.frascoEscuroAberto003}
+                          alt={tr.label}
+                          className="h-[52px] w-auto object-contain opacity-90 drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)]"
+                        />
+                        <span className="mt-[-16px] rounded-[1px] bg-[#dfd3bc]/92 px-1.5 py-[1px] font-serif text-[8px] italic text-[#231912] shadow">
+                          Medo
+                        </span>
+                      </div>
                     ))}
                   {persistentShelfObjects.map((obj) => (
-                    <span
+                    <div
                       key={obj.id}
                       data-origin="personal"
-                      className="px-2 py-0.5 text-[10px] italic text-[#D9E2CA]/88 bg-[#151713]/82 border border-[#9aab76]/34 rounded-sm"
+                      title={obj.title}
+                      className="flex flex-col items-center opacity-90"
                     >
-                      {obj.title}
-                    </span>
+                      {obj.category === 'frasco' ? (
+                        <LabeledJarPropArt label={obj.title} className="w-8 h-10" />
+                      ) : obj.category === 'carta' ? (
+                        <EnvelopePropArt
+                          state={obj.sealed ? 'sealed' : obj.sealBroken ? 'broken_seal' : 'folded'}
+                          className="w-9 h-7"
+                        />
+                      ) : obj.category === 'caderno' ? (
+                        <NotebookPropArt className="w-8 h-8" />
+                      ) : (
+                        <LoosePaperPropArt className="w-7 h-9" />
+                      )}
+                    </div>
                   ))}
                 </div>
               )}
@@ -2657,8 +2723,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               world={world}
               episodeId={episodeId as Portal1LateMorningId}
               isHallContemplation={isHallContemplation}
+              onManipulatingChange={setIsLateStageManipulating}
               onPlaceWaterBowl011={onPlaceWaterBowl011}
               onPlaceCleanCloth011={onPlaceCleanCloth011}
+              onToggleDoorPerspective011={onToggleDoorPerspective011}
+              onAdvanceAnimalDrinking011={onAdvanceAnimalDrinking011}
               onTraceSaltSegment012={onTraceSaltSegment012}
               onMoveCupToSaltBoundary012={onMoveCupToSaltBoundary012}
               onStartSugarAction013={onStartSugarAction013}
@@ -2667,6 +2736,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onCutCord015={onCutCord015}
               onMoveCupFreely015={onMoveCupFreely015}
               onLightLantern016={onLightLantern016}
+              onSetCellarDescentView016={onSetCellarDescentView016}
               onMoveLanternBeam016={onMoveLanternBeam016}
               onInspectShelfItem016={onInspectShelfItem016}
               onMoveTableObject017={onMoveTableObject017}
@@ -2675,9 +2745,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             />
           )}
 
-          {/* OPTIONAL FREE COPPER KETTLE SERVICE (§11) — respects Bode-owned pours */}
+          {/* OPTIONAL FREE COPPER KETTLE SERVICE (§11) — hidden during subterranean descent or low door perspective */}
           {!isHallContemplation &&
             !isAwayFromTable007 &&
+            !isSubterranean016 &&
+            !isDoorPerspective011 &&
             episodeId !== '014' &&
             onPickUpKettle &&
             onMoveHeldKettle &&
@@ -2728,23 +2800,51 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   isSippingAnim ? '-translate-y-8 -rotate-6 scale-105' : ''
                 }`}
               >
-                <img
-                  src={cup.fill <= 0.08 ? ASSETS.xicaraVazia : ASSETS.xicara014Marcada}
-                  alt="Xícara marcada de porcelana com lasca, mancha e rachadura"
-                  className="w-full h-full object-contain drop-shadow-[0_22px_26px_rgba(0,0,0,0.88)] transition-transform duration-500"
-                  style={{
-                    transform: intact014 ? 'scaleX(-1) rotate(-2deg)' : 'scaleX(1) rotate(0deg)',
-                  }}
-                />
-                {/* Subtle orbital rim orientation & liquid fill indicator (cleanly below saucer, never occluding painted porcelain) */}
+                {/* Physical orbital perspective shadow & porcelain cup rotating smoothly without jarring mirror flip */}
+                {(() => {
+                  const rad = ((enc014.cupAngle % 360) * Math.PI) / 180;
+                  const chipOffsetX = Math.sin(rad) * 34;
+                  const chipVisibility = Math.max(0, Math.cos(rad));
+                  return (
+                    <>
+                      <img
+                        src={cup.fill <= 0.08 ? ASSETS.xicaraVazia : ASSETS.xicara014Marcada}
+                        alt="Xícara marcada de porcelana com lasca, mancha e rachadura"
+                        className="w-full h-full object-contain drop-shadow-[0_22px_26px_rgba(0,0,0,0.88)] transition-all duration-300"
+                        style={{
+                          transform: `translateX(${Math.round(Math.sin(rad) * 6)}px) rotate(${(Math.sin(rad) * 2.2).toFixed(1)}deg)`,
+                          filter: intact014 ? 'brightness(1.03) contrast(0.96)' : 'brightness(0.98) contrast(1.04)',
+                        }}
+                      />
+                      {/* Coherent rim chip/hairline highlight rotating smoothly along the porcelain wall */}
+                      <svg
+                        viewBox="0 0 224 182"
+                        className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-300"
+                        style={{ opacity: chipVisibility * 0.92 }}
+                      >
+                        <g transform={`translate(${chipOffsetX.toFixed(1)}, 0)`}>
+                          <path
+                            d="M114 52 L119 56 L112 61 L115 74 L110 86"
+                            fill="none"
+                            stroke="#2b1f18"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            opacity="0.82"
+                          />
+                          <ellipse cx="115" cy="54" rx="5.5" ry="3.2" fill="#d4c7b3" opacity="0.72" />
+                          <ellipse cx="118" cy="70" rx="8" ry="11" fill="#5e432b" opacity="0.28" />
+                        </g>
+                      </svg>
+                    </>
+                  );
+                })()}
+                {/* Calm tactile orientation cue — technical angle/fill kept strictly in data-* attributes (Item 6) */}
                 <div
                   data-testid="cup-fill-indicator-014"
                   data-fill={cup.fill.toFixed(2)}
-                  className="absolute -bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#14161B]/92 border border-[#B17D43]/40 rounded-sm text-[11px] text-[#E6D5BA] whitespace-nowrap"
+                  className="absolute -bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#14161B]/88 border border-[#B17D43]/35 rounded-sm font-serif text-[12px] italic text-[#E6D5BA] whitespace-nowrap"
                 >
-                  {intact014
-                    ? `Borda intacta (${Math.round(enc014.cupAngle)}°) · Marca atrás · Café ${Math.round(cup.fill * 100)}%`
-                    : `Lasca, mancha e fissura à vista (${Math.round(enc014.cupAngle)}°) · Café ${Math.round(cup.fill * 100)}%`}
+                  {intact014 ? 'Borda intacta voltada para você' : 'Lasca e fissura à vista'}
                 </div>
               </div>
 
@@ -2781,7 +2881,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 )}
               </div>
             </div>
-          ) : !isHallContemplation && !isAwayFromTable007 && episodeId !== '006' ? (
+          ) : !isHallContemplation &&
+            !isAwayFromTable007 &&
+            !isSubterranean016 &&
+            !isDoorPerspective011 &&
+            episodeId !== '006' &&
+            episodeId !== '012' &&
+            episodeId !== '015' &&
+            episodeId !== '017' ? (
             /* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, 004, 005, 007 table, 008, 009, 010) — freely pointer-draggable & synced to shared Mesa Viva coords */
             <div
               data-testid={`player-cup-${episodeId}`}
@@ -3593,6 +3700,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onSelectVessel={onSelectWorkshopVessel}
               onSetAroma={onSetWorkshopAroma}
               onPourKettle={onPourWorkshopCup}
+              onRefillKettleWater={onRefillKettleWater}
               onAddSugar={onAddWorkshopSugar}
               onStirCup={onStirWorkshopCup}
               onConserveRecipe={onConserveWorkshopRecipe}

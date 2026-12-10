@@ -2,9 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { isAnatomiaUnveilingUnlocked } from './anatomiaInvisivel';
+import { getAnatomiaUnveiling, isAnatomiaUnveilingUnlocked } from './anatomiaInvisivel';
 import { ASSETS } from './assets';
-import { cafeAudio, RECORDED_AUDIO_ASSETS } from './audio';
+import {
+  cafeAudio,
+  PROVISIONAL_AUDIO_ASSETS,
+  RECORDED_AUDIO_ASSETS,
+  resolveAudioFallbackMix,
+} from './audio';
+import {
+  crankGrinderOnTable,
+  fillKettleWithHotWaterOnTable,
+  pourKettleIntoWorkshopCup,
+} from './coffeeWorkshop';
 import { applyEpisodeAction, getEpisodeImplementationStatus } from './dramaturgia';
 import {
   advanceEncounter001,
@@ -14,16 +24,28 @@ import {
   moveCupInEncounter001,
   touchCupInEncounter001,
 } from './encounter001';
-import { resolveSynchronizedBodePose } from './livingWorld';
+import {
+  isBlackCatPresentInCafe,
+  moveHeldKettle,
+  pickUpKettle,
+  resolveSynchronizedBodePose,
+  stepFreeKettlePour,
+  tiltKettleForPour,
+} from './livingWorld';
 import { getCafeAuthorialTraces, getRecognizableRuptura1Traces } from './materialObjects';
 import { getEncounter002Step } from './mornings';
 import {
+  advanceAnimalDrinkingIn011,
   advancePortal1LateMorning,
   approachAnimalAbruptlyIn011,
   cutCordWithCleanKnifeIn015,
   getPortal1LateMorningStep,
   inspectCellarShelfItemIn016,
   inspectSmallChairIn017,
+  isKnifeOnCordZone015,
+  isShelfItemIlluminated016,
+  isValidClothZone011,
+  isValidDoorZone011,
   lightLanternIn016,
   moveCupFreelyAfterCutIn015,
   moveCupToSaltBoundaryIn012,
@@ -33,9 +55,12 @@ import {
   placeWaterBowlIn011,
   ringBrassBellIn013,
   rotateMarkedCupIn017,
+  setCellarDescentViewIn016,
+  SHELF_ITEM_POSITIONS_016,
   startSugarActionIn013,
   stepBackAndGiveSpaceIn011,
   testCupCordTensionIn015,
+  toggleDoorPerspectiveIn011,
   traceSaltSegmentIn012,
 } from './morningsPortal1Late';
 import { canEnterRuptura1Chamber, prepareMorningVisitState } from './scenes';
@@ -43,10 +68,17 @@ import { DEFAULT_GLOBAL_SETTINGS } from './settings';
 import {
   buildShareCardPayload,
   listAvailablePersonalDrawingsForCard,
+  resolveAuthorialCardPhrase,
+  resolveShareCardArtworkAsset,
   SHARE_CARD_HEIGHT,
   SHARE_CARD_WIDTH,
 } from './shareCard';
 import { createInitialWorldState, hydrateWorldState } from './storage';
+import {
+  CONSOLIDATED_MORNING_SEQUENCE,
+  isConsolidatedMorningId,
+  requiresVisitDepartureCycle,
+} from './visitLifecycle';
 
 const ROOT = process.cwd();
 
@@ -352,25 +384,26 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
 
   let w = createInitialWorldState();
 
-  // 011 — O Animal Ferido (bowl + cloth, abrupt retreat without punishment, space -> drinks autonomously)
+  // 011 — O Animal Ferido (bowl + cloth, abrupt retreat without punishment, space -> sniffing -> drinks autonomously)
   w = prepareMorningVisitState(w, '011');
   w = advancePortal1LateMorning(w, '011', 'c011_olhar_tigela').world;
-  w = placeWaterBowlIn011(w).world;
-  w = placeCleanClothIn011(w).world;
+  w = placeWaterBowlIn011(w, { x: 26, y: 74 }).world;
+  w = placeCleanClothIn011(w, { x: 38, y: 74 }).world;
   w = advancePortal1LateMorning(w, '011', 'c011_ir_espaco').world;
   w = approachAnimalAbruptlyIn011(w).world;
   assert.equal(w.encounter011.animalState, 'retreated');
   w = stepBackAndGiveSpaceIn011(w).world;
+  assert.equal(w.encounter011.animalState, 'sniffing');
+  w = advanceAnimalDrinkingIn011(w).world;
   assert.equal(w.encounter011.animalState, 'drinking');
   w = advancePortal1LateMorning(w, '011', 'c011_concluir').world;
   assert.ok(w.dramaturgia.completedEpisodes.includes('011'));
 
-  // 012 — A Raiva que Guardava o Limite (salt boundary + clean stop + steady flame)
+  // 012 — A Raiva que Guardava o Limite (salt line already traced + clean stop + steady flame)
   w = prepareMorningVisitState(w, '012');
+  assert.equal(w.encounter012.saltSegmentsTraced, 4);
   w = advancePortal1LateMorning(w, '012', 'c012_examinar_sal').world;
-  for (let i = 0; i < 4; i += 1) {
-    w = traceSaltSegmentIn012(w).world;
-  }
+  w = traceSaltSegmentIn012(w).world;
   assert.equal(w.encounter012.saltSegmentsTraced, 4);
   w = moveCupToSaltBoundaryIn012(w).world;
   assert.equal(w.encounter012.cupStoppedAtBoundary, true);
@@ -388,11 +421,11 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   w = advancePortal1LateMorning(w, '013', 'c013_pousar_acucareiro').world;
   assert.ok(w.dramaturgia.completedEpisodes.includes('013'));
 
-  // 015 — A Faca Limpa (cord tension -> clean cut -> free movement -> knife put away)
+  // 015 — A Faca Limpa (cord tension -> clean cut on cord -> free movement -> knife put away)
   w = prepareMorningVisitState(w, '015');
   w = testCupCordTensionIn015(w).world;
   assert.equal(w.encounter015.pullTestedAgainstCord, true);
-  w = cutCordWithCleanKnifeIn015(w, 'player').world;
+  w = cutCordWithCleanKnifeIn015(w, 'player', { x: 64, y: 50 }).world;
   assert.equal(w.encounter015.cordCut, true);
   w = moveCupFreelyAfterCutIn015(w).world;
   assert.equal(w.encounter015.cupMovedFreelyAfterCut, true);
@@ -400,13 +433,16 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   w = advancePortal1LateMorning(w, '015', 'c015_concluir').world;
   assert.ok(w.dramaturgia.completedEpisodes.includes('015'));
 
-  // 016 — A Luz que Desce (lantern lit -> stone step -> cellar shelf items)
+  // 016 — A Luz que Desce (lantern lit -> descend cellar steps -> stone step -> beam on shelf item)
   w = prepareMorningVisitState(w, '016');
   w = lightLanternIn016(w).world;
   assert.equal(w.encounter016.lanternLit, true);
-  w = moveLanternBeamIn016(w, 24, 52).world;
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+  assert.equal(w.encounter016.descentView, 'cellar_steps');
+  w = moveLanternBeamIn016(w, 28, 72).world;
   assert.equal(w.encounter016.stepsIlluminated, true);
-  w = moveLanternBeamIn016(w, 72, 46).world;
+  const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
+  w = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
   w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
   assert.equal(w.encounter016.shelfIlluminated, true);
   w = advancePortal1LateMorning(w, '016', 'c016_concluir').world;
@@ -430,26 +466,271 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   w = advancePortal1LateMorning(w, '017', 'c017_concluir').world;
   assert.ok(w.dramaturgia.completedEpisodes.includes('017'));
 
-  // Ruptura I now unlocks; Desvelamento I still waits for Ruptura I completion
+  // Ruptura I now unlocks; Desvelamento I still waits for Ruptura I explicit conclusion
   assert.equal(canEnterRuptura1Chamber(w), true);
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
 
-  // Complete Ruptura I -> Desvelamento I (I — O Exílio) unlocks cleanly
+  // Complete Ruptura I through all non-premature stages -> Desvelamento I (I — O Exílio) unlocks ONLY on concluded
   w = prepareMorningVisitState(w, 'ruptura_1');
   assert.equal(w.perspective, 'limiar');
-  w = {
-    ...w,
-    limiarMirrorAwakened: true,
-    dramaturgia: { ...w.dramaturgia, ruptura1Uncovered: true },
-  };
+  assert.equal(w.dramaturgia.ruptura1Stage, 'covered');
+
+  w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_uncover');
+  assert.equal(w.dramaturgia.ruptura1Stage, 'uncovered');
+  assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
+
   w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_object', 'xicara_marcada');
+  assert.equal(w.dramaturgia.ruptura1Stage, 'manifested');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+  assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
+
+  w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_seal');
+  assert.equal(w.dramaturgia.ruptura1Stage, 'sealed');
+  assert.equal(w.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+  assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
+
+  w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_conclude');
+  assert.equal(w.dramaturgia.ruptura1Stage, 'concluded');
   assert.ok(w.dramaturgia.completedEpisodes.includes('ruptura_1'));
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), true);
+  assert.equal(getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs, null);
 
   // Save hydration backward compatibility for legacy saves without encounter011..017
   const legacyHydrated = hydrateWorldState({
     nightStage: 3,
   });
   assert.equal(legacyHydrated.encounter011.stepId, 'm011_chegada_marcas');
+  assert.equal(legacyHydrated.encounter012.saltSegmentsTraced, 4);
   assert.equal(legacyHydrated.encounter017.stepId, 'm017_chegada_fileira');
+  assert.equal(legacyHydrated.dramaturgia.ruptura1Stage, 'covered');
+});
+
+test('Fase 1 (011, 015, 016, 017): real physical validation refuses invalid drops, off-cord cuts, unlit lantern and dark shelf inspection', () => {
+  // 011: invalid drop far from low door is refused; stepBackAndGiveSpaceIn011 NEVER auto-places bowl/cloth
+  let w011 = prepareMorningVisitState(createInitialWorldState(), '011');
+  assert.equal(isValidDoorZone011({ x: 85, y: 20 }), false);
+  assert.equal(isValidDoorZone011({ x: 26, y: 74 }), true);
+  const badBowl = placeWaterBowlIn011(w011, { x: 85, y: 20 });
+  assert.equal(badBowl.world.encounter011.bowlPlacedNearDoor, false);
+  const noAutoPlace = stepBackAndGiveSpaceIn011(badBowl.world);
+  assert.equal(noAutoPlace.world.encounter011.bowlPlacedNearDoor, false);
+  assert.equal(noAutoPlace.world.encounter011.clothPlacedBesideBowl, false);
+
+  // Valid bowl drop, then cloth far from bowl refused, then valid cloth drop + door perspective toggle
+  w011 = placeWaterBowlIn011(w011, { x: 26, y: 74 }).world;
+  assert.equal(w011.encounter011.bowlPlacedNearDoor, true);
+  assert.equal(isValidClothZone011({ x: 85, y: 20 }, w011.encounter011), false);
+  const badCloth = placeCleanClothIn011(w011, { x: 85, y: 20 });
+  assert.equal(badCloth.world.encounter011.clothPlacedBesideBowl, false);
+  w011 = placeCleanClothIn011(w011, { x: 38, y: 74 }).world;
+  assert.equal(w011.encounter011.clothPlacedBesideBowl, true);
+  w011 = toggleDoorPerspectiveIn011(w011, true).world;
+  assert.equal(w011.encounter011.doorPerspectiveActive, true);
+
+  // 015: knife drop off cord is refused; knife on cord cuts cleanly
+  let w015 = prepareMorningVisitState(createInitialWorldState(), '015');
+  const cupPos015 = { x: w015.encounter015.cupX ?? 54, y: w015.encounter015.cupY ?? 58 };
+  assert.equal(isKnifeOnCordZone015({ x: 10, y: 10 }, cupPos015), false);
+  const offCord = cutCordWithCleanKnifeIn015(w015, 'player', { x: 10, y: 10 });
+  assert.equal(offCord.world.encounter015.cordCut, false);
+  const onCord = cutCordWithCleanKnifeIn015(w015, 'player', { x: 64, y: 50 });
+  assert.equal(onCord.world.encounter015.cordCut, true);
+
+  // 016: unlit lantern cannot descend or illuminate items; dark shelf item refuses inspection until illuminated
+  let w016 = prepareMorningVisitState(createInitialWorldState(), '016');
+  assert.equal(w016.encounter016.lanternLit, false);
+  const unlitMove = moveLanternBeamIn016(w016, 28, 72);
+  assert.equal(unlitMove.world.encounter016.stepsIlluminated, false);
+  const unlitInspect = inspectCellarShelfItemIn016(w016, 'frasco_medo');
+  assert.equal(unlitInspect.world.encounter016.inspectedShelfItems.length, 0);
+
+  w016 = lightLanternIn016(w016).world;
+  w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
+  w016 = moveLanternBeamIn016(w016, 22, 74).world;
+  assert.equal(isShelfItemIlluminated016(w016.encounter016, 'frasco_medo'), false);
+  const darkInspect = inspectCellarShelfItemIn016(w016, 'frasco_medo');
+  assert.equal(darkInspect.world.encounter016.inspectedShelfItems.length, 0);
+
+  const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
+  w016 = moveLanternBeamIn016(w016, medoPos.x, medoPos.y).world;
+  assert.equal(isShelfItemIlluminated016(w016.encounter016, 'frasco_medo'), true);
+  const litInspect = inspectCellarShelfItemIn016(w016, 'frasco_medo');
+  assert.ok(litInspect.world.encounter016.inspectedShelfItems.includes('frasco_medo'));
+});
+
+test('Fase 2 & 6: kettle hot-water provenance, everyday cat separation, bespoke Nigredo assets, and per-track audio fallback', () => {
+  // Kettle provenance: brewing workshop coffee with narrative_bode coffee MUST fail with kettle_not_water and preserve grounds
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    encounter001: { ...w.encounter001, coffeeServedInEncounter: true },
+    tableObjects: {
+      ...w.tableObjects,
+      bule: { ...w.tableObjects.bule, fill: 0.9, heat: 0.9, kettleContent: { kind: 'narrative_bode' } },
+      xicara: { ...w.tableObjects.xicara, fill: 0, heat: 0.2 },
+    },
+    currentDrink: null,
+  };
+  w = crankGrinderOnTable(w, 'turn').world;
+  w = crankGrinderOnTable(w, 'turn').world;
+  assert.equal(w.coffeeWorkshopTable?.groundCoffeeGrams, 8);
+
+  const blockedWorkshop = pourKettleIntoWorkshopCup(w, 0.3);
+  assert.equal(blockedWorkshop.transferred, 0);
+  assert.equal(blockedWorkshop.stoppedReason, 'kettle_not_water');
+  assert.equal(blockedWorkshop.world.coffeeWorkshopTable?.groundCoffeeGrams, 8);
+  assert.equal(blockedWorkshop.world.tableObjects.xicara.fill, 0);
+
+  // Free kettle tilt + pour in workshopBrewMode also refuses non-water kettle without consuming grounds
+  let wFree = pickUpKettle(w).world;
+  wFree = moveHeldKettle(wFree, wFree.tableObjects.xicara.x + 15, wFree.tableObjects.xicara.y - 10).world;
+  const tiltRefused = tiltKettleForPour(wFree, true, { workshopBrewMode: true });
+  assert.equal(tiltRefused.pouring, false);
+  // Even if pouring phase were entered directly, stepFreeKettlePour independently blocks with kettle_not_water
+  const forcedPourWorld = {
+    ...wFree,
+    kettleService: {
+      ...wFree.kettleService!,
+      phase: 'pouring' as const,
+      overCup: true,
+      pourMode: 'workshop_brew' as const,
+    },
+  };
+  const blockedFree = stepFreeKettlePour(forcedPourWorld, 0.25, { workshopBrewMode: true });
+  assert.equal(blockedFree.transferred, 0);
+  assert.equal(blockedFree.stoppedReason, 'kettle_not_water');
+  assert.equal(blockedFree.world.coffeeWorkshopTable?.groundCoffeeGrams, 8);
+
+  // Refilling kettle with hot water explicitly enables manual brewing
+  const waterWorld = fillKettleWithHotWaterOnTable(w).world;
+  assert.equal(waterWorld.tableObjects.bule.kettleContent?.kind, 'water');
+  const brewedOk = pourKettleIntoWorkshopCup(waterWorld, 0.3);
+  assert.ok(brewedOk.transferred > 0);
+  assert.equal(brewedOk.stoppedReason, 'none');
+  assert.equal(brewedOk.world.coffeeWorkshopTable?.groundCoffeeGrams, 0);
+
+  // Everyday black cat separation: absent on Cup 011 and Cup 016 cellar steps; present on ordinary cafe mornings
+  const w004 = prepareMorningVisitState(createInitialWorldState(), '004');
+  assert.equal(isBlackCatPresentInCafe(w004), true);
+  const w011 = prepareMorningVisitState(createInitialWorldState(), '011');
+  assert.equal(isBlackCatPresentInCafe(w011), false);
+  let w016 = prepareMorningVisitState(createInitialWorldState(), '016');
+  assert.equal(isBlackCatPresentInCafe(w016), true);
+  w016 = lightLanternIn016(w016).world;
+  w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
+  assert.equal(isBlackCatPresentInCafe(w016), false);
+
+  // Bespoke Portal I Nigredo WebP assets exist on disk
+  for (const assetPath of [
+    ASSETS.poraoDegraus016,
+    ASSETS.portaBaixaAnimal011,
+    ASSETS.espelhoPoraoR1,
+    ASSETS.lamparina016,
+    ASSETS.facaLimpa015,
+    ASSETS.tigelaAgua011,
+  ]) {
+    const full = path.join(ROOT, 'public', assetPath.replace(/^\//, ''));
+    assert.ok(fs.existsSync(full), `Missing bespoke Nigredo asset on disk: ${full}`);
+  }
+
+  // Per-track audio fallback mix prevents track doubling when only partial assets load
+  const rainStreetOnly = resolveAudioFallbackMix({
+    env: 'street',
+    musicalMood: 'convivencia',
+    ruptureMusicLayer: 0,
+    rainStreetLoaded: true,
+    rainWindowLoaded: false,
+    musicContemplativeLoaded: true,
+    musicCellarLoaded: false,
+  });
+  assert.equal(rainStreetOnly.useProceduralRain, false);
+  assert.equal(rainStreetOnly.useProceduralMusic, false);
+
+  const cafeLoadedMusic = resolveAudioFallbackMix({
+    env: 'table',
+    musicalMood: 'convivencia',
+    ruptureMusicLayer: 0,
+    rainStreetLoaded: true,
+    rainWindowLoaded: false,
+    musicContemplativeLoaded: true,
+    musicCellarLoaded: false,
+  });
+  assert.equal(cafeLoadedMusic.useProceduralRain, true);
+  assert.equal(cafeLoadedMusic.useProceduralMusic, false);
+
+  const cellarFallback = resolveAudioFallbackMix({
+    env: 'cellar',
+    musicalMood: 'aproximacao_porao',
+    ruptureMusicLayer: 1,
+    rainStreetLoaded: true,
+    rainWindowLoaded: false,
+    musicContemplativeLoaded: true,
+    musicCellarLoaded: false,
+  });
+  assert.equal(cellarFallback.useProceduralRain, true);
+  assert.equal(cellarFallback.useProceduralMusic, true);
+
+  // Honest provenance: every provisional audio entry is marked procedural_provisional
+  assert.ok(PROVISIONAL_AUDIO_ASSETS.length >= 6);
+  for (const entry of PROVISIONAL_AUDIO_ASSETS) {
+    assert.equal(entry.status, 'procedural_provisional');
+  }
+});
+
+test('Fase 4 & 5: verbatim Portal I share card epigraphs, painted artwork mapping, and unified 001-017 visit sequence', () => {
+  // Exact verbatim manuscript epigraphs for 011-017 and ruptura_1
+  assert.equal(resolveAuthorialCardPhrase('011'), 'Nem todo rosnado é ameaça. Às vezes é dor sem idioma.');
+  assert.equal(
+    resolveAuthorialCardPhrase('012'),
+    'A raiva que você enterra vira incêndio. A raiva que você escuta pode virar fronteira.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('013'),
+    'Um não dito a tempo salva o corpo de precisar gritar depois.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('014'),
+    'A ferida conta onde doeu. Não deixe que ela escolha seu nome inteiro.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('015'),
+    'A lâmina não é culpa da mão que ainda não aprendeu a usá-la.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('016'),
+    'A luz que só brilha no alto ainda tem medo do que precisa tocar.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('017'),
+    'Cuidado: depois de ver o escuro, muita gente chama de ordem a vontade de nunca mais sentir medo.'
+  );
+  assert.equal(
+    resolveAuthorialCardPhrase('ruptura_1'),
+    'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.'
+  );
+
+  // Every Portal I cup + ruptura_1 maps to an existing local painted artwork asset
+  const portal1Ids = [
+    '001', '002', '003', '004', '005', '006', '007', '008', '009', '010',
+    '011', '012', '013', '014', '015', '016', '017', 'ruptura_1',
+  ] as const;
+  const w = createInitialWorldState();
+  for (const epId of portal1Ids) {
+    const art = resolveShareCardArtworkAsset(epId);
+    assert.ok(art.startsWith('/assets/'), `Expected local artwork asset for ${epId}, got ${art}`);
+    const full = path.join(ROOT, 'public', art.replace(/^\//, ''));
+    assert.ok(fs.existsSync(full), `Missing share card artwork on disk for ${epId}: ${full}`);
+    const payload = buildShareCardPayload(w, epId);
+    assert.equal(payload.artworkSrc, art);
+  }
+
+  // Unified visit lifecycle spans 001..017 (17 mornings) and excludes 018+
+  assert.equal(CONSOLIDATED_MORNING_SEQUENCE.length, 17);
+  assert.equal(CONSOLIDATED_MORNING_SEQUENCE[0], '001');
+  assert.equal(CONSOLIDATED_MORNING_SEQUENCE[16], '017');
+  assert.equal(isConsolidatedMorningId('011'), true);
+  assert.equal(isConsolidatedMorningId('017'), true);
+  assert.equal(isConsolidatedMorningId('018'), false);
+  assert.equal(requiresVisitDepartureCycle('017'), true);
+  assert.equal(requiresVisitDepartureCycle('018'), false);
 });

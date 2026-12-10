@@ -83,6 +83,7 @@ interface Encounter001ViewProps {
   onSelectWorkshopVessel?: (vessel: CoffeeVesselChoice) => void;
   onSetWorkshopAroma?: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourWorkshopCup?: () => void;
+  onRefillKettleWater?: () => void;
   onAddWorkshopSugar?: () => void;
   onStirWorkshopCup?: () => void;
   onConserveWorkshopRecipe?: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
@@ -135,6 +136,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onSelectWorkshopVessel,
   onSetWorkshopAroma,
   onPourWorkshopCup,
+  onRefillKettleWater,
   onAddWorkshopSugar,
   onStirWorkshopCup,
   onConserveWorkshopRecipe,
@@ -1429,6 +1431,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               onSelectVessel={onSelectWorkshopVessel}
               onSetAroma={onSetWorkshopAroma}
               onPourKettle={onPourWorkshopCup}
+              onRefillKettleWater={onRefillKettleWater}
               onAddSugar={onAddWorkshopSugar}
               onStirCup={onStirWorkshopCup}
               onConserveRecipe={onConserveWorkshopRecipe}

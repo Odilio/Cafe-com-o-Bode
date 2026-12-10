@@ -1,3 +1,4 @@
+import { ASSETS } from './assets';
 import { getEpisode } from './dramaturgia';
 import { GOLE_DE_SILENCIO_CARDS, isUltimoGoleEpisodeId } from './ultimoGole';
 import { EpisodeId, InkStroke, WorldState } from './types';
@@ -33,6 +34,7 @@ export interface ShareCardPayload {
   cupTitle: string;
   authorialPhrase: string;
   emblem: ShareCardEmblemId;
+  artworkSrc: string;
   authorialOnly: boolean;
   includedDrawingId: string | null;
   includedDrawingStrokes: InkStroke[] | null;
@@ -45,15 +47,18 @@ export interface BuildShareCardOptions {
   drawingId?: string | null;
 }
 
+/**
+ * Item 17: Exact verbatim authorial epigraphs from the Portal I manuscript for 011–017 and Ruptura I.
+ */
 const PORTAL1_ADDITIONAL_AUTHORIAL_PHRASES: Partial<Record<EpisodeId, string>> = {
-  '011': 'Não se oferece a mão para provar bondade; oferece-se espaço para que o ferido decida se aproxima.',
-  '012': 'O limite traçado com calma não fecha o mundo — dá contorno para a chama não tremer.',
-  '013': 'Quando o sino interrompe o gesto, o silêncio que fica revela o que estava correndo sem precisar.',
-  '014': 'A marca na porcelana não estraga o uso; diz apenas que a xícara esteve realmente nas mãos.',
-  '015': 'Cortar o fio que prende o gesto não exige força contra ninguém — basta lâmina limpa e decisão serena.',
-  '016': 'A lanterna não ilumina o porão inteiro de uma vez; basta mostrar o primeiro degrau sob os pés.',
-  '017': 'Não existe ordem correta para a mesa; existe apenas o lugar onde cada coisa finalmente repousa.',
-  ruptura_1: 'Escutar não é obedecer. Dar cadeira não é entregar o trono.',
+  '011': 'Nem todo rosnado é ameaça. Às vezes é dor sem idioma.',
+  '012': 'A raiva que você enterra vira incêndio. A raiva que você escuta pode virar fronteira.',
+  '013': 'Um não dito a tempo salva o corpo de precisar gritar depois.',
+  '014': 'A ferida conta onde doeu. Não deixe que ela escolha seu nome inteiro.',
+  '015': 'A lâmina não é culpa da mão que ainda não aprendeu a usá-la.',
+  '016': 'A luz que só brilha no alto ainda tem medo do que precisa tocar.',
+  '017': 'Cuidado: depois de ver o escuro, muita gente chama de ordem a vontade de nunca mais sentir medo.',
+  ruptura_1: 'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.',
 };
 
 const EPISODE_EMBLEMS: Partial<Record<EpisodeId, ShareCardEmblemId>> = {
@@ -77,6 +82,52 @@ const EPISODE_EMBLEMS: Partial<Record<EpisodeId, ShareCardEmblemId>> = {
   ruptura_1: 'mirror',
 };
 
+/**
+ * Item 16: Maps every Portal I cup (001–017) and Ruptura I to its local painted scene artwork.
+ */
+export function resolveShareCardArtworkAsset(episodeId: EpisodeId): string {
+  switch (episodeId) {
+    case '001':
+      return ASSETS.cafeteriaHabitada;
+    case '002':
+      return ASSETS.mesaFrontal;
+    case '003':
+      return ASSETS.cenarioManha003;
+    case '004':
+      return ASSETS.sala;
+    case '005':
+      return ASSETS.mesa;
+    case '006':
+      return ASSETS.mesaFrontal;
+    case '007':
+      return ASSETS.porao;
+    case '008':
+      return ASSETS.mesa;
+    case '009':
+      return ASSETS.sala;
+    case '010':
+      return ASSETS.porao;
+    case '011':
+      return ASSETS.portaBaixaAnimal011;
+    case '012':
+      return ASSETS.mesa;
+    case '013':
+      return ASSETS.cafeteriaHabitada;
+    case '014':
+      return ASSETS.mesaFrontal;
+    case '015':
+      return ASSETS.mesa;
+    case '016':
+      return ASSETS.poraoDegraus016;
+    case '017':
+      return ASSETS.sala;
+    case 'ruptura_1':
+      return ASSETS.espelhoPoraoR1;
+    default:
+      return ASSETS.cafeteriaHabitada;
+  }
+}
+
 export function resolveAuthorialCardPhrase(episodeId: EpisodeId): string {
   if (isUltimoGoleEpisodeId(episodeId)) {
     return GOLE_DE_SILENCIO_CARDS[episodeId].epigraph;
@@ -85,7 +136,8 @@ export function resolveAuthorialCardPhrase(episodeId: EpisodeId): string {
     return PORTAL1_ADDITIONAL_AUTHORIAL_PHRASES[episodeId]!;
   }
   const ep = getEpisode(episodeId);
-  return ep.originalQuote || ep.literaryBase;
+  // Item 17: Never fall back to ep.literaryBase (editorial synopsis) as an authorial quote.
+  return ep.originalQuote || ep.seal || ep.title;
 }
 
 /**
@@ -200,6 +252,7 @@ export function buildShareCardPayload(
     cupTitle: ep.title,
     authorialPhrase: resolveAuthorialCardPhrase(episodeId),
     emblem: EPISODE_EMBLEMS[episodeId] ?? 'cup_steam',
+    artworkSrc: resolveShareCardArtworkAsset(episodeId),
     authorialOnly: includedDrawingStrokes === null,
     includedDrawingId,
     includedDrawingStrokes,
@@ -227,6 +280,39 @@ function wrapCanvasText(
   return lines;
 }
 
+function loadCardImage(src: string): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined' || !src) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetX: number,
+  targetY: number,
+  targetW: number,
+  targetH: number,
+  focalY = 0.42
+): void {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.max(targetW / iw, targetH / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const dx = targetX + (targetW - drawW) / 2;
+  const dy = targetY + (targetH - drawH) * focalY;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+}
+
 function drawNigredoEmblem(
   ctx: CanvasRenderingContext2D,
   emblem: ShareCardEmblemId,
@@ -234,125 +320,124 @@ function drawNigredoEmblem(
   cy: number
 ): void {
   ctx.save();
-  ctx.strokeStyle = 'rgba(216, 181, 121, 0.85)';
-  ctx.fillStyle = 'rgba(216, 181, 121, 0.85)';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(222, 188, 128, 0.88)';
+  ctx.fillStyle = 'rgba(222, 188, 128, 0.88)';
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Subtle enclosing halo circle
   ctx.beginPath();
-  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(177, 125, 67, 0.34)';
-  ctx.lineWidth = 1.5;
+  ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(196, 152, 88, 0.42)';
+  ctx.lineWidth = 1.4;
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(222, 188, 128, 0.9)';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(232, 198, 140, 0.92)';
+  ctx.lineWidth = 2.2;
 
   switch (emblem) {
     case 'salt_circle':
-      ctx.setLineDash([4, 7]);
+      ctx.setLineDash([4, 6]);
       ctx.beginPath();
-      ctx.arc(cx, cy + 4, 26, 0, Math.PI * 2);
+      ctx.arc(cx, cy + 3, 21, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.moveTo(cx, cy + 16);
+      ctx.moveTo(cx, cy + 14);
       ctx.lineTo(cx, cy - 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(cx, cy - 12, 5, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy - 10, 4.5, 7.5, 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
     case 'bell':
       ctx.beginPath();
-      ctx.arc(cx, cy - 4, 18, Math.PI, 0, false);
-      ctx.lineTo(cx + 22, cy + 14);
-      ctx.lineTo(cx - 22, cy + 14);
+      ctx.arc(cx, cy - 3, 15, Math.PI, 0, false);
+      ctx.lineTo(cx + 18, cy + 12);
+      ctx.lineTo(cx - 18, cy + 12);
       ctx.closePath();
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cx, cy + 19, 4, 0, Math.PI * 2);
+      ctx.arc(cx, cy + 16, 3.5, 0, Math.PI * 2);
       ctx.fill();
       break;
     case 'lantern':
-      ctx.strokeRect(cx - 14, cy - 14, 28, 30);
+      ctx.strokeRect(cx - 12, cy - 12, 24, 26);
       ctx.beginPath();
-      ctx.arc(cx, cy - 14, 11, Math.PI, 0);
+      ctx.arc(cx, cy - 12, 9, Math.PI, 0);
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 1, 5, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 1, 4.5, 7, 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
     case 'key':
       ctx.beginPath();
-      ctx.arc(cx - 12, cy, 10, 0, Math.PI * 2);
+      ctx.arc(cx - 10, cy, 8.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx - 2, cy);
-      ctx.lineTo(cx + 24, cy);
-      ctx.lineTo(cx + 24, cy + 8);
-      ctx.moveTo(cx + 16, cy);
-      ctx.lineTo(cx + 16, cy + 7);
+      ctx.moveTo(cx - 1.5, cy);
+      ctx.lineTo(cx + 20, cy);
+      ctx.lineTo(cx + 20, cy + 7);
+      ctx.moveTo(cx + 13, cy);
+      ctx.lineTo(cx + 13, cy + 6);
       ctx.stroke();
       break;
     case 'mirror':
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 18, 25, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 15, 21, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx - 9, cy - 11);
-      ctx.lineTo(cx + 8, cy + 11);
+      ctx.moveTo(cx - 8, cy - 9);
+      ctx.lineTo(cx + 7, cy + 9);
       ctx.stroke();
       break;
     case 'chair':
       ctx.beginPath();
-      ctx.moveTo(cx - 12, cy - 22);
-      ctx.lineTo(cx - 12, cy + 20);
-      ctx.moveTo(cx - 12, cy + 2);
-      ctx.lineTo(cx + 14, cy + 2);
-      ctx.lineTo(cx + 14, cy + 20);
+      ctx.moveTo(cx - 10, cy - 18);
+      ctx.lineTo(cx - 10, cy + 17);
+      ctx.moveTo(cx - 10, cy + 2);
+      ctx.lineTo(cx + 12, cy + 2);
+      ctx.lineTo(cx + 12, cy + 17);
       ctx.stroke();
       break;
     case 'dark_jar':
-      ctx.strokeRect(cx - 13, cy - 10, 26, 28);
-      ctx.strokeRect(cx - 8, cy - 19, 16, 9);
+      ctx.strokeRect(cx - 11, cy - 8, 22, 24);
+      ctx.strokeRect(cx - 7, cy - 16, 14, 8);
       break;
     case 'crack':
       ctx.beginPath();
-      ctx.arc(cx, cy + 2, 22, 0, Math.PI, false);
+      ctx.arc(cx, cy + 2, 18, 0, Math.PI, false);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx + 4, cy + 3);
-      ctx.lineTo(cx - 2, cy + 12);
-      ctx.lineTo(cx + 3, cy + 20);
+      ctx.moveTo(cx + 3, cy + 3);
+      ctx.lineTo(cx - 2, cy + 10);
+      ctx.lineTo(cx + 3, cy + 17);
       ctx.stroke();
       break;
     case 'lamp_cloth':
       ctx.beginPath();
-      ctx.arc(cx, cy - 6, 16, Math.PI, 0);
+      ctx.arc(cx, cy - 5, 13, Math.PI, 0);
       ctx.closePath();
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx - 18, cy + 12);
-      ctx.quadraticCurveTo(cx, cy + 4, cx + 18, cy + 12);
+      ctx.moveTo(cx - 15, cy + 10);
+      ctx.quadraticCurveTo(cx, cy + 3, cx + 15, cy + 10);
       ctx.stroke();
       break;
     case 'cup_steam':
     default:
       ctx.beginPath();
-      ctx.arc(cx, cy + 4, 20, 0, Math.PI, false);
+      ctx.arc(cx, cy + 3, 17, 0, Math.PI, false);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx - 26, cy + 25);
-      ctx.lineTo(cx + 26, cy + 25);
+      ctx.moveTo(cx - 22, cy + 21);
+      ctx.lineTo(cx + 22, cy + 21);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx - 5, cy - 4);
-      ctx.quadraticCurveTo(cx - 10, cy - 14, cx - 3, cy - 22);
-      ctx.moveTo(cx + 6, cy - 5);
-      ctx.quadraticCurveTo(cx + 1, cy - 15, cx + 7, cy - 23);
+      ctx.moveTo(cx - 4, cy - 3);
+      ctx.quadraticCurveTo(cx - 8, cy - 12, cx - 2, cy - 18);
+      ctx.moveTo(cx + 5, cy - 4);
+      ctx.quadraticCurveTo(cx + 1, cy - 12, cx + 6, cy - 19);
       ctx.stroke();
       break;
   }
@@ -361,12 +446,14 @@ function drawNigredoEmblem(
 }
 
 /**
- * Renders a 1080×1350 editorial Nigredo card onto the provided canvas.
+ * Item 16: Async 1080×1350 painted Nigredo editorial card renderer.
+ * Composites local painted scene artwork with atmospheric scrim, brass framing,
+ * high-impact editorial typography, and optional player-selected drawing.
  */
-export function renderShareCardToCanvas(
+export async function renderShareCardToCanvas(
   canvas: HTMLCanvasElement,
   payload: ShareCardPayload
-): boolean {
+): Promise<boolean> {
   canvas.width = SHARE_CARD_WIDTH;
   canvas.height = SHARE_CARD_HEIGHT;
   const ctx = canvas.getContext('2d');
@@ -375,111 +462,173 @@ export function renderShareCardToCanvas(
   const w = SHARE_CARD_WIDTH;
   const h = SHARE_CARD_HEIGHT;
 
-  // 1. Deep Nigredo candlelit obsidian-sepia radial backdrop
+  // 1. Base Nigredo ground (also serves as graceful fallback in headless environments)
   const bg = ctx.createRadialGradient(w * 0.5, h * 0.34, 80, w * 0.5, h * 0.5, 920);
-  bg.addColorStop(0, '#221C16');
-  bg.addColorStop(0.55, '#151210');
-  bg.addColorStop(1, '#0C0A09');
+  bg.addColorStop(0, '#231C16');
+  bg.addColorStop(0.55, '#14110E');
+  bg.addColorStop(1, '#090706');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle warm top glow
-  const glow = ctx.createRadialGradient(w * 0.5, 220, 10, w * 0.5, 220, 420);
-  glow.addColorStop(0, 'rgba(216, 173, 106, 0.14)');
-  glow.addColorStop(1, 'rgba(216, 173, 106, 0)');
-  ctx.fillStyle = glow;
+  // 2. Painted scene artwork with atmospheric focal crop & dark editorial scrim
+  const artworkImg = await loadCardImage(payload.artworkSrc);
+  if (artworkImg) {
+    ctx.save();
+    ctx.globalAlpha = 0.86;
+    drawCoverImage(ctx, artworkImg, 0, 0, w, h, 0.38);
+    ctx.restore();
+
+    // Rich vertical editorial scrim letting the upper painting breathe while anchoring text readability
+    const scrim = ctx.createLinearGradient(0, 0, 0, h);
+    scrim.addColorStop(0.0, 'rgba(9, 7, 6, 0.72)');
+    scrim.addColorStop(0.24, 'rgba(11, 8, 6, 0.38)');
+    scrim.addColorStop(0.46, 'rgba(11, 8, 6, 0.62)');
+    scrim.addColorStop(0.72, 'rgba(9, 7, 6, 0.86)');
+    scrim.addColorStop(1.0, 'rgba(7, 5, 4, 0.95)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    const glow = ctx.createRadialGradient(w * 0.5, 290, 20, w * 0.5, 290, 480);
+    glow.addColorStop(0, 'rgba(216, 173, 106, 0.16)');
+    glow.addColorStop(1, 'rgba(216, 173, 106, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Subtle side vignette
+  const vignette = ctx.createRadialGradient(w * 0.5, h * 0.45, 240, w * 0.5, h * 0.5, 860);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(5,4,3,0.68)');
+  ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Double engraved antique brass border
-  ctx.strokeStyle = 'rgba(186, 140, 78, 0.52)';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(48, 48, w - 96, h - 96);
-  ctx.strokeStyle = 'rgba(186, 140, 78, 0.24)';
+  // 3. Double engraved antique brass border & corner hairlines
+  ctx.strokeStyle = 'rgba(198, 152, 88, 0.54)';
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(46, 46, w - 92, h - 92);
+  ctx.strokeStyle = 'rgba(198, 152, 88, 0.24)';
   ctx.lineWidth = 1.25;
-  ctx.strokeRect(66, 66, w - 132, h - 132);
+  ctx.strokeRect(64, 64, w - 128, h - 128);
 
-  // Corner hairline marks
   const corners = [
-    [66, 66, 1, 1],
-    [w - 66, 66, -1, 1],
-    [66, h - 66, 1, -1],
-    [w - 66, h - 66, -1, -1],
+    [64, 64, 1, 1],
+    [w - 64, 64, -1, 1],
+    [64, h - 64, 1, -1],
+    [w - 64, h - 64, -1, -1],
   ];
-  ctx.strokeStyle = 'rgba(216, 181, 121, 0.58)';
+  ctx.strokeStyle = 'rgba(226, 191, 132, 0.65)';
   ctx.lineWidth = 2;
   for (const [cx, cy, dx, dy] of corners) {
     ctx.beginPath();
-    ctx.moveTo(cx, cy + dy * 18);
+    ctx.moveTo(cx, cy + dy * 20);
     ctx.lineTo(cx, cy);
-    ctx.lineTo(cx + dx * 18, cy);
+    ctx.lineTo(cx + dx * 20, cy);
     ctx.stroke();
   }
 
-  // 3. Emblem at top center
-  drawNigredoEmblem(ctx, payload.emblem, w / 2, 178);
-
-  // 4. Title & Portal label
+  // 4. Top Editorial Header: Brand (30px) + Discreet Emblem
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(216, 181, 121, 0.85)';
-  ctx.font = '500 22px Georgia, serif';
-  ctx.fillText('CAFÉ COM O BODE', w / 2, 278);
+  ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 3;
 
-  ctx.fillStyle = 'rgba(196, 172, 138, 0.68)';
-  ctx.font = 'italic 20px Georgia, serif';
-  ctx.fillText(payload.portalLabel, w / 2, 314);
+  ctx.fillStyle = 'rgba(232, 198, 140, 0.92)';
+  ctx.font = '600 30px Georgia, serif';
+  ctx.fillText('CAFÉ COM O BODE', w / 2, 134);
 
-  // 5. Cup code & title
-  ctx.fillStyle = 'rgba(209, 176, 125, 0.88)';
-  ctx.font = '500 24px Georgia, serif';
-  ctx.fillText(payload.cupCode.toUpperCase(), w / 2, 396);
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  drawNigredoEmblem(ctx, payload.emblem, w / 2, 208);
 
-  ctx.fillStyle = '#F2E5CF';
-  ctx.font = '600 52px Georgia, serif';
-  const titleLines = wrapCanvasText(ctx, payload.cupTitle, 820);
-  let y = 462;
-  for (const line of titleLines) {
-    ctx.fillText(line, w / 2, y);
-    y += 62;
-  }
-
-  // Ornamental hairline divider
-  ctx.strokeStyle = 'rgba(186, 140, 78, 0.44)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 170, y + 6);
-  ctx.lineTo(w / 2 + 170, y + 6);
-  ctx.stroke();
-
-  // 6. Approved Authorial Phrase (generous breathing space)
+  // 5. Hero Cup / Ruptura Code (84px) & Cup Title (40px)
   const hasDrawing = Boolean(
     payload.includedDrawingStrokes && payload.includedDrawingStrokes.length > 0
   );
-  const phraseStartY = hasDrawing ? y + 84 : y + 150;
-  ctx.fillStyle = '#E8D9BE';
-  ctx.font = hasDrawing ? 'italic 34px Georgia, serif' : 'italic 40px Georgia, serif';
-  const phraseLines = wrapCanvasText(ctx, `“${payload.authorialPhrase}”`, 820);
-  const lineStep = hasDrawing ? 52 : 60;
-  let py = phraseStartY;
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 4;
+
+  const cupDisplayLabel = /^\d{3}$/.test(payload.cupCode.trim())
+    ? `XÍCARA ${payload.cupCode.trim()}`
+    : payload.cupCode.toUpperCase();
+
+  ctx.fillStyle = '#F7ECDA';
+  ctx.font = '600 84px Georgia, serif';
+  const codeY = hasDrawing ? 350 : 418;
+  ctx.fillText(cupDisplayLabel, w / 2, codeY);
+
+  ctx.fillStyle = 'rgba(232, 204, 158, 0.92)';
+  ctx.font = '500 40px Georgia, serif';
+  const titleLines = wrapCanvasText(ctx, payload.cupTitle, 840);
+  let y = codeY + 62;
+  for (const line of titleLines) {
+    ctx.fillText(line, w / 2, y);
+    y += 50;
+  }
+
+  // Ornamental hairline divider
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(214, 170, 104, 0.56)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 190, y + 8);
+  ctx.lineTo(w / 2 + 190, y + 8);
+  ctx.stroke();
+
+  // 6. Authorial Epigraph — Editorial scale (64px–74px standard; gracefully responsive for long text / drawing)
+  const phraseLen = payload.authorialPhrase.length;
+  const phraseFontSize = hasDrawing
+    ? phraseLen > 78
+      ? 42
+      : 48
+    : phraseLen > 88
+      ? 56
+      : phraseLen > 62
+        ? 64
+        : 72;
+  const phraseLineHeight = Math.round(phraseFontSize * 1.32);
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 3;
+  ctx.fillStyle = '#F6EBDA';
+  ctx.font = `italic ${phraseFontSize}px Georgia, serif`;
+  const phraseLines = wrapCanvasText(ctx, `“${payload.authorialPhrase}”`, 850);
+
+  const phraseBlockH = phraseLines.length * phraseLineHeight;
+  const availableTop = y + 66;
+  const availableBottom = hasDrawing ? 830 : h - 185;
+  const centeredStartY = Math.max(
+    availableTop + phraseFontSize * 0.5,
+    availableTop + Math.max(0, (availableBottom - availableTop - phraseBlockH) * 0.42) + phraseFontSize * 0.5
+  );
+
+  let py = centeredStartY;
   for (const line of phraseLines) {
     ctx.fillText(line, w / 2, py);
-    py += lineStep;
+    py += phraseLineHeight;
   }
+
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
 
   // 7. Optional player-selected personal drawing (ONLY on explicit opt-in)
   if (hasDrawing && payload.includedDrawingStrokes) {
     const boxW = 680;
-    const boxH = 310;
+    const boxH = 290;
     const boxX = (w - boxW) / 2;
-    const boxY = Math.max(py + 34, 835);
+    const boxY = Math.min(h - 445, Math.max(py + 22, 855));
 
     ctx.save();
-    ctx.fillStyle = 'rgba(239, 228, 206, 0.92)';
+    ctx.fillStyle = 'rgba(241, 231, 210, 0.94)';
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = 'rgba(177, 125, 67, 0.55)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(186, 140, 78, 0.62)';
+    ctx.lineWidth = 1.6;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-    // Clip and draw strokes normalized to [0..1] or pixel coordinates inside the parchment frame
     ctx.beginPath();
     ctx.rect(boxX + 12, boxY + 12, boxW - 24, boxH - 24);
     ctx.clip();
@@ -507,15 +656,15 @@ export function renderShareCardToCanvas(
     }
     ctx.restore();
 
-    ctx.fillStyle = 'rgba(196, 172, 138, 0.62)';
-    ctx.font = 'italic 18px Georgia, serif';
+    ctx.fillStyle = 'rgba(210, 186, 150, 0.78)';
+    ctx.font = 'italic 20px Georgia, serif';
     ctx.fillText('Traço pessoal incluído por escolha própria', w / 2, boxY + boxH + 34);
   }
 
-  // 8. Quiet footer signature
-  ctx.fillStyle = 'rgba(186, 152, 108, 0.62)';
-  ctx.font = '400 20px Georgia, serif';
-  ctx.fillText('A Cafeteria do Limiar · Nigredo', w / 2, h - 102);
+  // 8. Quiet Portal Footer Signature (28px)
+  ctx.fillStyle = 'rgba(218, 186, 134, 0.82)';
+  ctx.font = '400 28px Georgia, serif';
+  ctx.fillText(payload.portalLabel, w / 2, h - 102);
 
   return true;
 }
@@ -526,7 +675,7 @@ export function renderShareCardToCanvas(
 export async function exportShareCardBlob(payload: ShareCardPayload): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  const rendered = renderShareCardToCanvas(canvas, payload);
+  const rendered = await renderShareCardToCanvas(canvas, payload);
   if (!rendered) return null;
 
   return new Promise<Blob | null>((resolve) => {

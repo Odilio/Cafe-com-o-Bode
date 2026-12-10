@@ -91,6 +91,13 @@ function createWorkshopReadyWorld(): WorldState {
       ...base.encounter001,
       coffeeServedInEncounter: true,
     },
+    tableObjects: {
+      ...base.tableObjects,
+      bule: {
+        ...base.tableObjects.bule,
+        kettleContent: { kind: 'water' },
+      },
+    },
   };
 }
 
@@ -701,7 +708,12 @@ test('§10.5 Estabelecimento correto de identidade da bebida no preparo manual v
     encounter001: { ...workshopWorld.encounter001, coffeeServedInEncounter: true },
     tableObjects: {
       ...workshopWorld.tableObjects,
-      bule: { ...workshopWorld.tableObjects.bule, fill: 0.9, heat: 0.92 },
+      bule: {
+        ...workshopWorld.tableObjects.bule,
+        fill: 0.9,
+        heat: 0.92,
+        kettleContent: { kind: 'water' },
+      },
       xicara: { ...workshopWorld.tableObjects.xicara, fill: 0, heat: 0.2 },
     },
     currentDrink: null,
@@ -1070,7 +1082,12 @@ test('§11.1 Comando real de interface para derramamento: oficina manual vs serv
     ...serveWorld,
     tableObjects: {
       ...serveWorld.tableObjects,
-      bule: { ...serveWorld.tableObjects.bule, fill: 0.85, heat: 0.85 },
+      bule: {
+        ...serveWorld.tableObjects.bule,
+        fill: 0.85,
+        heat: 0.85,
+        kettleContent: { kind: 'narrative_bode' },
+      },
       xicara: { ...serveWorld.tableObjects.xicara, fill: 0, heat: 0.2 },
     },
     currentDrink: null,

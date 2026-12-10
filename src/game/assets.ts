@@ -99,6 +99,14 @@ export const ASSETS = {
   casaMesaLuminaria: '/assets/runtime/casa/casa_mesa_luminaria.jpg',
   casaJanelaNoite: '/assets/runtime/casa/casa_janela_noite.jpg',
   casaMadrugadaMesa: '/assets/runtime/casa/casa_madrugada_mesa.jpg',
+
+  // Portal I Late Mornings (011–017) & Ruptura I bespoke painted plates and cutout props
+  portaBaixaAnimal011: '/assets/runtime/cenarios/porta_baixa_animal_011.webp',
+  tigelaAgua011: '/assets/runtime/objetos/tigela_agua_011.webp',
+  facaLimpa015: '/assets/runtime/objetos/faca_limpa_015.webp',
+  lamparina016: '/assets/runtime/objetos/lamparina_016.webp',
+  poraoDegraus016: '/assets/runtime/cenarios/porao_degraus_016.webp',
+  espelhoPoraoR1: '/assets/runtime/cenarios/espelho_porao_r1.webp',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;
@@ -508,7 +516,23 @@ export function preloadSceneAssets(
   } else if (context === 'sala') {
     urls.push(ASSETS.sala, ASSETS.bodeRepouso);
   } else if (context === 'limiar' || context === 'ruptura_1') {
-    urls.push(ASSETS.porao, ASSETS.bodePorta);
+    urls.push(ASSETS.porao, ASSETS.espelhoPoraoR1, ASSETS.bodePorta);
+  } else if (context === '011') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.portaBaixaAnimal011, ASSETS.tigelaAgua011, ASSETS.panoSprite);
+  } else if (context === '015') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.facaLimpa015, ASSETS.cadeiraAdulta004, ASSETS.xicara);
+  } else if (context === '016') {
+    urls.push(ASSETS.cafeteriaHabitada, ASSETS.porao, ASSETS.poraoDegraus016, ASSETS.lamparina016);
+  } else if (context === '017') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.xicara014Marcada,
+      ASSETS.facaLimpa015,
+      ASSETS.tigelaAgua011,
+      ASSETS.lamparina016,
+      ASSETS.cadeira,
+      ASSETS.cadeiraAdulta004
+    );
   } else if (context === '002') {
     urls.push(ASSETS.cafeteriaHabitada, ASSETS.bodeManipulando, ASSETS.reflexoCafe002, ASSETS.reflexoColher002);
   } else if (context === '003') {

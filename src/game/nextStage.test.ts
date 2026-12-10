@@ -93,7 +93,7 @@ test('§1 Oficina material de café: gestos alteram a bebida real, geram receita
     encounter001: { ...world.encounter001, coffeeServedInEncounter: true },
     tableObjects: {
       ...world.tableObjects,
-      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.94 },
+      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.94, kettleContent: { kind: 'water' } },
       xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2 },
     },
     currentDrink: null,
@@ -148,7 +148,7 @@ test('§1 Oficina material de café: preparo manual preserva stirred explicitame
     encounter001: { ...world.encounter001, coffeeServedInEncounter: true },
     tableObjects: {
       ...world.tableObjects,
-      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.88 },
+      bule: { ...world.tableObjects.bule, fill: 0.9, heat: 0.88, kettleContent: { kind: 'water' } },
       xicara: { ...world.tableObjects.xicara, fill: 0, heat: 0.2, sugarScoops: 0, stirred: false },
     },
     currentDrink: null,
@@ -203,7 +203,7 @@ test('§1 Entregar fisicamente a xícara ao Bode: encena receber->beber->sorrir,
     tableObjects: {
       ...world.tableObjects,
       xicara: { ...world.tableObjects.xicara, fill: 0, active: false },
-      bule: { ...world.tableObjects.bule, fill: 0.95, heat: 0.92 },
+      bule: { ...world.tableObjects.bule, fill: 0.95, heat: 0.92, kettleContent: { kind: 'water' } },
     },
     currentDrink: null,
   };

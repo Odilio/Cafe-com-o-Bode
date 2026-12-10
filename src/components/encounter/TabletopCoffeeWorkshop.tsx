@@ -35,6 +35,7 @@ export interface TabletopCoffeeWorkshopProps {
   onSelectVessel: (vessel: CoffeeVesselChoice) => void;
   onSetAroma: (aroma: CoffeeAromaId, infused: boolean) => void;
   onPourKettle: () => void;
+  onRefillKettleWater?: () => void;
   onAddSugar: () => void;
   onStirCup: () => void;
   onConserveRecipe: (name?: string, note?: string) => ConserveCoffeeRecipeResult;
@@ -71,6 +72,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   onSelectVessel,
   onSetAroma,
   onPourKettle,
+  onRefillKettleWater,
   onAddSugar,
   onStirCup,
   onConserveRecipe,
@@ -82,6 +84,15 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
   const batchCompatible = isGroundBatchCompatibleWithSelection(ws);
   const cup = world.tableObjects.xicara;
   const bule = world.tableObjects.bule;
+  const kettleHasWater = bule.fill > 0.005 && bule.kettleContent?.kind === 'water';
+  const kettleContentLabel =
+    bule.fill <= 0.005
+      ? 'vazio'
+      : bule.kettleContent?.kind === 'water'
+        ? 'água quente'
+        : bule.kettleContent?.kind === 'authorial_coffee'
+          ? 'café autoral pronto'
+          : 'café da cafeteria';
   const serviceActive = Boolean(world.bodeCoffeeService?.active);
 
   const [recipeName, setRecipeName] = useState(ws.recipeName || '');
@@ -462,12 +473,37 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
           </div>
           <div className="flex items-center justify-between gap-2 text-[10px] text-[#BFB098]">
             <span>
-              Bule: {Math.round(bule.fill * 100)}% ({describeHeatLevel(bule.heat).toLowerCase()})
+              Bule: {Math.round(bule.fill * 100)}% ({kettleContentLabel} · {describeHeatLevel(bule.heat).toLowerCase()})
             </span>
             <span>
               Açúcar: {cup.sugarScoops ?? 0} {cup.stirred ? '· mexido' : '· no fundo'}
             </span>
           </div>
+          {onRefillKettleWater && (!kettleHasWater || bule.fill < 0.25) && (
+            <div className="pt-1 flex items-center justify-between gap-2 border-t border-[#B17D43]/18">
+              <span className="text-[10px] text-[#D7B889]">
+                {!kettleHasWater
+                  ? 'A infusão manual requer água quente no bule.'
+                  : 'Pouca água restante no bule.'}
+              </span>
+              <button
+                type="button"
+                data-testid="workshop-refill-water-btn"
+                disabled={serviceActive}
+                onClick={() => {
+                  cafeAudio.playPour();
+                  onRefillKettleWater();
+                  setFeedback({
+                    tone: 'ok',
+                    text: 'Bule cheio com água quente fumegante para o preparo.',
+                  });
+                }}
+                className="shrink-0 px-2 py-0.5 text-[10px] font-medium bg-[#2C2116] hover:bg-[#3B2B1C] border border-[#D8B579]/45 text-[#F4E7CF] rounded-sm cursor-pointer disabled:opacity-45"
+              >
+                Encher com água quente
+              </button>
+            </div>
+          )}
         </div>
 
         {/* §8 Integrated Antique Brass & Oak Grinder Body + Aligned Rotating Crank */}
@@ -833,6 +869,15 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
               data-testid="workshop-pour-btn"
               disabled={serviceActive || bule.fill <= 0.005 || cup.fill >= 0.995}
               onClick={() => {
+                if (bule.fill > 0.005 && bule.kettleContent?.kind !== 'water') {
+                  cafeAudio.playMaterialTouch('ceramic');
+                  setFeedback({
+                    tone: 'warn',
+                    text: 'O bule contém café pronto, não água quente. Encha o bule com água quente antes de passar uma nova infusão.',
+                  });
+                  onPourKettle();
+                  return;
+                }
                 const needsNewBrew = !isWorkshopBrewActive(world);
                 if (needsNewBrew && (ws.groundCoffeeGrams ?? 0) < REQUIRED_BREW_DOSE_GRAMS) {
                   cafeAudio.playMaterialTouch('ceramic');
