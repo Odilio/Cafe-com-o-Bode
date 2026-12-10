@@ -128,6 +128,58 @@ export function resolveShareCardArtworkAsset(episodeId: EpisodeId): string {
   }
 }
 
+export interface ArtworkFocalPoint {
+  /** Normalized horizontal focus [0..1], where 0 = left edge, 0.5 = center, 1 = right edge */
+  x: number;
+  /** Normalized vertical focus [0..1], where 0 = top edge, 0.5 = center, 1 = bottom edge */
+  y: number;
+}
+
+export const EPISODE_ARTWORK_FOCAL_POINTS: Partial<Record<EpisodeId, ArtworkFocalPoint>> = {
+  '001': { x: 0.5, y: 0.36 },
+  '002': { x: 0.5, y: 0.44 },
+  '003': { x: 0.52, y: 0.4 },
+  '004': { x: 0.48, y: 0.42 },
+  '005': { x: 0.5, y: 0.44 },
+  '006': { x: 0.5, y: 0.44 },
+  '007': { x: 0.5, y: 0.42 },
+  '008': { x: 0.5, y: 0.44 },
+  '009': { x: 0.48, y: 0.42 },
+  '010': { x: 0.5, y: 0.42 },
+  '011': { x: 0.72, y: 0.56 },
+  '012': { x: 0.5, y: 0.45 },
+  '013': { x: 0.5, y: 0.38 },
+  '014': { x: 0.5, y: 0.45 },
+  '015': { x: 0.5, y: 0.45 },
+  '016': { x: 0.56, y: 0.44 },
+  '017': { x: 0.48, y: 0.42 },
+  ruptura_1: { x: 0.52, y: 0.44 },
+};
+
+export function resolveShareCardFocalPoint(episodeId: EpisodeId): ArtworkFocalPoint {
+  return EPISODE_ARTWORK_FOCAL_POINTS[episodeId] ?? { x: 0.5, y: 0.42 };
+}
+
+/**
+ * Monotonic async sequence guard ensuring rapid preview toggles (e.g. toggling personal drawings
+ * on/off quickly) never let a stale async offscreen canvas render overwrite a newer frame.
+ */
+export function createRenderSequenceGuard() {
+  let latest = 0;
+  return {
+    next(): number {
+      latest += 1;
+      return latest;
+    },
+    isCurrent(seq: number): boolean {
+      return seq === latest;
+    },
+    invalidate(): void {
+      latest += 1;
+    },
+  };
+}
+
 export function resolveAuthorialCardPhrase(episodeId: EpisodeId): string {
   if (isUltimoGoleEpisodeId(episodeId)) {
     return GOLE_DE_SILENCIO_CARDS[episodeId].epigraph;
@@ -300,6 +352,7 @@ function drawCoverImage(
   targetY: number,
   targetW: number,
   targetH: number,
+  focalX = 0.5,
   focalY = 0.42
 ): void {
   const iw = img.naturalWidth || img.width;
@@ -308,8 +361,10 @@ function drawCoverImage(
   const scale = Math.max(targetW / iw, targetH / ih);
   const drawW = iw * scale;
   const drawH = ih * scale;
-  const dx = targetX + (targetW - drawW) / 2;
-  const dy = targetY + (targetH - drawH) * focalY;
+  const clampedX = Math.max(0, Math.min(1, focalX));
+  const clampedY = Math.max(0, Math.min(1, focalY));
+  const dx = targetX + (targetW - drawW) * clampedX;
+  const dy = targetY + (targetH - drawH) * clampedY;
   ctx.drawImage(img, dx, dy, drawW, drawH);
 }
 
@@ -470,21 +525,23 @@ export async function renderShareCardToCanvas(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Painted scene artwork with atmospheric focal crop & dark editorial scrim
+  // 2. Painted scene artwork with per-episode focal crop & lighter non-text editorial scrim
   const artworkImg = await loadCardImage(payload.artworkSrc);
+  const focal = resolveShareCardFocalPoint(payload.episodeId);
   if (artworkImg) {
     ctx.save();
-    ctx.globalAlpha = 0.86;
-    drawCoverImage(ctx, artworkImg, 0, 0, w, h, 0.38);
+    ctx.globalAlpha = 0.92;
+    drawCoverImage(ctx, artworkImg, 0, 0, w, h, focal.x, focal.y);
     ctx.restore();
 
-    // Rich vertical editorial scrim letting the upper painting breathe while anchoring text readability
+    // Lighter scrim in open painted areas; richer dark anchor where typography sits
     const scrim = ctx.createLinearGradient(0, 0, 0, h);
-    scrim.addColorStop(0.0, 'rgba(9, 7, 6, 0.72)');
-    scrim.addColorStop(0.24, 'rgba(11, 8, 6, 0.38)');
-    scrim.addColorStop(0.46, 'rgba(11, 8, 6, 0.62)');
-    scrim.addColorStop(0.72, 'rgba(9, 7, 6, 0.86)');
-    scrim.addColorStop(1.0, 'rgba(7, 5, 4, 0.95)');
+    scrim.addColorStop(0.0, 'rgba(9, 7, 6, 0.56)');
+    scrim.addColorStop(0.18, 'rgba(11, 8, 6, 0.22)');
+    scrim.addColorStop(0.36, 'rgba(11, 8, 6, 0.28)');
+    scrim.addColorStop(0.56, 'rgba(10, 8, 6, 0.58)');
+    scrim.addColorStop(0.78, 'rgba(9, 7, 6, 0.78)');
+    scrim.addColorStop(1.0, 'rgba(7, 5, 4, 0.90)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h);
   } else {
@@ -495,10 +552,10 @@ export async function renderShareCardToCanvas(
     ctx.fillRect(0, 0, w, h);
   }
 
-  // Subtle side vignette
-  const vignette = ctx.createRadialGradient(w * 0.5, h * 0.45, 240, w * 0.5, h * 0.5, 860);
+  // Soft perimeter vignette leaving the central painted subject luminous
+  const vignette = ctx.createRadialGradient(w * 0.5, h * 0.42, 290, w * 0.5, h * 0.48, 880);
   vignette.addColorStop(0, 'rgba(0,0,0,0)');
-  vignette.addColorStop(1, 'rgba(5,4,3,0.68)');
+  vignette.addColorStop(1, 'rgba(5,4,3,0.54)');
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, w, h);
 

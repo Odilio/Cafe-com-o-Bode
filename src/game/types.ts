@@ -38,7 +38,8 @@ export type SceneAudioCue =
   | 'voice_nao'
   | 'voice_chega'
   | 'voice_eu_avisei'
-  | 'door_knock';
+  | 'door_knock'
+  | 'animal_drink';
 
 export type TextSpeedMode = 'slow' | 'normal' | 'fast' | 'instant';
 
@@ -774,6 +775,13 @@ export interface Encounter011State {
   /** Logical tabletop/floor coordinates (0..100) for bowl and cloth */
   bowlPos?: { x: number; y: number };
   clothPos?: { x: number; y: number };
+  /** Separate physical surfaces so objects never float identically on both table and door floor */
+  bowlSurface?: 'table' | 'floor';
+  clothSurface?: 'table' | 'floor';
+  bowlTablePos?: { x: number; y: number };
+  clothTablePos?: { x: number; y: number };
+  bowlFloorPos?: { x: number; y: number };
+  clothFloorPos?: { x: number; y: number };
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -834,6 +842,10 @@ export interface Encounter013State {
   voiceThanked: boolean;
   /** Spoon/sugar-bowl visual position frozen when brass bell interrupts */
   sugarSpoonLifted?: boolean;
+  spoonPos?: { x: number; y: number };
+  spoonHasSugar?: boolean;
+  sugarInterruptedAtPos?: { x: number; y: number } | null;
+  coffeeSweetenedLater?: boolean;
   bellRingNonce?: number;
   sipsTaken: number;
   sipAnimationNonce: number;
@@ -941,8 +953,10 @@ export interface Encounter017State {
   markedCupRotated: boolean;
   bodeShiftedAdultChair: boolean;
   /** One-shot flags ensuring Bode's visual table actions occur once and never replay on re-render */
+  bodeCupRotated?: boolean;
   bodeKnifePushedAside?: boolean;
   bodeCupNudgedOutOfLine?: boolean;
+  bodeLastAction?: 'none' | 'rotate_cup' | 'push_knife' | 'shift_chair' | 'nudge_cup';
   adultChairOffsetX?: number;
   smallChairNoticedImmobile: boolean;
   voiceHeardNotLocked: boolean;

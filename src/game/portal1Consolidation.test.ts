@@ -39,6 +39,7 @@ import {
   advancePortal1LateMorning,
   approachAnimalAbruptlyIn011,
   cutCordWithCleanKnifeIn015,
+  finishBodeKnifeCleanupIn015,
   getPortal1LateMorningStep,
   inspectCellarShelfItemIn016,
   inspectSmallChairIn017,
@@ -387,8 +388,8 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   // 011 — O Animal Ferido (bowl + cloth, abrupt retreat without punishment, space -> sniffing -> drinks autonomously)
   w = prepareMorningVisitState(w, '011');
   w = advancePortal1LateMorning(w, '011', 'c011_olhar_tigela').world;
-  w = placeWaterBowlIn011(w, { x: 26, y: 74 }).world;
-  w = placeCleanClothIn011(w, { x: 38, y: 74 }).world;
+  w = placeWaterBowlIn011(w, { x: 66, y: 78 }).world;
+  w = placeCleanClothIn011(w, { x: 54, y: 80 }).world;
   w = advancePortal1LateMorning(w, '011', 'c011_ir_espaco').world;
   w = approachAnimalAbruptlyIn011(w).world;
   assert.equal(w.encounter011.animalState, 'retreated');
@@ -429,14 +430,18 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   assert.equal(w.encounter015.cordCut, true);
   w = moveCupFreelyAfterCutIn015(w).world;
   assert.equal(w.encounter015.cupMovedFreelyAfterCut, true);
+  assert.equal(w.encounter015.bodeKnifeStage, 'cleaning');
+  w = finishBodeKnifeCleanupIn015(w).world;
   assert.equal(w.encounter015.bodePutKnifeAway, true);
   w = advancePortal1LateMorning(w, '015', 'c015_concluir').world;
   assert.ok(w.dramaturgia.completedEpisodes.includes('015'));
 
-  // 016 — A Luz que Desce (lantern lit -> descend cellar steps -> stone step -> beam on shelf item)
+  // 016 — A Luz que Desce (lantern lit -> door_threshold -> cellar_steps -> stone step -> beam on shelf item)
   w = prepareMorningVisitState(w, '016');
   w = lightLanternIn016(w).world;
   assert.equal(w.encounter016.lanternLit, true);
+  w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  assert.equal(w.encounter016.descentView, 'door_threshold');
   w = setCellarDescentViewIn016(w, 'cellar_steps').world;
   assert.equal(w.encounter016.descentView, 'cellar_steps');
   w = moveLanternBeamIn016(w, 28, 72).world;
@@ -479,7 +484,7 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   assert.equal(w.dramaturgia.ruptura1Stage, 'uncovered');
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
 
-  w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_object', 'xicara_marcada');
+  w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_object', 'xicara_rachada');
   assert.equal(w.dramaturgia.ruptura1Stage, 'manifested');
   assert.equal(w.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
@@ -509,7 +514,7 @@ test('Fase 1 (011, 015, 016, 017): real physical validation refuses invalid drop
   // 011: invalid drop far from low door is refused; stepBackAndGiveSpaceIn011 NEVER auto-places bowl/cloth
   let w011 = prepareMorningVisitState(createInitialWorldState(), '011');
   assert.equal(isValidDoorZone011({ x: 85, y: 20 }), false);
-  assert.equal(isValidDoorZone011({ x: 26, y: 74 }), true);
+  assert.equal(isValidDoorZone011({ x: 66, y: 78 }), true);
   const badBowl = placeWaterBowlIn011(w011, { x: 85, y: 20 });
   assert.equal(badBowl.world.encounter011.bowlPlacedNearDoor, false);
   const noAutoPlace = stepBackAndGiveSpaceIn011(badBowl.world);
@@ -517,12 +522,12 @@ test('Fase 1 (011, 015, 016, 017): real physical validation refuses invalid drop
   assert.equal(noAutoPlace.world.encounter011.clothPlacedBesideBowl, false);
 
   // Valid bowl drop, then cloth far from bowl refused, then valid cloth drop + door perspective toggle
-  w011 = placeWaterBowlIn011(w011, { x: 26, y: 74 }).world;
+  w011 = placeWaterBowlIn011(w011, { x: 66, y: 78 }).world;
   assert.equal(w011.encounter011.bowlPlacedNearDoor, true);
   assert.equal(isValidClothZone011({ x: 85, y: 20 }, w011.encounter011), false);
   const badCloth = placeCleanClothIn011(w011, { x: 85, y: 20 });
   assert.equal(badCloth.world.encounter011.clothPlacedBesideBowl, false);
-  w011 = placeCleanClothIn011(w011, { x: 38, y: 74 }).world;
+  w011 = placeCleanClothIn011(w011, { x: 54, y: 80 }).world;
   assert.equal(w011.encounter011.clothPlacedBesideBowl, true);
   w011 = toggleDoorPerspectiveIn011(w011, true).world;
   assert.equal(w011.encounter011.doorPerspectiveActive, true);
@@ -545,6 +550,7 @@ test('Fase 1 (011, 015, 016, 017): real physical validation refuses invalid drop
   assert.equal(unlitInspect.world.encounter016.inspectedShelfItems.length, 0);
 
   w016 = lightLanternIn016(w016).world;
+  w016 = setCellarDescentViewIn016(w016, 'door_threshold').world;
   w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
   w016 = moveLanternBeamIn016(w016, 22, 74).world;
   assert.equal(isShelfItemIlluminated016(w016.encounter016, 'frasco_medo'), false);
@@ -617,6 +623,7 @@ test('Fase 2 & 6: kettle hot-water provenance, everyday cat separation, bespoke 
   let w016 = prepareMorningVisitState(createInitialWorldState(), '016');
   assert.equal(isBlackCatPresentInCafe(w016), true);
   w016 = lightLanternIn016(w016).world;
+  w016 = setCellarDescentViewIn016(w016, 'door_threshold').world;
   w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
   assert.equal(isBlackCatPresentInCafe(w016), false);
 

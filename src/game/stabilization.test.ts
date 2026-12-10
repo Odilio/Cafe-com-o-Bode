@@ -14,6 +14,7 @@ import {
   EVERYDAY_TOPICS_001,
   getEncounter001Step,
 } from './encounter001';
+import { advancePortal1LateMorning } from './morningsPortal1Late';
 import { getDialogueNode } from './narrative';
 import { isCupGestureSatisfiedByWorld } from './portal1';
 import {
@@ -143,8 +144,12 @@ test('Limiar & Ruptura I gating blocks premature cellar entry after 001-006 and 
   assert.equal(canAccessLimiarPerspective(w007), true);
   assert.equal(canEnterRuptura1Chamber(w007), false);
 
-  // Completing 017 unlocks Ruptura I chamber canonically
-  const wAfter017 = concludeEpisode(enterEpisode(w, '017'), '017', { outcomeMode: 'realized' });
+  // Completing 017 legitimately unlocks Ruptura I chamber canonically
+  let wAfter017 = enterEpisode(w, '017');
+  wAfter017 = advancePortal1LateMorning(wAfter017, '017', 'c017_aproximar_mesa').world;
+  wAfter017 = advancePortal1LateMorning(wAfter017, '017', 'c017_seguir_xicara_marcada').world;
+  wAfter017 = advancePortal1LateMorning(wAfter017, '017', 'c017_ouvir_voz_porta').world;
+  wAfter017 = advancePortal1LateMorning(wAfter017, '017', 'c017_concluir').world;
   assert.equal(canEnterRuptura1Chamber(wAfter017), true);
   assert.equal(canAccessLimiarPerspective(wAfter017), true);
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Compass, Eye, Feather, KeyRound, Lock, Mail, Sparkles, Unlock } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
@@ -12,10 +12,12 @@ import {
 } from '../game/materialObjects';
 import { STORAGE_LOCATION_LABELS } from '../game/ultimoGole';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
+import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
 
 interface LimiarViewProps {
   world: WorldState;
   isSandbox?: boolean;
+  paused?: boolean;
   registeredIds: ManifestationId[];
   lanternLit: boolean;
   heardVoice: boolean;
@@ -35,103 +37,257 @@ interface LimiarViewProps {
 const RUPTURA1_SEAL =
   'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.';
 
-function renderRuptura1VestigeToken(id: string): React.ReactNode {
+/**
+ * Physical resting coordinates (% of the 16:9 espelho_porao_r1.webp painting) for the 9 Portal I vestiges
+ * along the damp stone floor and lower-right stone ledge, strictly outside the painted mirror glass (x: 40–64%, y: 16.5–77.5%).
+ */
+const RUPTURA1_FLOOR_POSITIONS: Record<string, { x: number; y: number }> = {
+  xicara_rachada: { x: 20, y: 86 },
+  frasco_medo: { x: 29, y: 89 },
+  guardanapo_rasgado: { x: 38.5, y: 90.5 },
+  faca_limpa: { x: 48.5, y: 91 },
+  lamparina: { x: 58.5, y: 89.5 },
+  pano: { x: 67.5, y: 89 },
+  cadeira_vazia: { x: 77, y: 84.5 },
+  sal: { x: 84.5, y: 89.5 },
+  gota_cafe: { x: 74.5, y: 76.5 },
+};
+
+function isInsidePaintedMirrorGlass(pos: { x: number; y: number }): boolean {
+  return pos.x >= 35.5 && pos.x <= 68.5 && pos.y >= 12 && pos.y <= 81.5;
+}
+
+function renderRuptura1VestigeToken(id: string, size: 'floor' | 'small' = 'floor'): React.ReactNode {
+  const cls =
+    size === 'floor'
+      ? 'h-12 w-12 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]'
+      : 'h-7 w-7 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]';
+
   switch (id) {
     case 'xicara_rachada':
-      return (
-        <img
-          src={ASSETS.xicara014Marcada}
-          alt=""
-          aria-hidden="true"
-          className="w-8 h-8 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
-        />
-      );
+      return <img src={ASSETS.xicara014Marcada} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'frasco_medo':
-      return (
-        <img
-          src={ASSETS.frascoEscuroAberto003}
-          alt=""
-          aria-hidden="true"
-          className="w-7 h-8 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
-        />
-      );
+      return <img src={ASSETS.frascoEscuroAberto003} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'faca_limpa':
       return (
         <img
           src={ASSETS.facaLimpa015}
           alt=""
           aria-hidden="true"
-          className="w-9 h-7 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
+          className={size === 'floor' ? 'h-9 w-16 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]' : 'h-6 w-9 object-contain'}
+          draggable={false}
         />
       );
     case 'lamparina':
-      return (
-        <img
-          src={ASSETS.lamparina016}
-          alt=""
-          aria-hidden="true"
-          className="w-7 h-8 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
-        />
-      );
+      return <img src={ASSETS.lamparina016} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'pano':
-      return (
-        <img
-          src={ASSETS.panoSprite}
-          alt=""
-          aria-hidden="true"
-          className="w-8 h-7 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
-        />
-      );
+      return <img src={ASSETS.panoSprite} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'cadeira_vazia':
-      return (
-        <img
-          src={ASSETS.cadeiraAdulta004}
-          alt=""
-          aria-hidden="true"
-          className="w-7 h-8 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]"
-        />
-      );
+      return <img src={ASSETS.cadeiraAdulta004} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'guardanapo_rasgado':
       return (
-        <svg viewBox="0 0 36 36" className="w-7 h-7" aria-hidden="true">
+        <svg viewBox="0 0 42 42" className={size === 'floor' ? 'h-11 w-11 drop-shadow-[0_6px_10px_rgba(0,0,0,0.9)]' : 'h-7 w-7'} aria-hidden="true">
           <path
-            d="M7 9 L27 7 L29 22 L21 20 L18 28 L9 26 Z"
-            fill="#DED2BA"
-            stroke="#8B6F4B"
+            d="M7 10 L31 8 L34 26 L24 24 L20 33 L9 30 Z"
+            fill="#ded2ba"
+            stroke="#8b6f4b"
             strokeWidth="1.2"
           />
-          <line x1="14" y1="15" x2="23" y2="14" stroke="#6E5233" strokeWidth="1" opacity="0.65" />
+          <text x="13" y="22" fontFamily="Georgia, serif" fontStyle="italic" fontSize="8" fill="#3a2a1c">
+            Não
+          </text>
         </svg>
       );
     case 'sal':
       return (
-        <svg viewBox="0 0 36 36" className="w-7 h-7" aria-hidden="true">
+        <svg viewBox="0 0 48 34" className={size === 'floor' ? 'h-9 w-13 drop-shadow-[0_5px_10px_rgba(0,0,0,0.9)]' : 'h-6 w-8'} aria-hidden="true">
           <path
-            d="M5 22 Q18 14 31 21"
+            d="M5 24 Q24 12 43 23"
             fill="none"
-            stroke="#F2EAE0"
-            strokeWidth="2.8"
+            stroke="#f2eae0"
+            strokeWidth="3"
             strokeLinecap="round"
-            strokeDasharray="1.5 4"
+            strokeDasharray="1.5 4.2"
           />
-          <circle cx="13" cy="18" r="1.4" fill="#FFFDF8" />
-          <circle cx="22" cy="17" r="1.3" fill="#FFFDF8" />
+          <circle cx="15" cy="19" r="1.6" fill="#fffdf8" />
+          <circle cx="24" cy="17" r="1.5" fill="#fffdf8" />
+          <circle cx="33" cy="20" r="1.5" fill="#fffdf8" />
         </svg>
       );
     case 'gota_cafe':
       return (
-        <svg viewBox="0 0 36 36" className="w-7 h-7" aria-hidden="true">
-          <circle cx="18" cy="19" r="10" fill="none" stroke="#5A371E" strokeWidth="2.2" opacity="0.85" />
-          <circle cx="18" cy="19" r="5" fill="#2A170B" opacity="0.9" />
+        <svg viewBox="0 0 40 40" className={size === 'floor' ? 'h-10 w-10 drop-shadow-[0_5px_10px_rgba(0,0,0,0.9)]' : 'h-7 w-7'} aria-hidden="true">
+          <circle cx="20" cy="21" r="12" fill="none" stroke="#6c4324" strokeWidth="2.4" opacity="0.88" />
+          <circle cx="20" cy="21" r="6" fill="#2c170b" opacity="0.92" />
+          <circle cx="17" cy="18" r="1.8" fill="#a87444" opacity="0.55" />
         </svg>
       );
     case 'silencio':
     default:
       return (
-        <svg viewBox="0 0 36 36" className="w-7 h-7" aria-hidden="true">
-          <circle cx="18" cy="18" r="11" fill="none" stroke="#D49B4B" strokeWidth="1.4" strokeDasharray="2 3" />
-          <circle cx="18" cy="18" r="3" fill="#D49B4B" opacity="0.7" />
+        <svg viewBox="0 0 36 36" className="h-6 w-6" aria-hidden="true">
+          <circle cx="18" cy="18" r="11" fill="none" stroke="#d49b4b" strokeWidth="1.3" strokeDasharray="2 3" />
+          <circle cx="18" cy="18" r="2.8" fill="#d49b4b" opacity="0.72" />
         </svg>
+      );
+  }
+}
+
+/**
+ * Bespoke visual reflection manifested strictly INSIDE the painted antique mirror glass
+ * of espelho_porao_r1.webp for every RUPTURA1_OBJECTS vestige.
+ */
+function renderMirrorGlassManifestation(objectId: string, sealed: boolean): React.ReactNode {
+  const glowColor = sealed ? 'rgba(220, 174, 96, 0.28)' : 'rgba(186, 152, 102, 0.18)';
+
+  switch (objectId) {
+    case 'xicara_rachada':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 68% 58% at 50% 48%, ${glowColor} 0%, transparent 74%)` }} />
+          <img
+            src={ASSETS.xicara014Marcada}
+            alt="Reflexo da xícara rachada no vidro escurecido"
+            className="relative h-[42%] w-[72%] object-contain opacity-88 mix-blend-screen brightness-95 contrast-110 drop-shadow-[0_0_24px_rgba(224,180,108,0.28)]"
+            draggable={false}
+          />
+          <svg viewBox="0 0 120 180" className="pointer-events-none absolute inset-0 h-full w-full opacity-35">
+            <path d="M74 72 L71 81 L74 88" fill="none" stroke="#e8ca94" strokeWidth="0.9" strokeLinecap="round" />
+          </svg>
+        </div>
+      );
+    case 'frasco_medo':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 72% 70% at 50% 44%, rgba(164, 154, 146, 0.22) 0%, rgba(18, 16, 18, 0.4) 55%, transparent 82%)' }} />
+          <svg viewBox="0 0 120 200" className="pointer-events-none absolute inset-0 h-full w-full opacity-70">
+            <path d="M60 112 C48 84, 76 66, 56 32" fill="none" stroke="rgba(225,216,204,0.34)" strokeWidth="6" strokeLinecap="round" />
+            <path d="M62 118 C74 90, 44 72, 66 24" fill="none" stroke="rgba(205,194,182,0.24)" strokeWidth="4" strokeLinecap="round" />
+          </svg>
+          <img
+            src={ASSETS.frascoEscuroAberto003}
+            alt="Reflexo do frasco aberto do Medo"
+            className="relative mt-[18%] h-[38%] w-[56%] object-contain opacity-78 brightness-95 drop-shadow-[0_0_22px_rgba(195,186,174,0.22)]"
+            draggable={false}
+          />
+        </div>
+      );
+    case 'guardanapo_rasgado':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 65% 58% at 50% 48%, ${glowColor} 0%, transparent 76%)` }} />
+          <svg viewBox="0 0 140 200" className="h-[74%] w-[78%] drop-shadow-[0_0_20px_rgba(225,204,168,0.22)]">
+            <path
+              d="M28 58 L108 50 L114 118 L76 112 L68 148 L34 138 Z"
+              fill="rgba(226, 214, 192, 0.22)"
+              stroke="rgba(232, 214, 184, 0.56)"
+              strokeWidth="1.2"
+            />
+            <path d="M68 112 L76 146" stroke="rgba(232, 214, 184, 0.4)" strokeWidth="1" strokeDasharray="3 3" />
+            <text x="48" y="96" fontFamily="Georgia, serif" fontStyle="italic" fontSize="22" fill="rgba(242, 228, 202, 0.78)">
+              Não
+            </text>
+          </svg>
+        </div>
+      );
+    case 'faca_limpa':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 68% 60% at 50% 50%, rgba(208, 212, 216, 0.16) 0%, transparent 75%)' }} />
+          <img
+            src={ASSETS.facaLimpa015}
+            alt="Reflexo da faca limpa"
+            className="relative h-[28%] w-[82%] -rotate-18 object-contain opacity-84 brightness-110 drop-shadow-[0_0_24px_rgba(224,228,236,0.3)]"
+            draggable={false}
+          />
+          <svg viewBox="0 0 120 200" className="pointer-events-none absolute inset-0 h-full w-full opacity-50">
+            <line x1="22" y1="126" x2="98" y2="74" stroke="#eef2f6" strokeWidth="1" strokeDasharray="2 5" />
+          </svg>
+        </div>
+      );
+    case 'lamparina':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 76% 66% at 50% 48%, rgba(242, 186, 94, 0.34) 0%, rgba(196, 126, 48, 0.14) 44%, transparent 78%)',
+            }}
+          />
+          <img
+            src={ASSETS.lamparina016}
+            alt="Reflexo da lamparina em chama baixa"
+            className="relative h-[48%] w-[62%] object-contain opacity-88 drop-shadow-[0_0_32px_rgba(244,186,92,0.45)]"
+            draggable={false}
+          />
+        </div>
+      );
+    case 'pano':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 68% 60% at 50% 50%, ${glowColor} 0%, transparent 74%)` }} />
+          <img
+            src={ASSETS.panoSprite}
+            alt="Reflexo do pano usado"
+            className="relative h-[38%] w-[70%] object-contain opacity-78 sepia-[0.25] brightness-95 drop-shadow-[0_0_22px_rgba(218,188,142,0.24)]"
+            draggable={false}
+          />
+        </div>
+      );
+    case 'cadeira_vazia':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 70% 72% at 50% 52%, rgba(188, 160, 118, 0.2) 0%, transparent 76%)' }} />
+          <img
+            src={ASSETS.cadeiraAdulta004}
+            alt="Reflexo da cadeira vazia ao fundo"
+            className="relative h-[62%] w-[74%] object-contain opacity-62 brightness-90 drop-shadow-[0_0_26px_rgba(208,176,128,0.2)]"
+            draggable={false}
+          />
+        </div>
+      );
+    case 'sal':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 66% 56% at 50% 52%, rgba(235, 228, 214, 0.18) 0%, transparent 74%)' }} />
+          <svg viewBox="0 0 120 200" className="h-[80%] w-[86%]">
+            <path d="M16 122 Q60 72 104 118" fill="none" stroke="rgba(244,238,228,0.42)" strokeWidth="4.5" strokeLinecap="round" />
+            <path d="M20 120 Q60 76 100 116" fill="none" stroke="#fcf9f2" strokeWidth="1.6" strokeDasharray="2 5" strokeLinecap="round" />
+            {[28, 42, 54, 66, 78, 92].map((cx, i) => (
+              <circle key={cx} cx={cx} cy={112 - Math.sin((i / 5) * Math.PI) * 26} r={1.8} fill="#fffdf8" opacity={0.85} />
+            ))}
+          </svg>
+        </div>
+      );
+    case 'gota_cafe':
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id={objectId} className="relative flex h-full w-full items-center justify-center">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 68% 58% at 50% 50%, rgba(168, 108, 52, 0.24) 0%, transparent 74%)' }} />
+          <svg viewBox="0 0 120 200" className="h-[74%] w-[80%]">
+            <circle cx="60" cy="100" r="36" fill="none" stroke="rgba(202, 146, 84, 0.42)" strokeWidth="1.6" />
+            <circle cx="60" cy="100" r="24" fill="none" stroke="rgba(218, 164, 96, 0.56)" strokeWidth="2.2" />
+            <circle cx="60" cy="100" r="11" fill="rgba(54, 28, 12, 0.72)" stroke="rgba(222, 174, 110, 0.46)" strokeWidth="1.2" />
+          </svg>
+        </div>
+      );
+    case 'silencio':
+    default:
+      return (
+        <div data-testid="ruptura1-mirror-manifestation" data-manifest-id="silencio" className="relative flex h-full w-full items-center justify-center">
+          <div
+            className="absolute inset-0"
+            style={{
+              background: sealed
+                ? 'radial-gradient(ellipse 66% 62% at 50% 46%, rgba(212, 168, 98, 0.22) 0%, rgba(18, 14, 12, 0.35) 56%, transparent 82%)'
+                : 'radial-gradient(ellipse 60% 56% at 50% 46%, rgba(196, 164, 118, 0.14) 0%, transparent 76%)',
+            }}
+          />
+          <svg viewBox="0 0 120 200" className="h-[74%] w-[78%] opacity-65">
+            <ellipse cx="60" cy="96" rx="28" ry="42" fill="none" stroke="rgba(222, 190, 136, 0.32)" strokeWidth="1" strokeDasharray="2 5" />
+            <circle cx="60" cy="96" r="2.2" fill="rgba(232, 202, 148, 0.65)" />
+          </svg>
+        </div>
       );
   }
 }
@@ -139,6 +295,7 @@ function renderRuptura1VestigeToken(id: string): React.ReactNode {
 export const LimiarView: React.FC<LimiarViewProps> = ({
   world,
   isSandbox = false,
+  paused = false,
   registeredIds,
   lanternLit,
   heardVoice,
@@ -154,6 +311,29 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   onReopenSealedLetter007,
   onOpenDesvelamento1,
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const coverFrame = useCoverFrame(stageRef, 16 / 9);
+
+  // Draggable dark cloth state (covered -> uncovered)
+  const [clothDrag, setClothDrag] = useState<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+  } | null>(null);
+
+  // Draggable physical vestige state (floor -> painted mirror glass)
+  const [vestigeDrag, setVestigeDrag] = useState<{
+    objectId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
+
   const alreadyRegistered = registeredIds.includes('espelho_porao');
   const chosenReflection = dramaturgia.ruptura1ChosenObject
     ? RUPTURA1_OBJECTS.find((o) => o.id === dramaturgia.ruptura1ChosenObject)
@@ -173,28 +353,604 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const ruptura1Traces = getRecognizableRuptura1Traces(world);
   const useRuptura1ChamberArt = canEnterRuptura1 && !isScene007;
 
+  // Pause & stage safety: clear active drags cleanly without committing
+  useEffect(() => {
+    if (paused) {
+      setClothDrag(null);
+      setVestigeDrag(null);
+    }
+  }, [paused, ruptura1Stage]);
+
+  // =========================================================================
+  // RUPTURA I — O ESPELHO DO PORÃO (Full painted mirror staging on espelho_porao_r1.webp)
+  // =========================================================================
+  if (useRuptura1ChamberArt) {
+    const physicalVestiges = RUPTURA1_OBJECTS.filter((item) => item.id !== 'silencio');
+    const silenceItem = RUPTURA1_OBJECTS.find((item) => item.id === 'silencio');
+    const isHoveringMirror = Boolean(
+      vestigeDrag && isInsidePaintedMirrorGlass({ x: vestigeDrag.x, y: vestigeDrag.y })
+    );
+    const canChooseVestige =
+      ruptura1Stage === 'uncovered' ||
+      ruptura1Stage === 'object_approached' ||
+      ruptura1Stage === 'manifested';
+
+    const handleClothMove = (e: React.PointerEvent<HTMLElement>) => {
+      if (paused || !clothDrag || e.pointerId !== clothDrag.pointerId) return;
+      setClothDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              dx: Math.max(-40, Math.min(260, e.clientX - prev.startX)),
+              dy: Math.max(-20, Math.min(260, e.clientY - prev.startY)),
+            }
+          : null
+      );
+    };
+
+    const finishClothDrag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
+      if (!clothDrag || e.pointerId !== clothDrag.pointerId) return;
+      const cur = clothDrag;
+      setClothDrag(null);
+      if (cancelled || paused) return;
+      const pullDistance = Math.hypot(cur.dx, cur.dy);
+      if (pullDistance >= 54 || cur.dy >= 42 || cur.dx >= 52) {
+        cafeAudio.playMaterialTouch('cloth');
+        cafeAudio.playManifestationChime();
+        onUncoverRuptura1Mirror();
+      }
+    };
+
+    const handleVestigeMove = (e: React.PointerEvent<HTMLElement>) => {
+      if (paused || !vestigeDrag || e.pointerId !== vestigeDrag.pointerId || !stageRef.current) return;
+      const pos = clientToCoverPercent(
+        e.clientX,
+        e.clientY,
+        stageRef.current.getBoundingClientRect(),
+        16 / 9
+      );
+      setVestigeDrag((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.6;
+        return { ...prev, x: pos.x, y: pos.y, moved };
+      });
+    };
+
+    const finishVestigeDrag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
+      if (!vestigeDrag || e.pointerId !== vestigeDrag.pointerId) return;
+      const cur = vestigeDrag;
+      setVestigeDrag(null);
+      if (cancelled || paused) return;
+
+      // Drop onto the painted mirror glass OR gentle direct click/tap selects the vestige
+      if (!cur.moved || isInsidePaintedMirrorGlass({ x: cur.x, y: cur.y })) {
+        cafeAudio.playManifestationChime();
+        onSelectRuptura1Object(cur.objectId);
+      }
+    };
+
+    const clothPullRatio = clothDrag
+      ? Math.min(1, Math.hypot(clothDrag.dx, clothDrag.dy) / 140)
+      : 0;
+
+    return (
+      <section
+        ref={stageRef}
+        aria-label="Ruptura I — O Espelho do Porão"
+        data-testid="ruptura1-chamber"
+        data-ruptura1-stage={ruptura1Stage}
+        onPointerMove={(e) => {
+          handleClothMove(e);
+          handleVestigeMove(e);
+        }}
+        onPointerUp={(e) => {
+          finishClothDrag(e, false);
+          finishVestigeDrag(e, false);
+        }}
+        onPointerCancel={(e) => {
+          finishClothDrag(e, true);
+          finishVestigeDrag(e, true);
+        }}
+        className="relative h-full w-full overflow-hidden bg-[#080605] select-none"
+      >
+        {/* Cover-locked 16:9 Painted Cellar Mirror Stage */}
+        <div
+          className="absolute"
+          style={
+            coverFrame
+              ? {
+                  left: `${coverFrame.left}px`,
+                  top: `${coverFrame.top}px`,
+                  width: `${coverFrame.width}px`,
+                  height: `${coverFrame.height}px`,
+                }
+              : { inset: 0 }
+          }
+        >
+          {/* Full painted chamber with the antique wooden mirror and flickering candle */}
+          <img
+            src={ASSETS.espelhoPoraoR1}
+            alt="Câmara de pedra do porão com espelho antigo escurecido e vela acesa"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none h-full w-full object-fill"
+            draggable={false}
+          />
+
+          {/* Soft edge vignette ONLY on far perimeter — never clouds the painted mirror glass */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 56% 64% at 52% 48%, transparent 38%, rgba(6, 5, 4, 0.52) 82%, rgba(4, 3, 3, 0.78) 100%)',
+            }}
+          />
+
+          {lanternLit && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(circle at 28% 66%, rgba(242, 184, 88, 0.16) 0%, rgba(212, 134, 48, 0.05) 28%, transparent 54%)',
+              }}
+            />
+          )}
+
+          {/* Interactive Painted Mirror Glass Surface (exact inner glass of espelho_porao_r1.webp) */}
+          <div
+            data-testid="ruptura1-mirror-glass"
+            data-stage={ruptura1Stage}
+            data-drop-active={isHoveringMirror ? 'true' : 'false'}
+            style={{
+              left: '40.0%',
+              top: '16.5%',
+              width: '23.8%',
+              height: '61.0%',
+            }}
+            className="pointer-events-none absolute overflow-hidden rounded-[2px] transition-all duration-500"
+          >
+            {/* Subtle warm highlight when a vestige is held directly in front of the glass */}
+            <div
+              className="absolute inset-0 transition-opacity duration-300"
+              style={{
+                opacity: isHoveringMirror ? 1 : 0,
+                boxShadow: 'inset 0 0 36px rgba(226, 178, 98, 0.42)',
+                border: '1px solid rgba(232, 192, 122, 0.48)',
+              }}
+            />
+
+            {/* Bespoke visual reflection inside the painted glass */}
+            {mirrorUncovered && chosenReflection && (
+              <div className="h-full w-full transition-opacity duration-700">
+                {renderMirrorGlassManifestation(
+                  chosenReflection.id,
+                  ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded'
+                )}
+              </div>
+            )}
+
+            {/* Quiet waiting shimmer once uncovered before choosing a vestige */}
+            {mirrorUncovered && !chosenReflection && (
+              <div className="flex h-full w-full items-center justify-center p-4 text-center">
+                <span className="font-display italic text-xs sm:text-sm text-[#e0cca8]/55">
+                  {isHoveringMirror ? 'Solte diante do vidro' : ''}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Draggable Painted Dark Linen Cloth draped directly over the antique mirror while covered */}
+          {ruptura1Stage === 'covered' && (
+            <button
+              type="button"
+              data-testid="ruptura1-mirror-cloth"
+              aria-label="Pano escuro sobre o espelho do porão — arraste para baixo ou clique para descobrir o vidro"
+              onPointerDown={(e) => {
+                if (paused) return;
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setClothDrag({
+                  pointerId: e.pointerId,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  dx: 0,
+                  dy: 0,
+                });
+              }}
+              onLostPointerCapture={(e) => finishClothDrag(e, true)}
+              onKeyDown={(e) => {
+                if (paused) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  cafeAudio.playMaterialTouch('cloth');
+                  cafeAudio.playManifestationChime();
+                  onUncoverRuptura1Mirror();
+                }
+              }}
+              style={{
+                left: '34.5%',
+                top: '6.0%',
+                width: '34.5%',
+                height: '81.0%',
+                transform: clothDrag
+                  ? `translate(${clothDrag.dx}px, ${clothDrag.dy}px) rotate(${clothDrag.dx * 0.04}deg)`
+                  : 'translate(0px, 0px)',
+                opacity: 1 - clothPullRatio * 0.45,
+              }}
+              className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+            >
+              <img
+                src={ASSETS.espelhoPanoR1}
+                alt="Pano escuro cobrindo o espelho do porão"
+                className="pointer-events-none h-full w-full object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.92)] transition-transform duration-300 group-hover:translate-y-1"
+                draggable={false}
+              />
+              <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-85 transition group-hover:opacity-100">
+                Puxar o pano escuro
+              </span>
+            </button>
+          )}
+
+          {/* Physical Portal I Vestiges resting on the stone floor & ledge outside the mirror frame */}
+          {canChooseVestige &&
+            physicalVestiges.map((item) => {
+              const basePos = RUPTURA1_FLOOR_POSITIONS[item.id] ?? { x: 50, y: 90 };
+              const isDraggingThis = vestigeDrag?.objectId === item.id;
+              const isSelected = chosenReflection?.id === item.id;
+              const renderPos = isDraggingThis
+                ? { x: vestigeDrag.x, y: vestigeDrag.y }
+                : basePos;
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`ruptura1-obj-${item.id}`}
+                  aria-label={`${item.label} — arrastar até o espelho ou tocar para aproximar`}
+                  onPointerDown={(e) => {
+                    if (paused) return;
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const pos = stageRef.current
+                      ? clientToCoverPercent(
+                          e.clientX,
+                          e.clientY,
+                          stageRef.current.getBoundingClientRect(),
+                          16 / 9
+                        )
+                      : null;
+                    setVestigeDrag({
+                      objectId: item.id,
+                      pointerId: e.pointerId,
+                      startX: pos?.x ?? basePos.x,
+                      startY: pos?.y ?? basePos.y,
+                      x: pos?.x ?? basePos.x,
+                      y: pos?.y ?? basePos.y,
+                      moved: false,
+                    });
+                  }}
+                  onLostPointerCapture={(e) => finishVestigeDrag(e, true)}
+                  onKeyDown={(e) => {
+                    if (paused) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      cafeAudio.playManifestationChime();
+                      onSelectRuptura1Object(item.id);
+                    }
+                  }}
+                  style={{
+                    left: `${renderPos.x}%`,
+                    top: `${renderPos.y}%`,
+                    transform: `translate(-50%, -50%) scale(${
+                      isDraggingThis ? 1.18 : isSelected ? 1.08 : 1
+                    })`,
+                    zIndex: isDraggingThis ? 45 : 22,
+                  }}
+                  className={`pointer-events-auto group absolute flex flex-col items-center cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/75 ${
+                    isDraggingThis ? '' : 'transition-[left,top,transform] duration-300'
+                  }`}
+                >
+                  {/* Contact shadow on stone floor */}
+                  {!isDraggingThis && (
+                    <span className="pointer-events-none absolute -bottom-1 h-2.5 w-11 rounded-full bg-black/80 blur-[4px]" />
+                  )}
+                  <span
+                    className={`relative flex items-center justify-center rounded-full p-1 transition ${
+                      isSelected
+                        ? 'ring-1 ring-[#e2b468]/70 bg-[#1a130c]/55'
+                        : 'group-hover:scale-105'
+                    }`}
+                  >
+                    {renderRuptura1VestigeToken(item.id, 'floor')}
+                  </span>
+                  <span className="pointer-events-none mt-0.5 whitespace-nowrap rounded-sm bg-[#0f0b08]/84 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+
+        {/* LEFT DISCREET LITERARY STRIP — Strictly outside the painted mirror frame */}
+        <aside className="pointer-events-auto absolute left-5 top-[72px] z-30 w-[264px] sm:w-[292px] max-w-[30vw] space-y-3 rounded-sm border border-[#c8964e]/22 bg-[#100b08]/76 p-4 backdrop-blur-[4px] shadow-[0_16px_42px_rgba(0,0,0,0.72)]">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.22em] text-[#bfa98a]">
+              Ruptura I · Câmara do Porão
+            </p>
+            <h1 className="font-display text-2xl sm:text-[26px] font-semibold text-[#f3e7d1] leading-tight mt-0.5">
+              O Espelho do Porão
+            </h1>
+          </div>
+
+          {ruptura1Stage === 'covered' ? (
+            <div className="space-y-3">
+              <p className="text-xs sm:text-[13px] leading-relaxed text-[#d4c5ac]">
+                O Bode não serve café nesta câmara. Encostado à pedra, o espelho escurecido aguarda sob um pano escuro pesado.
+              </p>
+              <button
+                type="button"
+                data-testid="ruptura1-uncover-btn"
+                onClick={() => {
+                  if (paused) return;
+                  cafeAudio.playMaterialTouch('cloth');
+                  cafeAudio.playManifestationChime();
+                  onUncoverRuptura1Mirror();
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Puxar o pano escuro
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="font-display italic text-base sm:text-lg text-[#f3e4c6] leading-snug">
+                “— Escolha o que ainda olha de volta.”
+              </p>
+              <p className="text-xs leading-relaxed text-[#cbb899]">
+                {ruptura1Stage === 'uncovered' || ruptura1Stage === 'object_approached'
+                  ? 'Arraste até o vidro um dos vestígios pousados na pedra — ou permaneça diante do espelho em silêncio.'
+                  : ruptura1Stage === 'manifested'
+                    ? 'Você pode permanecer diante do reflexo, aproximar outro vestígio da pedra ou reconhecer o que viu.'
+                    : 'O tecido caiu. O vidro escurecido guarda em silêncio o que foi visto.'}
+              </p>
+
+              {ruptura1Traces.length > 0 && (
+                <div
+                  data-testid="ruptura1-recognized-traces"
+                  className="pt-0.5 flex flex-wrap gap-1"
+                >
+                  {ruptura1Traces.slice(0, 4).map((tr) => (
+                    <span
+                      key={tr.id}
+                      data-origin={tr.origin}
+                      className={`px-1.5 py-0.5 text-[10px] rounded-sm border ${
+                        tr.origin === 'personal'
+                          ? 'italic text-[#d8e2c8] bg-[#171813]/80 border-[#9aab76]/30'
+                          : 'text-[#e3cfaf] bg-[#18110c]/80 border-[#c8964e]/26'
+                      }`}
+                    >
+                      {tr.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {canChooseVestige && silenceItem && (
+                <button
+                  type="button"
+                  data-testid="ruptura1-obj-silencio"
+                  onClick={() => {
+                    if (paused) return;
+                    cafeAudio.playManifestationChime();
+                    onSelectRuptura1Object('silencio');
+                  }}
+                  className={`mt-1 w-full flex items-center gap-2 px-3 py-2 text-left text-xs italic rounded-sm border transition cursor-pointer ${
+                    chosenReflection?.id === 'silencio'
+                      ? 'bg-[#2a1d13]/92 border-[#e2b468]/65 text-[#f5e3be]'
+                      : 'bg-[#17110c]/82 hover:bg-[#251a11]/90 border-[#c8964e]/35 text-[#e4cfa6]'
+                  }`}
+                >
+                  <span className="shrink-0">{renderRuptura1VestigeToken('silencio', 'small')}</span>
+                  <span>{silenceItem.label}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
+
+        {/* RIGHT DISCREET REFLECTION & ACTION STRIP — Strictly outside the painted mirror frame */}
+        {(ruptura1Stage === 'manifested' ||
+          ruptura1Stage === 'sealed' ||
+          ruptura1Stage === 'concluded') && (
+          <aside className="pointer-events-auto absolute right-5 top-[72px] z-30 w-[276px] sm:w-[308px] max-w-[31vw] rounded-sm border border-[#c8964e]/26 bg-[#100b08]/80 p-4 backdrop-blur-[4px] shadow-[0_16px_42px_rgba(0,0,0,0.78)]">
+            {ruptura1Stage === 'manifested' && (
+              <div data-testid="ruptura1-manifested-stage" className="space-y-3">
+                {chosenReflection && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-[#d49b4b]">
+                      {chosenReflection.label}
+                    </p>
+                    <p className="text-xs sm:text-[13px] text-[#efe2cb] leading-relaxed">
+                      {chosenReflection.reflection}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="ruptura1-seal-btn"
+                    onClick={() => {
+                      if (paused) return;
+                      cafeAudio.playManifestationChime();
+                      onSealRuptura1?.();
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Reconhecer “eu vi”
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ruptura1-change-object-btn"
+                    onClick={() => {
+                      if (paused) return;
+                      cafeAudio.playMaterialTouch('ceramic');
+                      onUncoverRuptura1Mirror();
+                    }}
+                    className="px-3 py-1.5 text-[11px] text-[#d9c7a8] bg-[#1a120c]/85 hover:bg-[#281b12] border border-[#c8964e]/28 rounded-sm cursor-pointer"
+                  >
+                    Aproximar outro vestígio
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {ruptura1Stage === 'sealed' && (
+              <div data-testid="ruptura1-sealed-stage" className="space-y-3.5">
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[#d49b4b]">
+                  Selo da Ruptura I
+                </p>
+                <blockquote
+                  data-testid="ruptura1-canonical-seal"
+                  className="border-l-2 border-[#d49b4b] pl-3 font-display text-sm sm:text-base text-[#f6e8ce] leading-relaxed"
+                >
+                  “{RUPTURA1_SEAL}”
+                </blockquote>
+                <button
+                  type="button"
+                  data-testid="ruptura1-conclude-btn"
+                  onClick={() => {
+                    if (paused) return;
+                    cafeAudio.playManifestationChime();
+                    onConcludeRuptura1?.();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Concluir a Ruptura I
+                </button>
+              </div>
+            )}
+
+            {ruptura1Stage === 'concluded' && (
+              <div data-testid="ruptura1-resolution" className="space-y-3">
+                {chosenReflection && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-[#d49b4b]">
+                      {chosenReflection.label}
+                    </p>
+                    <p className="text-xs text-[#efe2cb] leading-relaxed">
+                      {chosenReflection.reflection}
+                    </p>
+                  </div>
+                )}
+
+                <blockquote
+                  data-testid="ruptura1-canonical-seal"
+                  className="border-l-2 border-[#d49b4b] pl-3 font-display text-sm text-[#f6e8ce] leading-relaxed"
+                >
+                  “{RUPTURA1_SEAL}”
+                </blockquote>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  {!isSandbox &&
+                    ruptura1Concluded &&
+                    isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') &&
+                    onOpenDesvelamento1 && (
+                      <button
+                        type="button"
+                        data-testid="ruptura1-open-desvelamento-1"
+                        onClick={() => {
+                          if (paused) return;
+                          cafeAudio.playPaperRustle();
+                          onOpenDesvelamento1();
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        Ler Desvelamento I — O Exílio
+                      </button>
+                    )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (paused) return;
+                      cafeAudio.playManifestationChime();
+                      onRegisterCellarMirror();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs text-[#f1e4cc] bg-[#1e150e]/90 hover:bg-[#2c1e14] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                  >
+                    <Feather className="w-3.5 h-3.5 text-[#d49b4b]" />
+                    {alreadyRegistered ? 'Registrado no Caderno' : 'Registrar no Caderno'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (paused) return;
+                      onSelectPerspective('sala');
+                    }}
+                    className="px-3.5 py-1.5 text-xs text-[#d7c6ab] bg-[#140d09]/85 hover:bg-[#231710] border border-[#c8964e]/25 rounded-sm cursor-pointer"
+                  >
+                    Retornar à Sala
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+
+        {/* Quiet lower-left navigation back upstairs (never competes with the painted mirror or stone floor vestiges) */}
+        <div className="pointer-events-auto absolute bottom-4 left-5 z-30 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (paused) return;
+              onSelectPerspective('mesa');
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#e8d9be] bg-[#140d09]/78 hover:bg-[#241810] border border-[#c8964e]/30 rounded-sm backdrop-blur-[2px] cursor-pointer"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#d49b4b]" />
+            Subir à Mesa
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (paused) return;
+              onSelectPerspective('sala');
+            }}
+            className="px-3 py-1.5 text-xs text-[#cbb99d] bg-[#100b08]/75 hover:bg-[#20150e] border border-[#c8964e]/22 rounded-sm backdrop-blur-[2px] cursor-pointer"
+          >
+            Sala
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  // =========================================================================
+  // CELLAR THRESHOLD (Scene 007 OR Pre-Ruptura I Limiar)
+  // =========================================================================
   return (
     <section
       aria-label="Limiar — A Porta do Porão"
       className="relative h-full w-full overflow-y-auto pt-14 bg-[#0a0807]"
     >
-      {/* Painted Cellar Threshold OR Ruptura I Mirror Chamber Backdrop */}
       <img
-        src={useRuptura1ChamberArt ? ASSETS.espelhoPoraoR1 : ASSETS.porao}
-        alt={
-          useRuptura1ChamberArt
-            ? 'Câmara de pedra do porão com espelho escurecido diante dos vestígios do Portal I'
-            : 'Porta de madeira úmida revelando uma escadaria de pedra à meia-luz rumo ao porão'
-        }
+        src={ASSETS.porao}
+        alt="Porta de madeira úmida revelando uma escadaria de pedra à meia-luz rumo ao porão"
         referrerPolicy="no-referrer"
         className="fixed inset-0 h-full w-full object-cover object-center pointer-events-none"
       />
       <div
         className="fixed inset-0 pointer-events-none"
         style={{
-          background: useRuptura1ChamberArt
-            ? 'linear-gradient(100deg, rgba(8, 6, 5, 0.90) 0%, rgba(9, 7, 6, 0.56) 46%, rgba(6, 7, 10, 0.78) 100%)'
-            : 'linear-gradient(95deg, rgba(10, 7, 5, 0.90) 0%, rgba(10, 7, 5, 0.56) 48%, rgba(8, 10, 14, 0.84) 100%)',
+          background:
+            'linear-gradient(95deg, rgba(10, 7, 5, 0.90) 0%, rgba(10, 7, 5, 0.56) 48%, rgba(8, 10, 14, 0.84) 100%)',
         }}
       />
       {lanternLit && (
@@ -210,23 +966,15 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       <div className="relative z-10 min-h-full w-full max-w-6xl mx-auto px-5 sm:px-10 py-6 sm:py-8 flex flex-col justify-between gap-6">
         <div className="max-w-xl">
           <p className="text-xs tracking-[0.2em] text-[#bfa98a]">
-            {isScene007
-              ? 'Xícara 007 · A Porta do Porão'
-              : canEnterRuptura1
-                ? 'Câmara Liminar · Ruptura I — O Espelho do Porão'
-                : `${activeEp.codeLabel} · Limiar da Escadaria`}
+            {isScene007 ? 'Xícara 007 · A Porta do Porão' : `${activeEp.codeLabel} · Limiar da Escadaria`}
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#f3e7d1] mt-1">
-            {canEnterRuptura1 && !isScene007 ? 'O Espelho do Porão' : 'A Porta do Porão'}
+            A Porta do Porão
           </h1>
           <p className="mt-3 text-sm sm:text-[15px] leading-relaxed text-[#d7c8ae]">
             {isScene007
               ? 'A porta úmida aos fundos guarda um som distante de faca sendo afiada. Aqui não se desce ainda — apenas se reconhece que existe entrada.'
-              : canEnterRuptura1
-                ? mirrorUncovered
-                  ? 'No pé da escada de pedra, o pano caiu da moldura antiga. O vidro escurecido não corrige o rosto nem embeleza o porão — devolve apenas aquilo que ainda olha de volta.'
-                  : 'Ao fim do Portal I, os degraus levam à pequena câmara abaixo da sala. Encostado à pedra, um espelho escurecido aguarda coberto por um tecido grosso.'
-                : 'O ar mineral sobe pelos degraus de pedra. Aqui apenas se escuta o limiar; a câmara do espelho pertence ao fechamento do Portal I.'}
+              : 'O ar mineral sobe pelos degraus de pedra. Aqui apenas se escuta o limiar; a câmara do espelho pertence ao fechamento do Portal I.'}
           </p>
           {heardVoice && (
             <p className="mt-2.5 text-xs italic text-[#e3bf7c]">
@@ -235,7 +983,6 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           )}
         </div>
 
-        {/* Center Interactive Area: Scene 007 Threshold OR Threshold-only OR 6-Stage Physical Ruptura I */}
         <div className="my-auto flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
           {isScene007 ? (
             <div
@@ -323,7 +1070,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 </div>
               )}
             </div>
-          ) : !canEnterRuptura1 ? (
+          ) : (
             <div
               data-testid="limiar-threshold-only-panel"
               className="max-w-lg bg-[#140d08]/94 border border-[#c8964e]/35 rounded-sm p-5 space-y-3 shadow-[0_18px_46px_rgba(0,0,0,0.85)]"
@@ -340,385 +1087,90 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 Voltar à Mesa Viva
               </button>
             </div>
-          ) : (
-            <>
-              {/* Canonical 6-Stage Physical Ruptura I Chamber (Item 19) */}
-              <div
-                data-testid="ruptura1-chamber-panel"
-                data-ruptura1-stage={ruptura1Stage}
-                className="w-full max-w-xl bg-[#120D09]/92 border border-[#c8964e]/42 rounded-sm p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(0,0,0,0.92)] backdrop-blur-[2px]"
-              >
-                {ruptura1Stage === 'covered' ? (
-                  <>
-                    <h2 className="font-display text-2xl text-[#ebd8b6]">O Espelho Coberto</h2>
-                    <p className="text-sm text-[#d4c5ac] leading-relaxed">
-                      O Bode não serve café nesta câmara. Encostado à parede de pedra, um espelho antigo escurecido repousa sob um pano escuro pesado diante dos vestígios do Portal I.
-                    </p>
-                    <button
-                      type="button"
-                      data-testid="ruptura1-uncover-btn"
-                      onClick={() => {
-                        cafeAudio.playManifestationChime();
-                        onUncoverRuptura1Mirror();
-                      }}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                    >
-                      <Eye className="w-4 h-4" />
-                      Puxar o pano escuro do espelho
-                    </button>
-                  </>
-                ) : ruptura1Stage === 'uncovered' || ruptura1Stage === 'object_approached' ? (
-                  <>
-                    <div className="space-y-1.5">
-                      <p className="font-display italic text-xl sm:text-2xl text-[#f3e4c6]">
-                        “— Escolha o que ainda olha de volta.”
-                      </p>
-                      <p className="text-xs sm:text-sm text-[#cbb899] leading-relaxed">
-                        Sobre a pedra diante do espelho repousam os vestígios trazidos do Portal I. Aproxime um deles do vidro escurecido — ou permaneça diante do espelho em silêncio.
-                      </p>
-                      {ruptura1Traces.length > 0 && (
-                        <div
-                          data-testid="ruptura1-recognized-traces"
-                          className="pt-1 flex flex-wrap gap-1.5"
-                        >
-                          {ruptura1Traces.slice(0, 6).map((tr) => (
-                            <span
-                              key={tr.id}
-                              data-origin={tr.origin}
-                              className={`px-2 py-0.5 text-[10px] rounded-sm border ${
-                                tr.origin === 'personal'
-                                  ? 'italic text-[#D8E2C8] bg-[#171813]/85 border-[#9aab76]/35'
-                                  : 'text-[#E3CFAF] bg-[#18110C]/85 border-[#c8964e]/32'
-                              }`}
-                            >
-                              {tr.label} · {tr.locationLabel}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      data-testid="ruptura1-object-grid"
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1"
-                    >
-                      {RUPTURA1_OBJECTS.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          data-testid={`ruptura1-obj-${item.id}`}
-                          onClick={() => {
-                            cafeAudio.playManifestationChime();
-                            onSelectRuptura1Object(item.id);
-                          }}
-                          className={`flex items-center gap-2.5 px-3 py-2 text-left text-xs sm:text-sm rounded-sm border transition-all cursor-pointer ${
-                            item.id === 'silencio'
-                              ? 'sm:col-span-2 bg-[#1c140e]/90 hover:bg-[#2a1d13] border-[#d49b4b]/50 text-[#ebd4a7] italic'
-                              : 'bg-[#1c130d]/90 hover:bg-[#2d1e13] border-[#c8964e]/32 text-[#f0e3cb]'
-                          }`}
-                        >
-                          <span className="shrink-0 flex items-center justify-center w-8 h-8">
-                            {renderRuptura1VestigeToken(item.id)}
-                          </span>
-                          <span className="leading-snug">{item.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : ruptura1Stage === 'manifested' ? (
-                  <div data-testid="ruptura1-manifested-stage" className="space-y-4">
-                    <p className="font-display italic text-xl text-[#f0ddb9]">
-                      O vidro escurecido devolve o que você aproximou.
-                    </p>
-                    {chosenReflection && (
-                      <div className="p-3.5 bg-[#0e0a07]/90 border border-[#c8964e]/36 rounded-sm flex items-start gap-3">
-                        <span className="shrink-0 mt-0.5">
-                          {renderRuptura1VestigeToken(chosenReflection.id)}
-                        </span>
-                        <div className="space-y-1">
-                          <p className="text-xs uppercase tracking-widest text-[#d49b4b]">
-                            {chosenReflection.label}
-                          </p>
-                          <p className="text-sm text-[#efe2cb] leading-relaxed">
-                            {chosenReflection.reflection}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                    <p className="text-xs text-[#cbb99b] leading-relaxed">
-                      Permaneça o tempo que precisar diante do espelho. Você pode aproximar outro vestígio ou reconhecer o que viu.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        data-testid="ruptura1-seal-btn"
-                        onClick={() => {
-                          cafeAudio.playManifestationChime();
-                          onSealRuptura1?.();
-                        }}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        Reconhecer “eu vi”
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="ruptura1-change-object-btn"
-                        onClick={() => {
-                          cafeAudio.playMaterialTouch('ceramic');
-                          onUncoverRuptura1Mirror();
-                        }}
-                        className="px-3.5 py-2 text-xs text-[#d9c7a8] bg-[#1c130d] hover:bg-[#2a1d13] border border-[#c8964e]/30 rounded-sm cursor-pointer"
-                      >
-                        Aproximar outro vestígio
-                      </button>
-                    </div>
-                  </div>
-                ) : ruptura1Stage === 'sealed' ? (
-                  <div data-testid="ruptura1-sealed-stage" className="space-y-4">
-                    <p className="text-xs uppercase tracking-[0.2em] text-[#d49b4b]">
-                      Selo da Ruptura I
-                    </p>
-                    <blockquote
-                      data-testid="ruptura1-canonical-seal"
-                      className="p-4 bg-[#1a120b]/95 border-l-2 border-[#d49b4b] text-base sm:text-lg font-display text-[#f6e8ce] leading-relaxed"
-                    >
-                      “{RUPTURA1_SEAL}”
-                    </blockquote>
-                    <p className="text-xs sm:text-sm text-[#cbb99b] leading-relaxed">
-                      O espelho permanece escuro, mas o tecido já não cobre o que foi visto. Quando estiver pronto, sele a travessia do Portal I.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        data-testid="ruptura1-conclude-btn"
-                        onClick={() => {
-                          cafeAudio.playManifestationChime();
-                          onConcludeRuptura1?.();
-                        }}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                      >
-                        <Eye className="w-4 h-4" />
-                        Concluir a Ruptura I
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div data-testid="ruptura1-resolution" className="space-y-4">
-                    <p className="font-display italic text-lg text-[#e7ca94]">
-                      “— Escolha o que ainda olha de volta.”
-                    </p>
-
-                    {chosenReflection && (
-                      <div className="p-3.5 bg-[#0e0a07] border border-[#c8964e]/32 rounded-sm flex items-start gap-3">
-                        <span className="shrink-0 mt-0.5">
-                          {renderRuptura1VestigeToken(chosenReflection.id)}
-                        </span>
-                        <div className="space-y-1">
-                          <p className="text-xs uppercase tracking-widest text-[#d49b4b]">
-                            {chosenReflection.label}
-                          </p>
-                          <p className="text-sm text-[#efe2cb] leading-relaxed">
-                            {chosenReflection.reflection}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    <blockquote
-                      data-testid="ruptura1-canonical-seal"
-                      className="p-3.5 bg-[#1a120b] border-l-2 border-[#d49b4b] text-sm sm:text-[15px] font-display text-[#f6e8ce] leading-relaxed"
-                    >
-                      “{RUPTURA1_SEAL}”
-                    </blockquote>
-
-                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          cafeAudio.playManifestationChime();
-                          onRegisterCellarMirror();
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                      >
-                        <Feather className="w-3.5 h-3.5" />
-                        {alreadyRegistered ? 'Registrado no Caderno' : 'Registrar no Caderno'}
-                      </button>
-
-                      {!isSandbox &&
-                        ruptura1Concluded &&
-                        isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') &&
-                        onOpenDesvelamento1 && (
-                          <button
-                            type="button"
-                            data-testid="ruptura1-open-desvelamento-1"
-                            onClick={() => {
-                              cafeAudio.playPaperRustle();
-                              onOpenDesvelamento1();
-                            }}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#f5e7cb] bg-[#2a1b10] hover:bg-[#3a2617] border border-[#d49b4b]/55 rounded-sm cursor-pointer"
-                          >
-                            <BookOpen className="w-3.5 h-3.5 text-[#d49b4b]" />
-                            Ler Desvelamento I — O Exílio
-                          </button>
-                        )}
-
-                      <button
-                        type="button"
-                        onClick={() => onSelectPerspective('sala')}
-                        className="px-4 py-2 text-xs font-medium text-[#d7c6ab] bg-[#1a120c] hover:bg-[#271b12] border border-[#c8964e]/30 rounded-sm cursor-pointer"
-                      >
-                        Retornar à Sala
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Physical Darkened Obsidian Mirror Frame responding visually to each Ruptura I stage */}
-              <div className="relative w-60 h-76 sm:w-72 sm:h-92 mx-auto lg:mx-0 shrink-0 flex items-center justify-center">
-                <div
-                  data-testid="ruptura1-darkened-mirror"
-                  data-stage={ruptura1Stage}
-                  className="relative w-full h-full rounded-[50%] overflow-hidden border-[5px] border-[#6e4f2a] shadow-[0_24px_60px_rgba(0,0,0,0.92)] flex items-center justify-center p-6 text-center transition-all duration-700"
-                  style={{
-                    background: mirrorUncovered
-                      ? ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded'
-                        ? 'radial-gradient(ellipse at 50% 42%, rgba(92, 66, 36, 0.42) 0%, rgba(19, 16, 15, 0.92) 56%, rgba(6, 5, 6, 0.99) 100%)'
-                        : chosenReflection
-                          ? 'radial-gradient(ellipse at 50% 40%, rgba(64, 52, 38, 0.56) 0%, rgba(15, 14, 15, 0.94) 55%, rgba(5, 5, 7, 0.99) 100%)'
-                          : 'radial-gradient(ellipse at 48% 36%, rgba(44, 42, 38, 0.72) 0%, rgba(16, 15, 16, 0.94) 55%, rgba(6, 6, 8, 0.99) 100%)'
-                      : 'linear-gradient(165deg, #251912 0%, #160f0b 58%, #0d0907 100%)',
-                  }}
-                >
-                  {/* Subtle smoked glass rim sheen */}
-                  <div
-                    className="absolute inset-2 rounded-[50%] border border-[#c8964e]/24 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  {/* Draped dark cloth fold overlay when covered */}
-                  {!mirrorUncovered && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 pointer-events-none"
-                      style={{
-                        background:
-                          'repeating-linear-gradient(108deg, rgba(16,11,8,0.88) 0px, rgba(36,24,17,0.72) 18px, rgba(12,8,6,0.92) 34px)',
-                      }}
-                    />
-                  )}
-                  {!mirrorUncovered ? (
-                    <span className="relative z-10 font-display italic text-xs tracking-wide text-[#bba586]">
-                      Vidro coberto pelo pano escuro
-                    </span>
-                  ) : chosenReflection ? (
-                    <div className="relative z-10 flex flex-col items-center gap-2.5">
-                      <span className="opacity-85 scale-125">
-                        {renderRuptura1VestigeToken(chosenReflection.id)}
-                      </span>
-                      <span className="block text-[10px] uppercase tracking-[0.22em] text-[#c8a05d]">
-                        {ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded'
-                          ? 'Reconhecido no espelho'
-                          : 'No vidro escurecido'}
-                      </span>
-                      <span className="block font-display text-lg text-[#f0e1c4]">
-                        {chosenReflection.label}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="relative z-10 font-display italic text-sm text-[#d9c49c]/90 leading-relaxed">
-                      O vidro escurecido aguarda sem pressa.
-                    </span>
-                  )}
-                </div>
-              </div>
-            </>
           )}
         </div>
 
-        {/* Optional Rediscovery of Player's Cup 007 Sealed Letter — visible at Limiar ONLY when physically left at 'porta' (§6) */}
-        {isSealedLetter007VisibleAtLimiar(world) && world.personalNotebook?.sealedLetter007 && (!isScene007 || scene007Done) && (
-          <div
-            data-testid="limiar-sealed-letter-007"
-            className="max-w-xl bg-[#15100B]/92 border border-[#B17D43]/42 rounded-sm p-4 shadow-[0_14px_34px_rgba(0,0,0,0.8)] flex flex-col sm:flex-row items-start gap-4"
-          >
-            <img
-              src={ASSETS.envelopeLacreCera}
-              alt="Envelope de papel algodão com lacre de cera junto aos degraus do porão"
-              className="w-20 h-16 object-cover rounded-sm border border-[#B17D43]/35 shrink-0"
-            />
-            <div className="flex-1 min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-[#D8B579]">
-                  <Mail className="w-3.5 h-3.5" />
-                  Carta da Xícara 007 ·{' '}
-                  {STORAGE_LOCATION_LABELS[world.personalNotebook.sealedLetter007.location]}
-                </p>
-                <span className="inline-flex items-center gap-1 text-[11px] text-[#C9B79B]">
-                  {world.personalNotebook.sealedLetter007.paper?.sealed ? (
-                    <>
-                      <Lock className="w-3 h-3 text-[#C2864B]" />
-                      Lacrada
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-3 h-3 text-[#9BB08A]" />
-                      Aberta por você
-                    </>
-                  )}
-                </span>
-              </div>
-
-              {world.personalNotebook.sealedLetter007.paper?.sealed ? (
-                <>
-                  <p className="font-serif-editorial italic text-xs sm:text-[13px] text-[#DFD0B7] leading-relaxed">
-                    O envelope fechado que você deixou na sétima manhã segue intocado perto da pedra. Você pode deixá-lo lacrado ou romper a cera agora, se quiser reler o que escreveu.
+        {/* Optional Rediscovery of Player's Cup 007 Sealed Letter — visible at Limiar ONLY when physically left at 'porta' */}
+        {isSealedLetter007VisibleAtLimiar(world) &&
+          world.personalNotebook?.sealedLetter007 &&
+          (!isScene007 || scene007Done) && (
+            <div
+              data-testid="limiar-sealed-letter-007"
+              className="max-w-xl bg-[#15100B]/92 border border-[#B17D43]/42 rounded-sm p-4 shadow-[0_14px_34px_rgba(0,0,0,0.8)] flex flex-col sm:flex-row items-start gap-4"
+            >
+              <img
+                src={ASSETS.envelopeLacreCera}
+                alt="Envelope de papel algodão com lacre de cera junto aos degraus do porão"
+                className="w-20 h-16 object-cover rounded-sm border border-[#B17D43]/35 shrink-0"
+              />
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-[#D8B579]">
+                    <Mail className="w-3.5 h-3.5" />
+                    Carta da Xícara 007 ·{' '}
+                    {STORAGE_LOCATION_LABELS[world.personalNotebook.sealedLetter007.location]}
                   </p>
-                  {onReopenSealedLetter007 && (
-                    <button
-                      type="button"
-                      data-testid="limiar-reopen-letter-007-btn"
-                      onClick={() => {
-                        cafeAudio.playPaperRustle();
-                        onReopenSealedLetter007();
-                      }}
-                      className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#150E09] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium transition-colors cursor-pointer"
-                    >
-                      <Unlock className="w-3.5 h-3.5" />
-                      Romper o lacre agora
-                    </button>
-                  )}
-                </>
-              ) : (
-                <div
-                  data-testid="limiar-opened-letter-007-content"
-                  className="pt-1 space-y-1 text-xs sm:text-[13px] font-serif-editorial text-[#EFE1C6] leading-relaxed"
-                >
-                  {world.personalNotebook.sealedLetter007.paper?.frontPromptValues?.map(
-                    (val, idx) =>
-                      val.trim() ? (
-                        <p key={idx} className="italic text-[#E5D4B6]">
-                          “{val.trim()}”
-                        </p>
-                      ) : null
-                  )}
-                  {world.personalNotebook.sealedLetter007.paper?.frontBody?.trim() && (
-                    <p className="whitespace-pre-line">
-                      {world.personalNotebook.sealedLetter007.paper.frontBody.trim()}
-                    </p>
-                  )}
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#C9B79B]">
+                    {world.personalNotebook.sealedLetter007.paper?.sealed ? (
+                      <>
+                        <Lock className="w-3 h-3 text-[#C2864B]" />
+                        Lacrada
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="w-3 h-3 text-[#9BB08A]" />
+                        Aberta por você
+                      </>
+                    )}
+                  </span>
                 </div>
-              )}
-            </div>
-          </div>
-        )}
 
-        {/* Other persistent objects physically left at the cellar threshold ('porta'), excluding letter007 above to avoid duplication */}
+                {world.personalNotebook.sealedLetter007.paper?.sealed ? (
+                  <>
+                    <p className="font-serif-editorial italic text-xs sm:text-[13px] text-[#DFD0B7] leading-relaxed">
+                      O envelope fechado que você deixou na sétima manhã segue intocado perto da pedra. Você pode deixá-lo lacrado ou romper a cera agora, se quiser reler o que escreveu.
+                    </p>
+                    {onReopenSealedLetter007 && (
+                      <button
+                        type="button"
+                        data-testid="limiar-reopen-letter-007-btn"
+                        onClick={() => {
+                          cafeAudio.playPaperRustle();
+                          onReopenSealedLetter007();
+                        }}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#150E09] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium transition-colors cursor-pointer"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        Romper o lacre agora
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div
+                    data-testid="limiar-opened-letter-007-content"
+                    className="pt-1 space-y-1 text-xs sm:text-[13px] font-serif-editorial text-[#EFE1C6] leading-relaxed"
+                  >
+                    {world.personalNotebook.sealedLetter007.paper?.frontPromptValues?.map(
+                      (val, idx) =>
+                        val.trim() ? (
+                          <p key={idx} className="italic text-[#E5D4B6]">
+                            “{val.trim()}”
+                          </p>
+                        ) : null
+                    )}
+                    {world.personalNotebook.sealedLetter007.paper?.frontBody?.trim() && (
+                      <p className="whitespace-pre-line">
+                        {world.personalNotebook.sealedLetter007.paper.frontBody.trim()}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
         {doorLocationObjects.length > 0 && (
-          <div
-            data-testid="limiar-threshold-objects"
-            className="max-w-xl flex flex-wrap gap-2"
-          >
+          <div data-testid="limiar-threshold-objects" className="max-w-xl flex flex-wrap gap-2">
             {doorLocationObjects.map((obj) => (
               <div
                 key={obj.id}

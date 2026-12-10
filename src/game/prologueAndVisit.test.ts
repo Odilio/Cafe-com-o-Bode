@@ -703,6 +703,16 @@ test('Companion aid advance routing (§2): routes 001/002/003 through shared vis
   // 011 now also belongs to the consolidated Portal I visit sequence (001–017)
   const w011Done: WorldState = {
     ...w004,
+    encounter011: {
+      ...w004.encounter011,
+      stepId: 'm011_silencio_livre',
+      bowlPlacedNearDoor: true,
+      clothPlacedBesideBowl: true,
+      gaveSpace: true,
+      animalState: 'drinking',
+      waterLevel: 0.54,
+      conversationFinished: true,
+    },
     dramaturgia: {
       ...w004.dramaturgia,
       activeEpisodeId: '011',

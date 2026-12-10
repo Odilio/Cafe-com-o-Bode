@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "test": "tsx --test src/game/simulation.test.ts src/game/portal1.test.ts src/game/dramaturgia.test.ts src/game/encounter001.test.ts src/game/stabilization.test.ts src/game/mornings.test.ts src/game/prologueAndVisit.test.ts src/game/morningsPortal1.test.ts src/game/livingWorld.test.ts src/game/textSound.test.ts src/game/playableQuality.test.ts src/game/materialConsolidation.test.ts src/game/ultimoGole.test.ts src/game/desktopMenu.test.ts src/game/consolidation.test.ts src/game/nextStage.test.ts src/game/integrationFixes.test.ts src/game/homeReflection.test.ts src/game/portal1Consolidation.test.ts",
+    "test": "tsx --test src/game/simulation.test.ts src/game/portal1.test.ts src/game/dramaturgia.test.ts src/game/encounter001.test.ts src/game/stabilization.test.ts src/game/mornings.test.ts src/game/prologueAndVisit.test.ts src/game/morningsPortal1.test.ts src/game/livingWorld.test.ts src/game/textSound.test.ts src/game/playableQuality.test.ts src/game/materialConsolidation.test.ts src/game/ultimoGole.test.ts src/game/desktopMenu.test.ts src/game/consolidation.test.ts src/game/nextStage.test.ts src/game/integrationFixes.test.ts src/game/homeReflection.test.ts src/game/portal1Consolidation.test.ts src/game/portal1Polish.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "build": "vite build",

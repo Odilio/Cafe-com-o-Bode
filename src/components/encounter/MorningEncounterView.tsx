@@ -219,10 +219,15 @@ interface MorningEncounterViewProps {
   onAdvanceAnimalDrinking011?: () => void;
   onTraceSaltSegment012?: () => void;
   onMoveCupToSaltBoundary012?: (targetX?: number) => void;
-  onStartSugarAction013?: () => void;
+  onStartSugarAction013?: (spoonPos?: { x: number; y: number }) => void;
   onRingBrassBell013?: () => void;
   onTestCupCordTension015?: (dragPos?: { x: number; y: number }) => void;
-  onCutCord015?: (actor: 'player' | 'bode', knifePos?: { x: number; y: number }) => void;
+  onCutCord015?: (
+    actor: 'player' | 'bode',
+    knifePos?: { x: number; y: number },
+    options?: { accessibleShortcut?: boolean }
+  ) => void;
+  onFinishBodeKnifeCleanup015?: () => void;
   onMoveCupFreely015?: (targetPos?: { x: number; y: number }) => void;
   onLightLantern016?: () => void;
   onSetCellarDescentView016?: (view: 'table' | 'door_threshold' | 'cellar_steps') => void;
@@ -328,6 +333,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onRingBrassBell013,
   onTestCupCordTension015,
   onCutCord015,
+  onFinishBodeKnifeCleanup015,
   onMoveCupFreely015,
   onLightLantern016,
   onSetCellarDescentView016,
@@ -502,7 +508,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       : 'table';
 
   const isSubterranean016 =
-    episodeId === '016' && (world.encounter016.descentView ?? 'table') === 'cellar_steps';
+    episodeId === '016' && (world.encounter016.descentView ?? 'table') !== 'table';
   const isDoorPerspective011 =
     episodeId === '011' && Boolean(world.encounter011.doorPerspectiveActive);
 
@@ -2722,6 +2728,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             <Portal1LateStageProps
               world={world}
               episodeId={episodeId as Portal1LateMorningId}
+              paused={paused}
               isHallContemplation={isHallContemplation}
               onManipulatingChange={setIsLateStageManipulating}
               onPlaceWaterBowl011={onPlaceWaterBowl011}
@@ -2734,6 +2741,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onRingBrassBell013={onRingBrassBell013}
               onTestCupCordTension015={onTestCupCordTension015}
               onCutCord015={onCutCord015}
+              onFinishBodeKnifeCleanup015={onFinishBodeKnifeCleanup015}
               onMoveCupFreely015={onMoveCupFreely015}
               onLightLantern016={onLightLantern016}
               onSetCellarDescentView016={onSetCellarDescentView016}

@@ -3179,6 +3179,41 @@ class CafeAudioEngine {
     osc.stop(now + 0.24);
   }
 
+  /** Soft, hesitant water lapping in shallow ceramic bowl for Cup 011 wounded animal */
+  public playAnimalDrink(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const laps = [0, 0.24, 0.52, 0.86];
+    laps.forEach((offset, idx) => {
+      const t = now + offset;
+      // Soft filtered water droplet / lap pulse
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const baseFreq = 420 + (idx % 2) * 55;
+      osc.frequency.setValueAtTime(baseFreq * 0.78, t);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, t + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.9, t + 0.11);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 680;
+      filter.Q.value = 2.4;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0005, t);
+      gain.gain.exponentialRampToValueAtTime(0.036, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.12);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(target);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    });
+  }
+
   public playManifestationChime(): void {
     this.playSteamPresence();
   }
@@ -3191,6 +3226,9 @@ class CafeAudioEngine {
         return;
       case 'pour':
         this.playPour();
+        return;
+      case 'animal_drink':
+        this.playAnimalDrink();
         return;
       case 'manifestation':
         this.playSteamPresence();

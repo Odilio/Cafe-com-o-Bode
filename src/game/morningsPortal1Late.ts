@@ -62,21 +62,22 @@ export const INITIAL_017_RIGID_ROW: Record<Portal1ObjectId017, { x: number; y: n
 // ============================================================================
 
 export function isValidDoorZone011(pos: { x: number; y: number }): boolean {
-  return pos.x >= 10 && pos.x <= 54 && pos.y >= 46 && pos.y <= 94;
+  // Aligned to actual ajar low-doorway threshold in porta_baixa_animal_011.webp (doorway opening x: 66–84%, planks y: 64–94%)
+  return pos.x >= 46 && pos.x <= 86 && pos.y >= 64 && pos.y <= 94;
 }
 
 export function isValidClothZone011(
   pos: { x: number; y: number },
-  enc: Pick<Encounter011State, 'bowlPlacedNearDoor' | 'bowlPos'>
+  enc: Pick<Encounter011State, 'bowlPlacedNearDoor' | 'bowlPos' | 'bowlFloorPos'>
 ): boolean {
-  const nearDoor = pos.x >= 14 && pos.x <= 64 && pos.y >= 48 && pos.y <= 94;
-  if (nearDoor) return true;
-  if (enc.bowlPlacedNearDoor && enc.bowlPos) {
-    const dx = pos.x - enc.bowlPos.x;
-    const dy = pos.y - enc.bowlPos.y;
+  if (!isValidDoorZone011(pos)) return false;
+  const bowlRef = enc.bowlFloorPos ?? enc.bowlPos;
+  if (enc.bowlPlacedNearDoor && bowlRef) {
+    const dx = pos.x - bowlRef.x;
+    const dy = pos.y - bowlRef.y;
     return Math.hypot(dx, dy) <= 22;
   }
-  return false;
+  return true;
 }
 
 export const SALT_BOUNDARY_X_012 = 54;
@@ -127,25 +128,27 @@ export interface RectRegion2D {
   yMax: number;
 }
 
+// Aligned in normalized painting coordinates (0..100%) to porao_degraus_016.webp (16:9)
 export const STEPS_REGION_016: RectRegion2D = {
   xMin: 14,
   xMax: 56,
-  yMin: 44,
-  yMax: 94,
+  yMin: 56,
+  yMax: 95,
 };
 
 export const SHELF_REGION_016: RectRegion2D = {
-  xMin: 58,
-  xMax: 95,
-  yMin: 24,
-  yMax: 68,
+  xMin: 54,
+  xMax: 85,
+  yMin: 14,
+  yMax: 65,
 };
 
+// Grounded directly on the painted upper & lower wooden planks of porao_degraus_016.webp
 export const SHELF_ITEM_POSITIONS_016: Record<CellarShelfItemId016, { x: number; y: number }> = {
-  frasco_medo: { x: 66, y: 44 },
-  pano_manchado: { x: 74, y: 46 },
-  faca_limpa: { x: 82, y: 46 },
-  guardanapo_nao: { x: 89, y: 44 },
+  frasco_medo: { x: 62, y: 20 },
+  guardanapo_nao: { x: 75, y: 24 },
+  pano_manchado: { x: 63, y: 47 },
+  faca_limpa: { x: 74, y: 55 },
 };
 
 export function isPointInRegion2D(x: number, y: number, region: RectRegion2D): boolean {
@@ -160,7 +163,7 @@ export function isShelfItemIlluminated016(
   if ((enc.descentView ?? 'table') !== 'cellar_steps') return false;
   const pos = SHELF_ITEM_POSITIONS_016[itemId];
   const dist = Math.hypot(enc.lanternX - pos.x, enc.lanternY - pos.y);
-  return dist <= 26 || (enc.shelfIlluminated && isPointInRegion2D(enc.lanternX, enc.lanternY, SHELF_REGION_016));
+  return dist <= 22 || (enc.shelfIlluminated && isPointInRegion2D(enc.lanternX, enc.lanternY, SHELF_REGION_016));
 }
 
 // ============================================================================
@@ -181,6 +184,12 @@ export function createInitialEncounter011State(): Encounter011State {
     animalState: 'watching',
     doorPerspectiveActive: false,
     waterLevel: 1,
+    bowlSurface: 'table',
+    clothSurface: 'table',
+    bowlTablePos: { x: 40, y: 74 },
+    clothTablePos: { x: 56, y: 76 },
+    bowlFloorPos: { x: 75, y: 74 },
+    clothFloorPos: { x: 84, y: 76 },
     bowlPos: { x: 40, y: 74 },
     clothPos: { x: 56, y: 76 },
     sipsTaken: 0,
@@ -228,6 +237,10 @@ export function createInitialEncounter013State(): Encounter013State {
     sugarDecision: 'none',
     voiceThanked: false,
     sugarSpoonLifted: false,
+    spoonPos: { x: 64, y: 74 },
+    spoonHasSugar: false,
+    sugarInterruptedAtPos: null,
+    coffeeSweetenedLater: false,
     bellRingNonce: 0,
     sipsTaken: 0,
     sipAnimationNonce: 0,
@@ -303,9 +316,11 @@ export function createInitialEncounter017State(): Encounter017State {
     reorganizedCount: 0,
     leftAsIsChosen: false,
     markedCupRotated: false,
+    bodeCupRotated: false,
     bodeShiftedAdultChair: false,
     bodeKnifePushedAside: false,
     bodeCupNudgedOutOfLine: false,
+    bodeLastAction: 'none',
     adultChairOffsetX: 0,
     smallChairNoticedImmobile: false,
     voiceHeardNotLocked: false,
@@ -571,7 +586,7 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
       const drinkingNow = enc.animalState === 'drinking';
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
+        beatKind: drinkingNow ? 'reading_advance' : 'contemplative_observation',
         speaker: drinkingNow ? 'O Bode' : null,
         lines: drinkingNow
           ? [
@@ -584,12 +599,15 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
             ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',
-        choices: [
-          {
-            id: 'c011_concluir',
-            label: 'Permanecer à mesa sem apressar nada',
-          },
-        ],
+        // Never allow concluding Cup 011 before autonomous drinking actually completes
+        choices: drinkingNow
+          ? [
+              {
+                id: 'c011_concluir',
+                label: 'Permanecer à mesa sem apressar nada',
+              },
+            ]
+          : [],
         isFreeLingering: false,
       };
     }
@@ -948,25 +966,48 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
         isFreeLingering: false,
       };
 
-    case 'm016_acender_lampiao':
+    case 'm016_acender_lampiao': {
+      const atThreshold = (enc.descentView ?? 'table') === 'door_threshold';
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
-        speaker: 'O Bode',
-        lines: [
-          'Mostrando sem mentir.',
-          'A luz curta não inventa claridade onde ainda existe pedra úmida.',
-        ],
-        bodePose: 'inclinacao_cabeca',
+        beatKind: atThreshold ? 'material_action' : 'reading_advance',
+        speaker: atThreshold ? null : 'O Bode',
+        lines: atThreshold
+          ? [
+              'Na soleira da porta entreaberta, o ar fresco do porão sobe devagar sobre a pedra úmida.',
+              enc.stepsIlluminated
+                ? 'O primeiro degrau aparece firme dentro do círculo baixo de luz.'
+                : 'Abaixe o lampião para enxergar o primeiro degrau antes de descer.',
+            ]
+          : [
+              'Mostrando sem mentir.',
+              'A luz curta não inventa claridade onde ainda existe pedra úmida.',
+            ],
+        bodePose: atThreshold ? 'direcionar_porta' : 'inclinacao_cabeca',
         framing: 'plano_encontro',
-        choices: [
-          {
-            id: 'c016_iluminar_degrau',
-            label: 'Descer o primeiro degrau com o lampião aceso',
-          },
-        ],
+        choices: atThreshold
+          ? enc.stepsIlluminated
+            ? [
+                {
+                  id: 'c016_descer_degraus',
+                  label: 'Descer os primeiros degraus com o lampião',
+                },
+              ]
+            : [
+                {
+                  id: 'c016_iluminar_degrau',
+                  label: 'Baixar o facho até o primeiro degrau de pedra',
+                },
+              ]
+          : [
+              {
+                id: 'c016_aproximar_soleira',
+                label: 'Aproximar-se da porta entreaberta com o lampião aceso',
+              },
+            ],
         isFreeLingering: false,
       };
+    }
 
     case 'm016_descer_degrau':
       return {
@@ -979,12 +1020,19 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
         ],
         bodePose: 'direcionar_porta',
         framing: 'plano_encontro',
-        choices: [
-          {
-            id: 'c016_iluminar_prateleira',
-            label: 'Aproximar o lampião da prateleira na parede',
-          },
-        ],
+        choices: inCellar
+          ? [
+              {
+                id: 'c016_iluminar_prateleira',
+                label: 'Aproximar o lampião da prateleira na parede',
+              },
+            ]
+          : [
+              {
+                id: 'c016_descer_degraus',
+                label: 'Descer até os degraus de pedra',
+              },
+            ],
         isFreeLingering: false,
       };
 
@@ -1061,8 +1109,8 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
         speaker: 'O Bode',
         lines: [
           enc.reorganizedCount > 0
-            ? 'A fileira desfez-se sem medida nem nota.'
-            : 'Os objetos podem ficar onde estão ou mudar de lugar — nenhuma disposição aqui é prova.',
+            ? 'Os objetos já não guardam a mesma linha sobre a madeira.'
+            : 'O Bode gira devagar a xícara marcada até a lasca aparecer sob a luz da manhã.',
           'Ordem rígida costuma parecer paz apenas para quem ainda teme o quarto escuro.',
         ],
         bodePose: 'escuta',
@@ -1072,7 +1120,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
             id: 'c017_seguir_xicara_marcada',
             label:
               enc.reorganizedCount > 0
-                ? 'Voltar os olhos para a xícara marcada'
+                ? 'Observar a xícara marcada e a mesa aberta'
                 : 'Deixar a mesa como está e olhar a xícara marcada',
           },
         ],
@@ -1085,9 +1133,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
         beatKind: 'material_action',
         speaker: null,
         lines: [
-          enc.markedCupRotated
-            ? 'Girada para a luz, a xícara marcada exibe a lasca antiga sem esconder nada.'
-            : 'O Bode afasta a faca pequena para a borda e desloca um pouco a cadeira adulta vazia, desfazendo a rigidez da linha.',
+          'O Bode afasta a faca pequena para a borda, quebrando a simetria quieta da fileira.',
           'Junto à parede, a Cadeira Pequena não se move um centímetro.',
         ],
         bodePose: 'olhar_xicara',
@@ -1116,7 +1162,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
         speaker: 'O Bode',
         lines: [
           'Você ainda pensa em grade ou abandono.',
-          'Atrás da cadeira adulta, a porta permanece entreaberta sem tranca. O Espelho do Porão aguarda lá embaixo.',
+          'O Bode desloca um pouco a cadeira adulta vazia; atrás dela, a porta permanece entreaberta sem tranca.',
         ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',
@@ -1209,9 +1255,15 @@ export function placeWaterBowlIn011(
   if (dropPos) {
     const clamped = {
       x: Math.max(8, Math.min(92, Math.round(dropPos.x))),
-      y: Math.max(20, Math.min(90, Math.round(dropPos.y))),
+      y: Math.max(20, Math.min(94, Math.round(dropPos.y))),
     };
+    const inDoorView = Boolean(enc.doorPerspectiveActive);
     if (!isValidDoorZone011(clamped)) {
+      const wasPlaced = enc.bowlPlacedNearDoor;
+      const nextStep =
+        wasPlaced && enc.stepId === 'm011_aproximacao_espaco' && !enc.gaveSpace
+          ? 'm011_tigela_pano'
+          : enc.stepId;
       return {
         world: {
           ...world,
@@ -1219,15 +1271,32 @@ export function placeWaterBowlIn011(
             'A tigela ficou longe da fresta. O animal só alcança a água junto à soleira baixa.',
           encounter011: {
             ...enc,
+            stepId: nextStep,
+            bowlPlacedNearDoor: false,
+            clothPlacedBesideBowl: false,
+            bowlSurface: inDoorView ? 'floor' : 'table',
             bowlPos: clamped,
+            ...(inDoorView ? { bowlFloorPos: clamped } : { bowlTablePos: clamped }),
           },
         },
         audioCue: 'ceramic',
-        changed: false,
+        changed: wasPlaced,
+        rejected: true,
+        reason: 'bowl_outside_door_zone',
       };
     }
     const nextStep =
       enc.stepId === 'm011_chegada_marcas' ? 'm011_tigela_pano' : enc.stepId;
+    const existingClothPos = enc.clothFloorPos ?? enc.clothPos;
+    const clothStillValid =
+      enc.clothPlacedBesideBowl &&
+      (enc.clothSurface ?? 'floor') === 'floor' &&
+      Boolean(existingClothPos) &&
+      isValidClothZone011(existingClothPos!, {
+        bowlPlacedNearDoor: true,
+        bowlPos: clamped,
+        bowlFloorPos: clamped,
+      });
     return {
       world: {
         ...world,
@@ -1236,6 +1305,9 @@ export function placeWaterBowlIn011(
           ...enc,
           stepId: nextStep,
           bowlPlacedNearDoor: true,
+          clothPlacedBesideBowl: clothStillValid,
+          bowlSurface: 'floor',
+          bowlFloorPos: clamped,
           bowlPos: clamped,
         },
       },
@@ -1244,7 +1316,10 @@ export function placeWaterBowlIn011(
     };
   }
 
-  if (enc.bowlPlacedNearDoor) return { world, audioCue: 'none', changed: false };
+  if (enc.bowlPlacedNearDoor && (enc.bowlSurface ?? 'floor') === 'floor') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const defaultFloorPos = { x: 75, y: 74 };
   const nextStep =
     enc.stepId === 'm011_chegada_marcas' ? 'm011_tigela_pano' : enc.stepId;
   return {
@@ -1255,7 +1330,9 @@ export function placeWaterBowlIn011(
         ...enc,
         stepId: nextStep,
         bowlPlacedNearDoor: true,
-        bowlPos: { x: 32, y: 74 },
+        bowlSurface: 'floor',
+        bowlFloorPos: defaultFloorPos,
+        bowlPos: defaultFloorPos,
       },
     },
     audioCue: 'ceramic',
@@ -1274,21 +1351,33 @@ export function placeCleanClothIn011(
   if (dropPos) {
     const clamped = {
       x: Math.max(8, Math.min(92, Math.round(dropPos.x))),
-      y: Math.max(20, Math.min(90, Math.round(dropPos.y))),
+      y: Math.max(20, Math.min(94, Math.round(dropPos.y))),
     };
+    const inDoorView = Boolean(enc.doorPerspectiveActive);
     if (!isValidClothZone011(clamped, enc)) {
+      const wasPlaced = enc.clothPlacedBesideBowl;
+      const nextStep =
+        wasPlaced && enc.stepId === 'm011_aproximacao_espaco' && !enc.gaveSpace
+          ? 'm011_tigela_pano'
+          : enc.stepId;
       return {
         world: {
           ...world,
           lastObservation:
-            'O pano limpo ficou afastado da tigela. Pouse-o ao alcance da soleira.',
+            'O pano limpo ficou afastado da tigela. Pouse-o ao lado da água, perto da soleira.',
           encounter011: {
             ...enc,
+            stepId: nextStep,
+            clothPlacedBesideBowl: false,
+            clothSurface: inDoorView ? 'floor' : 'table',
             clothPos: clamped,
+            ...(inDoorView ? { clothFloorPos: clamped } : { clothTablePos: clamped }),
           },
         },
         audioCue: 'cloth',
-        changed: false,
+        changed: wasPlaced,
+        rejected: true,
+        reason: 'cloth_outside_valid_zone',
       };
     }
     const nextStep =
@@ -1301,6 +1390,8 @@ export function placeCleanClothIn011(
           ...enc,
           stepId: nextStep,
           clothPlacedBesideBowl: true,
+          clothSurface: 'floor',
+          clothFloorPos: clamped,
           clothPos: clamped,
         },
       },
@@ -1309,7 +1400,14 @@ export function placeCleanClothIn011(
     };
   }
 
-  if (enc.clothPlacedBesideBowl) return { world, audioCue: 'none', changed: false };
+  if (enc.clothPlacedBesideBowl && (enc.clothSurface ?? 'floor') === 'floor') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const bowlRef = enc.bowlPlacedNearDoor ? (enc.bowlFloorPos ?? enc.bowlPos ?? { x: 75, y: 74 }) : { x: 75, y: 74 };
+  const defaultClothPos = {
+    x: Math.max(48, Math.min(86, bowlRef.x + 9)),
+    y: Math.max(66, Math.min(88, bowlRef.y + 2)),
+  };
   const nextStep =
     enc.stepId === 'm011_chegada_marcas' ? 'm011_tigela_pano' : enc.stepId;
   return {
@@ -1320,7 +1418,9 @@ export function placeCleanClothIn011(
         ...enc,
         stepId: nextStep,
         clothPlacedBesideBowl: true,
-        clothPos: { x: 46, y: 77 },
+        clothSurface: 'floor',
+        clothFloorPos: defaultClothPos,
+        clothPos: defaultClothPos,
       },
     },
     audioCue: 'cloth',
@@ -1356,16 +1456,39 @@ export function stepBackAndGiveSpaceIn011(world: WorldState): EncounterTransitio
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter011;
-  // Item 2: NEVER auto-place bowl or cloth if the player has not actually placed them near the door!
-  if (!enc.bowlPlacedNearDoor || !enc.clothPlacedBesideBowl) {
+  // Re-validate LIVE physical positions near the low doorway (never rely on stale booleans!)
+  const bowlRef = enc.bowlFloorPos ?? enc.bowlPos;
+  const clothRef = enc.clothFloorPos ?? enc.clothPos;
+  const bowlLiveValid =
+    enc.bowlPlacedNearDoor &&
+    (enc.bowlSurface ?? 'floor') === 'floor' &&
+    Boolean(bowlRef) &&
+    isValidDoorZone011(bowlRef!);
+  const clothLiveValid =
+    enc.clothPlacedBesideBowl &&
+    (enc.clothSurface ?? 'floor') === 'floor' &&
+    Boolean(clothRef) &&
+    isValidClothZone011(clothRef!, {
+      bowlPlacedNearDoor: bowlLiveValid,
+      bowlPos: bowlRef,
+      bowlFloorPos: bowlRef,
+    });
+  if (!bowlLiveValid || !clothLiveValid) {
     return {
       world: {
         ...world,
         lastObservation:
-          'A tigela de água e o pano limpo ainda precisam ser deixados junto à soleira antes de recuar.',
+          'A tigela de água e o pano limpo ainda precisam estar posicionados juntos na soleira antes de recuar.',
+        encounter011: {
+          ...enc,
+          bowlPlacedNearDoor: bowlLiveValid,
+          clothPlacedBesideBowl: clothLiveValid,
+        },
       },
       audioCue: 'none',
       changed: false,
+      rejected: true,
+      reason: 'missing_valid_bowl_or_cloth',
     };
   }
   return {
@@ -1408,7 +1531,7 @@ export function advanceAnimalDrinkingIn011(world: WorldState): EncounterTransiti
         bodePose: 'inclinacao_cabeca',
       },
     },
-    audioCue: 'pour',
+    audioCue: 'animal_drink',
     changed: true,
   };
 }
@@ -1445,8 +1568,27 @@ export function moveCupToSaltBoundaryIn012(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter012;
+  const alreadyStabilized = enc.cupStoppedAtBoundary && enc.flameStabilized;
+
   if (typeof targetX === 'number') {
     const clampedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, Math.round(targetX)));
+    if (alreadyStabilized) {
+      // Once flame & boundary are stabilized, never repeat cup oscillation or re-trigger the manifestation
+      const movedPos = clampedX !== (enc.cupPositionX ?? 28);
+      return {
+        world: movedPos
+          ? {
+              ...world,
+              encounter012: {
+                ...enc,
+                cupPositionX: clampedX,
+              },
+            }
+          : world,
+        audioCue: 'none',
+        changed: false,
+      };
+    }
     if (targetX < SALT_BOUNDARY_X_012 - 8) {
       return {
         world: {
@@ -1487,6 +1629,10 @@ export function moveCupToSaltBoundaryIn012(
     };
   }
 
+  if (alreadyStabilized) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
   return {
     world: {
       ...world,
@@ -1514,21 +1660,35 @@ export function moveCupToSaltBoundaryIn012(
   };
 }
 
-export function startSugarActionIn013(world: WorldState): EncounterTransitionResult {
+export function startSugarActionIn013(
+  world: WorldState,
+  spoonPos?: { x: number; y: number }
+): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '013') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter013;
+  if (enc.bellRung && enc.sugarDecision === 'none') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const resolvedPos = spoonPos
+    ? {
+        x: Math.max(24, Math.min(78, Math.round(spoonPos.x))),
+        y: Math.max(36, Math.min(80, Math.round(spoonPos.y))),
+      }
+    : { x: 56, y: 60 };
   return {
     world: {
       ...world,
-      lastObservation: 'A colher sobe do açucareiro no meio do gesto habitual.',
+      lastObservation: 'A colher sobe do açucareiro carregando açúcar no meio do gesto habitual.',
       encounter013: {
         ...enc,
         stepId:
           enc.stepId === 'm013_chegada_acucareiro' ? 'm013_gesto_interrompido' : enc.stepId,
         sugarActionStarted: true,
         sugarSpoonLifted: true,
+        spoonHasSugar: true,
+        spoonPos: resolvedPos,
         napkinNoticed: true,
       },
     },
@@ -1542,6 +1702,24 @@ export function ringBrassBellIn013(world: WorldState): EncounterTransitionResult
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter013;
+  // NEVER fabricate sugarActionStarted when ringing the brass bell before reaching for sugar!
+  if (!enc.sugarActionStarted) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'A sineta de latão ressoa limpa sobre a mesa quieta — o açucareiro ainda nem foi tocado.',
+        encounter013: {
+          ...enc,
+          bellRingNonce: (enc.bellRingNonce ?? 0) + 1,
+        },
+      },
+      audioCue: 'silver',
+      changed: true,
+    };
+  }
+
+  const interruptedPos = enc.sugarInterruptedAtPos ?? enc.spoonPos ?? { x: 56, y: 60 };
   return {
     world: {
       ...world,
@@ -1554,8 +1732,9 @@ export function ringBrassBellIn013(world: WorldState): EncounterTransitionResult
         ...enc,
         stepId:
           enc.stepId === 'm013_silencio_livre' ? 'm013_silencio_livre' : 'm013_silencio_sineta',
-        sugarActionStarted: true,
         sugarSpoonLifted: true,
+        spoonPos: interruptedPos,
+        sugarInterruptedAtPos: interruptedPos,
         bellRung: true,
         bellRingNonce: (enc.bellRingNonce ?? 0) + 1,
         napkinNoticed: true,
@@ -1575,17 +1754,49 @@ export function chooseSugarAfterNoIn013(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter013;
+  if (!enc.sugarActionStarted || !enc.bellRung) {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'bell_not_rung_during_sugar_action',
+    };
+  }
+  const sweetenedLater = decision === 'used_later';
+  const nextCurrentDrink =
+    sweetenedLater && world.currentDrink
+      ? {
+          ...world.currentDrink,
+          sugarScoops: Math.min(3, (world.currentDrink.sugarScoops ?? 0) + 1),
+        }
+      : world.currentDrink;
   const updated: WorldState = {
     ...world,
+    currentDrink: nextCurrentDrink,
+    tableObjects: sweetenedLater
+      ? {
+          ...world.tableObjects,
+          xicara: {
+            ...world.tableObjects.xicara,
+            sugarScoops: Math.min(3, (world.tableObjects.xicara.sugarScoops ?? 0) + 1),
+            stirred: true,
+          },
+          colher: { ...world.tableObjects.colher, active: true, spoonHasSugar: false },
+        }
+      : world.tableObjects,
     lastObservation:
       decision === 'set_down'
         ? 'Você pousa o açucareiro sem justificativa. O não foi ouvido antes de virar culpa.'
-        : 'Você pousa o açucareiro por agora, livre para usá-lo depois sem peso.',
+        : 'Você pousa o açucareiro em paz — e depois adoça a xícara sem culpa nem pressa.',
     encounter013: {
       ...enc,
       stepId: 'm013_silencio_livre',
       sugarDecision: decision,
       sugarSpoonLifted: false,
+      spoonHasSugar: false,
+      spoonPos: sweetenedLater ? { x: 46, y: 72 } : { x: 64, y: 74 },
+      coffeeSweetenedLater: sweetenedLater,
       voiceThanked: true,
       conversationFinished: true,
       bodePose: 'repouso',
@@ -1615,7 +1826,7 @@ export function testCupCordTensionIn015(
     const scale = rawDist > CORD_MAX_LENGTH_015 ? CORD_MAX_LENGTH_015 / rawDist : 1;
     const clampedX = Math.max(14, Math.min(72, Math.round(CORD_ANCHOR_015.x + dx * scale)));
     const clampedY = Math.max(38, Math.min(82, Math.round(CORD_ANCHOR_015.y + dy * scale)));
-    const taut = rawDist >= CORD_MAX_LENGTH_015 - 3;
+    const taut = rawDist >= CORD_MAX_LENGTH_015 - 2;
     const intensity = Math.max(0, Math.min(1, (rawDist - 22) / (CORD_MAX_LENGTH_015 - 22)));
     if (!taut) {
       return {
@@ -1673,7 +1884,8 @@ export function testCupCordTensionIn015(
 export function cutCordWithCleanKnifeIn015(
   world: WorldState,
   actor: 'player' | 'bode',
-  knifeDropPos?: { x: number; y: number }
+  knifeDropPos?: { x: number; y: number },
+  options?: { accessibleShortcut?: boolean }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '015') {
     return { world, audioCue: 'none', changed: false };
@@ -1681,26 +1893,43 @@ export function cutCordWithCleanKnifeIn015(
   const enc = world.encounter015;
   if (enc.cordCut) return { world, audioCue: 'none', changed: false };
 
-  if (actor === 'player' && knifeDropPos) {
-    const clampedKnife = {
-      x: Math.max(10, Math.min(90, Math.round(knifeDropPos.x))),
-      y: Math.max(20, Math.min(88, Math.round(knifeDropPos.y))),
-    };
-    const cupPos = { x: enc.cupX ?? 36, y: enc.cupY ?? 58 };
-    if (!isKnifeOnCordZone015(clampedKnife, cupPos)) {
+  if (actor === 'player') {
+    if (!knifeDropPos && !options?.accessibleShortcut) {
       return {
         world: {
           ...world,
           lastObservation:
-            'A lâmina pequena pousou fora da fibra. Leve o fio da faca ao trecho tenso da corda.',
-          encounter015: {
-            ...enc,
-            knifePos: clampedKnife,
-          },
+            'A faca pequena aguarda sobre a madeira. Leve a lâmina até o trecho tenso da corda para cortar.',
         },
-        audioCue: 'ceramic',
+        audioCue: 'none',
         changed: false,
+        rejected: true,
+        reason: 'knife_drag_required',
       };
+    }
+    if (knifeDropPos) {
+      const clampedKnife = {
+        x: Math.max(10, Math.min(90, Math.round(knifeDropPos.x))),
+        y: Math.max(20, Math.min(88, Math.round(knifeDropPos.y))),
+      };
+      const cupPos = { x: enc.cupX ?? 38, y: enc.cupY ?? 58 };
+      if (!isKnifeOnCordZone015(clampedKnife, cupPos)) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'A lâmina pequena pousou fora da fibra. Leve o fio da faca ao trecho tenso da corda.',
+            encounter015: {
+              ...enc,
+              knifePos: clampedKnife,
+            },
+          },
+          audioCue: 'ceramic',
+          changed: false,
+          rejected: true,
+          reason: 'knife_off_cord',
+        };
+      }
     }
   }
 
@@ -1718,7 +1947,7 @@ export function cutCordWithCleanKnifeIn015(
       encounter015: {
         ...enc,
         stepId: 'm015_corte_limpo',
-        pullTestedAgainstCord: true,
+        // NEVER fabricate pullTestedAgainstCord merely because the cord was cut
         cordCut: true,
         cutBy: actor,
         cordStretchIntensity: 0,
@@ -1733,6 +1962,28 @@ export function cutCordWithCleanKnifeIn015(
       },
     },
     audioCue: 'silver',
+    changed: true,
+  };
+}
+
+export function finishBodeKnifeCleanupIn015(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '015') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter015;
+  if (!enc.cordCut || enc.bodeKnifeStage !== 'cleaning') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return {
+    world: {
+      ...world,
+      encounter015: {
+        ...enc,
+        bodePutKnifeAway: true,
+        bodeKnifeStage: 'put_away',
+      },
+    },
+    audioCue: 'cloth',
     changed: true,
   };
 }
@@ -1760,8 +2011,8 @@ export function moveCupFreelyAfterCutIn015(
         cupX: nextX,
         cupY: nextY,
         cupMovedFreelyAfterCut: true,
-        bodePutKnifeAway: true,
-        bodeKnifeStage: 'put_away',
+        bodePutKnifeAway: Boolean(enc.bodePutKnifeAway),
+        bodeKnifeStage: enc.bodePutKnifeAway ? 'put_away' : 'cleaning',
         bodePose: 'inclinacao_cabeca',
       },
     },
@@ -1804,20 +2055,63 @@ export function setCellarDescentViewIn016(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter016;
-  if (view === 'cellar_steps' && !enc.lanternLit) {
+  const currentView: Encounter016DescentView = enc.descentView ?? 'table';
+  if (currentView === view) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  if (view === 'door_threshold' && !enc.lanternLit) {
     return {
       world: {
         ...world,
-        lastObservation: 'Acenda o lampião de latão antes de descer os degraus de pedra.',
+        lastObservation: 'Acenda o lampião de latão antes de aproximar-se da porta do porão.',
       },
       audioCue: 'none',
       changed: false,
+      rejected: true,
+      reason: 'lantern_unlit',
     };
   }
+
+  if (view === 'cellar_steps') {
+    if (!enc.lanternLit) {
+      return {
+        world: {
+          ...world,
+          lastObservation: 'Acenda o lampião de latão antes de descer os degraus de pedra.',
+        },
+        audioCue: 'none',
+        changed: false,
+        rejected: true,
+        reason: 'lantern_unlit',
+      };
+    }
+    // Validate prior stage: player MUST reach the door threshold (or have already descended before)
+    if (currentView !== 'door_threshold' && (enc.stepsDescended ?? 0) < 1) {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Aproxime-se primeiro da soleira aberta com o lampião aceso antes de descer os degraus.',
+        },
+        audioCue: 'none',
+        changed: false,
+        rejected: true,
+        reason: 'must_pass_door_threshold_first',
+      };
+    }
+  }
+
   const nextStepsDescended: 0 | 1 | 2 =
     view === 'cellar_steps'
       ? ((Math.max(enc.stepsDescended ?? 0, 1)) as 0 | 1 | 2)
       : (enc.stepsDescended ?? 0);
+
+  const nextStepId =
+    view === 'cellar_steps' && enc.stepId === 'm016_acender_lampiao'
+      ? 'm016_descer_degrau'
+      : enc.stepId;
+
   return {
     world: {
       ...world,
@@ -1829,10 +2123,25 @@ export function setCellarDescentViewIn016(
             : 'Você retorna à mesa do salão com o lampião ainda aceso.',
       encounter016: {
         ...enc,
+        stepId: nextStepId,
         descentView: view,
         stepsDescended: nextStepsDescended,
-        lanternX: view === 'cellar_steps' ? (enc.stepsIlluminated ? enc.lanternX : 36) : enc.lanternX,
-        lanternY: view === 'cellar_steps' ? (enc.stepsIlluminated ? enc.lanternY : 64) : enc.lanternY,
+        lanternX:
+          view === 'door_threshold'
+            ? 34
+            : view === 'cellar_steps'
+              ? enc.stepsIlluminated
+                ? enc.lanternX
+                : 34
+              : enc.lanternX,
+        lanternY:
+          view === 'door_threshold'
+            ? 74
+            : view === 'cellar_steps'
+              ? enc.stepsIlluminated
+                ? enc.lanternY
+                : 72
+              : enc.lanternY,
       },
     },
     audioCue: 'wood_creak',
@@ -1849,7 +2158,7 @@ export function moveLanternBeamIn016(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter016;
-  // Item 8: NEVER silently auto-light the lantern when dragging an unlit lantern!
+  // NEVER silently auto-light the lantern when dragging an unlit lantern!
   if (!enc.lanternLit) {
     return {
       world: {
@@ -1858,25 +2167,50 @@ export function moveLanternBeamIn016(
       },
       audioCue: 'none',
       changed: false,
+      rejected: true,
+      reason: 'lantern_unlit',
     };
   }
 
+  const currentView: Encounter016DescentView = enc.descentView ?? 'table';
   const clampedX = Math.max(8, Math.min(92, Math.round(x)));
-  const clampedY = Math.max(12, Math.min(90, Math.round(y)));
-  // Real 2D spatial hit-testing against cellar stone steps & right-wall wooden shelf
+  const clampedY = Math.max(12, Math.min(92, Math.round(y)));
+
+  // Separate illumination strictly from spatial movement: NEVER teleport descentView or stepsDescended!
+  if (currentView === 'table') {
+    return {
+      world: {
+        ...world,
+        encounter016: {
+          ...enc,
+          lanternX: clampedX,
+          lanternY: clampedY,
+        },
+      },
+      audioCue: 'none',
+      changed: false,
+    };
+  }
+
   const hitSteps = isPointInRegion2D(clampedX, clampedY, STEPS_REGION_016);
-  const hitShelf = isPointInRegion2D(clampedX, clampedY, SHELF_REGION_016);
+  // Shelf illumination is strictly gated to cellar_steps — NEVER while merely at table or door_threshold!
+  const hitShelf =
+    currentView === 'cellar_steps' && isPointInRegion2D(clampedX, clampedY, SHELF_REGION_016);
+
   const nextSteps = enc.stepsIlluminated || hitSteps;
   const nextShelf = enc.shelfIlluminated || hitShelf;
-  const nextDescentView: Encounter016DescentView = 'cellar_steps';
-  const nextStepsDescended: 0 | 1 | 2 = nextShelf ? 2 : nextSteps ? 1 : (enc.stepsDescended ?? 1);
 
   let nextStep = enc.stepId;
-  if (nextSteps && nextShelf && enc.stepId !== 'm016_silencio_livre') {
+  if (currentView === 'cellar_steps' && nextSteps && nextShelf && enc.stepId !== 'm016_silencio_livre') {
     nextStep = 'm016_prateleira_porao';
-  } else if (nextSteps && enc.stepId === 'm016_acender_lampiao') {
+  } else if (currentView === 'cellar_steps' && nextSteps && enc.stepId === 'm016_acender_lampiao') {
     nextStep = 'm016_descer_degrau';
   }
+
+  const nextStepsDescended: 0 | 1 | 2 =
+    currentView === 'cellar_steps' && nextShelf
+      ? 2
+      : (enc.stepsDescended ?? (currentView === 'cellar_steps' ? 1 : 0));
 
   return {
     world: {
@@ -1889,7 +2223,7 @@ export function moveLanternBeamIn016(
       encounter016: {
         ...enc,
         stepId: nextStep,
-        descentView: nextDescentView,
+        descentView: currentView,
         stepsDescended: nextStepsDescended,
         lanternX: clampedX,
         lanternY: clampedY,
@@ -1897,7 +2231,7 @@ export function moveLanternBeamIn016(
         shelfIlluminated: nextShelf,
       },
     },
-    audioCue: nextStep !== enc.stepId ? 'wood_creak' : 'none',
+    audioCue: nextStep !== enc.stepId || (hitSteps && !enc.stepsIlluminated) ? 'wood_creak' : 'none',
     changed: true,
   };
 }
@@ -1910,17 +2244,21 @@ export function inspectCellarShelfItemIn016(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter016;
-  // Item 8: Strictly refuse inspection if lantern is unlit, player is not in cellar view, or beam does not illuminate the shelf/item!
+  // Strictly refuse inspection if lantern is unlit, player is not in cellar_steps, or beam does not illuminate the item!
   if (!isShelfItemIlluminated016(enc, itemId)) {
     return {
       world: {
         ...world,
         lastObservation: !enc.lanternLit
           ? 'Sem acender o lampião, a prateleira do porão permanece no escuro.'
-          : 'Aproxime o facho do lampião até a prateleira de madeira para distinguir o objeto.',
+          : (enc.descentView ?? 'table') !== 'cellar_steps'
+            ? 'Desça os degraus com o lampião aceso para enxergar a prateleira do porão.'
+            : 'Aproxime o facho do lampião até a prateleira de madeira para distinguir o objeto.',
       },
       audioCue: 'none',
       changed: false,
+      rejected: true,
+      reason: 'shelf_item_not_illuminated',
     };
   }
   const items = enc.inspectedShelfItems.includes(itemId)
@@ -1967,8 +2305,7 @@ export function moveTableObjectIn017(
         ...world.portal1,
         tableReorganizedFreely: true,
       },
-      lastObservation:
-        'O objeto muda de lugar na madeira — sem pontuação, sem desenho obrigatório.',
+      lastObservation: 'O objeto assenta em outro ponto da madeira.',
       encounter017: {
         ...enc,
         stepId:
@@ -1986,41 +2323,60 @@ export function moveTableObjectIn017(
 }
 
 /**
- * Applies Bode's canonical one-shot physical interventions in Cup 017 (Item 9):
- * pushes the small clean knife gently aside, nudges the marked cup slightly out of the rigid row,
- * and shifts the empty adult chair — executed ONCE and never replayed on re-render.
+ * Staggered one-shot authorial interventions by Bode in Cup 017:
+ * 1. Rotate marked cup ('rotate_cup')
+ * 2. Push clean knife aside ('push_knife')
+ * 3. Shift empty adult chair ('shift_chair') — Cadeira Pequena stays immobile
+ * 4. Nudge marked cup out of rigid alignment ('nudge_cup')
  */
-function applyBodeOneShotActions017(enc: Encounter017State): Encounter017State {
-  const nextPositions = { ...enc.objectPositions };
-  let bodeKnifePushedAside = Boolean(enc.bodeKnifePushedAside);
-  let bodeCupNudgedOutOfLine = Boolean(enc.bodeCupNudgedOutOfLine);
-  let bodeShiftedAdultChair = enc.bodeShiftedAdultChair;
-  let adultChairOffsetX = enc.adultChairOffsetX ?? 0;
-
-  if (!bodeKnifePushedAside) {
-    nextPositions.faca_limpa = { x: 84, y: 76 };
-    bodeKnifePushedAside = true;
-  }
-  if (!bodeCupNudgedOutOfLine) {
-    const curCup = nextPositions.xicara_marcada;
-    nextPositions.xicara_marcada = {
-      x: Math.max(14, Math.min(82, curCup.x + 5)),
-      y: Math.max(30, Math.min(76, curCup.y - 10)),
+function applyBodeStaggeredAction017(
+  enc: Encounter017State,
+  action: 'rotate_cup' | 'push_knife' | 'shift_chair' | 'nudge_cup'
+): Encounter017State {
+  if (action === 'rotate_cup') {
+    if (enc.bodeCupRotated) return enc;
+    return {
+      ...enc,
+      markedCupRotated: true,
+      bodeCupRotated: true,
+      bodeLastAction: 'rotate_cup',
     };
-    bodeCupNudgedOutOfLine = true;
   }
-  if (!bodeShiftedAdultChair) {
-    bodeShiftedAdultChair = true;
-    adultChairOffsetX = 22;
+  if (action === 'push_knife') {
+    if (enc.bodeKnifePushedAside) return enc;
+    return {
+      ...enc,
+      objectPositions: {
+        ...enc.objectPositions,
+        faca_limpa: { x: 84, y: 76 },
+      },
+      bodeKnifePushedAside: true,
+      bodeLastAction: 'push_knife',
+    };
   }
-
+  if (action === 'shift_chair') {
+    if (enc.bodeShiftedAdultChair) return enc;
+    return {
+      ...enc,
+      bodeShiftedAdultChair: true,
+      adultChairOffsetX: 22,
+      bodeLastAction: 'shift_chair',
+    };
+  }
+  // action === 'nudge_cup'
+  if (enc.bodeCupNudgedOutOfLine) return enc;
+  const curCup = enc.objectPositions.xicara_marcada;
   return {
     ...enc,
-    objectPositions: nextPositions,
-    bodeKnifePushedAside,
-    bodeCupNudgedOutOfLine,
-    bodeShiftedAdultChair,
-    adultChairOffsetX,
+    objectPositions: {
+      ...enc.objectPositions,
+      xicara_marcada: {
+        x: Math.max(14, Math.min(82, curCup.x + 6)),
+        y: Math.max(30, Math.min(76, curCup.y - 10)),
+      },
+    },
+    bodeCupNudgedOutOfLine: true,
+    bodeLastAction: 'nudge_cup',
   };
 }
 
@@ -2028,12 +2384,14 @@ export function rotateMarkedCupIn017(world: WorldState): EncounterTransitionResu
   if (world.dramaturgia.activeEpisodeId !== '017') {
     return { world, audioCue: 'none', changed: false };
   }
-  const enc = applyBodeOneShotActions017(world.encounter017);
+  const enc = world.encounter017;
+  const nextRotated = !enc.markedCupRotated;
   return {
     world: {
       ...world,
-      lastObservation:
-        'A xícara marcada gira até mostrar sua lasca antiga sem esconder nada.',
+      lastObservation: nextRotated
+        ? 'A xícara marcada gira até mostrar sua lasca antiga sem esconder nada.'
+        : 'A xícara marcada gira novamente sobre o pires.',
       encounter017: {
         ...enc,
         stepId:
@@ -2080,7 +2438,7 @@ export function advancePortal1LateMorning(
 ): EncounterTransitionResult {
   const step = getPortal1LateMorningStep(world, episodeId);
   if (!validateEncounterChoice(step, choiceId)) {
-    return { world, audioCue: 'none', changed: false };
+    return { world, audioCue: 'none', changed: false, rejected: true };
   }
 
   if (episodeId === '011') {
@@ -2115,13 +2473,21 @@ export function advancePortal1LateMorning(
     if (choiceId === 'c011_aproximar_brusco') return approachAnimalAbruptlyIn011(world);
     if (choiceId === 'c011_recuar_dar_espaco') return stepBackAndGiveSpaceIn011(world);
     if (choiceId === 'c011_concluir') {
+      // NEVER fabricate drinking or waterLevel inside c011_concluir!
+      if (!enc.gaveSpace || enc.animalState !== 'drinking') {
+        return {
+          world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'animal_has_not_drunk_yet',
+        };
+      }
       const updated: WorldState = {
         ...world,
         encounter011: {
           ...enc,
           stepId: 'm011_silencio_livre',
-          animalState: 'drinking',
-          waterLevel: Math.min(enc.waterLevel ?? 1, 0.54),
           doorPerspectiveActive: false,
           conversationFinished: true,
           bodePose: 'repouso',
@@ -2220,7 +2586,9 @@ export function advancePortal1LateMorning(
   if (episodeId === '015') {
     const enc = world.encounter015;
     if (choiceId === 'c015_testar_corda') return testCupCordTensionIn015(world);
-    if (choiceId === 'c015_cortar_corda_jogador') return cutCordWithCleanKnifeIn015(world, 'player');
+    if (choiceId === 'c015_cortar_corda_jogador') {
+      return cutCordWithCleanKnifeIn015(world, 'player', undefined, { accessibleShortcut: true });
+    }
     if (choiceId === 'c015_pedir_ajuda_bode') return cutCordWithCleanKnifeIn015(world, 'bode');
     if (choiceId === 'c015_mover_xicara_livre') return moveCupFreelyAfterCutIn015(world);
     if (choiceId === 'c015_concluir') {
@@ -2247,8 +2615,13 @@ export function advancePortal1LateMorning(
   if (episodeId === '016') {
     const enc = world.encounter016;
     if (choiceId === 'c016_acender_lampiao') return lightLanternIn016(world);
-    if (choiceId === 'c016_iluminar_degrau') return moveLanternBeamIn016(world, 34, 62);
-    if (choiceId === 'c016_iluminar_prateleira') return moveLanternBeamIn016(world, 74, 46);
+    if (choiceId === 'c016_aproximar_soleira') return setCellarDescentViewIn016(world, 'door_threshold');
+    if (choiceId === 'c016_iluminar_degrau') return moveLanternBeamIn016(world, 34, 72);
+    if (choiceId === 'c016_descer_degraus') return setCellarDescentViewIn016(world, 'cellar_steps');
+    if (choiceId === 'c016_iluminar_prateleira') {
+      const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;
+      return moveLanternBeamIn016(world, shelfTarget.x, shelfTarget.y);
+    }
     if (choiceId === 'c016_concluir') {
       const updated: WorldState = {
         ...world,
@@ -2278,54 +2651,75 @@ export function advancePortal1LateMorning(
   if (episodeId === '017') {
     const enc = world.encounter017;
     if (choiceId === 'c017_aproximar_mesa') {
+      // Staggered Bode intervention 1: rotate marked cup to face the light
+      const afterRotate = applyBodeStaggeredAction017(enc, 'rotate_cup');
       return {
         world: {
           ...world,
           encounter017: {
-            ...enc,
+            ...afterRotate,
             stepId: 'm017_reorganizar_mesa',
             framing: 'plano_detalhe',
           },
         },
-        audioCue: 'none',
+        audioCue: 'ceramic',
         changed: true,
       };
     }
     if (choiceId === 'c017_seguir_xicara_marcada') {
-      const afterBode = applyBodeOneShotActions017(enc);
+      // Staggered Bode intervention 2: push small knife aside (still executes if player left table as-is)
+      const afterKnife = applyBodeStaggeredAction017(
+        applyBodeStaggeredAction017(enc, 'rotate_cup'),
+        'push_knife'
+      );
       return {
         world: {
           ...world,
           encounter017: {
-            ...afterBode,
+            ...afterKnife,
             stepId: 'm017_xicara_marcada',
             leftAsIsChosen: enc.reorganizedCount === 0,
             framing: 'plano_encontro',
+          },
+        },
+        audioCue: 'silver',
+        changed: true,
+      };
+    }
+    if (choiceId === 'c017_girar_xicara_marcada') return rotateMarkedCupIn017(world);
+    if (choiceId === 'c017_ouvir_voz_porta') {
+      // Staggered Bode intervention 3: shift empty adult chair (Cadeira Pequena stays immobile)
+      const afterChair = applyBodeStaggeredAction017(
+        applyBodeStaggeredAction017(enc, 'push_knife'),
+        'shift_chair'
+      );
+      return {
+        world: {
+          ...world,
+          portal1: { ...world.portal1, heardDoorVoice: true },
+          encounter017: {
+            ...afterChair,
+            stepId: 'm017_cadeiras_e_voz',
+            voiceHeardNotLocked: true,
+            bodePose: 'inclinacao_cabeca',
           },
         },
         audioCue: 'wood_creak',
         changed: true,
       };
     }
-    if (choiceId === 'c017_girar_xicara_marcada') return rotateMarkedCupIn017(world);
-    if (choiceId === 'c017_ouvir_voz_porta') {
-      const afterBode = applyBodeOneShotActions017(enc);
-      return {
-        world: {
-          ...world,
-          portal1: { ...world.portal1, heardDoorVoice: true },
-          encounter017: {
-            ...afterBode,
-            stepId: 'm017_cadeiras_e_voz',
-            voiceHeardNotLocked: true,
-            bodePose: 'inclinacao_cabeca',
-          },
-        },
-        audioCue: 'none',
-        changed: true,
-      };
-    }
     if (choiceId === 'c017_concluir') {
+      // Staggered Bode intervention 4: nudge marked cup out of rigid line before concluding
+      const afterAllBode = applyBodeStaggeredAction017(
+        applyBodeStaggeredAction017(
+          applyBodeStaggeredAction017(
+            applyBodeStaggeredAction017(enc, 'rotate_cup'),
+            'push_knife'
+          ),
+          'shift_chair'
+        ),
+        'nudge_cup'
+      );
       const nextNarrativeObjects = updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
         present: true,
         status: 'Entreaberta para o Espelho do Porão após a décima sétima manhã.',
@@ -2338,7 +2732,7 @@ export function advancePortal1LateMorning(
         ...world,
         narrativeObjects: nextNarrativeObjects,
         encounter017: {
-          ...enc,
+          ...afterAllBode,
           stepId: 'm017_silencio_livre',
           conversationFinished: true,
           bodePose: 'direcionar_porta',
@@ -2349,7 +2743,7 @@ export function advancePortal1LateMorning(
           variation: enc.reorganizedCount > 0 ? 'mesa_reorganizada' : 'mesa_mantida',
           outcomeMode: 'realized',
         }),
-        audioCue: 'wood_creak',
+        audioCue: 'ceramic',
         changed: true,
       };
     }

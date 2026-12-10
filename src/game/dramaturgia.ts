@@ -1689,9 +1689,40 @@ const CONSOLIDATED_MORNING_IDS: readonly EpisodeId[] = [
   '010',
 ];
 
+const PORTAL1_PLAYABLE_GUARDED_IDS: readonly EpisodeId[] = [
+  ...CONSOLIDATED_MORNING_IDS,
+  '011',
+  '012',
+  '013',
+  '014',
+  '015',
+  '016',
+  '017',
+  'ruptura_1',
+];
+
 /**
- * Single shared narrative authority defining legitimate closure for all ten consolidated
- * Nigredo mornings (001–010) and all campaign episodes.
+ * Canonical authority for Câmara Liminar / Ruptura I (O Espelho do Porão).
+ * NEVER unlocked prematurely after Xícara 001–007: requires completing Xícara 017
+ * (or entering Ruptura I directly inside an isolated sandbox revisit).
+ */
+export function canEnterRuptura1Chamber(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): boolean {
+  const d = world.dramaturgia;
+  if (d.completedEpisodes.includes('017') || d.completedEpisodes.includes('ruptura_1')) {
+    return true;
+  }
+  if (options?.isSandbox && d.activeEpisodeId === 'ruptura_1') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Single shared narrative authority defining legitimate closure for ALL playable Portal I
+ * mornings (001–017) and Ruptura I.
  * Consulted identically by concludeEpisode, canDepartCurrentVisit, scenes.ts, and visit transitions.
  */
 export function isEpisodeLegitimatelyConcludable(
@@ -1704,7 +1735,7 @@ export function isEpisodeLegitimatelyConcludable(
     return false;
   }
 
-  if (!CONSOLIDATED_MORNING_IDS.includes(id)) {
+  if (!PORTAL1_PLAYABLE_GUARDED_IDS.includes(id)) {
     return true;
   }
 
@@ -1712,7 +1743,13 @@ export function isEpisodeLegitimatelyConcludable(
 
   // Contemplative observation requires BOTH the verified contemplative sequence
   // AND the exact same indispensable narrative events as lived participation.
-  if (outcomeMode === 'observed' && !rt.contemplativeVerifiedEpisodes.includes(id)) {
+  // Exception: Ruptura I silence path (`ruptura1ChosenObject === 'silencio'`) uses outcomeMode: 'observed'
+  // through the explicit 6-stage chamber progression rather than the contemplative vignette.
+  if (
+    outcomeMode === 'observed' &&
+    id !== 'ruptura_1' &&
+    !rt.contemplativeVerifiedEpisodes.includes(id)
+  ) {
     return false;
   }
 
@@ -1854,16 +1891,100 @@ export function isEpisodeLegitimatelyConcludable(
     );
   }
 
-  // id === '010'
-  const enc10 = world.encounter010;
-  if (enc10.stepId === 'm010_chegada_porta_atras') return false;
-  const closed10 = enc10.conversationFinished || enc10.stepId === 'm010_silencio_livre';
-  // Explicitly does NOT require writing or confessing on the optional napkin
+  if (id === '010') {
+    const enc10 = world.encounter010;
+    if (enc10.stepId === 'm010_chegada_porta_atras') return false;
+    const closed10 = enc10.conversationFinished || enc10.stepId === 'm010_silencio_livre';
+    // Explicitly does NOT require writing or confessing on the optional napkin
+    return (
+      rt.scene010DoorBehindChairNoticed &&
+      enc10.heardEvents.length >= 5 &&
+      enc10.painDistinguishedFromObedience &&
+      closed10
+    );
+  }
+
+  if (id === '011') {
+    const enc11 = world.encounter011;
+    if (enc11.stepId === 'm011_chegada_marcas') return false;
+    const closed11 = enc11.conversationFinished || enc11.stepId === 'm011_silencio_livre';
+    return (
+      enc11.bowlPlacedNearDoor &&
+      enc11.clothPlacedBesideBowl &&
+      enc11.gaveSpace &&
+      enc11.animalState === 'drinking' &&
+      (enc11.waterLevel ?? 1) < 0.9 &&
+      closed11
+    );
+  }
+
+  if (id === '012') {
+    const enc12 = world.encounter012;
+    if (enc12.stepId === 'm012_chegada_sal') return false;
+    const closed12 = enc12.conversationFinished || enc12.stepId === 'm012_silencio_livre';
+    return (
+      enc12.cupStoppedAtBoundary &&
+      enc12.flameStabilized &&
+      enc12.voiceSpokeCalmly &&
+      closed12
+    );
+  }
+
+  if (id === '013') {
+    const enc13 = world.encounter013;
+    if (enc13.stepId === 'm013_chegada_acucareiro') return false;
+    const closed13 = enc13.conversationFinished || enc13.stepId === 'm013_silencio_livre';
+    return (
+      enc13.sugarActionStarted &&
+      enc13.bellRung &&
+      enc13.sugarDecision !== 'none' &&
+      enc13.voiceThanked &&
+      closed13
+    );
+  }
+
+  if (id === '014') {
+    return rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none';
+  }
+
+  if (id === '015') {
+    const enc15 = world.encounter015;
+    if (enc15.stepId === 'm015_chegada_corda') return false;
+    const closed15 = enc15.conversationFinished || enc15.stepId === 'm015_silencio_livre';
+    return enc15.cordCut && enc15.cupMovedFreelyAfterCut && closed15;
+  }
+
+  if (id === '016') {
+    const enc16 = world.encounter016;
+    if (enc16.stepId === 'm016_chegada_lampiao') return false;
+    const closed16 = enc16.conversationFinished || enc16.stepId === 'm016_silencio_livre';
+    return enc16.lanternLit && enc16.stepsIlluminated && enc16.shelfIlluminated && closed16;
+  }
+
+  if (id === '017') {
+    const enc17 = world.encounter017;
+    if (enc17.stepId === 'm017_chegada_fileira') return false;
+    const closed17 = enc17.conversationFinished || enc17.stepId === 'm017_silencio_livre';
+    // Preserves leaving the table as-is without requiring player reorganization
+    const arrangementAcknowledged =
+      enc17.reorganizedCount > 0 || enc17.leftAsIsChosen || Boolean(enc17.bodeKnifePushedAside);
+    return (
+      enc17.markedCupRotated &&
+      enc17.bodeShiftedAdultChair &&
+      enc17.voiceHeardNotLocked &&
+      arrangementAcknowledged &&
+      closed17
+    );
+  }
+
+  // id === 'ruptura_1'
+  const d = world.dramaturgia;
+  const stage = resolveRuptura1Stage(d);
+  const validChosen = RUPTURA1_OBJECTS.some((o) => o.id === d.ruptura1ChosenObject);
   return (
-    rt.scene010DoorBehindChairNoticed &&
-    enc10.heardEvents.length >= 5 &&
-    enc10.painDistinguishedFromObedience &&
-    closed10
+    d.ruptura1Uncovered &&
+    validChosen &&
+    (stage === 'sealed' || stage === 'concluded')
   );
 }
 
@@ -1874,7 +1995,7 @@ export function hasEpisodeLegitimateClosure(world: WorldState, id: EpisodeId): b
   if (!world.dramaturgia.completedEpisodes.includes(id)) {
     return false;
   }
-  if (CONSOLIDATED_MORNING_IDS.includes(id)) {
+  if (PORTAL1_PLAYABLE_GUARDED_IDS.includes(id)) {
     return (
       isEpisodeLegitimatelyConcludable(world, id, 'realized') ||
       isEpisodeLegitimatelyConcludable(world, id, 'observed')
@@ -2197,32 +2318,24 @@ export function applyEpisodeAction(
   world: WorldState,
   id: EpisodeId,
   mode: EpisodeActionMode,
-  payload?: string | number
+  payload?: string | number,
+  options?: { isSandbox?: boolean }
 ): WorldState {
   const ep = getEpisode(id);
   const d = world.dramaturgia;
   const p = world.portal1;
   const rt = d.sceneRuntime;
 
-  if (mode === 'observe') {
-    // Consolidated mornings 001–010 MUST NEVER fabricate material/narrative events via a direct observe call.
-    // Contemplative observation is valid ONLY after the full contemplative sequence was genuinely presented.
-    if (CONSOLIDATED_MORNING_IDS.includes(id)) {
-      if (!rt.contemplativeVerifiedEpisodes.includes(id)) {
-        return {
-          ...world,
-          lastObservation:
-            'Acompanhe a cena contemplativa passo a passo em “Observar em silêncio” para concluir esta manhã sem executar os gestos manualmente.',
-        };
-      }
-      return concludeEpisode(world, id, {
-        variation: 'observed',
-        customObservation: `Você acompanhou a cena em silêncio. ${ep.outcome}`,
-        outcomeMode: 'observed',
-      });
-    }
+  const isRuptura1Authorized =
+    d.activeEpisodeId === 'ruptura_1' && canEnterRuptura1Chamber(world, options);
 
+  if (mode === 'observe') {
     if (id === 'ruptura_1') {
+      if (!isRuptura1Authorized) return world;
+      const stage = resolveRuptura1Stage(d);
+      if (stage !== 'uncovered' && stage !== 'object_approached' && stage !== 'manifested') {
+        return world;
+      }
       const foundSilence = RUPTURA1_OBJECTS.find((o) => o.id === 'silencio');
       return {
         ...world,
@@ -2239,28 +2352,24 @@ export function applyEpisodeAction(
       };
     }
 
-    let base: WorldState = world;
-    if (id === '014') {
-      base = {
-        ...world,
-        tableObjects: {
-          ...world.tableObjects,
-          xicara: {
-            ...world.tableObjects.xicara,
-            angle: 180,
-          },
-        },
-        dramaturgia: {
-          ...d,
-          sceneRuntime: {
-            ...rt,
-            scene014MarkExamined: true,
-            scene014FacingChoice: 'intact_toward_self',
-          },
-        },
-      };
+    // Playable Portal I mornings 001–017 MUST NEVER fabricate material/narrative events via a direct observe call.
+    // Contemplative observation is valid ONLY after the full contemplative sequence was genuinely presented.
+    if (PORTAL1_PLAYABLE_GUARDED_IDS.includes(id)) {
+      if (!rt.contemplativeVerifiedEpisodes.includes(id)) {
+        return {
+          ...world,
+          lastObservation:
+            'Acompanhe a cena contemplativa passo a passo em “Observar em silêncio” para concluir esta manhã sem executar os gestos manualmente.',
+        };
+      }
+      return concludeEpisode(world, id, {
+        variation: 'observed',
+        customObservation: `Você acompanhou a cena em silêncio. ${ep.outcome}`,
+        outcomeMode: 'observed',
+      });
     }
-    return concludeEpisode(base, id, {
+
+    return concludeEpisode(world, id, {
       variation: 'observed',
       customObservation: `Você acompanha a cena em silêncio. ${ep.outcome}`,
       outcomeMode: 'observed',
@@ -2280,6 +2389,7 @@ export function applyEpisodeAction(
   }
 
   if (mode === 'ruptura1_uncover' && id === 'ruptura_1') {
+    if (!isRuptura1Authorized) return world;
     const currentStage = resolveRuptura1Stage(d);
     if (currentStage !== 'covered') return world;
     return {
@@ -2296,9 +2406,14 @@ export function applyEpisodeAction(
   }
 
   if (mode === 'ruptura1_object' && id === 'ruptura_1' && typeof payload === 'string') {
-    const found = RUPTURA1_OBJECTS.find((o) => o.id === payload) ?? RUPTURA1_OBJECTS[0];
-    // Item 19: Approaching a vestige (or silence) manifests the mirror response WITHOUT
-    // prematurely concluding Ruptura I or unlocking Desvelamento I.
+    if (!isRuptura1Authorized) return world;
+    const stage = resolveRuptura1Stage(d);
+    if (stage !== 'uncovered' && stage !== 'object_approached' && stage !== 'manifested') {
+      return world;
+    }
+    const found = RUPTURA1_OBJECTS.find((o) => o.id === payload);
+    // Reject unknown object IDs cleanly — NEVER silently fall back to RUPTURA1_OBJECTS[0]!
+    if (!found) return world;
     return {
       ...world,
       limiarMirrorAwakened: true,
@@ -2313,9 +2428,10 @@ export function applyEpisodeAction(
   }
 
   if (mode === 'ruptura1_seal' && id === 'ruptura_1') {
+    if (!isRuptura1Authorized) return world;
     const stage = resolveRuptura1Stage(d);
-    if (stage === 'covered' || !d.ruptura1ChosenObject) return world;
-    if (stage === 'concluded') return world;
+    const validChosen = RUPTURA1_OBJECTS.some((o) => o.id === d.ruptura1ChosenObject);
+    if (stage !== 'manifested' || !validChosen) return world;
     const sealText =
       ep.seal ?? 'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.';
     return {
@@ -2331,10 +2447,10 @@ export function applyEpisodeAction(
   }
 
   if (mode === 'ruptura1_conclude' && id === 'ruptura_1') {
+    if (!isRuptura1Authorized) return world;
     const stage = resolveRuptura1Stage(d);
-    if (stage !== 'sealed') return world;
-    const found =
-      RUPTURA1_OBJECTS.find((o) => o.id === d.ruptura1ChosenObject) ?? RUPTURA1_OBJECTS[0];
+    const found = RUPTURA1_OBJECTS.find((o) => o.id === d.ruptura1ChosenObject);
+    if (stage !== 'sealed' || !found) return world;
     const next: WorldState = {
       ...world,
       limiarMirrorAwakened: true,
@@ -2374,13 +2490,9 @@ export function applyEpisodeAction(
     return nextReadings >= 3 ? concludeEpisode(next, '036', { variation: 'measured_cold' }) : next;
   }
 
-  // Guard for lived scenes 001–010 and 014: do NOT fabricate unhappened events retroactively!
-  const LIVED_GUARDED_IDS: EpisodeId[] = [...CONSOLIDATED_MORNING_IDS, '014'];
-  if (LIVED_GUARDED_IDS.includes(id)) {
-    const prerequisiteMet =
-      CONSOLIDATED_MORNING_IDS.includes(id)
-        ? isEpisodeLegitimatelyConcludable(world, id, 'realized')
-        : id === '014' && rt.scene014MarkExamined && rt.scene014FacingChoice !== 'none';
+  // Guard for ALL playable Portal I episodes (001–017 and ruptura_1): NEVER fabricate unhappened events retroactively!
+  if (PORTAL1_PLAYABLE_GUARDED_IDS.includes(id)) {
+    const prerequisiteMet = isEpisodeLegitimatelyConcludable(world, id, 'realized');
 
     if (!prerequisiteMet) {
       return {

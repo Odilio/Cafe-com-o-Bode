@@ -409,7 +409,22 @@ test('Xícara 019 strikes a fictional house rule while keeping text intact and c
 test('Ruptura I completes with either a Portal I vestige object or silent observation through explicit non-premature stages', () => {
   assert.ok(RUPTURA1_OBJECTS.length >= 10);
   const w0 = createInitialWorldState();
-  const wUncovered = applyEpisodeAction(w0, 'ruptura_1', 'ruptura1_uncover');
+  // On Cup 001 (before 017 completes), Ruptura I actions MUST be refused
+  const blockedEarly = applyEpisodeAction(w0, 'ruptura_1', 'ruptura1_uncover');
+  assert.equal(blockedEarly.dramaturgia.ruptura1Uncovered, false);
+  assert.equal(blockedEarly.dramaturgia.ruptura1Stage, 'covered');
+
+  // Eligible Ruptura I chamber state (after 017 completed and entered ruptura_1)
+  const wEligible = {
+    ...w0,
+    dramaturgia: {
+      ...w0.dramaturgia,
+      activeEpisodeId: 'ruptura_1' as const,
+      completedEpisodes: ['017' as const],
+    },
+  };
+
+  const wUncovered = applyEpisodeAction(wEligible, 'ruptura_1', 'ruptura1_uncover');
   assert.equal(wUncovered.dramaturgia.ruptura1Uncovered, true);
   assert.equal(wUncovered.dramaturgia.ruptura1Stage, 'uncovered');
   assert.equal(wUncovered.dramaturgia.completedEpisodes.includes('ruptura_1'), false);

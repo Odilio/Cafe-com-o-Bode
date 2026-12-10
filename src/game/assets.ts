@@ -103,10 +103,13 @@ export const ASSETS = {
   // Portal I Late Mornings (011–017) & Ruptura I bespoke painted plates and cutout props
   portaBaixaAnimal011: '/assets/runtime/cenarios/porta_baixa_animal_011.webp',
   tigelaAgua011: '/assets/runtime/objetos/tigela_agua_011.webp',
+  xicara014Intacta: '/assets/runtime/objetos/xicara_014_intacta.webp',
   facaLimpa015: '/assets/runtime/objetos/faca_limpa_015.webp',
   lamparina016: '/assets/runtime/objetos/lamparina_016.webp',
+  lamparina016Apagada: '/assets/runtime/objetos/lamparina_016_apagada.webp',
   poraoDegraus016: '/assets/runtime/cenarios/porao_degraus_016.webp',
   espelhoPoraoR1: '/assets/runtime/cenarios/espelho_porao_r1.webp',
+  espelhoPanoR1: '/assets/runtime/objetos/espelho_pano_r1.webp',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;

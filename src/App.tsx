@@ -200,6 +200,7 @@ import {
   cycleBodeIdleInPortal1LateMorning,
   enterSilenceInPortal1LateMorning,
   exitSilenceInPortal1LateMorning,
+  finishBodeKnifeCleanupIn015,
   getPortal1LateMorningStep,
   inspectCellarShelfItemIn016,
   inspectSmallChairIn017,
@@ -435,6 +436,9 @@ function playEncounterAudioCue(
       return;
     case 'door_knock':
       cafeAudio.playDoorKnock();
+      return;
+    case 'animal_drink':
+      cafeAudio.playAnimalDrink();
       return;
     case 'none':
     default:
@@ -1969,9 +1973,9 @@ export default function App() {
     });
   }, []);
 
-  const handleStartSugarAction013 = useCallback(() => {
+  const handleStartSugarAction013 = useCallback((spoonPos?: { x: number; y: number }) => {
     setWorld((prev) => {
-      const res = startSugarActionIn013(prev);
+      const res = startSugarActionIn013(prev, spoonPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -1980,7 +1984,7 @@ export default function App() {
   const handleRingBrassBell013 = useCallback(() => {
     setWorld((prev) => {
       const res = ringBrassBellIn013(prev);
-      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, []);
@@ -1994,15 +1998,27 @@ export default function App() {
   }, []);
 
   const handleCutCord015 = useCallback(
-    (actor: 'player' | 'bode', knifePos?: { x: number; y: number }) => {
+    (
+      actor: 'player' | 'bode',
+      knifePos?: { x: number; y: number },
+      options?: { accessibleShortcut?: boolean }
+    ) => {
       setWorld((prev) => {
-        const res = cutCordWithCleanKnifeIn015(prev, actor, knifePos);
+        const res = cutCordWithCleanKnifeIn015(prev, actor, knifePos, options);
         if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
         return res.world;
       });
     },
     []
   );
+
+  const handleFinishBodeKnifeCleanup015 = useCallback(() => {
+    setWorld((prev) => {
+      const res = finishBodeKnifeCleanupIn015(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
 
   const handleMoveCupFreely015 = useCallback((targetPos?: { x: number; y: number }) => {
     setWorld((prev) => {
@@ -2562,9 +2578,9 @@ export default function App() {
       } else {
         cafeAudio.playManifestationChime();
       }
-      setWorld((prev) => applyEpisodeAction(prev, episodeId, mode, payload));
+      setWorld((prev) => applyEpisodeAction(prev, episodeId, mode, payload, { isSandbox }));
     },
-    []
+    [isSandbox]
   );
 
   const handleRecordReferenceReading = useCallback((episodeId: EpisodeId) => {
@@ -3495,6 +3511,7 @@ export default function App() {
                 onRingBrassBell013={handleRingBrassBell013}
                 onTestCupCordTension015={handleTestCupCordTension015}
                 onCutCord015={handleCutCord015}
+                onFinishBodeKnifeCleanup015={handleFinishBodeKnifeCleanup015}
                 onMoveCupFreely015={handleMoveCupFreely015}
                 onLightLantern016={handleLightLantern016}
                 onSetCellarDescentView016={handleSetCellarDescentView016}
@@ -3593,22 +3610,13 @@ export default function App() {
                   <LimiarView
                     world={world}
                     isSandbox={isSandbox}
+                    paused={anyOverlayPaused}
                     registeredIds={registeredIds}
                     lanternLit={world.portal1.lanternLitOnStairs}
                     heardVoice={world.portal1.heardDoorVoice}
                     dramaturgia={world.dramaturgia}
                     onUncoverRuptura1Mirror={() =>
-                      setWorld((prev) => ({
-                        ...prev,
-                        limiarMirrorAwakened: true,
-                        lastObservation:
-                          'O pano escuro desliza devagar da moldura. O espelho do porão aguarda sem pressa.',
-                        dramaturgia: {
-                          ...prev.dramaturgia,
-                          ruptura1Stage: 'uncovered',
-                          ruptura1Uncovered: true,
-                        },
-                      }))
+                      handleEpisodeAction('ruptura_1', 'ruptura1_uncover')
                     }
                     onSelectRuptura1Object={(objectId) =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_object', objectId)

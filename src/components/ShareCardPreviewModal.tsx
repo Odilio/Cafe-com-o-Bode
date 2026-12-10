@@ -3,6 +3,7 @@ import { Check, Download, Share2, ShieldCheck, X } from 'lucide-react';
 import { cafeAudio } from '../game/audio';
 import {
   buildShareCardPayload,
+  createRenderSequenceGuard,
   listAvailablePersonalDrawingsForCard,
   renderShareCardToCanvas,
   SHARE_CARD_HEIGHT,
@@ -51,16 +52,34 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
     [world, episodeId, includePersonalDrawing, selectedDrawingId]
   );
 
+  const renderGuardRef = useRef(createRenderSequenceGuard());
+
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const visibleCanvas = canvasRef.current;
+    if (!visibleCanvas) return;
     let cancelled = false;
+    const seq = renderGuardRef.current.next();
     setRendering(true);
-    void renderShareCardToCanvas(canvas, payload).finally(() => {
-      if (!cancelled) {
-        setRendering(false);
+
+    // Render asynchronously into a dedicated offscreen canvas so rapid toggles never mix layers
+    const offscreen = document.createElement('canvas');
+    offscreen.width = SHARE_CARD_WIDTH;
+    offscreen.height = SHARE_CARD_HEIGHT;
+
+    void renderShareCardToCanvas(offscreen, payload).then((ok) => {
+      if (cancelled || !renderGuardRef.current.isCurrent(seq)) return;
+      if (ok && canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        if (ctx) {
+          canvasRef.current.width = SHARE_CARD_WIDTH;
+          canvasRef.current.height = SHARE_CARD_HEIGHT;
+          ctx.clearRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
+          ctx.drawImage(offscreen, 0, 0);
+        }
       }
+      setRendering(false);
     });
+
     return () => {
       cancelled = true;
     };

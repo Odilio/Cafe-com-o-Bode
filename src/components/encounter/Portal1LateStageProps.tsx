@@ -3,6 +3,7 @@ import { ASSETS } from '../../game/assets';
 import { experienceClock } from '../../game/experienceClock';
 import {
   CORD_ANCHOR_015,
+  CORD_MAX_LENGTH_015,
   isShelfItemIlluminated016,
   Portal1LateMorningId,
   SALT_BOUNDARY_X_012,
@@ -14,10 +15,12 @@ import {
   Portal1ObjectId017,
   WorldState,
 } from '../../game/types';
+import { clientToCoverPercent, useCoverFrame } from '../../utils/coverFrame';
 
 interface Portal1LateStagePropsProps {
   world: WorldState;
   episodeId: Portal1LateMorningId;
+  paused?: boolean;
   isHallContemplation: boolean;
   onManipulatingChange?: (manipulating: boolean) => void;
   onPlaceWaterBowl011?: (pos?: { x: number; y: number }) => void;
@@ -26,10 +29,15 @@ interface Portal1LateStagePropsProps {
   onAdvanceAnimalDrinking011?: () => void;
   onTraceSaltSegment012?: () => void;
   onMoveCupToSaltBoundary012?: (targetX?: number) => void;
-  onStartSugarAction013?: () => void;
+  onStartSugarAction013?: (spoonPos?: { x: number; y: number }) => void;
   onRingBrassBell013?: () => void;
   onTestCupCordTension015?: (dragPos?: { x: number; y: number }) => void;
-  onCutCord015?: (actor: 'player' | 'bode', knifePos?: { x: number; y: number }) => void;
+  onCutCord015?: (
+    actor: 'player' | 'bode',
+    knifePos?: { x: number; y: number },
+    options?: { accessibleShortcut?: boolean }
+  ) => void;
+  onFinishBodeKnifeCleanup015?: () => void;
   onMoveCupFreely015?: (targetPos?: { x: number; y: number }) => void;
   onLightLantern016?: () => void;
   onSetCellarDescentView016?: (view: Encounter016DescentView) => void;
@@ -51,9 +59,9 @@ const OBJECT_017_ACCESSIBLE_LABELS: Record<Portal1ObjectId017, string> = {
 
 const SHELF_016_META: { id: CellarShelfItemId016; label: string }[] = [
   { id: 'frasco_medo', label: 'Frasco “Medo”' },
+  { id: 'guardanapo_nao', label: 'Guardanapo “Não”' },
   { id: 'pano_manchado', label: 'Pano manchado' },
   { id: 'faca_limpa', label: 'Faca limpa' },
-  { id: 'guardanapo_nao', label: 'Guardanapo “Não”' },
 ];
 
 // Deterministic organic salt crystal coordinates for Cup 012 & 013 tabletop continuity
@@ -87,6 +95,7 @@ function toContainerPercent(
 export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   world,
   episodeId,
+  paused = false,
   isHallContemplation,
   onManipulatingChange,
   onPlaceWaterBowl011,
@@ -99,6 +108,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   onRingBrassBell013,
   onTestCupCordTension015,
   onCutCord015,
+  onFinishBodeKnifeCleanup015,
   onMoveCupFreely015,
   onLightLantern016,
   onSetCellarDescentView016,
@@ -110,28 +120,51 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const table017Ref = useRef<HTMLDivElement | null>(null);
+  const coverFrame = useCoverFrame(containerRef, 16 / 9);
 
-  // Local transient drag previews (never persist invalid un-committed states except via domain)
+  // Local transient drag previews (cleared immediately on pause, perspective shift, or cancel)
   const [drag011, setDrag011] = useState<{
     kind: 'bowl' | 'cloth';
+    surface: 'table' | 'floor';
     pointerId: number;
+    startX: number;
+    startY: number;
     x: number;
     y: number;
     moved: boolean;
   } | null>(null);
+
   const [dragCup012, setDragCup012] = useState<{
     pointerId: number;
-    x: number;
+    startX: number;
+    rawX: number;
+    visualX: number;
     moved: boolean;
   } | null>(null);
+
+  const [dragSpoon013, setDragSpoon013] = useState<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
+
   const [drag015, setDrag015] = useState<{
     kind: 'cup' | 'knife';
     pointerId: number;
-    x: number;
-    y: number;
+    startX: number;
+    startY: number;
+    rawX: number;
+    rawY: number;
+    visualX: number;
+    visualY: number;
     moved: boolean;
   } | null>(null);
+
   const [draggingLantern016, setDraggingLantern016] = useState<number | null>(null);
+
   const [drag017, setDrag017] = useState<{
     objId: Portal1ObjectId017;
     pointerId: number;
@@ -139,30 +172,54 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   } | null>(null);
 
   const isAnyDragging = Boolean(
-    drag011 || dragCup012 || drag015 || draggingLantern016 !== null || drag017
+    drag011 || dragCup012 || dragSpoon013 || drag015 || draggingLantern016 !== null || drag017
   );
 
-  // Notify parent MorningEncounterView whenever pointer manipulation starts/ends (Item 11)
+  // Notify parent MorningEncounterView whenever pointer manipulation starts/ends
   useEffect(() => {
     onManipulatingChange?.(isAnyDragging);
   }, [isAnyDragging, onManipulatingChange]);
 
-  // Reset all transient drags on episode change or unmount (pointer-capture safety)
+  // Cancel all transient drag states cleanly on pause, episode change, perspective change, or unmount
+  const clearAllDrags = () => {
+    setDrag011(null);
+    setDragCup012(null);
+    setDragSpoon013(null);
+    setDrag015(null);
+    setDraggingLantern016(null);
+    setDrag017(null);
+  };
+
   useEffect(() => {
+    if (paused) {
+      clearAllDrags();
+      onManipulatingChange?.(false);
+    }
+  }, [paused, onManipulatingChange]);
+
+  useEffect(() => {
+    clearAllDrags();
     return () => {
       onManipulatingChange?.(false);
     };
-  }, [episodeId, onManipulatingChange]);
+  }, [
+    episodeId,
+    isHallContemplation,
+    world.encounter011.doorPerspectiveActive,
+    world.encounter016.descentView,
+    onManipulatingChange,
+  ]);
 
   // Cup 011: Autonomous drinking sequence driven strictly by experienceClock (pauses cleanly!)
   useEffect(() => {
-    if (episodeId !== '011' || !onAdvanceAnimalDrinking011) return;
+    if (paused || episodeId !== '011' || !onAdvanceAnimalDrinking011) return;
     if (!world.encounter011.gaveSpace || world.encounter011.animalState !== 'sniffing') return;
     const delayMs = world.reducedMotion ? 160 : 1850;
     return experienceClock.setTimeout(() => {
       onAdvanceAnimalDrinking011();
     }, delayMs);
   }, [
+    paused,
     episodeId,
     world.encounter011.gaveSpace,
     world.encounter011.animalState,
@@ -170,46 +227,177 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onAdvanceAnimalDrinking011,
   ]);
 
+  // Cup 015: Animate Bode cleaning the knife before putting it away (never skip cleaning stage)
+  useEffect(() => {
+    if (paused || episodeId !== '015' || !onFinishBodeKnifeCleanup015) return;
+    if (world.encounter015.bodeKnifeStage !== 'cleaning') return;
+    const delayMs = world.reducedMotion ? 180 : 1450;
+    return experienceClock.setTimeout(() => {
+      onFinishBodeKnifeCleanup015();
+    }, delayMs);
+  }, [
+    paused,
+    episodeId,
+    world.encounter015.bodeKnifeStage,
+    world.reducedMotion,
+    onFinishBodeKnifeCleanup015,
+  ]);
+
   if (isHallContemplation) return null;
 
   // =========================================================================
-  // 011 — O ANIMAL FERIDO (Table view + dedicated low door floor perspective)
+  // 011 — O ANIMAL FERIDO (Separate table vs floor surfaces + cover-locked doorway painting)
   // =========================================================================
   if (episodeId === '011') {
     const enc = world.encounter011;
     const doorView = Boolean(enc.doorPerspectiveActive);
-    const bowlPos =
+    const bowlSurface: 'table' | 'floor' =
+      enc.bowlSurface ?? (enc.bowlPlacedNearDoor ? 'floor' : 'table');
+    const clothSurface: 'table' | 'floor' =
+      enc.clothSurface ?? (enc.clothPlacedBesideBowl ? 'floor' : 'table');
+
+    const bowlTablePos = enc.bowlTablePos ?? { x: 40, y: 74 };
+    const clothTablePos = enc.clothTablePos ?? { x: 56, y: 76 };
+    const bowlFloorPos = enc.bowlFloorPos ?? enc.bowlPos ?? { x: 66, y: 78 };
+    const clothFloorPos = enc.clothFloorPos ?? enc.clothPos ?? { x: 54, y: 80 };
+
+    const activeBowlPos =
       drag011?.kind === 'bowl'
         ? { x: drag011.x, y: drag011.y }
-        : enc.bowlPos ?? (enc.bowlPlacedNearDoor ? { x: 32, y: 74 } : { x: 40, y: 74 });
-    const clothPos =
+        : doorView
+          ? bowlFloorPos
+          : bowlTablePos;
+    const activeClothPos =
       drag011?.kind === 'cloth'
         ? { x: drag011.x, y: drag011.y }
-        : enc.clothPos ?? (enc.clothPlacedBesideBowl ? { x: 46, y: 77 } : { x: 56, y: 76 });
-    const waterLevel = enc.waterLevel ?? 1;
+        : doorView
+          ? clothFloorPos
+          : clothTablePos;
+
+    const waterLevel = Math.max(0.45, Math.min(1, enc.waterLevel ?? 1));
     const eyesVisible = enc.animalState !== 'hidden' && enc.animalState !== 'retreated';
 
-    const handle011PointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!drag011 || e.pointerId !== drag011.pointerId) return;
-      const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
-      if (!pos) return;
-      setDrag011((prev) =>
-        prev ? { ...prev, x: pos.x, y: pos.y, moved: true } : null
-      );
+    const read011Pointer = (clientX: number, clientY: number) => {
+      if (doorView && containerRef.current) {
+        return clientToCoverPercent(
+          clientX,
+          clientY,
+          containerRef.current.getBoundingClientRect(),
+          16 / 9
+        );
+      }
+      return toContainerPercent(containerRef.current, clientX, clientY);
     };
 
-    const finish011Drag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const handle011PointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (paused || !drag011 || e.pointerId !== drag011.pointerId) return;
+      const pos = read011Pointer(e.clientX, e.clientY);
+      if (!pos) return;
+      setDrag011((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.4;
+        return { ...prev, x: pos.x, y: pos.y, moved };
+      });
+    };
+
+    const finish011Drag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
       if (!drag011 || e.pointerId !== drag011.pointerId) return;
       const cur = drag011;
       setDrag011(null);
-      if (cancelled) return;
-      if (cur.moved) {
-        if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: cur.x, y: cur.y });
-        else onPlaceCleanCloth011?.({ x: cur.x, y: cur.y });
-      } else {
-        if (cur.kind === 'bowl') onPlaceWaterBowl011?.();
-        else onPlaceCleanCloth011?.();
+      if (cancelled || paused) return;
+
+      if (doorView) {
+        if (cur.moved) {
+          if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: cur.x, y: cur.y });
+          else onPlaceCleanCloth011?.({ x: cur.x, y: cur.y });
+        } else if (cur.surface === 'table') {
+          // Clicking an item in the side tray brings it onto the threshold floor
+          if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: 66, y: 78 });
+          else onPlaceCleanCloth011?.({ x: 54, y: 80 });
+        }
+        return;
       }
+
+      // On table view: dragging bowl or cloth toward the low doorway card carries it to the floor
+      if (cur.moved && cur.x <= 26 && cur.y <= 70) {
+        if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: 66, y: 78 });
+        else onPlaceCleanCloth011?.({ x: 54, y: 80 });
+      } else if (!cur.moved) {
+        // Gentle click on table item opens the low door perspective so player can place it on the floor
+        onToggleDoorPerspective011?.(true);
+      }
+    };
+
+    const renderWaterBowlGraphic = () => {
+      // Recessed waterline inside stoneware bowl (bowl itself stays full size; only water surface drops)
+      const waterlineDrop = (1 - waterLevel) * 8.5;
+      const waterRx = 26 * (0.82 + waterLevel * 0.18);
+      const waterRy = 7.8 * (0.76 + waterLevel * 0.24);
+      const waterCy = 26.5 + waterlineDrop;
+
+      return (
+        <>
+          <span className="pointer-events-none absolute inset-x-3 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]" />
+          <img
+            src={ASSETS.tigelaAgua011}
+            alt="Tigela rasa de água limpa"
+            className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.8)]"
+            draggable={false}
+          />
+          <svg
+            viewBox="0 0 100 60"
+            data-testid="cup011-water-level"
+            data-water-level={waterLevel.toFixed(2)}
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          >
+            {/* Darkened inner rim wall revealed as the water level recedes */}
+            {waterLevel < 0.96 && (
+              <ellipse
+                cx="50"
+                cy="27"
+                rx="26"
+                ry="8.2"
+                fill={`rgba(18, 13, 9, ${Math.min(0.62, (1 - waterLevel) * 1.15)})`}
+              />
+            )}
+            {/* Translucent water meniscus receding downward with soft specular edge */}
+            <ellipse
+              cx="50"
+              cy={waterCy}
+              rx={waterRx}
+              ry={waterRy}
+              fill={`rgba(178, 174, 162, ${0.14 + waterLevel * 0.14})`}
+              stroke="rgba(232, 220, 198, 0.42)"
+              strokeWidth={enc.animalState === 'drinking' ? '1.2' : '0.65'}
+            />
+            {enc.animalState === 'drinking' && (
+              <>
+                <ellipse
+                  cx="50"
+                  cy={waterCy}
+                  rx={waterRx * 0.62}
+                  ry={waterRy * 0.62}
+                  fill="none"
+                  stroke="rgba(238, 226, 204, 0.48)"
+                  strokeWidth="0.9"
+                  className="animate-pulse"
+                />
+                <ellipse
+                  cx="50"
+                  cy={waterCy}
+                  rx={waterRx * 0.34}
+                  ry={waterRy * 0.34}
+                  fill="none"
+                  stroke="rgba(244, 232, 210, 0.55)"
+                  strokeWidth="0.8"
+                  className="animate-ping"
+                  style={{ transformOrigin: '50px 30px', animationDuration: '1400ms' }}
+                />
+              </>
+            )}
+          </svg>
+        </>
+      );
     };
 
     return (
@@ -226,55 +414,307 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             data-testid="cup011-door-perspective"
             className="pointer-events-auto absolute inset-0 overflow-hidden bg-[#090705]"
           >
-            <img
-              src={ASSETS.portaBaixaAnimal011}
-              alt="Porta baixa entreaberta ao nível do chão com marcas secas na madeira"
-              className="h-full w-full object-cover object-center opacity-95"
-              draggable={false}
-            />
+            {/* Cover-locked 16:9 painting coordinate space — eyes, paw, blood marks & floor items share exact normalized coords */}
             <div
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse 68% 64% at 46% 52%, transparent 25%, rgba(6,4,3,0.72) 100%)',
-              }}
-            />
-
-            {/* Subtle animated pale eyes & paw shadow reacting to approach/space */}
-            <div
-              data-testid="cup011-blood-marks"
-              className="pointer-events-none absolute left-[24%] top-[36%] h-[220px] w-[280px] transition-all duration-700"
-              style={{
-                opacity: eyesVisible ? 0.92 : 0.08,
-                transform:
-                  enc.animalState === 'drinking'
-                    ? 'translate(32px, 34px) scale(1.04)'
-                    : enc.animalState === 'sniffing'
-                      ? 'translate(18px, 18px) scale(1.02)'
-                      : enc.animalState === 'retreated'
-                        ? 'translate(-22px, -8px) scale(0.92)'
-                        : 'translate(0px, 0px)',
-              }}
+              className="absolute"
+              style={
+                coverFrame
+                  ? {
+                      left: `${coverFrame.left}px`,
+                      top: `${coverFrame.top}px`,
+                      width: `${coverFrame.width}px`,
+                      height: `${coverFrame.height}px`,
+                    }
+                  : { inset: 0 }
+              }
             >
-              <svg viewBox="0 0 220 150" className="h-full w-full">
-                <ellipse cx="105" cy="48" rx="4.2" ry="2.8" fill="#dfc07b" opacity="0.88" />
-                <ellipse cx="128" cy="48" rx="4.2" ry="2.8" fill="#dfc07b" opacity="0.88" />
-                <ellipse
-                  cx="116"
-                  cy="108"
-                  rx="24"
-                  ry="9"
-                  fill="#17120e"
-                  opacity={enc.animalState === 'retreated' ? 0.15 : 0.72}
-                />
-              </svg>
+              <img
+                src={ASSETS.portaBaixaAnimal011}
+                alt="Porta baixa entreaberta ao nível do chão com marcas secas na madeira"
+                className="pointer-events-none h-full w-full object-fill opacity-96"
+                draggable={false}
+              />
+
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 72% 66% at 64% 58%, transparent 28%, rgba(6,4,3,0.64) 100%)',
+                }}
+              />
+
+              {/* Three dry dark-crimson blood marks on the wooden floorboards near the ajar opening */}
+              <div
+                data-testid="cup011-blood-marks"
+                aria-label="Três marcas de sangue seco sobre as tábuas diante da fresta"
+                style={{
+                  left: '76.5%',
+                  top: '75%',
+                  width: '14%',
+                  height: '7%',
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="pointer-events-none absolute"
+              >
+                <svg viewBox="0 0 180 70" className="h-full w-full overflow-visible">
+                  {/* Three distinct dry dark-crimson smears following the oak plank grain */}
+                  <path
+                    d="M14 42 C28 36, 48 39, 60 44 C54 49, 26 49, 14 42 Z"
+                    fill="#3f130f"
+                    opacity="0.82"
+                  />
+                  <ellipse cx="42" cy="43" rx="14" ry="3.2" fill="#270a08" opacity="0.62" />
+                  <path
+                    d="M74 28 C90 22, 114 25, 126 30 C118 35, 86 35, 74 28 Z"
+                    fill="#461510"
+                    opacity="0.86"
+                  />
+                  <ellipse cx="102" cy="29" rx="15" ry="3" fill="#2a0b08" opacity="0.64" />
+                  <path
+                    d="M126 46 C140 42, 158 44, 170 49 C160 54, 138 53, 126 46 Z"
+                    fill="#3a120e"
+                    opacity="0.8"
+                  />
+                  <circle cx="148" cy="48" r="2.6" fill="#260a08" opacity="0.58" />
+                </svg>
+              </div>
+
+              {/* Eyes & partial emerging paw strictly inside the actual dark ajar doorway gap */}
+              <div
+                data-testid="cup011-animal-presence"
+                style={{
+                  left: '80.5%',
+                  top: '65.5%',
+                  width: '8.5%',
+                  height: '18%',
+                  opacity: eyesVisible ? 0.94 : 0.06,
+                  transform:
+                    enc.animalState === 'drinking'
+                      ? 'translate(-58%, -44%) scale(1.05)'
+                      : enc.animalState === 'sniffing'
+                        ? 'translate(-54%, -47%) scale(1.02)'
+                        : enc.animalState === 'retreated'
+                          ? 'translate(-44%, -54%) scale(0.9)'
+                          : 'translate(-50%, -50%)',
+                }}
+                className="pointer-events-none absolute transition-all duration-700"
+              >
+                <svg viewBox="0 0 120 150" className="h-full w-full overflow-visible">
+                  {/* Soft amber-pale reflective eyes tucked inside the dark threshold gap */}
+                  <ellipse cx="44" cy="36" rx="5.2" ry="3.1" fill="#e2c27e" opacity="0.86" />
+                  <ellipse cx="44" cy="36" rx="1.8" ry="2.2" fill="#1b140d" opacity="0.9" />
+                  <ellipse cx="74" cy="37" rx="5.2" ry="3.1" fill="#e2c27e" opacity="0.86" />
+                  <ellipse cx="74" cy="37" rx="1.8" ry="2.2" fill="#1b140d" opacity="0.9" />
+                  {/* Partial dark fur/paw silhouette low inside the doorway opening */}
+                  <path
+                    d="M32 108 C38 96, 62 94, 74 106 C76 116, 46 120, 32 114 Z"
+                    fill="#16110d"
+                    opacity={enc.animalState === 'retreated' ? 0.12 : 0.78}
+                  />
+                  <ellipse
+                    cx="48"
+                    cy="115"
+                    rx="18"
+                    ry="6"
+                    fill="#0d0907"
+                    opacity={enc.animalState === 'retreated' ? 0.1 : 0.65}
+                  />
+                </svg>
+              </div>
+
+              {/* Water bowl rendered on the wooden floor when bowlSurface === 'floor' OR being dragged */}
+              {(bowlSurface === 'floor' || drag011?.kind === 'bowl') && (
+                <button
+                  type="button"
+                  data-testid="cup011-water-bowl"
+                  aria-label={
+                    enc.bowlPlacedNearDoor
+                      ? 'Tigela rasa de água junto à soleira'
+                      : 'Arrastar tigela de água para junto da porta baixa'
+                  }
+                  onPointerDown={(e) => {
+                    if (paused) return;
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const pos = read011Pointer(e.clientX, e.clientY);
+                    setDrag011({
+                      kind: 'bowl',
+                      surface: 'floor',
+                      pointerId: e.pointerId,
+                      startX: pos?.x ?? activeBowlPos.x,
+                      startY: pos?.y ?? activeBowlPos.y,
+                      x: pos?.x ?? activeBowlPos.x,
+                      y: pos?.y ?? activeBowlPos.y,
+                      moved: false,
+                    });
+                  }}
+                  onLostPointerCapture={(e) => finish011Drag(e, true)}
+                  onKeyDown={(e) => {
+                    if (paused) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPlaceWaterBowl011?.({ x: 66, y: 78 });
+                    }
+                  }}
+                  style={{
+                    left: `${activeBowlPos.x}%`,
+                    top: `${activeBowlPos.y}%`,
+                    transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
+                  }}
+                  className="pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                >
+                  {renderWaterBowlGraphic()}
+                </button>
+              )}
+
+              {/* Clean folded cloth rendered on the floor when clothSurface === 'floor' OR being dragged */}
+              {(clothSurface === 'floor' || drag011?.kind === 'cloth') && (
+                <button
+                  type="button"
+                  data-testid="cup011-clean-cloth"
+                  aria-label={
+                    enc.clothPlacedBesideBowl
+                      ? 'Pano limpo pousado ao lado da tigela'
+                      : 'Arrastar pano limpo para perto da tigela'
+                  }
+                  onPointerDown={(e) => {
+                    if (paused) return;
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const pos = read011Pointer(e.clientX, e.clientY);
+                    setDrag011({
+                      kind: 'cloth',
+                      surface: 'floor',
+                      pointerId: e.pointerId,
+                      startX: pos?.x ?? activeClothPos.x,
+                      startY: pos?.y ?? activeClothPos.y,
+                      x: pos?.x ?? activeClothPos.x,
+                      y: pos?.y ?? activeClothPos.y,
+                      moved: false,
+                    });
+                  }}
+                  onLostPointerCapture={(e) => finish011Drag(e, true)}
+                  onKeyDown={(e) => {
+                    if (paused) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPlaceCleanCloth011?.({ x: 54, y: 80 });
+                    }
+                  }}
+                  style={{
+                    left: `${activeClothPos.x}%`,
+                    top: `${activeClothPos.y}%`,
+                    transform: `translate(-50%, -50%) rotate(${enc.clothPlacedBesideBowl ? -6 : 4}deg) scale(${drag011?.kind === 'cloth' ? 1.07 : 1})`,
+                  }}
+                  className="pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                >
+                  <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
+                  <img
+                    src={ASSETS.panoSprite}
+                    alt="Pano limpo dobrado"
+                    className="pointer-events-none relative h-full w-full object-contain brightness-[1.08] contrast-[0.95] drop-shadow-[0_8px_12px_rgba(0,0,0,0.75)]"
+                    draggable={false}
+                  />
+                </button>
+              )}
             </div>
 
-            {/* Quiet return-to-table control (positioned inside safe 1440px viewport inset) */}
+            {/* Quiet edge tray for items still resting upstairs on the table — drag directly onto the wooden floor */}
+            {(bowlSurface === 'table' || clothSurface === 'table') && (
+              <div
+                data-testid="cup011-brought-items-tray"
+                className="pointer-events-auto absolute bottom-[168px] left-[28px] flex items-center gap-3 rounded-md border border-amber-200/20 bg-[#120d09]/82 px-3 py-2 backdrop-blur-[2px]"
+              >
+                {bowlSurface === 'table' && drag011?.kind !== 'bowl' && (
+                  <button
+                    type="button"
+                    data-testid="cup011-water-bowl"
+                    aria-label="Trazer e arrastar a tigela de água até o chão diante da porta"
+                    onPointerDown={(e) => {
+                      if (paused) return;
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      const pos = read011Pointer(e.clientX, e.clientY);
+                      setDrag011({
+                        kind: 'bowl',
+                        surface: 'table',
+                        pointerId: e.pointerId,
+                        startX: pos?.x ?? 20,
+                        startY: pos?.y ?? 78,
+                        x: pos?.x ?? 20,
+                        y: pos?.y ?? 78,
+                        moved: false,
+                      });
+                    }}
+                    onLostPointerCapture={(e) => finish011Drag(e, true)}
+                    onKeyDown={(e) => {
+                      if (paused) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onPlaceWaterBowl011?.({ x: 66, y: 78 });
+                      }
+                    }}
+                    className="relative flex h-[56px] w-[76px] cursor-grab items-center justify-center rounded border border-amber-200/18 bg-[#1a130d]/70 p-1 transition hover:border-amber-200/50 active:cursor-grabbing"
+                  >
+                    <img
+                      src={ASSETS.tigelaAgua011}
+                      alt="Tigela de água"
+                      className="pointer-events-none h-full w-full object-contain"
+                      draggable={false}
+                    />
+                  </button>
+                )}
+
+                {clothSurface === 'table' && drag011?.kind !== 'cloth' && (
+                  <button
+                    type="button"
+                    data-testid="cup011-clean-cloth"
+                    aria-label="Trazer e arrastar o pano limpo para perto da tigela"
+                    onPointerDown={(e) => {
+                      if (paused) return;
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      const pos = read011Pointer(e.clientX, e.clientY);
+                      setDrag011({
+                        kind: 'cloth',
+                        surface: 'table',
+                        pointerId: e.pointerId,
+                        startX: pos?.x ?? 26,
+                        startY: pos?.y ?? 78,
+                        x: pos?.x ?? 26,
+                        y: pos?.y ?? 78,
+                        moved: false,
+                      });
+                    }}
+                    onLostPointerCapture={(e) => finish011Drag(e, true)}
+                    onKeyDown={(e) => {
+                      if (paused) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onPlaceCleanCloth011?.({ x: 54, y: 80 });
+                      }
+                    }}
+                    className="relative flex h-[56px] w-[72px] cursor-grab items-center justify-center rounded border border-amber-200/18 bg-[#1a130d]/70 p-1 transition hover:border-amber-200/50 active:cursor-grabbing"
+                  >
+                    <img
+                      src={ASSETS.panoSprite}
+                      alt="Pano limpo"
+                      className="pointer-events-none h-full w-full object-contain"
+                      draggable={false}
+                    />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Quiet return-to-table control */}
             <button
               type="button"
               data-testid="cup011-return-table-btn"
-              onClick={() => onToggleDoorPerspective011?.(false)}
+              onClick={() => {
+                if (paused) return;
+                onToggleDoorPerspective011?.(false);
+              }}
               className="pointer-events-auto absolute right-[112px] top-[76px] rounded-md border border-stone-500/50 bg-[#120d0a]/88 px-3.5 py-1.5 text-[11px] tracking-[0.14em] text-stone-100 shadow-[0_8px_20px_rgba(0,0,0,0.75)] transition hover:border-amber-200/65"
             >
               Voltar à mesa
@@ -282,169 +722,165 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </div>
         )}
 
-        {/* In table framing: diegetic low doorway threshold area on the left floor */}
+        {/* Table framing: ajar low doorway vignette + ONLY items still resting on the table */}
         {!doorView && (
-          <button
-            type="button"
-            data-testid="cup011-blood-marks"
-            aria-label="Observar a porta baixa entreaberta ao nível do chão"
-            onClick={() => onToggleDoorPerspective011?.(true)}
-            className="pointer-events-auto group absolute left-[7%] top-[36%] h-[230px] w-[200px] overflow-hidden rounded-lg border border-amber-200/15 bg-[#090705]/70 shadow-[0_18px_40px_rgba(0,0,0,0.85)] transition hover:border-amber-200/40"
-          >
-            <img
-              src={ASSETS.portaBaixaAnimal011}
-              alt="Fresta baixa da porta"
-              className="h-full w-full object-cover object-center opacity-85 transition duration-500 group-hover:scale-[1.03] group-hover:opacity-100"
-              draggable={false}
-            />
-            <div
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(to top, rgba(8,6,5,0.82) 0%, transparent 45%, rgba(8,6,5,0.35) 100%)',
+          <>
+            <button
+              type="button"
+              data-testid="cup011-blood-marks"
+              aria-label="Observar a porta baixa entreaberta ao nível do chão"
+              onClick={() => {
+                if (paused) return;
+                onToggleDoorPerspective011?.(true);
               }}
-            />
-            <span className="pointer-events-none absolute bottom-2.5 left-3 right-3 text-left font-serif text-[11px] italic text-amber-100/80">
-              {enc.animalState === 'drinking'
-                ? 'A água ondula junto à fresta'
-                : enc.animalState === 'retreated'
-                  ? 'Recuou para a sombra'
-                  : 'Olhar a fresta baixa'}
-            </span>
-          </button>
+              className="pointer-events-auto group absolute left-[7%] top-[36%] h-[230px] w-[200px] overflow-hidden rounded-lg border border-amber-200/15 bg-[#090705]/70 shadow-[0_18px_40px_rgba(0,0,0,0.85)] transition hover:border-amber-200/40"
+            >
+              <img
+                src={ASSETS.portaBaixaAnimal011}
+                alt="Fresta baixa da porta"
+                className="h-full w-full object-cover object-[72%_62%] opacity-88 transition duration-500 group-hover:scale-[1.03] group-hover:opacity-100"
+                draggable={false}
+              />
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(to top, rgba(8,6,5,0.82) 0%, transparent 45%, rgba(8,6,5,0.35) 100%)',
+                }}
+              />
+              <span className="pointer-events-none absolute bottom-2.5 left-3 right-3 text-left font-serif text-[11px] italic text-amber-100/80">
+                {enc.animalState === 'drinking'
+                  ? 'A água ondula junto à fresta'
+                  : enc.animalState === 'retreated'
+                    ? 'Recuou para a sombra'
+                    : 'Olhar a fresta baixa'}
+              </span>
+            </button>
+
+            {bowlSurface === 'table' && (
+              <button
+                type="button"
+                data-testid="cup011-water-bowl"
+                aria-label="Arrastar tigela de água limpa até a porta baixa"
+                onPointerDown={(e) => {
+                  if (paused) return;
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const pos = read011Pointer(e.clientX, e.clientY);
+                  setDrag011({
+                    kind: 'bowl',
+                    surface: 'table',
+                    pointerId: e.pointerId,
+                    startX: pos?.x ?? bowlTablePos.x,
+                    startY: pos?.y ?? bowlTablePos.y,
+                    x: pos?.x ?? bowlTablePos.x,
+                    y: pos?.y ?? bowlTablePos.y,
+                    moved: false,
+                  });
+                }}
+                onLostPointerCapture={(e) => finish011Drag(e, true)}
+                onKeyDown={(e) => {
+                  if (paused) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onPlaceWaterBowl011?.({ x: 66, y: 78 });
+                  }
+                }}
+                style={{
+                  left: `${activeBowlPos.x}%`,
+                  top: `${activeBowlPos.y}%`,
+                  transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
+                }}
+                className="pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+              >
+                {renderWaterBowlGraphic()}
+              </button>
+            )}
+
+            {clothSurface === 'table' && (
+              <button
+                type="button"
+                data-testid="cup011-clean-cloth"
+                aria-label="Arrastar pano limpo para perto da porta baixa"
+                onPointerDown={(e) => {
+                  if (paused) return;
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const pos = read011Pointer(e.clientX, e.clientY);
+                  setDrag011({
+                    kind: 'cloth',
+                    surface: 'table',
+                    pointerId: e.pointerId,
+                    startX: pos?.x ?? clothTablePos.x,
+                    startY: pos?.y ?? clothTablePos.y,
+                    x: pos?.x ?? clothTablePos.x,
+                    y: pos?.y ?? clothTablePos.y,
+                    moved: false,
+                  });
+                }}
+                onLostPointerCapture={(e) => finish011Drag(e, true)}
+                onKeyDown={(e) => {
+                  if (paused) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onPlaceCleanCloth011?.({ x: 54, y: 80 });
+                  }
+                }}
+                style={{
+                  left: `${activeClothPos.x}%`,
+                  top: `${activeClothPos.y}%`,
+                  transform: `translate(-50%, -50%) rotate(4deg) scale(${drag011?.kind === 'cloth' ? 1.07 : 1})`,
+                }}
+                className="pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+              >
+                <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
+                <img
+                  src={ASSETS.panoSprite}
+                  alt="Pano limpo dobrado"
+                  className="pointer-events-none relative h-full w-full object-contain brightness-[1.08] contrast-[0.95] drop-shadow-[0_8px_12px_rgba(0,0,0,0.75)]"
+                  draggable={false}
+                />
+              </button>
+            )}
+          </>
         )}
-
-        {/* Physical painted stoneware water bowl — draggable directly to the low door threshold */}
-        <button
-          type="button"
-          data-testid="cup011-water-bowl"
-          aria-label={
-            enc.bowlPlacedNearDoor
-              ? 'Tigela rasa de água junto à soleira'
-              : 'Arrastar tigela de água limpa até a porta baixa'
-          }
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
-            setDrag011({
-              kind: 'bowl',
-              pointerId: e.pointerId,
-              x: pos?.x ?? bowlPos.x,
-              y: pos?.y ?? bowlPos.y,
-              moved: false,
-            });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onPlaceWaterBowl011?.();
-            }
-          }}
-          style={{
-            left: `${bowlPos.x}%`,
-            top: `${bowlPos.y}%`,
-            transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
-          }}
-          className="pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-300 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
-        >
-          <span className="pointer-events-none absolute inset-x-3 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]" />
-          <img
-            src={ASSETS.tigelaAgua011}
-            alt="Tigela rasa de água limpa"
-            className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.8)]"
-            draggable={false}
-          />
-          {/* Subtle visual water-level & ripple overlay when animal drinks */}
-          <svg
-            viewBox="0 0 100 60"
-            className="pointer-events-none absolute inset-0 h-full w-full"
-          >
-            <ellipse
-              cx="50"
-              cy="28"
-              rx={28 * (0.65 + waterLevel * 0.35)}
-              ry={9 * (0.65 + waterLevel * 0.35)}
-              fill="rgba(218, 206, 184, 0.14)"
-              stroke="rgba(232, 218, 192, 0.32)"
-              strokeWidth={enc.animalState === 'drinking' ? '1.3' : '0.6'}
-              className={enc.animalState === 'drinking' ? 'animate-pulse' : ''}
-            />
-          </svg>
-        </button>
-
-        {/* Physical folded clean linen cloth — draggable beside the water bowl */}
-        <button
-          type="button"
-          data-testid="cup011-clean-cloth"
-          aria-label={
-            enc.clothPlacedBesideBowl
-              ? 'Pano limpo pousado ao lado da tigela'
-              : 'Arrastar pano limpo para perto da tigela'
-          }
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
-            setDrag011({
-              kind: 'cloth',
-              pointerId: e.pointerId,
-              x: pos?.x ?? clothPos.x,
-              y: pos?.y ?? clothPos.y,
-              moved: false,
-            });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onPlaceCleanCloth011?.();
-            }
-          }}
-          style={{
-            left: `${clothPos.x}%`,
-            top: `${clothPos.y}%`,
-            transform: `translate(-50%, -50%) rotate(${enc.clothPlacedBesideBowl ? -6 : 4}deg) scale(${drag011?.kind === 'cloth' ? 1.07 : 1})`,
-          }}
-          className="pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-300 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
-        >
-          <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
-          <img
-            src={ASSETS.panoSprite}
-            alt="Pano limpo dobrado"
-            className="pointer-events-none relative h-full w-full object-contain brightness-[1.08] contrast-[0.95] drop-shadow-[0_8px_12px_rgba(0,0,0,0.75)]"
-            draggable={false}
-          />
-        </button>
       </div>
     );
   }
 
   // =========================================================================
-  // 012 — A RAIVA QUE GUARDAVA O LIMITE (Pre-existing crystalline salt line, NO progress bar!)
+  // 012 — A RAIVA QUE GUARDAVA O LIMITE (Separate rawX vs visualX; no plain-click trigger)
   // =========================================================================
   if (episodeId === '012') {
     const enc = world.encounter012;
-    const cupX = dragCup012 ? dragCup012.x : (enc.cupPositionX ?? 28);
+    const cupX = dragCup012 ? dragCup012.visualX : (enc.cupPositionX ?? 28);
     const extraGrains = Math.min(18, (enc.optionalSaltSprinkles ?? 0) * 6);
 
     const handle012Move = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragCup012 || e.pointerId !== dragCup012.pointerId) return;
+      if (paused || !dragCup012 || e.pointerId !== dragCup012.pointerId) return;
       const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
       if (!pos) return;
-      // Visually clamp cup before the salt boundary
       const boundedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, pos.x));
-      setDragCup012({ pointerId: e.pointerId, x: boundedX, moved: true });
+      setDragCup012((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.abs(pos.x - prev.startX) > 1.2;
+        return {
+          ...prev,
+          rawX: pos.x,
+          visualX: boundedX,
+          moved,
+        };
+      });
     };
 
-    const finish012Cup = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const finish012Cup = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
       if (!dragCup012 || e.pointerId !== dragCup012.pointerId) return;
       const cur = dragCup012;
       setDragCup012(null);
-      if (cancelled) return;
+      if (cancelled || paused) return;
+      // Plain click without dragging does NOT trigger the salt boundary
       if (cur.moved) {
-        onMoveCupToSaltBoundary012?.(cur.x);
-      } else {
-        onMoveCupToSaltBoundary012?.();
+        onMoveCupToSaltBoundary012?.(cur.rawX);
       }
     };
 
@@ -456,7 +892,6 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         onPointerCancel={(e) => finish012Cup(e, true)}
         className="pointer-events-none absolute inset-0 z-[26] select-none"
       >
-        {/* Subtle lit match ember & thin drifting smoke beside Bode when he strikes a match */}
         {enc.matchesLitByBode && (
           <div className="pointer-events-none absolute left-[46%] top-[44%] h-[90px] w-[70px]">
             <svg viewBox="0 0 70 90" className="h-full w-full">
@@ -479,12 +914,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </div>
         )}
 
-        {/* Organic crystalline salt line ALREADY drawn across the oak table (clickable for optional sprinkle) */}
         <button
           type="button"
           data-testid="cup012-salt-boundary"
           aria-label="Linha fina de sal sobre a mesa (fronteira já traçada; toque opcional para acrescentar alguns grãos)"
-          onClick={() => onTraceSaltSegment012?.()}
+          onClick={() => {
+            if (paused) return;
+            onTraceSaltSegment012?.();
+          }}
           style={{ left: `${SALT_BOUNDARY_X_012}%`, top: '67%', transform: 'translate(-50%, -50%)' }}
           className="pointer-events-auto absolute h-[190px] w-[76px] cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
         >
@@ -497,14 +934,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               strokeLinecap="round"
             />
             {SALT_CRYSTALS.map((g, i) => (
-              <circle
-                key={i}
-                cx={g.x}
-                cy={g.y}
-                r={g.r}
-                fill="#ede7dc"
-                opacity={g.opacity}
-              />
+              <circle key={i} cx={g.x} cy={g.y} r={g.r} fill="#ede7dc" opacity={g.opacity} />
             ))}
             {Array.from({ length: extraGrains }).map((_, i) => (
               <circle
@@ -519,7 +949,6 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </svg>
         </button>
 
-        {/* Draggable porcelain cup on the left of the salt boundary — stops cleanly at the salt line */}
         <button
           type="button"
           data-testid="cup012-stop-cup-btn"
@@ -529,14 +958,25 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               : 'Arrastar a xícara até a linha de sal'
           }
           onPointerDown={(e) => {
+            if (paused) return;
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
-            setDragCup012({ pointerId: e.pointerId, x: cupX, moved: false });
+            const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+            const startX = pos?.x ?? cupX;
+            setDragCup012({
+              pointerId: e.pointerId,
+              startX,
+              rawX: startX,
+              visualX: cupX,
+              moved: false,
+            });
           }}
+          onLostPointerCapture={(e) => finish012Cup(e, true)}
           onKeyDown={(e) => {
+            if (paused) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              onMoveCupToSaltBoundary012?.();
+              onMoveCupToSaltBoundary012?.(SALT_BOUNDARY_X_012);
             }
           }}
           style={{
@@ -566,13 +1006,50 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   }
 
   // =========================================================================
-  // 013 — O PRIMEIRO NÃO (Physical brass bell, sugar bowl w/ lifted spoon, linen napkin "Não")
+  // 013 — O PRIMEIRO NÃO (Tactile draggable silver spoon + brass bell + linen napkin "Não")
   // =========================================================================
   if (episodeId === '013') {
     const enc = world.encounter013;
-    const spoonLifted = Boolean(enc.sugarSpoonLifted);
+    const baseSpoonPos =
+      enc.bellRung && enc.sugarDecision === 'none' && enc.sugarInterruptedAtPos
+        ? enc.sugarInterruptedAtPos
+        : enc.spoonPos ?? (enc.sugarSpoonLifted ? { x: 55, y: 56 } : { x: 52, y: 63 });
+
+    const spoonPos = dragSpoon013 ? { x: dragSpoon013.x, y: dragSpoon013.y } : baseSpoonPos;
+    const spoonFrozenByBell = Boolean(enc.bellRung && enc.sugarDecision === 'none');
+    const spoonHasSugar = Boolean(
+      dragSpoon013?.moved || enc.spoonHasSugar || (enc.sugarSpoonLifted && enc.sugarDecision !== 'set_down')
+    );
+
+    const handle013PointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (paused || !dragSpoon013 || e.pointerId !== dragSpoon013.pointerId) return;
+      const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+      if (!pos) return;
+      setDragSpoon013((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 2.2;
+        return { ...prev, x: pos.x, y: pos.y, moved };
+      });
+    };
+
+    const finish013Spoon = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
+      if (!dragSpoon013 || e.pointerId !== dragSpoon013.pointerId) return;
+      const cur = dragSpoon013;
+      setDragSpoon013(null);
+      if (cancelled || paused) return;
+      if (cur.moved) {
+        onStartSugarAction013?.({ x: cur.x, y: cur.y });
+      }
+    };
+
     return (
-      <div className="pointer-events-none absolute inset-0 z-[26] select-none">
+      <div
+        ref={containerRef}
+        onPointerMove={handle013PointerMove}
+        onPointerUp={(e) => finish013Spoon(e, false)}
+        onPointerCancel={(e) => finish013Spoon(e, true)}
+        className="pointer-events-none absolute inset-0 z-[26] select-none"
+      >
         {/* Quiet visual continuity: subtle salt trace still visible along the wood from Morning 012 */}
         <svg
           viewBox="0 0 80 200"
@@ -583,12 +1060,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           ))}
         </svg>
 
-        {/* Sculpted antique tarnished brass hand bell */}
+        {/* Sculpted antique tarnished brass hand bell — always rings audibly, only interrupts once sugar gesture begins */}
         <button
           type="button"
           data-testid="cup013-brass-bell"
           aria-label="Tocar a sineta de latão"
-          onClick={() => onRingBrassBell013?.()}
+          onClick={() => {
+            if (paused) return;
+            onRingBrassBell013?.();
+          }}
           className="pointer-events-auto group absolute left-[36%] top-[64%] h-[96px] w-[84px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
         >
           <span className="pointer-events-none absolute inset-x-2 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]" />
@@ -612,10 +1092,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 <stop offset="100%" stopColor="#0f0b08" />
               </linearGradient>
             </defs>
-            {/* Turned wood handle */}
             <path d="M38 10 C38 6 46 6 46 10 L45 34 L39 34 Z" fill="url(#ebonyHandleGrad)" />
             <ellipse cx="42" cy="35" rx="6" ry="2.6" fill="#c79e55" />
-            {/* Brass bell dome */}
             <path
               d="M36 37 C28 43 22 60 15 74 L69 74 C62 60 56 43 48 37 Z"
               fill="url(#brassBellGrad)"
@@ -628,13 +1106,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </svg>
         </button>
 
-        {/* Antique ceramic sugar bowl with lifted/suspended silver spoon */}
-        <button
-          type="button"
+        {/* Antique ceramic sugar bowl on the oak table */}
+        <div
           data-testid="cup013-sugar-bowl"
           aria-label="Açucareiro sobre a mesa"
-          onClick={() => onStartSugarAction013?.()}
-          className="pointer-events-auto group absolute left-[52%] top-[65%] h-[108px] w-[108px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+          className="pointer-events-none absolute left-[52%] top-[65%] h-[108px] w-[108px] -translate-x-1/2 -translate-y-1/2"
         >
           <span className="pointer-events-none absolute inset-x-3 bottom-2 h-4 rounded-full bg-black/75 blur-[6px]" />
           <svg viewBox="0 0 110 110" className="relative h-full w-full drop-shadow-[0_12px_16px_rgba(0,0,0,0.82)]">
@@ -645,7 +1121,6 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 <stop offset="100%" stopColor="#433a32" />
               </linearGradient>
             </defs>
-            {/* Ceramic bowl */}
             <ellipse cx="55" cy="84" rx="28" ry="8" fill="#2a221c" />
             <path
               d="M27 56 C27 78 39 87 55 87 C71 87 83 78 83 56 Z"
@@ -653,23 +1128,59 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               stroke="#ece4d6"
               strokeOpacity="0.25"
             />
-            {/* Sugar mound inside bowl */}
             <ellipse cx="55" cy="56" rx="27" ry="8.5" fill="#2a231e" />
             <ellipse cx="55" cy="56" rx="23" ry="6.2" fill="#e9e2d5" opacity="0.92" />
-            {/* Silver spoon — lifts & suspends mid-gesture when sugarActionStarted/bellRung */}
-            <g
-              style={{
-                transform: spoonLifted
-                  ? 'translate(8px, -18px) rotate(-18deg)'
-                  : 'translate(0px, 0px) rotate(12deg)',
-                transformOrigin: '60px 52px',
-                transition: 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              <line x1="56" y1="54" x2="86" y2="26" stroke="#c8c2b8" strokeWidth="3.2" strokeLinecap="round" />
-              <ellipse cx="52" cy="56" rx="8.5" ry="4.5" fill="#dcd6cc" stroke="#999288" strokeWidth="0.8" />
-              {spoonLifted && <ellipse cx="52" cy="55" rx="5.5" ry="2.6" fill="#f5f0e7" />}
-            </g>
+          </svg>
+        </div>
+
+        {/* Tactile draggable silver spoon — drag/lift to begin sweetening; freezes mid-air if bell rings */}
+        <button
+          type="button"
+          data-testid="cup013-sugar-spoon"
+          aria-label={
+            spoonFrozenByBell
+              ? 'Colher de prata suspensa no ar pelo som da sineta'
+              : 'Ergue e arrasta a colher do açucareiro em direção à xícara'
+          }
+          onPointerDown={(e) => {
+            if (paused || spoonFrozenByBell) return;
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+            setDragSpoon013({
+              pointerId: e.pointerId,
+              startX: pos?.x ?? spoonPos.x,
+              startY: pos?.y ?? spoonPos.y,
+              x: pos?.x ?? spoonPos.x,
+              y: pos?.y ?? spoonPos.y,
+              moved: false,
+            });
+          }}
+          onLostPointerCapture={(e) => finish013Spoon(e, true)}
+          onKeyDown={(e) => {
+            if (paused || spoonFrozenByBell) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onStartSugarAction013?.({ x: 56, y: 55 });
+            }
+          }}
+          style={{
+            left: `${spoonPos.x}%`,
+            top: `${spoonPos.y}%`,
+            transform: `translate(-50%, -50%) rotate(${
+              dragSpoon013 || spoonFrozenByBell || enc.sugarSpoonLifted ? -18 : 10
+            }deg) scale(${dragSpoon013 ? 1.08 : 1})`,
+          }}
+          className={`pointer-events-auto absolute h-[62px] w-[84px] transition-[left,top,transform] duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+            spoonFrozenByBell ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+          }`}
+        >
+          <svg viewBox="0 0 88 56" className="h-full w-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]">
+            <line x1="28" y1="32" x2="78" y2="12" stroke="#cfc8bd" strokeWidth="3.5" strokeLinecap="round" />
+            <ellipse cx="22" cy="34" rx="12" ry="6.2" fill="#dfd9cf" stroke="#999288" strokeWidth="0.9" />
+            {spoonHasSugar && (
+              <ellipse cx="22" cy="32.5" rx="7.6" ry="3.6" fill="#f7f2e9" />
+            )}
           </svg>
         </button>
 
@@ -690,55 +1201,72 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   }
 
   // =========================================================================
-  // 015 — A FACA LIMPA (Dynamic SVG cord cup <-> adult chair leg, draggable cup & knife)
+  // 015 — A FACA LIMPA (Shared CORD_MAX_LENGTH_015, raw vs visual, no click-cut, Bode cleanup animation)
   // =========================================================================
   if (episodeId === '015') {
     const enc = world.encounter015;
-    const cupX = drag015?.kind === 'cup' ? drag015.x : (enc.cupX ?? 38);
-    const cupY = drag015?.kind === 'cup' ? drag015.y : (enc.cupY ?? 58);
+    const cupX = drag015?.kind === 'cup' ? drag015.visualX : (enc.cupX ?? 38);
+    const cupY = drag015?.kind === 'cup' ? drag015.visualY : (enc.cupY ?? 58);
+    const isBodeCleaningKnife = enc.bodeKnifeStage === 'cleaning';
     const knifePos =
       drag015?.kind === 'knife'
-        ? { x: drag015.x, y: drag015.y }
-        : enc.knifePos ?? { x: 63, y: 63 };
+        ? { x: drag015.visualX, y: drag015.visualY }
+        : isBodeCleaningKnife
+          ? { x: 49, y: 42 }
+          : enc.knifePos ?? { x: 63, y: 63 };
     const knifeVisible = enc.bodeKnifeStage !== 'put_away' && !enc.bodePutKnifeAway;
     const cordMidX = (cupX + CORD_ANCHOR_015.x) / 2;
     const cordMidY = (cupY + CORD_ANCHOR_015.y) / 2 + ((enc.cordStretchIntensity ?? 0) > 0.5 ? 0 : 4);
 
     const handle015Move = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!drag015 || e.pointerId !== drag015.pointerId) return;
+      if (paused || !drag015 || e.pointerId !== drag015.pointerId) return;
       const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
       if (!pos) return;
-      if (drag015.kind === 'cup' && !enc.cordCut) {
-        // Visually constrain dragged cup to cord radius while pulling
-        const dx = pos.x - CORD_ANCHOR_015.x;
-        const dy = pos.y - CORD_ANCHOR_015.y;
-        const dist = Math.hypot(dx, dy);
-        const maxR = 42;
-        const s = dist > maxR ? maxR / dist : 1;
-        setDrag015({
-          ...drag015,
-          x: Math.max(14, Math.min(72, CORD_ANCHOR_015.x + dx * s)),
-          y: Math.max(38, Math.min(82, CORD_ANCHOR_015.y + dy * s)),
-          moved: true,
-        });
-      } else {
-        setDrag015({ ...drag015, x: pos.x, y: pos.y, moved: true });
-      }
+      setDrag015((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.5;
+        if (prev.kind === 'cup' && !enc.cordCut) {
+          const dx = pos.x - CORD_ANCHOR_015.x;
+          const dy = pos.y - CORD_ANCHOR_015.y;
+          const dist = Math.hypot(dx, dy);
+          const s = dist > CORD_MAX_LENGTH_015 ? CORD_MAX_LENGTH_015 / dist : 1;
+          return {
+            ...prev,
+            rawX: pos.x,
+            rawY: pos.y,
+            visualX: Math.max(14, Math.min(72, CORD_ANCHOR_015.x + dx * s)),
+            visualY: Math.max(38, Math.min(82, CORD_ANCHOR_015.y + dy * s)),
+            moved,
+          };
+        }
+        return {
+          ...prev,
+          rawX: pos.x,
+          rawY: pos.y,
+          visualX: pos.x,
+          visualY: pos.y,
+          moved,
+        };
+      });
     };
 
-    const finish015Drag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const finish015Drag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
       if (!drag015 || e.pointerId !== drag015.pointerId) return;
       const cur = drag015;
       setDrag015(null);
-      if (cancelled) return;
+      if (cancelled || paused) return;
+
+      // Plain click without dragging NEVER triggers tension or cuts the cord
+      if (!cur.moved) return;
+
       if (cur.kind === 'cup') {
         if (!enc.cordCut) {
-          onTestCupCordTension015?.(cur.moved ? { x: cur.x, y: cur.y } : undefined);
+          onTestCupCordTension015?.({ x: cur.rawX, y: cur.rawY });
         } else {
-          onMoveCupFreely015?.(cur.moved ? { x: cur.x, y: cur.y } : undefined);
+          onMoveCupFreely015?.({ x: cur.rawX, y: cur.rawY });
         }
       } else {
-        onCutCord015?.('player', cur.moved ? { x: cur.x, y: cur.y } : undefined);
+        onCutCord015?.('player', { x: cur.rawX, y: cur.rawY });
       }
     };
 
@@ -812,17 +1340,25 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               : 'Puxar a xícara presa pela corda'
           }
           onPointerDown={(e) => {
+            if (paused) return;
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
+            const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
             setDrag015({
               kind: 'cup',
               pointerId: e.pointerId,
-              x: cupX,
-              y: cupY,
+              startX: pos?.x ?? cupX,
+              startY: pos?.y ?? cupY,
+              rawX: pos?.x ?? cupX,
+              rawY: pos?.y ?? cupY,
+              visualX: cupX,
+              visualY: cupY,
               moved: false,
             });
           }}
+          onLostPointerCapture={(e) => finish015Drag(e, true)}
           onKeyDown={(e) => {
+            if (paused) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               if (enc.cordCut) onMoveCupFreely015?.();
@@ -845,35 +1381,51 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           />
         </button>
 
-        {/* Draggable painted clean utility knife (hidden cleanly once Bode cleans & puts it away) */}
+        {/* Draggable painted clean utility knife (animates cleaning stage before vanishing) */}
         {knifeVisible && (
           <button
             type="button"
             data-testid="cup015-clean-knife"
+            data-knife-stage={enc.bodeKnifeStage ?? 'on_table'}
             aria-label="Arrastar a faca pequena e limpa até a corda tensa para cortá-la"
             onPointerDown={(e) => {
+              if (paused || isBodeCleaningKnife) return;
               e.stopPropagation();
               e.currentTarget.setPointerCapture(e.pointerId);
+              const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
               setDrag015({
                 kind: 'knife',
                 pointerId: e.pointerId,
-                x: knifePos.x,
-                y: knifePos.y,
+                startX: pos?.x ?? knifePos.x,
+                startY: pos?.y ?? knifePos.y,
+                rawX: pos?.x ?? knifePos.x,
+                rawY: pos?.y ?? knifePos.y,
+                visualX: knifePos.x,
+                visualY: knifePos.y,
                 moved: false,
               });
             }}
+            onLostPointerCapture={(e) => finish015Drag(e, true)}
             onKeyDown={(e) => {
+              if (paused || isBodeCleaningKnife) return;
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onCutCord015?.('player');
+                onCutCord015?.('player', undefined, { accessibleShortcut: true });
               }
             }}
             style={{
               left: `${knifePos.x}%`,
               top: `${knifePos.y}%`,
-              transform: `translate(-50%, -50%) rotate(${drag015?.kind === 'knife' ? -24 : -8}deg) scale(${drag015?.kind === 'knife' ? 1.08 : 1})`,
+              opacity: isBodeCleaningKnife ? 0.82 : 1,
+              transform: `translate(-50%, -50%) rotate(${
+                isBodeCleaningKnife ? 16 : drag015?.kind === 'knife' ? -24 : -8
+              }deg) scale(${drag015?.kind === 'knife' ? 1.08 : isBodeCleaningKnife ? 0.92 : 1})`,
             }}
-            className="pointer-events-auto absolute h-[58px] w-[142px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+            className={`absolute h-[58px] w-[142px] transition-[left,top,transform,opacity] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+              isBodeCleaningKnife
+                ? 'pointer-events-none duration-700 ease-out'
+                : 'pointer-events-auto cursor-grab duration-200 active:cursor-grabbing'
+            }`}
           >
             <span className="pointer-events-none absolute inset-x-4 bottom-0 h-3 rounded-full bg-black/75 blur-[5px]" />
             <img
@@ -882,6 +1434,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.85)]"
               draggable={false}
             />
+            {isBodeCleaningKnife && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-2 left-[28%] right-[24%] rounded-full bg-[#e6dcc8]/30 blur-[4px] animate-pulse"
+              />
+            )}
           </button>
         )}
       </div>
@@ -889,30 +1447,36 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   }
 
   // =========================================================================
-  // 016 — A LUZ QUE DESCE (Table lantern -> Real subterranean cellar descent!)
+  // 016 — A LUZ QUE DESCE (Unlit lantern asset, 3-stage descent: table -> door_threshold -> cellar_steps)
   // =========================================================================
   if (episodeId === '016') {
     const enc = world.encounter016;
-    const inCellar = (enc.descentView ?? 'table') === 'cellar_steps';
+    const descentView: Encounter016DescentView = enc.descentView ?? 'table';
 
     const updateLanternFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!enc.lanternLit) return;
-      const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
-      if (!pos) return;
+      if (paused || !enc.lanternLit || !containerRef.current) return;
+      const pos = clientToCoverPercent(
+        e.clientX,
+        e.clientY,
+        containerRef.current.getBoundingClientRect(),
+        16 / 9
+      );
       onMoveLanternBeam016?.(pos.x, pos.y);
     };
 
-    if (!inCellar) {
+    // STAGE 1: TABLE — Unlit brass lantern uses bespoke lamparina_016_apagada.webp (ZERO flame!)
+    if (descentView === 'table') {
       return (
         <div className="pointer-events-none absolute inset-0 z-[26] select-none">
-          {/* Physical brass oil lantern resting on the oak table */}
           <button
             type="button"
             data-testid="cup016-lantern"
+            data-lantern-lit={enc.lanternLit ? 'true' : 'false'}
             aria-label={enc.lanternLit ? 'Lampião aceso em chama baixa' : 'Acender o lampião de latão'}
             onClick={() => {
+              if (paused) return;
               if (!enc.lanternLit) onLightLantern016?.();
-              else onSetCellarDescentView016?.('cellar_steps');
+              else onSetCellarDescentView016?.('door_threshold');
             }}
             className="pointer-events-auto group absolute left-[46%] top-[61%] h-[134px] w-[102px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
           >
@@ -927,28 +1491,28 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               />
             )}
             <img
-              src={ASSETS.lamparina016}
-              alt="Lampião de latão"
-              className={`pointer-events-none relative h-full w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition duration-500 ${
-                enc.lanternLit ? 'brightness-110' : 'brightness-[0.55] saturate-[0.65]'
-              }`}
+              src={enc.lanternLit ? ASSETS.lamparina016 : ASSETS.lamparina016Apagada}
+              alt={enc.lanternLit ? 'Lampião de latão aceso' : 'Lampião de latão apagado'}
+              className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition duration-500"
               draggable={false}
             />
           </button>
 
-          {/* Once lit, ajar cellar door threshold beckons the descent */}
           {enc.lanternLit && (
             <button
               type="button"
               data-testid="cup016-enter-cellar"
-              onClick={() => onSetCellarDescentView016?.('cellar_steps')}
+              onClick={() => {
+                if (paused) return;
+                onSetCellarDescentView016?.('door_threshold');
+              }}
               className="pointer-events-auto absolute right-[13%] top-[34%] rounded-md border border-amber-200/35 bg-[#120d09]/82 px-3.5 py-2 text-left shadow-[0_14px_28px_rgba(0,0,0,0.85)] backdrop-blur-[2px] transition hover:border-amber-200/65"
             >
               <span className="block text-[9px] uppercase tracking-[0.22em] text-amber-200/80">
                 Porta do porão
               </span>
               <span className="font-serif text-xs text-stone-100">
-                Descer os primeiros degraus
+                Aproximar-se da soleira
               </span>
             </button>
           )}
@@ -956,19 +1520,22 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       );
     }
 
-    // FULL-SCENE SUBTERRANEAN CELLAR DESCENT (porao_degraus_016.webp + radial lantern light mask)
+    // STAGE 2 (door_threshold) & STAGE 3 (cellar_steps): Cover-locked subterranean painting
+    const inDeepCellar = descentView === 'cellar_steps';
+
     return (
       <div
         ref={containerRef}
         data-testid="cup016-cellar-panel"
+        data-descent-view={descentView}
         onPointerDown={(e) => {
-          if (!enc.lanternLit) return;
+          if (paused || !enc.lanternLit) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDraggingLantern016(e.pointerId);
           updateLanternFromPointer(e);
         }}
         onPointerMove={(e) => {
-          if (draggingLantern016 !== e.pointerId) return;
+          if (paused || draggingLantern016 !== e.pointerId) return;
           updateLanternFromPointer(e);
         }}
         onPointerUp={(e) => {
@@ -977,122 +1544,172 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         onPointerCancel={(e) => {
           if (draggingLantern016 === e.pointerId) setDraggingLantern016(null);
         }}
+        onLostPointerCapture={() => setDraggingLantern016(null)}
         className="pointer-events-auto absolute inset-0 z-[26] cursor-none select-none overflow-hidden bg-[#060504]"
       >
-        {/* Full subterranean stone stairs & right-wall wooden shelf painting */}
-        <img
-          src={ASSETS.poraoDegraus016}
-          alt="Degraus úmidos de pedra do porão e prateleira de madeira na parede"
-          className="pointer-events-none h-full w-full object-cover object-center"
-          draggable={false}
-        />
-
-        {/* Interactive damp stone steps observation target */}
-        <button
-          type="button"
-          data-testid="cup016-stone-step"
-          aria-label="Primeiro degrau de pedra úmida"
-          onClick={(e) => {
-            e.stopPropagation();
-            onMoveLanternBeam016?.(34, 66);
-          }}
-          className="pointer-events-auto absolute left-[22%] top-[58%] h-[160px] w-[28%] cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
-        />
-
-        {/* Physical graphic objects resting on the right-wall wooden shelf — emerge ONLY under lantern light */}
         <div
-          data-testid="cup016-cellar-shelf"
-          className="pointer-events-none absolute inset-0"
+          className="absolute"
+          style={
+            coverFrame
+              ? {
+                  left: `${coverFrame.left}px`,
+                  top: `${coverFrame.top}px`,
+                  width: `${coverFrame.width}px`,
+                  height: `${coverFrame.height}px`,
+                }
+              : { inset: 0 }
+          }
         >
-          {SHELF_016_META.map((item) => {
-            const pos = SHELF_ITEM_POSITIONS_016[item.id];
-            const lit = isShelfItemIlluminated016(enc, item.id);
-            const seen = enc.inspectedShelfItems.includes(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`cup016-shelf-${item.id}`}
-                aria-label={item.label}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspectShelfItem016?.(item.id);
-                }}
-                style={{
-                  left: `${pos.x}%`,
-                  top: `${pos.y}%`,
-                  transform: 'translate(-50%, -50%)',
-                  opacity: lit ? 0.96 : 0.14,
-                }}
-                className="pointer-events-auto absolute flex h-[64px] w-[64px] cursor-pointer items-center justify-center transition-opacity duration-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
-              >
-                {item.id === 'frasco_medo' && (
-                  <img
-                    src={ASSETS.frascoEscuroAberto003}
-                    alt={item.label}
-                    className="h-[58px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
-                    draggable={false}
-                  />
-                )}
-                {item.id === 'pano_manchado' && (
-                  <img
-                    src={ASSETS.panoSprite}
-                    alt={item.label}
-                    className="h-[46px] w-auto object-contain brightness-[0.72] sepia-[0.35] drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
-                    draggable={false}
-                  />
-                )}
-                {item.id === 'faca_limpa' && (
-                  <img
-                    src={ASSETS.facaLimpa015}
-                    alt={item.label}
-                    className="h-[34px] w-[62px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
-                    draggable={false}
-                  />
-                )}
-                {item.id === 'guardanapo_nao' && (
-                  <div className="flex h-[34px] w-[52px] rotate-[-4deg] items-center justify-center rounded-[2px] border border-[#bcae97]/40 bg-[#d8cebc] shadow-lg">
-                    <span className="font-serif text-[11px] italic text-[#231b15]">Não</span>
-                  </div>
-                )}
-                {seen && lit && (
-                  <span className="pointer-events-none absolute -bottom-3 whitespace-nowrap rounded bg-[#140e09]/85 px-1.5 py-0.5 text-[9px] text-amber-100/90">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          {/* Full subterranean stone stairs & right-wall wooden shelf painting */}
+          <img
+            src={ASSETS.poraoDegraus016}
+            alt="Degraus úmidos de pedra do porão e prateleira de madeira na parede"
+            className="pointer-events-none h-full w-full object-fill"
+            draggable={false}
+          />
+
+          {/* Interactive damp stone steps observation target */}
+          <button
+            type="button"
+            data-testid="cup016-stone-step"
+            aria-label="Primeiro degrau de pedra úmida"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (paused) return;
+              onMoveLanternBeam016?.(34, 72);
+            }}
+            style={{
+              left: '16%',
+              top: '58%',
+              width: '38%',
+              height: '34%',
+            }}
+            className="pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
+          />
+
+          {/* Right-wall wooden shelf items — grounded strictly on the painted planks and accessible ONLY in cellar_steps */}
+          {inDeepCellar ? (
+            <div data-testid="cup016-cellar-shelf" className="pointer-events-none absolute inset-0">
+              {SHELF_016_META.map((item) => {
+                const pos = SHELF_ITEM_POSITIONS_016[item.id];
+                const lit = isShelfItemIlluminated016(enc, item.id);
+                const seen = enc.inspectedShelfItems.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`cup016-shelf-${item.id}`}
+                    aria-label={item.label}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (paused) return;
+                      onInspectShelfItem016?.(item.id);
+                    }}
+                    style={{
+                      left: `${pos.x}%`,
+                      top: `${pos.y}%`,
+                      transform: 'translate(-50%, -68%)',
+                      opacity: lit ? 0.96 : 0.14,
+                    }}
+                    className="pointer-events-auto absolute flex h-[56px] w-[62px] cursor-pointer items-end justify-center pb-0.5 transition-opacity duration-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
+                  >
+                    <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/85 blur-[3px]" />
+                    {item.id === 'frasco_medo' && (
+                      <img
+                        src={ASSETS.frascoEscuroAberto003}
+                        alt={item.label}
+                        className="relative h-[50px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                        draggable={false}
+                      />
+                    )}
+                    {item.id === 'pano_manchado' && (
+                      <img
+                        src={ASSETS.panoSprite}
+                        alt={item.label}
+                        className="relative h-[40px] w-auto object-contain brightness-[0.72] sepia-[0.35] drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                        draggable={false}
+                      />
+                    )}
+                    {item.id === 'faca_limpa' && (
+                      <img
+                        src={ASSETS.facaLimpa015}
+                        alt={item.label}
+                        className="relative h-[30px] w-[60px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                        draggable={false}
+                      />
+                    )}
+                    {item.id === 'guardanapo_nao' && (
+                      <div className="relative flex h-[30px] w-[48px] rotate-[-4deg] items-center justify-center rounded-[2px] border border-[#bcae97]/40 bg-[#d8cebc] shadow-lg">
+                        <span className="font-serif text-[10px] italic text-[#231b15]">Não</span>
+                      </div>
+                    )}
+                    {seen && lit && (
+                      <span className="pointer-events-none absolute -bottom-4 whitespace-nowrap rounded bg-[#140e09]/88 px-1.5 py-0.5 text-[9px] text-amber-100/90">
+                        {item.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            /* At door_threshold, the deep lower shelf stays swallowed by darkness until you actually step down */
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(108deg, transparent 0%, rgba(5,4,3,0.45) 48%, rgba(4,3,3,0.94) 66%, rgba(3,2,2,0.98) 100%)',
+              }}
+            />
+          )}
+
+          {/* Short-range honest lantern chiaroscuro darkness veil */}
+          <div
+            className="pointer-events-none absolute inset-0 transition-opacity duration-300"
+            style={{
+              background: `radial-gradient(circle ${inDeepCellar ? 225 : 195}px at ${enc.lanternX}% ${enc.lanternY}%, rgba(235,176,92,0.12) 0%, rgba(12,9,6,0.34) 46%, rgba(5,4,3,0.94) 100%)`,
+            }}
+          />
+
+          {/* Held painted oil lantern moving directly with the beam coordinates */}
+          <img
+            src={ASSETS.lamparina016}
+            alt="Lampião aceso descendo os degraus"
+            data-testid="cup016-lantern"
+            style={{
+              left: `${enc.lanternX}%`,
+              top: `${Math.min(88, enc.lanternY + 9)}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="pointer-events-none absolute h-[112px] w-auto object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.45)]"
+            draggable={false}
+          />
         </div>
 
-        {/* Short-range honest lantern chiaroscuro darkness veil (reveals ONLY the warm circle around the lamp) */}
-        <div
-          className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-          style={{
-            background: `radial-gradient(circle 225px at ${enc.lanternX}% ${enc.lanternY}%, rgba(235,176,92,0.12) 0%, rgba(12,9,6,0.34) 46%, rgba(5,4,3,0.93) 100%)`,
-          }}
-        />
+        {/* Direct progression control on door_threshold: step down onto cellar_steps */}
+        {!inDeepCellar && (
+          <button
+            type="button"
+            data-testid="cup016-descend-steps-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (paused) return;
+              onSetCellarDescentView016?.('cellar_steps');
+            }}
+            className="pointer-events-auto absolute left-[24%] top-[68%] cursor-pointer rounded-md border border-amber-200/45 bg-[#120d09]/88 px-4 py-2 font-serif text-xs text-amber-100 shadow-[0_12px_28px_rgba(0,0,0,0.85)] transition hover:border-amber-200/80"
+          >
+            Descer os primeiros degraus
+          </button>
+        )}
 
-        {/* Held painted oil lantern moving directly with the beam coordinates */}
-        <img
-          src={ASSETS.lamparina016}
-          alt="Lampião aceso descendo os degraus"
-          data-testid="cup016-lantern"
-          style={{
-            left: `${enc.lanternX}%`,
-            top: `${Math.min(88, enc.lanternY + 9)}%`,
-            transform: 'translate(-50%, -50%)',
-          }}
-          className="pointer-events-none absolute h-[116px] w-auto object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.45)]"
-          draggable={false}
-        />
-
-        {/* Return upstairs to table control (positioned inside safe 1440px viewport inset) */}
+        {/* Return upstairs to table control */}
         <button
           type="button"
           data-testid="cup016-return-table-btn"
           onClick={(e) => {
             e.stopPropagation();
+            if (paused) return;
             onSetCellarDescentView016?.('table');
           }}
           className="pointer-events-auto absolute right-[112px] top-[76px] cursor-pointer rounded-md border border-stone-500/55 bg-[#120d09]/88 px-3.5 py-1.5 text-[11px] tracking-[0.14em] text-stone-100 shadow-[0_8px_20px_rgba(0,0,0,0.78)] transition hover:border-amber-200/65"
@@ -1104,23 +1721,24 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   }
 
   // =========================================================================
-  // 017 — ANTES DA ORDEM (Painted Portal I tabletop vestiges, shifted adult chair & immobile Small Chair)
+  // 017 — ANTES DA ORDEM (Dedicated intact/marked cup swap, staggered Bode gestures, immobile Small Chair)
   // =========================================================================
   const enc17 = world.encounter017;
   const adultChairShift = enc17.adultChairOffsetX ?? (enc17.bodeShiftedAdultChair ? 22 : 0);
 
   const handle017Move = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag017 || e.pointerId !== drag017.pointerId || !table017Ref.current) return;
+    if (paused || !drag017 || e.pointerId !== drag017.pointerId || !table017Ref.current) return;
     const pos = toContainerPercent(table017Ref.current, e.clientX, e.clientY);
     if (!pos) return;
     setDrag017((prev) => (prev ? { ...prev, moved: true } : null));
     onMoveTableObject017?.(drag017.objId, pos.x, pos.y);
   };
 
-  const finish017Drag = (e: React.PointerEvent<HTMLDivElement>) => {
+  const finish017Drag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
     if (!drag017 || e.pointerId !== drag017.pointerId) return;
     const cur = drag017;
     setDrag017(null);
+    if (cancelled || paused) return;
     if (!cur.moved && cur.objId === 'xicara_marcada') {
       onRotateMarkedCup017?.();
     }
@@ -1128,12 +1746,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[26] select-none">
-      {/* Subtle feathered ajar doorway shadow behind the adult empty chair (no hard cutout box) */}
+      {/* Subtle feathered ajar doorway shadow behind the adult empty chair */}
       <div
         className="pointer-events-none absolute left-[13%] top-[30%] h-[196px] w-[108px] overflow-hidden opacity-75"
         style={{
-          maskImage:
-            'radial-gradient(ellipse 84% 88% at 50% 52%, black 52%, transparent 100%)',
+          maskImage: 'radial-gradient(ellipse 84% 88% at 50% 52%, black 52%, transparent 100%)',
           WebkitMaskImage:
             'radial-gradient(ellipse 84% 88% at 50% 52%, black 52%, transparent 100%)',
         }}
@@ -1146,14 +1763,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         />
       </div>
 
-      {/* Empty adult chair — shifts visibly once when Bode intervenes */}
+      {/* Empty adult chair — shifts visibly when Bode's beat arrives */}
       <img
         src={ASSETS.cadeiraAdulta004}
         alt="Cadeira adulta vazia"
         style={{
           transform: `translate(${adultChairShift}px, 0px)`,
         }}
-        className="pointer-events-none absolute left-[15%] top-[34%] h-[230px] w-auto opacity-90 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)] transition-transform duration-700"
+        className="pointer-events-none absolute left-[15%] top-[34%] h-[230px] w-auto opacity-90 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)] transition-transform duration-700 ease-out"
         draggable={false}
       />
 
@@ -1162,7 +1779,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         type="button"
         data-testid="cup017-cadeira-pequena"
         aria-label="Cadeira Pequena imóvel voltada para a parede"
-        onClick={() => onInspectSmallChair017?.()}
+        onClick={() => {
+          if (paused) return;
+          onInspectSmallChair017?.();
+        }}
         className="pointer-events-auto group absolute right-[11%] top-[43%] flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
       >
         <span className="pointer-events-none absolute -bottom-1 h-4 w-20 rounded-full bg-black/75 blur-[6px]" />
@@ -1179,16 +1799,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         )}
       </button>
 
-      {/* Transparent oak tabletop plane holding the 6 accumulated Portal I graphic objects — ZERO box frame, ZERO score */}
+      {/* Transparent oak tabletop plane holding the 6 accumulated Portal I graphic objects */}
       <div
         ref={table017Ref}
         data-testid="cup017-table-board"
         onPointerMove={handle017Move}
-        onPointerUp={finish017Drag}
-        onPointerCancel={finish017Drag}
+        onPointerUp={(e) => finish017Drag(e, false)}
+        onPointerCancel={(e) => finish017Drag(e, true)}
         className="pointer-events-auto absolute bottom-[15%] left-[10%] right-[10%] h-[32%]"
       >
-        {/* Subtle rotate button strictly when hovering/focusing near marked cup if not rotated yet */}
         <button
           type="button"
           data-testid="cup017-marked-cup"
@@ -1197,13 +1816,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               ? 'Xícara marcada com a lasca visível'
               : 'Girar a xícara marcada para ver a lasca'
           }
-          onClick={() => onRotateMarkedCup017?.()}
+          onClick={() => {
+            if (paused) return;
+            onRotateMarkedCup017?.();
+          }}
           style={{
             left: `${enc17.objectPositions.xicara_marcada.x}%`,
-            top: `${Math.max(10, enc17.objectPositions.xicara_marcada.y - 24)}%`,
+            top: `${Math.min(90, enc17.objectPositions.xicara_marcada.y + 18)}%`,
             transform: 'translate(-50%, -50%)',
           }}
-          className="pointer-events-auto absolute z-20 rounded border border-amber-200/30 bg-[#140e0a]/80 px-2 py-0.5 text-[10px] text-amber-100/90 opacity-85 transition hover:border-amber-200/65 hover:opacity-100"
+          className="pointer-events-auto absolute z-20 rounded border border-amber-200/30 bg-[#140e0a]/80 px-2 py-0.5 text-[10px] text-amber-100/90 opacity-85 transition-[left,top,opacity] duration-500 hover:border-amber-200/65 hover:opacity-100"
         >
           {enc17.markedCupRotated ? 'Lasca à vista' : 'Girar xícara'}
         </button>
@@ -1218,11 +1840,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               data-testid={`cup017-obj-${objId}`}
               aria-label={OBJECT_017_ACCESSIBLE_LABELS[objId]}
               onPointerDown={(e) => {
+                if (paused) return;
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setDrag017({ objId, pointerId: e.pointerId, moved: false });
               }}
+              onLostPointerCapture={(e) => finish017Drag(e, true)}
               onKeyDown={(e) => {
+                if (paused) return;
                 if (e.key === 'ArrowRight') {
                   e.preventDefault();
                   onMoveTableObject017?.(objId, pos.x + 6, pos.y);
@@ -1242,18 +1867,20 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 top: `${pos.y}%`,
                 transform: `translate(-50%, -50%) scale(${isBeingDragged ? 1.08 : 1})`,
               }}
-              className="pointer-events-auto absolute cursor-grab transition-transform duration-150 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+              className={`pointer-events-auto absolute cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+                isBeingDragged
+                  ? 'transition-transform duration-150'
+                  : 'transition-[left,top,transform] duration-700 ease-out'
+              }`}
             >
               {objId === 'xicara_marcada' && (
                 <div className="relative h-[82px] w-[82px]">
                   <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3 rounded-full bg-black/75 blur-[5px]" />
                   <img
-                    src={ASSETS.xicara014Marcada}
-                    alt="Xícara marcada"
-                    style={{
-                      transform: enc17.markedCupRotated ? 'scaleX(-1)' : 'scaleX(1)',
-                    }}
-                    className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)] transition-transform duration-500"
+                    src={enc17.markedCupRotated ? ASSETS.xicara014Marcada : ASSETS.xicara014Intacta}
+                    alt={enc17.markedCupRotated ? 'Xícara com a lasca visível' : 'Xícara pelo lado intacto'}
+                    data-cup-side={enc17.markedCupRotated ? 'marked' : 'intact'}
+                    className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)] transition-opacity duration-500"
                     draggable={false}
                   />
                 </div>

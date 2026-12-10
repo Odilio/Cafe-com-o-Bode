@@ -1,4 +1,5 @@
 import {
+  canEnterRuptura1Chamber,
   concludeEpisode,
   enterEpisode,
   getEpisode,
@@ -6,6 +7,7 @@ import {
   hasEpisodeLegitimateClosure,
   isEpisodeLegitimatelyConcludable,
 } from './dramaturgia';
+export { canEnterRuptura1Chamber };
 import { advanceEncounter001, getEncounter001Step } from './encounter001';
 import {
   advanceEncounter002,
@@ -1751,24 +1753,7 @@ export function executeSceneAction(
   return action.execute(world, payload);
 }
 
-/**
- * Canonical authority for Câmara Liminar / Ruptura I (O Espelho do Porão).
- * NEVER unlocked prematurely after Xícara 001–007: requires completing Xícara 017
- * (or entering Ruptura I directly inside an isolated sandbox revisit).
- */
-export function canEnterRuptura1Chamber(
-  world: WorldState,
-  options?: { isSandbox?: boolean }
-): boolean {
-  const d = world.dramaturgia;
-  if (d.completedEpisodes.includes('017') || d.completedEpisodes.includes('ruptura_1')) {
-    return true;
-  }
-  if (d.activeEpisodeId === 'ruptura_1') {
-    return true;
-  }
-  return false;
-}
+// `canEnterRuptura1Chamber` is canonically defined in `./dramaturgia` and re-exported above.
 
 /**
  * Canonical authority for entering the Limiar perspective at all:
@@ -2089,7 +2074,11 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
         apply: (world) => ({
           ...world,
           limiarMirrorAwakened: true,
-          dramaturgia: { ...world.dramaturgia, ruptura1Uncovered: true },
+          dramaturgia: {
+            ...world.dramaturgia,
+            ruptura1Uncovered: true,
+            ruptura1Stage: 'uncovered',
+          },
         }),
       },
       {
@@ -2098,9 +2087,176 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
         audio: 'manifestation',
         apply: (world) => ({
           ...world,
+          limiarMirrorAwakened: true,
           dramaturgia: {
             ...world.dramaturgia,
+            ruptura1Uncovered: true,
+            ruptura1Stage: 'sealed',
             ruptura1ChosenObject: world.dramaturgia.ruptura1ChosenObject ?? 'silencio',
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '011') {
+    return [
+      {
+        actor: 'O Bode',
+        text: 'O Bode leva a tigela rasa de água limpa e o pano dobrado até a soleira da porta baixa e recua em silêncio.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          encounter011: {
+            ...world.encounter011,
+            stepId: 'm011_animal_bebe',
+            bowlPlacedNearDoor: true,
+            clothPlacedBesideBowl: true,
+            bowlSurface: 'floor',
+            clothSurface: 'floor',
+            bowlFloorPos: { x: 66, y: 78 },
+            clothFloorPos: { x: 54, y: 81 },
+            bowlPos: { x: 66, y: 78 },
+            clothPos: { x: 54, y: 81 },
+            gaveSpace: true,
+            animalState: 'sniffing',
+          },
+        }),
+      },
+      {
+        actor: 'A Cafeteria',
+        text: 'Quando o salão sossega, o animal ferido inclina-se na soleira e bebe metade da água por conta própria.',
+        audio: 'animal_drink',
+        apply: (world) => ({
+          ...world,
+          encounter011: {
+            ...world.encounter011,
+            stepId: 'm011_silencio_livre',
+            animalState: 'drinking',
+            waterLevel: 0.54,
+            conversationFinished: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '012') {
+    return [
+      {
+        actor: 'O Bode',
+        text: 'O Bode risca um fósforo curto e acompanha a xícara deslizar até deter-se limpa diante do fio de sal.',
+        audio: 'ceramic',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, saltRingDrawn: true },
+          encounter012: {
+            ...world.encounter012,
+            stepId: 'm012_silencio_livre',
+            cupStoppedAtBoundary: true,
+            flameStabilized: true,
+            matchesLitByBode: true,
+            voiceSpokeCalmly: true,
+            conversationFinished: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '013') {
+    return [
+      {
+        actor: 'A Cafeteria',
+        text: 'No meio do gesto automático rumo ao açúcar, a sineta de latão ressoa nítida: “Hoje não.” A voz atrás da porta agradece baixo.',
+        audio: 'silver',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, rangNoBell: true, heardDoorVoice: true },
+          encounter013: {
+            ...world.encounter013,
+            stepId: 'm013_silencio_livre',
+            sugarActionStarted: true,
+            bellRung: true,
+            napkinNoticed: true,
+            sugarDecision: 'set_down',
+            voiceThanked: true,
+            conversationFinished: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '015') {
+    return [
+      {
+        actor: 'O Bode',
+        text: 'O Bode segura a faca limpa sobre o ponto tenso da corda e separa as fibras num único corte limpo. A xícara desliza solta pela madeira.',
+        audio: 'silver',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, ropeCut: true },
+          encounter015: {
+            ...world.encounter015,
+            stepId: 'm015_silencio_livre',
+            cordCut: true,
+            cutBy: 'bode',
+            cupMovedFreelyAfterCut: true,
+            bodePutKnifeAway: true,
+            bodeKnifeStage: 'put_away',
+            conversationFinished: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '016') {
+    return [
+      {
+        actor: 'A Cafeteria',
+        text: 'Com o lampião aceso em fogo baixo, o primeiro degrau úmido e a prateleira de madeira revelam seus objetos sem ameaça.',
+        audio: 'wood_creak',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, lanternLitOnStairs: true },
+          encounter016: {
+            ...world.encounter016,
+            stepId: 'm016_silencio_livre',
+            lanternLit: true,
+            stepsIlluminated: true,
+            shelfIlluminated: true,
+            descentView: 'table',
+            stepsDescended: 2,
+            conversationFinished: true,
+          },
+        }),
+      },
+    ];
+  }
+
+  if (episodeId === '017') {
+    return [
+      {
+        actor: 'O Bode',
+        text: 'O Bode gira a xícara marcada, afasta a faca pequena, desloca a cadeira adulta vazia e desfaz a fileira rígida. A Cadeira Pequena permanece imóvel junto à parede.',
+        audio: 'wood_creak',
+        apply: (world) => ({
+          ...world,
+          portal1: { ...world.portal1, heardDoorVoice: true },
+          encounter017: {
+            ...world.encounter017,
+            stepId: 'm017_silencio_livre',
+            leftAsIsChosen: true,
+            markedCupRotated: true,
+            bodeCupRotated: true,
+            bodeKnifePushedAside: true,
+            bodeShiftedAdultChair: true,
+            bodeCupNudgedOutOfLine: true,
+            adultChairOffsetX: 22,
+            voiceHeardNotLocked: true,
+            conversationFinished: true,
           },
         }),
       },
@@ -2380,6 +2536,8 @@ function mapEncounterAudioToSensory(
       return undefined;
     case 'pour':
       return 'pour';
+    case 'animal_drink':
+      return 'animal_drink';
     case 'cloth':
       return 'cloth';
     case 'silver':

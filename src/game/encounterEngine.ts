@@ -42,6 +42,7 @@ export type EncounterAudioCue =
   | 'voice_chega'
   | 'voice_eu_avisei'
   | 'door_knock'
+  | 'animal_drink'
   | 'none';
 
 export interface EncounterChoiceSpec {
