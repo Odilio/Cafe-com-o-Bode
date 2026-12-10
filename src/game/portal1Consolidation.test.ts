@@ -498,7 +498,9 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   assert.equal(w.dramaturgia.ruptura1Stage, 'concluded');
   assert.ok(w.dramaturgia.completedEpisodes.includes('ruptura_1'));
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), true);
-  assert.equal(getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs, null);
+  assert.equal(getAnatomiaUnveiling('nigredo_1_exilio')?.subtitle, 'Aquilo que a sombra aprisiona');
+  assert.ok((getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs?.length ?? 0) > 100);
+  assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
 
   // Save hydration backward compatibility for legacy saves without encounter011..017
   const legacyHydrated = hydrateWorldState({

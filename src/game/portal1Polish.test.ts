@@ -601,8 +601,13 @@ test('Continuous Portal I Campaign (001 -> 017 -> Ruptura I -> Desvelamento I) v
   assert.equal(w.dramaturgia.ruptura1Stage, 'concluded');
   assert.ok(w.dramaturgia.completedEpisodes.includes('ruptura_1'));
 
-  // Desvelamento I unlocks with honest null authorial manuscript; Portal II remains untouched
+  // Desvelamento I unlocks with the official verbatim authorial manuscript; Portal II remains untouched
   assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), true);
-  assert.equal(getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs, null);
+  const exilio = getAnatomiaUnveiling('nigredo_1_exilio');
+  assert.equal(exilio?.subtitle, 'Aquilo que a sombra aprisiona');
+  assert.ok(exilio?.manuscriptParagraphs && exilio.manuscriptParagraphs.length > 100);
+  assert.ok(exilio?.manuscriptBlocks?.some((b) => b.kind === 'separator'));
+  assert.ok(exilio?.manuscriptBlocks?.some((b) => b.kind === 'italic'));
+  assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
   assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
 });

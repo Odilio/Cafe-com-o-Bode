@@ -575,13 +575,25 @@ test('§14 A Anatomia do Invisível preserves 22-unveiling scope, stays strictly
   assert.equal(isAnatomiaUnveilingUnlocked(afterRuptura1, 'nigredo_1_exilio'), true);
   assert.equal(isAnatomiaUnveilingUnlocked(afterRuptura1, 'nigredo_2_matriz'), false);
 
-  // Zero invented pseudo-authorial prose until registered verbatim
-  assert.equal(getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs, null);
+  // Official verbatim authorial manuscript is registered for I — O Exílio; unreleased II–V stay null
+  const exilio = getAnatomiaUnveiling('nigredo_1_exilio');
+  assert.equal(exilio?.subtitle, 'Aquilo que a sombra aprisiona');
+  assert.ok(exilio?.manuscriptParagraphs && exilio.manuscriptParagraphs.length > 100);
+  assert.ok(
+    exilio.manuscriptParagraphs[0].startsWith(
+      'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras.'
+    )
+  );
+  assert.equal(
+    exilio.manuscriptParagraphs[exilio.manuscriptParagraphs.length - 1],
+    'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.'
+  );
+  assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
 
-  registerAuthorialUnveilingManuscript('nigredo_1_exilio', [
+  registerAuthorialUnveilingManuscript('nigredo_2_matriz', [
     'Parágrafo autoral inserido integralmente.',
   ]);
-  assert.deepEqual(getAnatomiaUnveiling('nigredo_1_exilio')?.manuscriptParagraphs, [
+  assert.deepEqual(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, [
     'Parágrafo autoral inserido integralmente.',
   ]);
 

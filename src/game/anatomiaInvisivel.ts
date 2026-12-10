@@ -1,4 +1,4 @@
-import { EpisodeId, WorldState } from './types';
+import { WorldState } from './types';
 import { NigredoRuptureId } from './dramaturgia';
 import { createInitialPersonalNotebookState } from './ultimoGole';
 
@@ -13,8 +13,10 @@ import { createInitialPersonalNotebookState } from './ultimoGole';
  * - Unlock ONLY after the corresponding Ruptura is genuinely completed
  *   (e.g., `I — O Exílio` requires BOTH Cup 017 AND `ruptura_1`).
  * - NEVER invent pseudo-authorial manuscript prose or rewrite official literary text.
+ * - `I — O Exílio` carries the official verbatim authorial manuscript (v3);
+ *   unreleased unveilings (`II`–`V`) remain `null` until inserted verbatim by the author.
  * - Provide a clean manuscript registration hook (`registerAuthorialUnveilingManuscript`)
- *   so official authorial texts drop straight into the contemplative continuous reader.
+ *   so future official authorial texts drop straight into the contemplative continuous reader.
  * - Zero dialogue choices, zero quizzes, zero exercises; supports pause and full narration.
  */
 
@@ -27,11 +29,17 @@ export type NigredoUnveilingId =
   | 'nigredo_4_copresenca'
   | 'nigredo_5_retorno';
 
+export type AnatomiaManuscriptBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'italic'; text: string }
+  | { kind: 'separator' };
+
 export interface AnatomiaUnveilingSpec {
   id: string;
   order: number; // 1..22
   romanIndex: string;
   title: string;
+  subtitle?: string;
   phase: AlchemyPhaseId;
   phaseLabel: string;
   requiredEpisodes: readonly string[];
@@ -39,9 +47,529 @@ export interface AnatomiaUnveilingSpec {
   thresholdNote: string;
   /** Official authorial manuscript paragraphs; null until inserted verbatim by the author */
   manuscriptParagraphs: readonly string[] | null;
+  /** Exact typographic blocks (italic framing, prose paragraphs, section separators) */
+  manuscriptBlocks?: readonly AnatomiaManuscriptBlock[] | null;
 }
 
 export const TOTAL_ANATOMIA_UNVEILINGS = 22;
+
+/**
+ * Official verbatim manuscript of Desvelamento I — O Exílio ("Aquilo que a sombra aprisiona"),
+ * incorporated word-for-word from the author's definitive manuscript (v3, 13 pages).
+ */
+export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = [
+  // Page 1
+  {
+    kind: 'italic',
+    text: 'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras. Não serviu café. Quando voltei à mesa, havia folhas dobradas sob o pires da xícara marcada. A letra era inclinada, firme, sem pressa. Não estava escrito que eram para mim. Também não estava escrito que não eram.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Você passou dezessete manhãs olhando para aquilo que tinha deixado no escuro. Diante do espelho, disse: eu vi. Ver é o começo. Agora falta compreender o que ficou preso junto com aquilo que você viu.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Porque ninguém expulsa apenas uma parte de si.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Lembre-se da xícara amarrada ao pé da cadeira vazia. O café estava pronto. A corda era fina. A faca estava sobre a mesa. Entre sua mão e o café havia apenas um corte.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Foi isso que o exílio fez. Não levou apenas a faca. Levou o corte. E, com o corte, tudo o que dependia dele: o café daquela manhã, a corda que não se desfaz sozinha, o pão que ninguém fatia, a fruta que permanece inteira até apodrecer na fruteira.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Quando você expulsa uma força, expulsa também tudo aquilo que só por meio dela poderia chegar à sua vida.',
+  },
+  // Page 2
+  {
+    kind: 'paragraph',
+    text: 'A raiva guarda fronteiras. O medo reconhece perigos. O desejo põe a mão a trabalhar. A tristeza abre espaço para aquilo que foi perdido. Uma faca pode ferir uma mão. Mas quem condena a lâmina inteira por causa do ferimento deixa a mão sem uma de suas possibilidades.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você ouviu isso atrás da porta baixa: Não. Chega. Eu avisei. Durante muito tempo, você acreditou que a raiva começava no grito. Mas o grito é, muitas vezes, o que resta de uma palavra que passou anos sem achar saída.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Antes do incêndio, havia uma fronteira. Antes da fronteira, havia alguma coisa que precisava ser protegida. Na manhã do sal, você viu a linha guardar a vela sem fechar a porta e sem expulsar ninguém. Não era incêndio. Era limite.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Lembre-se do animal atrás da porta. Deixei água perto dele porque o rosnado não dizia tudo. Os dentes eram dentes. A sede também era sede.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Quem escuta apenas o rosnado fecha a porta e acredita que resolveu alguma coisa. O animal continua lá dentro, com sede, aprendendo que tudo o que se aproxima traz consigo uma tranca. E quanto mais tempo passa, mais difícil se torna distinguir aquilo que ele era daquilo que precisou tornar-se para sobreviver ao confinamento.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você conheceu o animal depois da ferida.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Ainda não perguntou como ele era antes dela.',
+  },
+  { kind: 'separator' },
+  // Page 3
+  {
+    kind: 'paragraph',
+    text: 'Há um exílio que todos reconhecem: a raiva trancada, o desejo escondido, o medo varrido para debaixo do tapete.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Há outro, mais difícil de perceber, porque mora na luz.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Lembre-se da lâmpada branca que mostrava a poeira e escondia a porta. Da xícara branca por fora e escura por dentro. Do açúcar derramado sobre a madeira e daquela palavra escrita no quadro:',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Sim.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E, embaixo, em letra menor: mesmo quando queria dizer não.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você esfregou aquele açúcar, e a mancha só cresceu. Nem tudo que adoça deixa as coisas limpas. Uma bondade que exige o desaparecimento da própria vontade conserva uma prisão debaixo de um nome bonito.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Há pessoas que aprenderam a ser tão compreensivas que perderam a capacidade de discordar. Tão generosas que já não sabem receber. Tão responsáveis que esqueceram como brincar. Tão fortes que transformaram o próprio cansaço numa coisa vergonhosa.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você as vê à luz do dia. São admiradas, recebem elogios, tornam-se exemplos. Poucos percebem quanto custa manter acesa aquela lâmpada.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Até a luz se torna carcereira quando só deixa existir aquilo que consegue iluminar sem se contrariar.',
+  },
+  // Page 4
+  {
+    kind: 'paragraph',
+    text: 'Houve um tempo em que se colocavam dois bodes diante de um altar. Um era oferecido em sacrifício. O outro recebia sobre si as faltas do povo e era enviado ao deserto. Um pertencia ao que deveria ser consagrado; o outro carregava aquilo de que todos desejavam livrar-se. Por caminhos diferentes, ambos deixavam de andar entre os seus.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Conheço bem o caminho que leva ao deserto.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Mas aprendi também a desconfiar dos altares.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A pureza que você exibe e a raiva que você esconde saíram de casa no mesmo dia, por portas diferentes.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Uma recebeu flores.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A outra recebeu pedras.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E você ficou entre as duas, tentando descobrir qual delas podia chamar de sua.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O resto dessa história pede duas xícaras na mesma mesa. Ainda não é a manhã delas.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Aprende-se a expulsar cedo. Às vezes, numa casa em que uma criança só recebe colo quando fica quieta. Ela precisa daquele colo, e uma criança não discute com aquilo de que precisa para viver.',
+  },
+  // Page 5
+  {
+    kind: 'paragraph',
+    text: 'Descobre, aos poucos, que uma palavra de desagrado fecha os braços de quem a acolhe. Que certas perguntas mudam o rosto de quem deveria protegê-la. Que algumas vontades tornam sua presença inconveniente. Aprende a calar antes mesmo de saber dar nome ao que está fazendo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que ficou no porão daquela casa? A vontade da criança, certamente.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Mas olhe melhor.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Ficou também a possibilidade de ser amada enquanto dizia não.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Essa é a perda maior. A criança poderia conhecer o afeto e a vontade na mesma tarde, no mesmo corpo, diante da mesma pessoa. Aprendeu, em vez disso, a viver um à custa do outro.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Cresceu. Mudou de casa. Conheceu outras pessoas. Mas a condição que aprendeu para receber afeto mudou-se com ela. Agora, diante de pessoas que nunca lhe pediram silêncio, continua oferecendo silêncio em troca de permanecer perto.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O passado achou um modo de participar do presente sem anunciar sua chegada. É assim que certas portas permanecem fechadas muito depois de terem desaparecido as mãos que as fecharam.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Nem tudo que você encontrou no porão chegou lá pelas suas mãos. Algumas portas já estavam trancadas quando você aprendeu a andar. Há casas que ensinam o medo sem jamais pronunciar o nome dele. E há crianças que crescem acreditando que o tamanho da casa é o tamanho do mundo.',
+  },
+  { kind: 'separator' },
+  // Page 6
+  {
+    kind: 'paragraph',
+    text: 'O exílio não destrói aquilo que foi expulso.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Retira-lhe o lugar.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A força continua existindo, mas precisa de outras saídas para participar da vida. O não que não cabe na palavra sai como atraso, como distância, como irritação por coisa pequena, como um cansaço que ninguém explica.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Às vezes, nem sequer sai. A pessoa simplesmente fica sem a ferramenta de que precisava e chama essa ausência de temperamento. Diz que nasceu assim. Que nunca foi capaz. Que determinadas coisas não são para ela.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E acaba confundindo a extensão da própria prisão com a extensão de sua natureza.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Veja aquela criança, agora adulta, numa tarde qualquer. Um amigo pede ajuda. Ela está cansada. Precisava daquela tarde para si. Diz sim.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O amigo escuta a palavra que recebeu, não aquela que ficou presa na garganta. Organiza o dia contando com ela. Se isso se repete, passa a reservar para ela um lugar em seus planos. A disponibilidade vira costume. O costume vira expectativa. A expectativa vira a forma da amizade.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E aquela pessoa, cada vez mais cansada, olha em volta e encontra uma convivência inteira em que parece não haver lugar para descansar. Conclui que o mundo é assim.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O mundo apenas respondeu ao que ouviu.',
+  },
+  // Page 7
+  {
+    kind: 'paragraph',
+    text: 'Observe o caminho, porque é por ele que o invisível ganha corpo. O que não teve passagem na palavra modificou o que foi dito. O que foi dito modificou a ação. A ação encontrou a resposta de outra pessoa. A resposta, repetida, organizou uma relação. E a relação passou a devolver, todos os dias, uma realidade em que aquela vontade tinha pouco lugar.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A lição da primeira casa ganhou a aparência de uma lei do mundo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que estava no porão já não está apenas no porão.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Ganhou móveis.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Ganhou horários.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Ganhou testemunhas.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'É assim que uma ausência interior adquire arquitetura. Há quem passe anos reorganizando os móveis de uma casa sem perceber que foi a ausência de uma força que deu àquela casa sua forma.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Se aquela pessoa finalmente disser que precisa descansar, o amigo talvez acolha a recusa e até estranhe que ela tenha demorado tanto a falar. Talvez insista, porque se acostumou a receber o que ela sempre ofereceu. As duas respostas dizem a verdade sobre aquela amizade. Nenhuma delas diz a verdade inteira sobre ela.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Agora existe uma possibilidade de encontro que antes não tinha passagem. A resposta do outro vai revelar o que o silêncio mantinha desconhecido.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O mundo tem outras mãos além das suas. Algumas oferecem ajuda; outras apertam nós que você não fez. Há nós que pedem duas mãos.',
+  },
+  // Page 8
+  {
+    kind: 'paragraph',
+    text: 'Sua participação na realidade é verdadeira. E justamente por isso aquilo que você recupera dentro de si ganha expressão para além de você.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Volte à xícara amarrada. Cortar a corda devolveu o que já estava sobre a mesa: um café que só esperava.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Mas o exílio guarda uma perda mais silenciosa do que essa. Existem coisas cuja ausência você jamais lamentou porque nunca chegou a conhecê-las.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A amizade em que poderia discordar e continuar perto.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O amor que acolheria sua força sem exigir sua submissão.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O limite dito na hora certa, que pouparia o grito de depois.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A alegria que teria conhecido se não tivesse aprendido a desconfiar do prazer.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A obra que começaria se sua imaginação saísse do esconderijo, aprendesse um ofício e aceitasse que os primeiros traços saíssem tortos.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Os lugares que conheceria. As pessoas que cruzariam seu caminho. As conversas que só aconteceriam depois de uma palavra que você nunca pronunciou.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você costuma chamar de perda aquilo que um dia teve e deixou de ter. Mas também se perde aquilo que foi impedido de chegar.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'No porão não há somente lembranças.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Há começos.',
+  },
+  // Page 9
+  {
+    kind: 'paragraph',
+    text: 'Não há ali uma obra pronta esperando resgate. Há forças que ainda não tomaram matéria, relações que ainda não acharam caminho, criações que ainda não ganharam forma na vida que você está vivendo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Pense numa mão que nunca aprendeu a tocar um instrumento porque, muito cedo, ouviu que deveria dedicar seu tempo a coisas úteis.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que foi exilado naquela mão? A música? Sim. Mas também a tarde em que alguém a escutaria. A amizade que nasceria daquele encontro. A melodia que chegaria a outra pessoa justamente quando lhe faltassem palavras.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Uma força não termina em si mesma. Ela abre relações. Uma relação abre acontecimentos. Um acontecimento abre caminhos pelos quais outras vidas recebem possibilidades novas.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Eis por que o exílio é maior do que você imaginava. A sombra não aprisiona somente uma parte de você. Aprisiona também as possibilidades de realidade que dependem dessa parte para nascer.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você acreditava que descer ao porão era procurar aquilo que havia perdido. Agora começa a compreender que também está procurando aquilo que, por causa dessa perda, nunca pôde receber.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Por isso, não confunda integração com a simples abertura de todas as portas. Não tire a faca do porão para colocá-la no trono.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A mão que aprende a cortar aprende também a pousar a lâmina.',
+  },
+  // Page 10
+  {
+    kind: 'paragraph',
+    text: 'A raiva guarda o limite sem governar a casa. O medo avisa sem escolher todos os caminhos. O desejo cria sem transformar tudo em propriedade. O afeto permanece sem exigir que a vontade se ajoelhe.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Restituir uma força é devolver-lhe a mesa, não o trono.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você não precisa escolher entre a mão que acaricia e a mão que estabelece um limite. Precisa descobrir como ambas pertencem à mesma pessoa.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A integração começa quando aquilo que só conseguia existir expulsando outra coisa aprende a existir em sua presença. Quando a firmeza já não precisa expulsar a ternura. Quando a razão consegue permanecer diante do mistério. Quando o prazer cabe ao lado da responsabilidade. Quando você ama alguém sem abandonar a própria vontade.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A vida se torna maior porque já não precisa dividir-se para continuar existindo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Lembre-se da lasca na porcelana. A marca permaneceu. O café também.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A xícara não precisou recuperar sua aparência anterior para voltar a servir. Precisou continuar inteira em sua função, incluindo aquilo que sua história havia deixado nela.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você passou tempo demais imaginando que tornar-se inteiro seria voltar a ser o que era antes da ferida.',
+  },
+  // Page 11
+  {
+    kind: 'paragraph',
+    text: 'A inteireza que você procura é maior do que aquela que conheceu: uma forma de existir que agora acolhe aquilo cuja presença antes parecia impossível.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Quando desceu os degraus do porão, a pequena luz da lamparina não iluminou tudo. Revelou o bastante para que você reconhecesse algumas coisas.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A faca.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O pano.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O frasco.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A palavra que finalmente ganhou lugar sobre a mesa.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Nenhuma delas precisava desaparecer para que você pudesse subir. O que precisava mudar era a relação que mantinha com elas.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Agora compreenda o que aquela cafeteria esteve mostrando desde a primeira manhã.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A luz que escolhe o que pode aparecer.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O açúcar que disfarça o amargo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A cadeira que espera.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A porta que permanece fechada.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'A voz que insiste.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O animal que conserva a ferida.',
+  },
+  // Page 12
+  {
+    kind: 'paragraph',
+    text: 'A corda que prende uma xícara pronta para ser bebida.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Tudo isso tem uma coisa em comum. Cada elemento ocupa determinado lugar porque existe uma relação que o conserva ali.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Mude a relação, e a disposição da casa começa a mudar.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que só sabia rosnar ganha voz.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que precisava esconder-se ganha companhia.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'O que estava imóvel entra no movimento.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E coisas que nunca tiveram lugar naquela casa começam a chegar.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'É por isso que eu não lhe pedi que destruísse o porão. Uma casa se torna maior quando aprende a habitar os espaços que antes precisava manter fechados.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'paragraph',
+    text: 'Mas há algo que acontece com frequência a quem acaba de reconhecer a própria sombra.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Assusta-se com o que viu.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'E, desejando nunca mais voltar à antiga prisão, começa a vigiar cada pensamento, corrigir cada sentimento, alinhar cada gesto. Passa a desconfiar da própria espontaneidade. Quer uma vida em que nada volte a surpreendê-lo.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Acaba construindo, à luz do que aprendeu, outra forma de confinamento.',
+  },
+  // Page 13
+  {
+    kind: 'paragraph',
+    text: 'O carcereiro aprendeu novas palavras.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Agora fala de consciência, equilíbrio e integração.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Continua carregando as chaves.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você já olhou para o espelho.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Agora olhe para a casa.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Veja onde cada coisa foi posta, quem ainda entra, quem já não entra e quais portas precisam continuar fechadas para que tudo permaneça exatamente como está.',
+  },
+  {
+    kind: 'italic',
+    text: 'Uma prisão também pode ser muito bem arrumada.',
+  },
+  { kind: 'separator' },
+  {
+    kind: 'italic',
+    text: 'Dobrei as folhas e guardei-as no bolso do casaco. O Bode continuava lavando as xícaras, de costas para mim. Na saída, percebi que tinha alinhado a cadeira à mesa antes de ir embora.',
+  },
+  {
+    kind: 'italic',
+    text: 'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.',
+  },
+] as const;
+
+export const DESVELAMENTO_I_EXILIO_PARAGRAPHS: readonly string[] =
+  DESVELAMENTO_I_EXILIO_BLOCKS.filter(
+    (b): b is { kind: 'paragraph' | 'italic'; text: string } => b.kind !== 'separator'
+  ).map((b) => b.text);
 
 export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
   {
@@ -49,12 +577,14 @@ export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
     order: 1,
     romanIndex: 'I',
     title: 'I — O Exílio',
+    subtitle: 'Aquilo que a sombra aprisiona',
     phase: 'nigredo',
     phaseLabel: 'Nigredo · Portal I',
     requiredEpisodes: ['017', 'ruptura_1'],
     requiredRupture: 'ruptura_1',
     thresholdNote: 'Desbloqueado após a Xícara 017 e a Primeira Ruptura.',
-    manuscriptParagraphs: null,
+    manuscriptParagraphs: DESVELAMENTO_I_EXILIO_PARAGRAPHS,
+    manuscriptBlocks: DESVELAMENTO_I_EXILIO_BLOCKS,
   },
   {
     id: 'nigredo_2_matriz',
@@ -67,6 +597,7 @@ export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
     requiredRupture: 'ruptura_2',
     thresholdNote: 'Desbloqueado após a Segunda Ruptura da Nigredo.',
     manuscriptParagraphs: null,
+    manuscriptBlocks: null,
   },
   {
     id: 'nigredo_3_recepcao',
@@ -79,6 +610,7 @@ export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
     requiredRupture: 'ruptura_3',
     thresholdNote: 'Desbloqueado após a Terceira Ruptura da Nigredo.',
     manuscriptParagraphs: null,
+    manuscriptBlocks: null,
   },
   {
     id: 'nigredo_4_copresenca',
@@ -91,6 +623,7 @@ export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
     requiredRupture: 'ruptura_4',
     thresholdNote: 'Desbloqueado após a Quarta Ruptura da Nigredo.',
     manuscriptParagraphs: null,
+    manuscriptBlocks: null,
   },
   {
     id: 'nigredo_5_retorno',
@@ -103,6 +636,7 @@ export const NIGREDO_UNVEILINGS: readonly AnatomiaUnveilingSpec[] = [
     requiredRupture: 'ruptura_5',
     thresholdNote: 'Desbloqueado após a Quinta Ruptura — encerramento da Nigredo.',
     manuscriptParagraphs: null,
+    manuscriptBlocks: null,
   },
 ] as const;
 
@@ -130,13 +664,25 @@ export function getAnatomiaUnveiling(id: string): AnatomiaUnveilingSpec | null {
   const base = NIGREDO_UNVEILINGS.find((u) => u.id === id);
   if (!base) return null;
   const injected = manuscriptRegistry.get(id);
-  return injected ? { ...base, manuscriptParagraphs: injected } : base;
+  return injected
+    ? {
+        ...base,
+        manuscriptParagraphs: injected,
+        manuscriptBlocks: injected.map((text) => ({ kind: 'paragraph' as const, text })),
+      }
+    : base;
 }
 
 export function listNigredoUnveilings(): AnatomiaUnveilingSpec[] {
   return NIGREDO_UNVEILINGS.map((u) => {
     const injected = manuscriptRegistry.get(u.id);
-    return injected ? { ...u, manuscriptParagraphs: injected } : u;
+    return injected
+      ? {
+          ...u,
+          manuscriptParagraphs: injected,
+          manuscriptBlocks: injected.map((text) => ({ kind: 'paragraph' as const, text })),
+        }
+      : u;
   });
 }
 

@@ -34,12 +34,21 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
   const [narrationOn, setNarrationOn] = useState<boolean>(false);
 
   const paragraphs = unveiling.manuscriptParagraphs;
-  const hasManuscript = Boolean(paragraphs && paragraphs.length > 0);
+  const blocks =
+    unveiling.manuscriptBlocks && unveiling.manuscriptBlocks.length > 0
+      ? unveiling.manuscriptBlocks
+      : paragraphs && paragraphs.length > 0
+        ? paragraphs.map((text) => ({ kind: 'paragraph' as const, text }))
+        : null;
+  const hasManuscript = Boolean(paragraphs && paragraphs.length > 0 && blocks);
 
   useEffect(() => {
     cafeAudio.stopNarration();
     if (paused || !narrationOn || muted || !hasManuscript || !paragraphs) return;
-    cafeAudio.speakNarration(`${unveiling.title}. ${paragraphs.join(' ')}`, {
+    const spokenLead = unveiling.subtitle
+      ? `${unveiling.title}. ${unveiling.subtitle}.`
+      : `${unveiling.title}.`;
+    cafeAudio.speakNarration(`${spokenLead} ${paragraphs.join(' ')}`, {
       lang: 'pt-BR',
       rate: 0.86,
       pitch: 0.85,
@@ -48,7 +57,7 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
     return () => {
       cafeAudio.stopNarration();
     };
-  }, [paused, narrationOn, muted, hasManuscript, paragraphs, unveiling.title]);
+  }, [paused, narrationOn, muted, hasManuscript, paragraphs, unveiling.title, unveiling.subtitle]);
 
   return (
     <div
@@ -118,15 +127,55 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
         </header>
 
         {/* Continuous literary body */}
-        <div className="min-h-0 flex-1 overflow-y-auto nigredo-scroll px-7 sm:px-12 py-8 space-y-5">
-          {hasManuscript && paragraphs ? (
+        <div className="min-h-0 flex-1 overflow-y-auto nigredo-scroll px-7 sm:px-14 py-9 sm:py-11">
+          {hasManuscript && blocks ? (
             <div
               data-testid="anatomia-manuscript-body"
-              className="space-y-5 font-serif-editorial text-[16px] sm:text-[18px] leading-[1.85] text-[#EFE3CE]"
+              className="mx-auto max-w-[56ch] space-y-5 font-serif-editorial text-[16.5px] sm:text-[18px] leading-[1.88] text-[#EFE3CE]"
             >
-              {paragraphs.map((para, idx) => (
-                <p key={idx}>{para}</p>
-              ))}
+              <div className="pb-6 text-center space-y-2 border-b border-[#B17D43]/16">
+                <p className="text-[10px] uppercase tracking-[0.26em] text-[#B8986A]">
+                  Café com o Bode · Nigredo
+                </p>
+                <p className="text-[12px] tracking-[0.06em] text-[#B9A487]">
+                  A Anatomia do Invisível
+                </p>
+                <h3 className="pt-1 font-display text-3xl sm:text-4xl font-semibold text-[#F6E9D1]">
+                  {unveiling.title}
+                </h3>
+                {unveiling.subtitle && (
+                  <p
+                    data-testid="anatomia-manuscript-subtitle"
+                    className="pt-1 font-serif-editorial italic text-base sm:text-lg text-[#D5BE9A]"
+                  >
+                    {unveiling.subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-2 space-y-5">
+                {blocks.map((block, idx) => {
+                  if (block.kind === 'separator') {
+                    return (
+                      <p
+                        key={idx}
+                        aria-hidden="true"
+                        className="py-3 text-center text-sm tracking-[0.65em] text-[#B8986A]/75 select-none"
+                      >
+                        ···
+                      </p>
+                    );
+                  }
+                  if (block.kind === 'italic') {
+                    return (
+                      <p key={idx} className="italic text-[#DFCEB2]">
+                        {block.text}
+                      </p>
+                    );
+                  }
+                  return <p key={idx}>{block.text}</p>;
+                })}
+              </div>
             </div>
           ) : (
             <div

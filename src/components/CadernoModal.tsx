@@ -2398,6 +2398,9 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                         <h4 className="font-display text-lg font-semibold text-[#23150a]">
                           {unlocked ? unveiling.title : `${unveiling.romanIndex} — Ainda selado`}
                         </h4>
+                        {unlocked && unveiling.subtitle && (
+                          <p className="text-xs italic text-[#5e4429]">{unveiling.subtitle}</p>
+                        )}
                       </div>
                       {unlocked ? (
                         <BookMarked className="w-4 h-4 text-[#6d502e] shrink-0" />
