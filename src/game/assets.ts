@@ -16,7 +16,7 @@ export const ASSETS = {
   bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
   // Canonical Title Screen key-art painting matching the in-game Nigredo Bode identity
   bodeTituloCanonico: '/assets/runtime/bode/bode_titulo_canonico.webp',
-  // Everyday café host Bode (dark obsidian Nigredo gothic coat & waistcoat — 820x1080 RGBA WebP across all 7 poses)
+  // Group B — Standing Nigredo Bode poses (820x1080 RGBA WebP for entrance, counter, wide hall, displacement)
   bode: '/assets/runtime/bode/bode_nigredo_repouso.webp',
   bodeRepouso: '/assets/runtime/bode/bode_nigredo_repouso.webp',
   bodeSorriso: '/assets/runtime/bode/bode_nigredo_sorriso.webp',
@@ -25,6 +25,11 @@ export const ASSETS = {
   bodePorta: '/assets/runtime/bode/bode_nigredo_porta.webp',
   bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.webp',
   bodeManipulando: '/assets/runtime/bode/bode_nigredo_manipulando.webp',
+
+  // Group A — Seated across-the-table Nigredo Bode poses (unified 1120x840 RGBA WebP + foreground table-crossing layer)
+  bodeSentadoRepouso: '/assets/runtime/bode/bode_sentado_repouso.webp',
+  bodeSentadoServindo: '/assets/runtime/bode/bode_sentado_servindo.webp',
+  bodeSentadoServindoFrente: '/assets/runtime/bode/bode_sentado_servindo_frente.webp',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -186,11 +191,36 @@ export function inferBodeManipulationContext(
   return 'none';
 }
 
+export type BodePostureRegime = 'seated' | 'standing';
+
 export function resolveBodePoseAsset(
   pose: BodePose,
-  overrides?: Partial<Record<ArtAssetKey, string | null>>
+  overrides?: Partial<Record<ArtAssetKey, string | null>>,
+  posture: BodePostureRegime = 'standing'
 ): string {
   const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
+  if (posture === 'seated') {
+    switch (pose) {
+      case 'servir_cafe':
+        return get('bodeSentadoServindo');
+      case 'beber':
+        return get('bodeBebendo');
+      case 'olhar_janela':
+        return get('bodeJanela');
+      case 'direcionar_porta':
+        return get('bodePorta');
+      case 'manipular_objeto':
+        return get('bodeManipulando');
+      case 'sorriso_discreto':
+      case 'inclinacao_cabeca':
+      case 'olhar_xicara':
+      case 'empurrar_xicara':
+      case 'repouso':
+      case 'escuta':
+      default:
+        return get('bodeSentadoRepouso');
+    }
+  }
   switch (pose) {
     case 'sorriso_discreto':
     case 'inclinacao_cabeca':
@@ -219,12 +249,13 @@ export interface ContextualBodePoseOptions {
   stepId?: string;
   activeTopicId?: string | null;
   manipulationContext?: BodeManipulationContext;
+  posture?: BodePostureRegime;
 }
 
 /**
- * Context-aware Bode pose resolver (§4): determines cloth-sprite compatibility primarily by
- * the actual activity/object context (cloth or napkin), falling back to a neutral pose whenever
- * Bode is dealing with non-cloth items (spoons alone, keys, jars, kettles, knives, sugar bowls).
+ * Context-aware Bode pose resolver (§4 & Group A/B seated/standing regimes): determines
+ * cloth-sprite compatibility primarily by actual object context and distinguishes seated
+ * across-the-table encounters from standing hall/counter presence.
  */
 export function resolveContextualBodePoseAsset(
   pose: BodePose,
@@ -232,15 +263,36 @@ export function resolveContextualBodePoseAsset(
   overrides?: Partial<Record<ArtAssetKey, string | null>>,
   contextOptions?: ContextualBodePoseOptions
 ): string {
+  const posture: BodePostureRegime = contextOptions?.posture ?? 'standing';
   if (pose === 'manipular_objeto') {
     const context =
       contextOptions?.manipulationContext ??
       inferBodeManipulationContext(episodeId, contextOptions?.stepId, contextOptions?.activeTopicId);
     if (context !== 'cloth_or_napkin') {
-      return resolveBodePoseAsset('olhar_xicara', overrides);
+      return resolveBodePoseAsset('olhar_xicara', overrides, posture);
     }
   }
-  return resolveBodePoseAsset(pose, overrides);
+  return resolveBodePoseAsset(pose, overrides, posture);
+}
+
+/**
+ * Returns the coordinated foreground table-crossing overlay sprite (hands resting on oak edge
+ * or pouring coffee ribbon) rendered above `mesa_frontal.webp` strictly for seated poses that
+ * carry a matching aligned foreground layer.
+ */
+export function resolveBodeForegroundLayer(
+  spriteSrc: string,
+  posture: BodePostureRegime = 'seated',
+  overrides?: Partial<Record<ArtAssetKey, string | null>>
+): string | null {
+  if (posture !== 'seated') return null;
+  const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
+  if (spriteSrc === get('bodeSentadoServindo')) return get('bodeSentadoServindoFrente');
+  return null;
+}
+
+export function isSeatedBodeSprite(spriteSrc: string): boolean {
+  return spriteSrc.includes('/bode_sentado_');
 }
 
 /**

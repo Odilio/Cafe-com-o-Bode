@@ -11,6 +11,8 @@ interface FreeKettleServicePropProps {
   stageScale: number;
   paused: boolean;
   workshopBrewMode?: boolean;
+  /** True while O Bode is holding/pouring from the copper kettle so no duplicate kettle appears resting on the table */
+  hiddenByBodePour?: boolean;
   onPickUpKettle: () => void;
   onMoveHeldKettle: (logicalX: number, logicalY: number) => void;
   onTiltKettle: (pouring: boolean, context?: KettlePourMaterialContext) => void;
@@ -18,13 +20,14 @@ interface FreeKettleServicePropProps {
   onSetDownKettle: () => void;
 }
 
-const RESTING_STAGE_POS = { x: 408, y: 556 };
+const RESTING_STAGE_POS = { x: 380, y: 644 };
 
 export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   world,
   stageScale,
   paused,
   workshopBrewMode = false,
+  hiddenByBodePour = false,
   onPickUpKettle,
   onMoveHeldKettle,
   onTiltKettle,
@@ -61,6 +64,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   }, [allowed, service.phase, service.pourMode, workshopBrewMode, onStepKettlePour]);
 
   if (!allowed) return null;
+  if (hiddenByBodePour && service.phase === 'resting') return null;
 
   const cupStage = mapCupToStageCoords(cup.x, cup.y);
   const isHeld = service.phase !== 'resting';

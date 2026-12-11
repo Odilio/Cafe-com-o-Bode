@@ -154,7 +154,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
       : world.servedBodeCount > 0
         ? 'sorriso_discreto'
         : 'repouso';
-  const salaBodeSrc = resolveBodePoseAsset(salaBodePose);
+  const salaBodeSrc = resolveBodePoseAsset(salaBodePose, undefined, 'standing');
 
   return (
     <section
@@ -515,7 +515,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
               <div className="hidden sm:flex w-28 shrink-0 bg-[#100a06] border-r border-[#c8964e]/25 items-end justify-center overflow-hidden p-2">
                 {currentNode.characterId === 'bode' && (
                   <img
-                    src={resolveBodePoseAsset('escuta')}
+                    src={resolveBodePoseAsset('escuta', undefined, 'standing')}
                     alt="Retrato de O Bode"
                     referrerPolicy="no-referrer"
                     className="h-32 w-auto object-cover object-top"

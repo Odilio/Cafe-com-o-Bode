@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import {
   ASSETS,
+  BodePostureRegime,
+  isSeatedBodeSprite,
+  resolveBodeForegroundLayer,
   resolveContextualBodePoseAsset,
   resolveJar003Plate,
   resolveReflection002Asset,
@@ -111,6 +114,7 @@ import {
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
+  SEATED_BODE_STAGE_RECT,
   SHARED_BODE_POSE_MAP,
   STAGE_H,
   STAGE_W,
@@ -1257,9 +1261,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   );
   const authorialCafeTraces = useMemo(() => getCafeAuthorialTraces(world), [world]);
   const poseMeta = SHARED_BODE_POSE_MAP[activePose] ?? SHARED_BODE_POSE_MAP.repouso;
-  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
-    stepId: encState.stepId,
-  });
   const isBodeBehindCounter007 =
     episodeId === '007' &&
     world.encounter007.knifeSharpeningActive &&
@@ -1276,6 +1277,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const isAwayFromTable007 = isHallMid007 || isCellarThreshold007;
   const isHallContemplation =
     episodeId !== '014' && !isAwayFromTable007 && encState.framing === 'plano_amplo';
+  const bodePosture: BodePostureRegime =
+    isHallContemplation || isHallMid007 || isBodeBehindCounter007 ? 'standing' : 'seated';
+  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
+    stepId: encState.stepId,
+    posture: bodePosture,
+  });
+  const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
+  const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
   const clothCoverage002 = enc002.clothCoverage ?? (enc002.clothOnLamp ? 1 : 0);
 
@@ -1805,10 +1814,38 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   : 'pointer-events-auto cursor-pointer'
               }`}
               style={{
-                left: isHallContemplation || isHallMid007 ? '1188px' : isBodeBehindCounter007 ? '568px' : '530px',
-                bottom: isHallContemplation || isHallMid007 ? '372px' : isBodeBehindCounter007 ? '284px' : '256px',
-                width: isHallContemplation || isHallMid007 ? '310px' : isBodeBehindCounter007 ? '468px' : '540px',
-                height: isHallContemplation || isHallMid007 ? '335px' : isBodeBehindCounter007 ? '492px' : '564px',
+                left:
+                  isHallContemplation || isHallMid007
+                    ? '1188px'
+                    : isBodeBehindCounter007
+                      ? '568px'
+                      : bodeIsSeatedSprite
+                        ? `${SEATED_BODE_STAGE_RECT.left}px`
+                        : '530px',
+                bottom:
+                  isHallContemplation || isHallMid007
+                    ? '372px'
+                    : isBodeBehindCounter007
+                      ? '284px'
+                      : bodeIsSeatedSprite
+                        ? `${SEATED_BODE_STAGE_RECT.bottom}px`
+                        : '256px',
+                width:
+                  isHallContemplation || isHallMid007
+                    ? '310px'
+                    : isBodeBehindCounter007
+                      ? '468px'
+                      : bodeIsSeatedSprite
+                        ? `${SEATED_BODE_STAGE_RECT.width}px`
+                        : '540px',
+                height:
+                  isHallContemplation || isHallMid007
+                    ? '335px'
+                    : isBodeBehindCounter007
+                      ? '492px'
+                      : bodeIsSeatedSprite
+                        ? `${SEATED_BODE_STAGE_RECT.height}px`
+                        : '564px',
                 transition: world.reducedMotion
                   ? 'none'
                   : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1958,7 +1995,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[440px] pointer-events-none z-[16] transition-opacity duration-700"
+                className="absolute inset-x-0 bottom-0 h-[342px] pointer-events-none z-[16] transition-opacity duration-700"
                 style={{
                   background:
                     episodeId === '002' && !enc002.clothOnLamp
@@ -1968,6 +2005,44 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
                 }}
               />
+
+              {/* Coordinated Foreground Table-Crossing Layer for Seated Bode (resting clawed hands & pouring coffee ribbon above oak edge) */}
+              {episodeId !== '014' && bodeFrontLayerSrc && !isCellarThreshold007 && (
+                <div
+                  aria-hidden="true"
+                  data-testid="bode-foreground-table-layer"
+                  className="pointer-events-none absolute flex items-end justify-center z-[16]"
+                  style={{
+                    left: `${SEATED_BODE_STAGE_RECT.left}px`,
+                    bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
+                    width: `${SEATED_BODE_STAGE_RECT.width}px`,
+                    height: `${SEATED_BODE_STAGE_RECT.height}px`,
+                  }}
+                >
+                  <div
+                    className={`h-full w-auto flex items-end justify-center ${
+                      !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
+                    }`}
+                  >
+                    <img
+                      src={bodeFrontLayerSrc}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
+                      style={{
+                        transform:
+                          bodeLivingActivity && !isHallContemplation && !isHallMid007
+                            ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
+                            : poseMeta.transformStyle,
+                        filter:
+                          episodeId === '002' && !enc002.clothOnLamp
+                            ? 'brightness(1.08) contrast(1.06) drop-shadow(0 8px 12px rgba(0,0,0,0.72))'
+                            : 'brightness(0.95) drop-shadow(0 8px 12px rgba(0,0,0,0.74))',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Persistent Coffee Ring Marks carried across mornings on the shared oak tabletop */}
               {world.coffeeRings.map((ring, idx) => {
@@ -2054,10 +2129,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-lifted={bodeCupLifted ? 'true' : 'false'}
               className="absolute pointer-events-none z-[18] transition-all duration-500 ease-out"
               style={{
-                left: `${BODE_CUP_STAGE_POS.x - 54}px`,
-                top: `${BODE_CUP_STAGE_POS.y - 44}px`,
-                width: '108px',
-                height: '88px',
+                left: `${BODE_CUP_STAGE_POS.x - 63}px`,
+                top: `${BODE_CUP_STAGE_POS.y - 52}px`,
+                width: '126px',
+                height: '104px',
                 opacity: bodeCupLifted ? 0.14 : 1,
                 transform: bodeCupLifted
                   ? 'translateY(-10px) scale(0.96)'
@@ -2073,8 +2148,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Pour stream when Bode refills coffee in 002/003 */}
-          {isPouringAnim && episodeId !== '014' && !isHallContemplation && (
+          {/* Pour stream when Bode refills coffee in 002/003 (suppressed when canonical seated pouring sprite already carries painted ribbon) */}
+          {isPouringAnim && !bodeIsSeatedSprite && episodeId !== '014' && !isHallContemplation && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute z-[24] animate-pour-stream"
@@ -2769,6 +2844,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 stageScale={stageScale}
                 paused={paused}
                 workshopBrewMode={workshopOpen}
+                hiddenByBodePour={activePose === 'servir_cafe'}
                 onPickUpKettle={onPickUpKettle}
                 onMoveHeldKettle={onMoveHeldKettle}
                 onTiltKettle={onTiltKettle}

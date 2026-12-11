@@ -272,8 +272,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               : { left: '1172px', top: '546px', width: '154px', height: '96px', flipX: false };
 
     const secondPos = enc004.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
-    const secondStageLeft = Math.round(742 + (secondPos.x - CUP004_SECOND_CUP_DEFAULT_POS.x) * 0.52);
-    const secondStageTop = Math.round(486 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
+    const secondStageLeft = Math.round(574 + (secondPos.x - CUP004_SECOND_CUP_DEFAULT_POS.x) * 0.52);
+    const secondStageTop = Math.round(594 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
 
     const reflectionPortraitSrc =
       enc004.reflectionPhase === 1

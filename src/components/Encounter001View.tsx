@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Coffee, EyeOff, FolderArchive, Pause, Volume2, VolumeX } from 'lucide-react';
-import { ASSETS } from '../game/assets';
+import {
+  ASSETS,
+  BodePostureRegime,
+  isSeatedBodeSprite,
+  resolveBodeForegroundLayer,
+  resolveBodePoseAsset,
+} from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
 import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
@@ -38,6 +44,7 @@ import {
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
+  SEATED_BODE_STAGE_RECT,
   SHARED_BODE_POSE_MAP as POSE_ASSET_MAP,
   STAGE_H,
   STAGE_W,
@@ -678,6 +685,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     (enc.isDwellingInSilence || step.isFreeLingering);
   const showWideHallScene =
     isEstablishingArrival || isSalonContemplation || (enc.framing === 'plano_amplo' && !isDoorFocus);
+  const bodePosture: BodePostureRegime = showWideHallScene ? 'standing' : 'seated';
+  const bodeSpriteSrc = resolveBodePoseAsset(effectiveBodePose, undefined, bodePosture);
+  const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
+  const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
   const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
@@ -858,10 +869,26 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             showWideHallScene ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
           }`}
           style={{
-            left: showWideHallScene ? '1188px' : '515px',
-            bottom: showWideHallScene ? '372px' : '252px',
-            width: showWideHallScene ? '310px' : '570px',
-            height: showWideHallScene ? '335px' : '568px',
+            left: showWideHallScene
+              ? '1188px'
+              : bodeIsSeatedSprite
+                ? `${SEATED_BODE_STAGE_RECT.left}px`
+                : '515px',
+            bottom: showWideHallScene
+              ? '372px'
+              : bodeIsSeatedSprite
+                ? `${SEATED_BODE_STAGE_RECT.bottom}px`
+                : '252px',
+            width: showWideHallScene
+              ? '310px'
+              : bodeIsSeatedSprite
+                ? `${SEATED_BODE_STAGE_RECT.width}px`
+                : '570px',
+            height: showWideHallScene
+              ? '335px'
+              : bodeIsSeatedSprite
+                ? `${SEATED_BODE_STAGE_RECT.height}px`
+                : '568px',
             transition: world.reducedMotion
               ? 'none'
               : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -873,7 +900,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             }`}
           >
             <img
-              src={activePose.src}
+              src={bodeSpriteSrc}
               alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
               referrerPolicy="no-referrer"
               className={`h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
@@ -921,12 +948,46 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             <div
               className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
               style={{
-                height: '440px',
+                height: '342px',
                 background: candle.active
                   ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.2) 0%, rgba(216, 181, 121, 0.11) 38%, rgba(23, 25, 30, 0.54) 100%)'
                   : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
               }}
             />
+
+            {/* Coordinated Foreground Table-Crossing Layer for Seated Bode (hands & pouring coffee ribbon above oak edge) */}
+            {bodeFrontLayerSrc && (
+              <div
+                aria-hidden="true"
+                data-testid="bode-foreground-table-layer-001"
+                className="pointer-events-none absolute z-[16] flex items-end justify-center"
+                style={{
+                  left: `${SEATED_BODE_STAGE_RECT.left}px`,
+                  bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
+                  width: `${SEATED_BODE_STAGE_RECT.width}px`,
+                  height: `${SEATED_BODE_STAGE_RECT.height}px`,
+                }}
+              >
+                <div
+                  className={`h-full w-auto flex items-end justify-center ${
+                    !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
+                  }`}
+                >
+                  <img
+                    src={bodeFrontLayerSrc}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="h-full w-auto object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.74)]"
+                    style={{
+                      transform: activePose.transformStyle,
+                      transition: world.reducedMotion
+                        ? 'none'
+                        : 'transform 650ms ease-out, filter 450ms ease-out, opacity 350ms ease-out',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </>
         )}
 
@@ -1027,7 +1088,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 src={ASSETS.xicara}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="relative w-[108px] h-auto object-contain brightness-[0.74] contrast-[1.05]"
+                className="relative w-[126px] h-auto object-contain brightness-[0.74] contrast-[1.05]"
               />
             </div>
           </>
@@ -1035,7 +1096,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
         {/* Real dedicated bode_servindo.webp now carries the copper kettle; only animate pour stream on pour! */}
 
-        {isPouringAnim && showPlayerCup && !showWideHallScene && (
+        {isPouringAnim && !bodeIsSeatedSprite && showPlayerCup && !showWideHallScene && (
           <div
             data-testid="encounter-pour-stream"
             aria-hidden="true"
@@ -1078,6 +1139,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               stageScale={stageScale}
               paused={paused}
               workshopBrewMode={workshopOpen}
+              hiddenByBodePour={effectiveBodePose === 'servir_cafe'}
               onPickUpKettle={onPickUpKettle}
               onMoveHeldKettle={onMoveHeldKettle}
               onTiltKettle={onTiltKettle}

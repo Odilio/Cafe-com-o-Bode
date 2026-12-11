@@ -3,11 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Eye, Pause, Volume2, VolumeX } from 'lucide-react';
+import { ArrivalView } from './components/ArrivalView';
+import { Encounter001View } from './components/Encounter001View';
 import type { SharedMorningEpisodeId } from './components/encounter/MorningEncounterView';
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { preloadSceneAssets } from './game/assets';
 import { cafeAudio } from './game/audio';
 import {
@@ -127,67 +130,61 @@ import {
   syncScene014FromTable,
 } from './game/scenes';
 
-const ArrivalView = lazy(() =>
-  import('./components/ArrivalView').then((m) => ({ default: m.ArrivalView }))
-);
-const Encounter001View = lazy(() =>
-  import('./components/Encounter001View').then((m) => ({ default: m.Encounter001View }))
-);
-const MorningEncounterView = lazy(() =>
+const MorningEncounterView = lazyWithRetry(() =>
   import('./components/encounter/MorningEncounterView').then((m) => ({
     default: m.MorningEncounterView,
   }))
 );
-const PrologueView = lazy(() =>
+const PrologueView = lazyWithRetry(() =>
   import('./components/PrologueView').then((m) => ({ default: m.PrologueView }))
 );
-const VisitIntervalView = lazy(() =>
+const VisitIntervalView = lazyWithRetry(() =>
   import('./components/VisitIntervalView').then((m) => ({ default: m.VisitIntervalView }))
 );
-const AnatomiaInvisivelReader = lazy(() =>
+const AnatomiaInvisivelReader = lazyWithRetry(() =>
   import('./components/AnatomiaInvisivelReader').then((m) => ({
     default: m.AnatomiaInvisivelReader,
   }))
 );
-const BancadaView = lazy(() =>
+const BancadaView = lazyWithRetry(() =>
   import('./components/BancadaView').then((m) => ({ default: m.BancadaView }))
 );
-const CadernoModal = lazy(() =>
+const CadernoModal = lazyWithRetry(() =>
   import('./components/CadernoModal').then((m) => ({ default: m.CadernoModal }))
 );
-const CreditsModal = lazy(() =>
+const CreditsModal = lazyWithRetry(() =>
   import('./components/CreditsModal').then((m) => ({ default: m.CreditsModal }))
 );
-const LimiarView = lazy(() =>
+const LimiarView = lazyWithRetry(() =>
   import('./components/LimiarView').then((m) => ({ default: m.LimiarView }))
 );
-const MesaVivaView = lazy(() =>
+const MesaVivaView = lazyWithRetry(() =>
   import('./components/MesaVivaView').then((m) => ({ default: m.MesaVivaView }))
 );
-const OptionsModal = lazy(() =>
+const OptionsModal = lazyWithRetry(() =>
   import('./components/OptionsModal').then((m) => ({ default: m.OptionsModal }))
 );
-const PauseModal = lazy(() =>
+const PauseModal = lazyWithRetry(() =>
   import('./components/PauseModal').then((m) => ({ default: m.PauseModal }))
 );
-const PersonalStorageModal = lazy(() =>
+const PersonalStorageModal = lazyWithRetry(() =>
   import('./components/PersonalStorageModal').then((m) => ({
     default: m.PersonalStorageModal,
   }))
 );
-const PortalCupCompanion = lazy(() =>
+const PortalCupCompanion = lazyWithRetry(() =>
   import('./components/PortalCupCompanion').then((m) => ({ default: m.PortalCupCompanion }))
 );
-const PortalMapModal = lazy(() =>
+const PortalMapModal = lazyWithRetry(() =>
   import('./components/PortalMapModal').then((m) => ({ default: m.PortalMapModal }))
 );
-const SalaView = lazy(() =>
+const SalaView = lazyWithRetry(() =>
   import('./components/SalaView').then((m) => ({ default: m.SalaView }))
 );
-const SaveLoadModal = lazy(() =>
+const SaveLoadModal = lazyWithRetry(() =>
   import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal }))
 );
-const UltimoGoleModal = lazy(() =>
+const UltimoGoleModal = lazyWithRetry(() =>
   import('./components/ultimoGole/UltimoGoleModal').then((m) => ({
     default: m.UltimoGoleModal,
   }))

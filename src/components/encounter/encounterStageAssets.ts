@@ -5,9 +5,12 @@ import { BodePose, CameraFraming } from '../../game/types';
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
 
-export const DOOR_STAGE_RECT = { left: 1195, top: 240, width: 245, height: 510 };
-export const BODE_CUP_STAGE_POS = { x: 615, y: 552 };
-export const CANDLE_STAGE_POS = { x: 1380, y: 602 };
+export const DOOR_STAGE_RECT = { left: 1215, top: 280, width: 255, height: 470 };
+/** Recalibrated for the canonical 38%-height oak tabletop & seated pouring coffee stream alignment */
+export const BODE_CUP_STAGE_POS = { x: 788, y: 638 };
+export const CANDLE_STAGE_POS = { x: 1358, y: 668 };
+/** Unified 4:3 (1120x840) seated Bode placement on the 1600x900 stage so torso meets y=558 table edge cleanly */
+export const SEATED_BODE_STAGE_RECT = { left: 422, bottom: 294, width: 756, height: 567 };
 
 export type NarrativeFocusTarget = 'default' | 'cup' | 'door' | 'shelf';
 
@@ -51,13 +54,13 @@ export const SHARED_BODE_POSE_MAP: Record<
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
-    src: resolveBodePoseAsset('servir_cafe'),
-    transformStyle: 'translate3d(0px, -36px, 0) scale(0.92)',
+    src: resolveBodePoseAsset('servir_cafe', undefined, 'seated'),
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'servindo café escuro com o bule',
   },
   empurrar_xicara: {
-    src: resolveBodePoseAsset('empurrar_xicara'),
-    transformStyle: 'translate3d(7px, 4px, 0) scale(1.012) rotate(1.1deg)',
+    src: resolveBodePoseAsset('empurrar_xicara', undefined, 'seated'),
+    transformStyle: 'translate3d(4px, 2px, 0) scale(1.006)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
@@ -72,7 +75,7 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   manipular_objeto: {
     src: resolveBodePoseAsset('manipular_objeto'),
-    transformStyle: 'translate3d(0px, -42px, 0) scale(0.91)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'segurando o pano com calma junto à mesa',
   },
 };
@@ -121,7 +124,7 @@ export function mapCupToStageCoords(logicalX: number, logicalY: number): { x: nu
   const normX = Math.max(0.18, Math.min(0.84, logicalX / 1000));
   const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
   return {
-    x: Math.round(860 + (normX - 0.18) * 520),
-    y: Math.round(506 + (normY - 0.24) * 165),
+    x: Math.round(880 + (normX - 0.18) * 500),
+    y: Math.round(608 + (normY - 0.24) * 116),
   };
 }
