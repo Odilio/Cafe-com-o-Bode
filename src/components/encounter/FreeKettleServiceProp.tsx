@@ -20,7 +20,7 @@ interface FreeKettleServicePropProps {
   onSetDownKettle: () => void;
 }
 
-const RESTING_STAGE_POS = { x: 380, y: 644 };
+const RESTING_STAGE_POS = { x: 406, y: 688 };
 
 export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
   world,
@@ -63,8 +63,9 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
     }, 150);
   }, [allowed, service.phase, service.pourMode, workshopBrewMode, onStepKettlePour]);
 
+  const bodeUsingKettle = hiddenByBodePour || Boolean(world.bodeCoffeeService);
   if (!allowed) return null;
-  if (hiddenByBodePour && service.phase === 'resting') return null;
+  if (bodeUsingKettle && service.phase === 'resting') return null;
 
   const cupStage = mapCupToStageCoords(cup.x, cup.y);
   const isHeld = service.phase !== 'resting';
@@ -146,7 +147,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
         data-kettle-over-cup={service.overCup ? 'true' : 'false'}
         data-kettle-fill={bule.fill.toFixed(2)}
         onPointerDown={(e) => {
-          if (paused) return;
+          if (paused || bodeUsingKettle) return;
           if ((e.target as HTMLElement).closest('[data-kettle-controls="true"]')) return;
           e.stopPropagation();
           if (!isHeld) {
@@ -200,7 +201,7 @@ export const FreeKettleServiceProp: React.FC<FreeKettleServicePropProps> = ({
               : 'Bule de cobre sobre a mesa. Clique ou arraste para erguer e servir café.'
         }
         onKeyDown={(e) => {
-          if (paused) return;
+          if (paused || bodeUsingKettle) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             if (!isHeld) {

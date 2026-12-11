@@ -26,10 +26,20 @@ export const ASSETS = {
   bodeServindo: '/assets/runtime/bode/bode_nigredo_servindo.webp',
   bodeManipulando: '/assets/runtime/bode/bode_nigredo_manipulando.webp',
 
-  // Group A — Seated across-the-table Nigredo Bode poses (unified 1120x840 RGBA WebP + foreground table-crossing layer)
+  // Group A — Seated across-the-table Nigredo Bode poses (unified 1120x840 RGBA WebP + foreground table-crossing layers)
   bodeSentadoRepouso: '/assets/runtime/bode/bode_sentado_repouso.webp',
+  bodeSentadoRepousoFrente: '/assets/runtime/bode/bode_sentado_repouso_frente.webp',
+  bodeSentadoSorriso: '/assets/runtime/bode/bode_sentado_sorriso.webp',
+  bodeSentadoSorrisoFrente: '/assets/runtime/bode/bode_sentado_sorriso_frente.webp',
   bodeSentadoServindo: '/assets/runtime/bode/bode_sentado_servindo.webp',
   bodeSentadoServindoFrente: '/assets/runtime/bode/bode_sentado_servindo_frente.webp',
+  bodeSentadoBeber: '/assets/runtime/bode/bode_sentado_beber.webp',
+  bodeSentadoJanela: '/assets/runtime/bode/bode_sentado_janela.webp',
+  bodeSentadoJanelaFrente: '/assets/runtime/bode/bode_sentado_janela_frente.webp',
+  bodeSentadoPorta: '/assets/runtime/bode/bode_sentado_porta.webp',
+  bodeSentadoPortaFrente: '/assets/runtime/bode/bode_sentado_porta_frente.webp',
+  bodeSentadoManipulando: '/assets/runtime/bode/bode_sentado_manipulando.webp',
+  bodeSentadoManipulandoFrente: '/assets/runtime/bode/bode_sentado_manipulando_frente.webp',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -201,18 +211,19 @@ export function resolveBodePoseAsset(
   const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
   if (posture === 'seated') {
     switch (pose) {
+      case 'sorriso_discreto':
+      case 'inclinacao_cabeca':
+        return get('bodeSentadoSorriso');
       case 'servir_cafe':
         return get('bodeSentadoServindo');
       case 'beber':
-        return get('bodeBebendo');
+        return get('bodeSentadoBeber');
       case 'olhar_janela':
-        return get('bodeJanela');
+        return get('bodeSentadoJanela');
       case 'direcionar_porta':
-        return get('bodePorta');
+        return get('bodeSentadoPorta');
       case 'manipular_objeto':
-        return get('bodeManipulando');
-      case 'sorriso_discreto':
-      case 'inclinacao_cabeca':
+        return get('bodeSentadoManipulando');
       case 'olhar_xicara':
       case 'empurrar_xicara':
       case 'repouso':
@@ -276,9 +287,9 @@ export function resolveContextualBodePoseAsset(
 }
 
 /**
- * Returns the coordinated foreground table-crossing overlay sprite (hands resting on oak edge
- * or pouring coffee ribbon) rendered above `mesa_frontal.webp` strictly for seated poses that
- * carry a matching aligned foreground layer.
+ * Returns the coordinated foreground table-crossing overlay sprite (hands/forearms resting on
+ * the oak edge) rendered above `mesa_frontal.webp` strictly for seated poses that carry an
+ * aligned foreground layer sharing identical canvas, anchor, and transform.
  */
 export function resolveBodeForegroundLayer(
   spriteSrc: string,
@@ -287,7 +298,12 @@ export function resolveBodeForegroundLayer(
 ): string | null {
   if (posture !== 'seated') return null;
   const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
+  if (spriteSrc === get('bodeSentadoRepouso')) return get('bodeSentadoRepousoFrente');
+  if (spriteSrc === get('bodeSentadoSorriso')) return get('bodeSentadoSorrisoFrente');
   if (spriteSrc === get('bodeSentadoServindo')) return get('bodeSentadoServindoFrente');
+  if (spriteSrc === get('bodeSentadoJanela')) return get('bodeSentadoJanelaFrente');
+  if (spriteSrc === get('bodeSentadoPorta')) return get('bodeSentadoPortaFrente');
+  if (spriteSrc === get('bodeSentadoManipulando')) return get('bodeSentadoManipulandoFrente');
   return null;
 }
 
@@ -372,6 +388,13 @@ export const BODE_ART_INTEGRATION_SLOTS: readonly ArtAssetKey[] = [
   'bodePorta',
   'bodeServindo',
   'bodeManipulando',
+  'bodeSentadoRepouso',
+  'bodeSentadoSorriso',
+  'bodeSentadoServindo',
+  'bodeSentadoBeber',
+  'bodeSentadoJanela',
+  'bodeSentadoPorta',
+  'bodeSentadoManipulando',
   'bodeTituloCanonico',
   'bodeAlegorico',
 ];
@@ -563,7 +586,13 @@ export function preloadSceneAssets(
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
   const urls: Array<string | null> = [];
   if (context === 'title') {
-    urls.push(ASSETS.bodeTituloCanonico, ASSETS.cafeteriaHabitada);
+    urls.push(
+      ASSETS.bodeTituloCanonico,
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente
+    );
   } else if (context === 'table') {
     urls.push(ASSETS.mesa, ASSETS.xicara);
   } else if (context === 'home') {
@@ -573,14 +602,41 @@ export function preloadSceneAssets(
   } else if (context === 'limiar' || context === 'ruptura_1') {
     urls.push(ASSETS.porao, ASSETS.espelhoPoraoR1, ASSETS.bodePorta);
   } else if (context === '011') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.portaBaixaAnimal011, ASSETS.tigelaAgua011, ASSETS.panoSprite);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.portaBaixaAnimal011,
+      ASSETS.tigelaAgua011,
+      ASSETS.panoSprite
+    );
   } else if (context === '015') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.facaLimpa015, ASSETS.cadeiraAdulta004, ASSETS.xicara);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.facaLimpa015,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.xicara
+    );
   } else if (context === '016') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.porao, ASSETS.poraoDegraus016, ASSETS.lamparina016);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoPorta,
+      ASSETS.bodeSentadoPortaFrente,
+      ASSETS.porao,
+      ASSETS.poraoDegraus016,
+      ASSETS.lamparina016
+    );
   } else if (context === '017') {
     urls.push(
       ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
       ASSETS.xicara014Marcada,
       ASSETS.facaLimpa015,
       ASSETS.tigelaAgua011,
@@ -589,19 +645,62 @@ export function preloadSceneAssets(
       ASSETS.cadeiraAdulta004
     );
   } else if (context === '002') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.bodeManipulando, ASSETS.reflexoCafe002, ASSETS.reflexoColher002);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoManipulando,
+      ASSETS.bodeSentadoManipulandoFrente,
+      ASSETS.bodeSentadoServindo,
+      ASSETS.bodeSentadoServindoFrente,
+      ASSETS.reflexoCafe002,
+      ASSETS.reflexoColher002
+    );
   } else if (context === '003') {
-    urls.push(ASSETS.cenarioManha003, ASSETS.frascoEscuroAberto003);
+    urls.push(
+      ASSETS.cenarioManha003,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoPorta,
+      ASSETS.bodeSentadoPortaFrente,
+      ASSETS.frascoEscuroAberto003
+    );
   } else if (context === '004') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.cadeiraAdulta004, ASSETS.gatoPreto004);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoJanela,
+      ASSETS.bodeSentadoJanelaFrente,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.gatoPreto004
+    );
   } else if (context === '006') {
-    urls.push(ASSETS.cafeteriaHabitada, ASSETS.vitrola006);
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.vitrola006
+    );
   } else {
     urls.push(
       ASSETS.cafeteriaHabitada,
-      ASSETS.bodeRepouso,
-      ASSETS.bodeServindo,
-      ASSETS.bodeBebendo,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoSorriso,
+      ASSETS.bodeSentadoSorrisoFrente,
+      ASSETS.bodeSentadoServindo,
+      ASSETS.bodeSentadoServindoFrente,
+      ASSETS.bodeSentadoBeber,
+      ASSETS.bodeSentadoJanela,
+      ASSETS.bodeSentadoJanelaFrente,
+      ASSETS.bodeSentadoPorta,
+      ASSETS.bodeSentadoPortaFrente,
       ASSETS.xicara
     );
   }

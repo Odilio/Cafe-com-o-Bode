@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isDynamicImportError, retryDynamicImport } from './lazyWithRetry';
+import {
+  isDynamicImportError,
+  PRELOAD_RELOAD_COOLDOWN_MS,
+  resolveErrorBoundaryRecoveryAction,
+  retryDynamicImport,
+  triggerGuardedAppReload,
+} from './lazyWithRetry';
+import {
+  ASSETS,
+  isSeatedBodeSprite,
+  resolveBodeForegroundLayer,
+  resolveBodePoseAsset,
+} from '../game/assets';
+import {
+  BODE_CUP_STAGE_POS,
+  computeDynamicPourArc,
+  getSeatedKettleSpoutStagePos,
+  mapCupToStageCoords,
+  SEATED_BODE_STAGE_RECT,
+  STAGE_H,
+  TABLE_TOP_Y,
+} from '../components/encounter/encounterStageAssets';
+import type { BodePose } from '../game/types';
 
 test('isDynamicImportError identifies browser and bundler chunk fetch failures', () => {
   assert.equal(
@@ -104,4 +126,106 @@ test('retryDynamicImport propagates error after exhausting retries', async () =>
   );
   assert.equal(calls, 3);
   assert.deepEqual(delays, [50, 100]);
+});
+
+test('resolveErrorBoundaryRecoveryAction requires reload for dynamic import errors and reset for runtime errors', () => {
+  assert.equal(
+    resolveErrorBoundaryRecoveryAction(
+      new TypeError('Failed to fetch dynamically imported module: /src/components/MorningEncounterView.tsx')
+    ),
+    'reload'
+  );
+  assert.equal(resolveErrorBoundaryRecoveryAction(new Error('Transient render error')), 'reset');
+});
+
+test('triggerGuardedAppReload reloads once and prevents infinite reload loops within cooldown window', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  };
+  let reloads = 0;
+  const reloadFn = () => {
+    reloads += 1;
+  };
+
+  assert.equal(triggerGuardedAppReload(storage, reloadFn, 10_000), true);
+  assert.equal(reloads, 1);
+
+  // Within cooldown window — must NOT trigger another reload
+  assert.equal(triggerGuardedAppReload(storage, reloadFn, 10_000 + PRELOAD_RELOAD_COOLDOWN_MS - 1), false);
+  assert.equal(reloads, 1);
+
+  // After cooldown expires — allowed again
+  assert.equal(triggerGuardedAppReload(storage, reloadFn, 10_000 + PRELOAD_RELOAD_COOLDOWN_MS + 1), true);
+  assert.equal(reloads, 2);
+});
+
+test('all seated Bode poses resolve exclusively to seated sprites with distinct janela/porta and coordinated foreground layers', () => {
+  const allPoses: BodePose[] = [
+    'repouso',
+    'escuta',
+    'olhar_xicara',
+    'empurrar_xicara',
+    'sorriso_discreto',
+    'inclinacao_cabeca',
+    'servir_cafe',
+    'beber',
+    'olhar_janela',
+    'direcionar_porta',
+    'manipular_objeto',
+  ];
+
+  for (const pose of allPoses) {
+    const resolved = resolveBodePoseAsset(pose, undefined, 'seated');
+    assert.equal(
+      isSeatedBodeSprite(resolved),
+      true,
+      `Expected seated pose ${pose} to resolve to /bode_sentado_*, got ${resolved}`
+    );
+  }
+
+  assert.notEqual(
+    resolveBodePoseAsset('olhar_janela', undefined, 'seated'),
+    resolveBodePoseAsset('direcionar_porta', undefined, 'seated')
+  );
+
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoRepouso, 'seated'), ASSETS.bodeSentadoRepousoFrente);
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoSorriso, 'seated'), ASSETS.bodeSentadoSorrisoFrente);
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoServindo, 'seated'), ASSETS.bodeSentadoServindoFrente);
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoJanela, 'seated'), ASSETS.bodeSentadoJanelaFrente);
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoPorta, 'seated'), ASSETS.bodeSentadoPortaFrente);
+  assert.equal(
+    resolveBodeForegroundLayer(ASSETS.bodeSentadoManipulando, 'seated'),
+    ASSETS.bodeSentadoManipulandoFrente
+  );
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoBeber, 'seated'), null);
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoRepouso, 'standing'), null);
+});
+
+test('seated Bode framing aligns torso edge to TABLE_TOP_Y and dynamic pour arc flows from spout into player cup meniscus', () => {
+  const spriteTop = STAGE_H - SEATED_BODE_STAGE_RECT.bottom - SEATED_BODE_STAGE_RECT.height;
+  assert.ok(spriteTop >= 60 && spriteTop <= 115, `Expected unclipped horn clearance, got spriteTop=${spriteTop}`);
+  const torsoHorizonY = spriteTop + SEATED_BODE_STAGE_RECT.height * (772 / 840);
+  assert.ok(
+    Math.abs(torsoHorizonY - TABLE_TOP_Y) <= 2,
+    `Expected seated torso horizon (${torsoHorizonY}) to align with table rear edge (${TABLE_TOP_Y})`
+  );
+
+  const spout = getSeatedKettleSpoutStagePos();
+  const playerCupStage = mapCupToStageCoords(415, 455);
+  const playerMeniscus = { x: playerCupStage.x - 6, y: playerCupStage.y - 34 };
+  const arc = computeDynamicPourArc(spout, playerMeniscus);
+
+  assert.ok(arc.width >= 36 && arc.height >= 48);
+  assert.ok(Math.abs(arc.left + arc.startX - spout.x) < 1.5);
+  assert.ok(Math.abs(arc.top + arc.startY - spout.y) < 1.5);
+  assert.ok(Math.abs(arc.left + arc.endX - playerMeniscus.x) < 1.5);
+  assert.ok(Math.abs(arc.top + arc.endY - playerMeniscus.y) < 1.5);
+  // Ensure the pour lands in the player's cup rather than Bode's own cup
+  const distToPlayer = Math.hypot(arc.left + arc.endX - playerMeniscus.x, arc.top + arc.endY - playerMeniscus.y);
+  const distToBodeCup = Math.hypot(arc.left + arc.endX - BODE_CUP_STAGE_POS.x, arc.top + arc.endY - BODE_CUP_STAGE_POS.y);
+  assert.ok(distToPlayer < 2 && distToBodeCup > 120);
 });

@@ -632,7 +632,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
         ctx.restore();
       }
 
-      // 5. MIRROR REFLECTED LIGHT BEAM (clipped cleanly inside tabletop ellipse)
+      // 5. MIRROR REFLECTED LIGHT BEAM (clipped cleanly inside the rectangular oak tabletop)
       if (snap.mirrorLit && snap.reflectedBeam) {
         const { x1, y1, x2, y2 } = snap.reflectedBeam;
         const beamGrad = ctx.createLinearGradient(x1 * sx, y1 * sy, x2 * sx, y2 * sy);
@@ -642,7 +642,7 @@ export const MesaVivaView: React.FC<MesaVivaViewProps> = ({
 
         ctx.save();
         ctx.beginPath();
-        ctx.ellipse(500 * sx, 415 * sy, 392 * sx, 276 * sy, 0, 0, Math.PI * 2);
+        ctx.rect(122 * sx, 112 * sy, 762 * sx, 544 * sy);
         ctx.clip();
 
         ctx.strokeStyle = beamGrad;

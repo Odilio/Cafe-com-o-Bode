@@ -40,7 +40,9 @@ import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
+  computeDynamicPourArc,
   DOOR_STAGE_RECT,
+  getSeatedKettleSpoutStagePos,
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
@@ -48,6 +50,7 @@ import {
   SHARED_BODE_POSE_MAP as POSE_ASSET_MAP,
   STAGE_H,
   STAGE_W,
+  TABLE_HEIGHT_PX,
 } from './encounter/encounterStageAssets';
 
 interface Encounter001ViewProps {
@@ -824,8 +827,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* LAYER 2: O Bode — Integrated inside the wide café hall during entry & salon contemplation, then clickable host across the oak table */}
+        {/* LAYER 2: O Bode — Standing behind central oak counter in wide sala_principal, then clickable seated host across the oak table */}
         <div
+          key={showWideHallScene ? 'bode-wide-hall' : 'bode-seated-table'}
           data-testid="bode-stage-actor-001"
           role={!showWideHallScene ? 'button' : undefined}
           tabIndex={!showWideHallScene ? 0 : undefined}
@@ -870,28 +874,25 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           }`}
           style={{
             left: showWideHallScene
-              ? '1188px'
+              ? '590px'
               : bodeIsSeatedSprite
                 ? `${SEATED_BODE_STAGE_RECT.left}px`
                 : '515px',
             bottom: showWideHallScene
-              ? '372px'
+              ? '344px'
               : bodeIsSeatedSprite
                 ? `${SEATED_BODE_STAGE_RECT.bottom}px`
                 : '252px',
             width: showWideHallScene
-              ? '310px'
+              ? '256px'
               : bodeIsSeatedSprite
                 ? `${SEATED_BODE_STAGE_RECT.width}px`
                 : '570px',
             height: showWideHallScene
-              ? '335px'
+              ? '336px'
               : bodeIsSeatedSprite
                 ? `${SEATED_BODE_STAGE_RECT.height}px`
                 : '568px',
-            transition: world.reducedMotion
-              ? 'none'
-              : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           <div
@@ -927,8 +928,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             <div
               className="absolute inset-x-0 pointer-events-none z-[12]"
               style={{
-                bottom: '342px',
-                height: '115px',
+                bottom: `${TABLE_HEIGHT_PX}px`,
+                height: '112px',
                 background:
                   'linear-gradient(to top, rgba(16, 14, 15, 0.84) 0%, rgba(16, 14, 15, 0) 100%)',
               }}
@@ -948,7 +949,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             <div
               className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
               style={{
-                height: '342px',
+                height: `${TABLE_HEIGHT_PX}px`,
                 background: candle.active
                   ? 'radial-gradient(ellipse at 82% 46%, rgba(235, 178, 98, 0.2) 0%, rgba(216, 181, 121, 0.11) 38%, rgba(23, 25, 30, 0.54) 100%)'
                   : 'radial-gradient(ellipse at 56% 35%, rgba(216, 181, 121, 0.11) 0%, rgba(89, 67, 49, 0.03) 48%, rgba(23, 25, 30, 0.56) 100%)',
@@ -977,7 +978,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     src={bodeFrontLayerSrc}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="h-full w-auto object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.74)]"
+                    className="h-full w-auto object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
                     style={{
                       transform: activePose.transformStyle,
                       transition: world.reducedMotion
@@ -1094,38 +1095,54 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </>
         )}
 
-        {/* Real dedicated bode_servindo.webp now carries the copper kettle; only animate pour stream on pour! */}
-
-        {isPouringAnim && !bodeIsSeatedSprite && showPlayerCup && !showWideHallScene && (
-          <div
-            data-testid="encounter-pour-stream"
-            aria-hidden="true"
-            className="pointer-events-none absolute z-[24] animate-pour-stream"
-            style={{
-              left: `${cupStagePos.x - 10}px`,
-              top: `${cupStagePos.y - 215}px`,
-              width: '20px',
-              height: '185px',
-            }}
-          >
-            <svg viewBox="0 0 24 190" className="w-full h-full" fill="none">
-              <path
-                d="M 4 0 Q 11 90 12 185"
-                stroke="#3d2112"
-                strokeWidth="7"
-                strokeLinecap="round"
-                opacity="0.92"
-              />
-              <path
-                d="M 5 0 Q 12 90 12.5 185"
-                stroke="#b87f47"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                opacity="0.72"
-              />
-            </svg>
-          </div>
-        )}
+        {/* Dynamic curved coffee pour stream from seated kettle spout straight into the player's cup meniscus — active ONLY while pouring */}
+        {isPouringAnim && showPlayerCup && !showWideHallScene && (() => {
+          const spout = getSeatedKettleSpoutStagePos();
+          const meniscus = { x: cupStagePos.x - 6, y: cupStagePos.y - 34 };
+          const arc = computeDynamicPourArc(spout, meniscus);
+          return (
+            <div
+              data-testid="encounter-pour-stream"
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[24] animate-pour-stream"
+              style={{
+                left: `${arc.left}px`,
+                top: `${arc.top}px`,
+                width: `${arc.width}px`,
+                height: `${arc.height}px`,
+              }}
+            >
+              <svg
+                viewBox={`0 0 ${arc.width} ${arc.height}`}
+                className="w-full h-full overflow-visible"
+                fill="none"
+              >
+                <path
+                  d={arc.pathD}
+                  stroke="#281207"
+                  strokeWidth="6.5"
+                  strokeLinecap="round"
+                  opacity="0.94"
+                />
+                <path
+                  d={arc.highlightPathD}
+                  stroke="#b87f47"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  opacity="0.72"
+                />
+                <ellipse
+                  cx={arc.endX}
+                  cy={arc.endY}
+                  rx="7"
+                  ry="2.4"
+                  fill="#8f5d32"
+                  opacity="0.52"
+                />
+              </svg>
+            </div>
+          );
+        })()}
 
         {/* Optional free copper kettle service after Bode serves first coffee (§11) */}
         {!showWideHallScene &&
@@ -1139,7 +1156,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               stageScale={stageScale}
               paused={paused}
               workshopBrewMode={workshopOpen}
-              hiddenByBodePour={effectiveBodePose === 'servir_cafe'}
+              hiddenByBodePour={effectiveBodePose === 'servir_cafe' || isPouringAnim}
               onPickUpKettle={onPickUpKettle}
               onMoveHeldKettle={onMoveHeldKettle}
               onTiltKettle={onTiltKettle}

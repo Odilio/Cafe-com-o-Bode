@@ -15,7 +15,11 @@ import {
 import { getPersistedChair009Position } from '../../game/materialObjects';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
-import { mapCupToStageCoords } from './encounterStageAssets';
+import {
+  computeDynamicPourArc,
+  getSeatedKettleSpoutStagePos,
+  mapCupToStageCoords,
+} from './encounterStageAssets';
 
 interface Portal1StagePropsProps {
   world: WorldState;
@@ -262,18 +266,18 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           : ASSETS.gatoPretoRepousando004;
     const catPoseLayout =
       visualCatStage === 'entering'
-        ? { left: '1268px', top: '468px', width: '170px', height: '108px', flipX: false }
+        ? { left: '1268px', top: '496px', width: '170px', height: '108px', flipX: false }
         : visualCatStage === 'approaching_saucer'
-          ? { left: '1176px', top: '478px', width: '174px', height: '112px', flipX: false }
+          ? { left: '1176px', top: '506px', width: '174px', height: '112px', flipX: false }
           : visualCatStage === 'sniffing_saucer'
-            ? { left: '1088px', top: '486px', width: '174px', height: '112px', flipX: false }
+            ? { left: '1088px', top: '518px', width: '174px', height: '112px', flipX: false }
             : visualCatStage === 'leaving_saucer'
-              ? { left: '1142px', top: '518px', width: '166px', height: '106px', flipX: true }
-              : { left: '1172px', top: '546px', width: '154px', height: '96px', flipX: false };
+              ? { left: '1142px', top: '548px', width: '166px', height: '106px', flipX: true }
+              : { left: '1172px', top: '578px', width: '154px', height: '96px', flipX: false };
 
     const secondPos = enc004.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
     const secondStageLeft = Math.round(574 + (secondPos.x - CUP004_SECOND_CUP_DEFAULT_POS.x) * 0.52);
-    const secondStageTop = Math.round(594 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
+    const secondStageTop = Math.round(628 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
 
     const reflectionPortraitSrc =
       enc004.reflectionPhase === 1
@@ -666,7 +670,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   ? 'Mancha de açúcar espalhada e pegajosa'
                   : 'Arraste o guardanapo sobre o açúcar ou clique para tentar limpar'
               }
-              className="group absolute left-[768px] top-[556px] w-[184px] h-[102px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
+              className="group absolute left-[768px] top-[612px] w-[184px] h-[102px] cursor-pointer focus-visible:outline-2 rounded-sm z-[22]"
             >
               {sugarPlate ? (
                 <img src={sugarPlate} alt="Açúcar derramado sobre a mesa" className="w-full h-full object-contain" />
@@ -808,7 +812,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Guardanapo rasgado e encharcado de açúcar'
               : 'Arrastar o guardanapo sobre o açúcar derramado ou clicar'
           }
-          className="group absolute left-[676px] top-[568px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
+          className="group absolute left-[676px] top-[620px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
           style={{
             transform: `translate(${napkinDragOffset.x}px, ${napkinDragOffset.y}px)`,
             transition: napkinDragRef.current ? 'none' : 'transform 360ms ease-out',
@@ -1632,7 +1636,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             data-touched={enc007.keyTouched ? 'true' : 'false'}
             onClick={onTouchRustyKey007}
             title="Tocar a chave enferrujada sobre a mesa"
-            className="group absolute left-[786px] top-[560px] w-[112px] h-[56px] cursor-pointer focus-visible:outline-2 rounded-sm z-[23]"
+            className="group absolute left-[786px] top-[614px] w-[112px] h-[56px] cursor-pointer focus-visible:outline-2 rounded-sm z-[23]"
           >
             {keyPlate ? (
               <img src={keyPlate} alt="Chave enferrujada antiga" className="w-full h-full object-contain" />
@@ -1689,7 +1693,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-scoops={enc008.sugarScoopsAdded ?? 0}
           onClick={() => onScoopSugar008?.()}
           title="Colocar uma colher de açúcar no café"
-          className="group absolute left-[846px] top-[548px] w-[96px] h-[82px] z-[22] cursor-pointer focus-visible:outline-2 rounded-sm transition-transform duration-300 hover:scale-105"
+          className="group absolute left-[846px] top-[604px] w-[96px] h-[82px] z-[22] cursor-pointer focus-visible:outline-2 rounded-sm transition-transform duration-300 hover:scale-105"
         >
           <SugarBowlIllustration
             slotSrc={sugarBowlPlate}
@@ -1786,7 +1790,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   ? 'Colher com açúcar · leve até a xícara ou clique para adoçar'
                   : 'Passe no açucareiro para colher açúcar ou leve à xícara para mexer'
               }
-              className={`group absolute left-[924px] top-[562px] w-[72px] h-[44px] touch-none select-none z-[23] focus-visible:outline-2 rounded-sm ${
+              className={`group absolute left-[924px] top-[618px] w-[72px] h-[44px] touch-none select-none z-[23] focus-visible:outline-2 rounded-sm ${
                 sugarSpoonDragging008 ? 'cursor-grabbing' : 'cursor-grab'
               }`}
               style={{
@@ -1920,32 +1924,42 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Finite quiet visual dark coffee stream from the iron kettle spout into the untouched cup (strictly zero audio!) */}
-        {isSilentPouring009 && (
-          <svg
-            data-testid="silent-pour-stream-009"
-            viewBox="0 0 96 104"
-            aria-hidden="true"
-            className="pointer-events-none absolute left-[808px] top-[484px] w-[96px] h-[104px] z-[22] animate-pour-stream"
-          >
-            <path
-              d="M10 12 C42 18, 60 44, 66 94"
-              fill="none"
-              stroke="#1E0E07"
-              strokeWidth="4"
-              strokeLinecap="round"
-              opacity="0.92"
-            />
-            <path
-              d="M10 12 C42 18, 60 44, 66 94"
-              fill="none"
-              stroke="#7A4C2B"
-              strokeWidth="1.15"
-              strokeLinecap="round"
-              opacity="0.45"
-            />
-          </svg>
-        )}
+        {/* Finite quiet visual dark coffee stream from seated kettle spout into the untouched second cup (strictly zero audio!) */}
+        {isSilentPouring009 && (() => {
+          const arc = computeDynamicPourArc(getSeatedKettleSpoutStagePos(), { x: 870, y: 626 });
+          return (
+            <svg
+              data-testid="silent-pour-stream-009"
+              viewBox={`0 0 ${arc.width} ${arc.height}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[22] animate-pour-stream overflow-visible"
+              style={{
+                left: `${arc.left}px`,
+                top: `${arc.top}px`,
+                width: `${arc.width}px`,
+                height: `${arc.height}px`,
+              }}
+            >
+              <path
+                d={arc.pathD}
+                fill="none"
+                stroke="#1E0E07"
+                strokeWidth="5"
+                strokeLinecap="round"
+                opacity="0.94"
+              />
+              <path
+                d={arc.highlightPathD}
+                fill="none"
+                stroke="#8F5D32"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                opacity="0.58"
+              />
+              <ellipse cx={arc.endX} cy={arc.endY} rx="6" ry="2.2" fill="#7A4C2B" opacity="0.45" />
+            </svg>
+          );
+        })()}
 
         {/* Second cup before the adult chair — visibly EMPTY on arrival, served & untouched after silent iron-kettle pour */}
         <button
@@ -1960,7 +1974,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Sentir o calor à distância da segunda xícara intocada'
               : 'Observar a segunda xícara ainda vazia diante da cadeira'
           }
-          className="group absolute left-[804px] top-[542px] w-[142px] h-[116px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
+          className="group absolute left-[804px] top-[592px] w-[142px] h-[116px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
           <img
             src={enc009.secondCupServed ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
@@ -2263,7 +2277,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Olhar o guardanapo ao lado da sua mão'
               : 'Guardanapo sobre a mesa'
           }
-          className={`text-left absolute left-[760px] top-[562px] w-[172px] px-3.5 py-2.5 bg-[#DDD2BD]/94 border border-[#9B8B71] rounded-[2px] shadow-[0_12px_20px_rgba(0,0,0,0.82)] -rotate-2 z-[22] transition-transform duration-300 ${
+          className={`text-left absolute left-[760px] top-[614px] w-[172px] px-3.5 py-2.5 bg-[#DDD2BD]/94 border border-[#9B8B71] rounded-[2px] shadow-[0_12px_20px_rgba(0,0,0,0.82)] -rotate-2 z-[22] transition-transform duration-300 ${
             enc010.stepId === 'm010_ultima_batida'
               ? 'cursor-pointer hover:scale-[1.03] hover:border-[#D8B579]'
               : 'cursor-default'

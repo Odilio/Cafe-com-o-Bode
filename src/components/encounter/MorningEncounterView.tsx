@@ -110,7 +110,9 @@ import { DialogueBand } from './DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
+  computeDynamicPourArc,
   DOOR_STAGE_RECT,
+  getSeatedKettleSpoutStagePos,
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
@@ -118,6 +120,7 @@ import {
   SHARED_BODE_POSE_MAP,
   STAGE_H,
   STAGE_W,
+  TABLE_HEIGHT_PX,
 } from './encounterStageAssets';
 import { FreeKettleServiceProp } from './FreeKettleServiceProp';
 import { Portal1LateStageProps } from './Portal1LateStageProps';
@@ -1576,7 +1579,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-chalk-phase={chalkPhase003}
                 data-erased={enc003.chalkWordsErased ? 'true' : 'false'}
                 data-medo-reappeared={enc003.medoReappeared ? 'true' : 'false'}
-                className="absolute left-[1006px] top-[200px] w-[166px] h-[238px] flex flex-col items-center justify-center px-3 text-center pointer-events-none overflow-hidden"
+                className="absolute left-[1098px] top-[312px] w-[138px] h-[206px] flex flex-col items-center justify-center px-2.5 text-center pointer-events-none overflow-hidden"
               >
                 {chalkPhase003 === 'written' && (
                   <div
@@ -1646,7 +1649,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {/* Interactive Jar Hotspots aligned over the apothecary shelf in cenario_manha_003.webp */}
               <div
                 data-testid="shelf-jars-003"
-                className="absolute left-[636px] top-[274px] w-[320px] h-[184px] grid grid-cols-2 gap-x-28 gap-y-2 z-10"
+                className="absolute left-[548px] top-[286px] w-[360px] h-[210px] grid grid-cols-2 gap-x-28 gap-y-2 z-10"
               >
                 {APOTHECARY_JARS_003.map((jar) => {
                   const opened = enc003.openedJars.includes(jar.id);
@@ -1808,6 +1811,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   }
                 }
               }}
+              key={isHallContemplation || isHallMid007 ? 'morning-bode-wide' : 'morning-bode-seated'}
               className={`group absolute flex items-end justify-center z-[12] focus:outline-none ${
                 isHallContemplation || isHallMid007
                   ? 'pointer-events-none'
@@ -1816,7 +1820,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               style={{
                 left:
                   isHallContemplation || isHallMid007
-                    ? '1188px'
+                    ? '590px'
                     : isBodeBehindCounter007
                       ? '568px'
                       : bodeIsSeatedSprite
@@ -1824,7 +1828,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : '530px',
                 bottom:
                   isHallContemplation || isHallMid007
-                    ? '372px'
+                    ? '344px'
                     : isBodeBehindCounter007
                       ? '284px'
                       : bodeIsSeatedSprite
@@ -1832,7 +1836,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : '256px',
                 width:
                   isHallContemplation || isHallMid007
-                    ? '310px'
+                    ? '256px'
                     : isBodeBehindCounter007
                       ? '468px'
                       : bodeIsSeatedSprite
@@ -1840,15 +1844,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : '540px',
                 height:
                   isHallContemplation || isHallMid007
-                    ? '335px'
+                    ? '336px'
                     : isBodeBehindCounter007
                       ? '492px'
                       : bodeIsSeatedSprite
                         ? `${SEATED_BODE_STAGE_RECT.height}px`
                         : '564px',
-                transition: world.reducedMotion
-                  ? 'none'
-                  : 'left 900ms cubic-bezier(0.22, 1, 0.36, 1), bottom 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               <div
@@ -1946,7 +1947,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     data-testid="morning-trace-cloth-002"
                     data-origin="authorial"
                     title="Pano bordô manchado conservado sobre o canto do carvalho desde a segunda manhã"
-                    className="pointer-events-none absolute left-[1220px] top-[538px] z-[17] w-[112px] h-[34px] rounded-[46%] border border-[#6E2D32]/45 opacity-82 shadow-[0_8px_16px_rgba(0,0,0,0.72)]"
+                    className="pointer-events-none absolute left-[1210px] top-[612px] z-[17] w-[112px] h-[34px] rounded-[46%] border border-[#6E2D32]/45 opacity-82 shadow-[0_8px_16px_rgba(0,0,0,0.72)]"
                     style={{
                       background:
                         'linear-gradient(155deg, rgba(102,34,40,0.88) 0%, rgba(64,20,24,0.85) 68%, rgba(34,12,14,0.88) 100%)',
@@ -1966,7 +1967,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {persistentTableObjects.length > 0 && (
                 <div
                   data-testid="morning-table-personal-traces"
-                  className="pointer-events-none absolute left-[242px] top-[512px] z-[18] flex flex-wrap max-w-[230px] gap-1.5"
+                  className="pointer-events-none absolute left-[242px] top-[616px] z-[18] flex flex-wrap max-w-[230px] gap-1.5"
                 >
                   {persistentTableObjects.slice(0, 4).map((obj) => (
                     <span
@@ -1995,8 +1996,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[342px] pointer-events-none z-[16] transition-opacity duration-700"
+                className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
                 style={{
+                  height: `${TABLE_HEIGHT_PX}px`,
                   background:
                     episodeId === '002' && !enc002.clothOnLamp
                       ? 'radial-gradient(ellipse at 54% 28%, rgba(235, 243, 255, 0.16) 0%, rgba(180, 194, 212, 0.05) 45%, rgba(18, 20, 26, 0.56) 100%)'
@@ -2036,8 +2038,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                             : poseMeta.transformStyle,
                         filter:
                           episodeId === '002' && !enc002.clothOnLamp
-                            ? 'brightness(1.08) contrast(1.06) drop-shadow(0 8px 12px rgba(0,0,0,0.72))'
-                            : 'brightness(0.95) drop-shadow(0 8px 12px rgba(0,0,0,0.74))',
+                            ? 'brightness(1.08) contrast(1.06) drop-shadow(0 4px 6px rgba(0,0,0,0.46))'
+                            : 'brightness(0.95) drop-shadow(0 4px 6px rgba(0,0,0,0.48))',
                       }}
                     />
                   </div>
@@ -2148,36 +2150,57 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Pour stream when Bode refills coffee in 002/003 (suppressed when canonical seated pouring sprite already carries painted ribbon) */}
-          {isPouringAnim && !bodeIsSeatedSprite && episodeId !== '014' && !isHallContemplation && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute z-[24] animate-pour-stream"
-              style={{
-                left: '1058px',
-                top: '418px',
-                width: '20px',
-                height: '180px',
-              }}
-            >
-              <svg viewBox="0 0 24 190" className="w-full h-full" fill="none">
-                <path
-                  d="M 4 0 Q 11 90 12 185"
-                  stroke="#3d2112"
-                  strokeWidth="7"
-                  strokeLinecap="round"
-                  opacity="0.92"
-                />
-                <path
-                  d="M 5 0 Q 12 90 12.5 185"
-                  stroke="#b87f47"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  opacity="0.72"
-                />
-              </svg>
-            </div>
-          )}
+          {/* Dynamic curved pour stream from seated kettle spout straight into player's cup meniscus — active ONLY while pouring */}
+          {isPouringAnim && episodeId !== '014' && !isHallContemplation && !isAwayFromTable007 && (() => {
+            const spout = getSeatedKettleSpoutStagePos({
+              dx: bodeLivingActivity ? actingTransform.shiftX : 0,
+              dy: bodeLivingActivity ? actingTransform.shiftY : 0,
+            });
+            const meniscus = { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 };
+            const arc = computeDynamicPourArc(spout, meniscus);
+            return (
+              <div
+                data-testid={`morning-pour-stream-${episodeId}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute z-[24] animate-pour-stream"
+                style={{
+                  left: `${arc.left}px`,
+                  top: `${arc.top}px`,
+                  width: `${arc.width}px`,
+                  height: `${arc.height}px`,
+                }}
+              >
+                <svg
+                  viewBox={`0 0 ${arc.width} ${arc.height}`}
+                  className="w-full h-full overflow-visible"
+                  fill="none"
+                >
+                  <path
+                    d={arc.pathD}
+                    stroke="#281207"
+                    strokeWidth="6.5"
+                    strokeLinecap="round"
+                    opacity="0.94"
+                  />
+                  <path
+                    d={arc.highlightPathD}
+                    stroke="#b87f47"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    opacity="0.72"
+                  />
+                  <ellipse
+                    cx={arc.endX}
+                    cy={arc.endY}
+                    rx="7"
+                    ry="2.4"
+                    fill="#8f5d32"
+                    opacity="0.52"
+                  />
+                </svg>
+              </div>
+            );
+          })()}
 
           {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Contextual Reflection Study */}
           {episodeId === '002' && !isHallContemplation && (
@@ -2249,7 +2272,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }}
                 style={{
                   left: `${Math.round(765 - clothCoverage002 * 21)}px`,
-                  top: `${Math.round(562 - clothCoverage002 * 524)}px`,
+                  top: `${Math.round(612 - clothCoverage002 * 568)}px`,
                   transition:
                     isDraggingCloth002 || world.reducedMotion
                       ? 'none'
@@ -2844,7 +2867,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 stageScale={stageScale}
                 paused={paused}
                 workshopBrewMode={workshopOpen}
-                hiddenByBodePour={activePose === 'servir_cafe'}
+                hiddenByBodePour={activePose === 'servir_cafe' || isPouringAnim || isSilentPourAnimating009}
                 onPickUpKettle={onPickUpKettle}
                 onMoveHeldKettle={onMoveHeldKettle}
                 onTiltKettle={onTiltKettle}
