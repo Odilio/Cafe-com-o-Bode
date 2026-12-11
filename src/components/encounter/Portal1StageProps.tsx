@@ -16,8 +16,11 @@ import { getPersistedChair009Position } from '../../game/materialObjects';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 import {
-  computePourServingGeometry,
+  CUP_009_STAGE_GEOMETRY,
+  getCup009EffectivePositions,
   mapCupToStageCoords,
+  PourSequencePhase,
+  PourServingGeometry,
 } from './encounterStageAssets';
 
 interface Portal1StagePropsProps {
@@ -53,6 +56,8 @@ interface Portal1StagePropsProps {
   onDirectListenDoor010?: () => void;
   onDirectTapNapkin010?: () => void;
   isSilentPourAnimating009?: boolean;
+  silentPourPhase009?: PourSequencePhase;
+  silentPourGeometry009?: PourServingGeometry | null;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -167,6 +172,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onDirectListenDoor010,
   onDirectTapNapkin010,
   isSilentPourAnimating009 = false,
+  silentPourPhase009,
+  silentPourGeometry009 = null,
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
@@ -1874,7 +1881,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc009 = world.encounter009;
     const chairPlate = resolveArtSlot('cadeiraAdulta004');
     const secondCupPlate = resolveArtSlot('segundaXicara004');
-    const isSilentPouring009 = Boolean(isSilentPourAnimating009);
+    const resolvedSilentPhase009: PourSequencePhase =
+      silentPourPhase009 ?? (isSilentPourAnimating009 ? 'pouring' : 'idle');
+    const isSilentPourActive009 = resolvedSilentPhase009 !== 'idle';
+    const isSilentStreamFlowing009 =
+      resolvedSilentPhase009 === 'pouring' && Boolean(silentPourGeometry009);
+    const cup009AlignDx =
+      resolvedSilentPhase009 === 'approaching' || resolvedSilentPhase009 === 'pouring'
+        ? (silentPourGeometry009?.cupAlignDx ?? 0)
+        : 0;
+    const effectiveCup009 = getCup009EffectivePositions(cup009AlignDx);
+    const { adultChairRect, ironKettleRestRect } = CUP_009_STAGE_GEOMETRY;
     const persistedChairPos = getPersistedChair009Position(world);
     const chairPlacementTransform =
       persistedChairPos === 'inclinada_janela'
@@ -1896,8 +1913,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-chair-position={persistedChairPos}
           onClick={onListenChairCreak009}
           title="Escutar a cadeira adulta vazia ao seu lado"
-          style={{ transform: chairPlacementTransform }}
-          className="group absolute left-[1208px] top-[318px] w-[186px] h-[284px] cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700"
+          style={{
+            left: `${adultChairRect.left}px`,
+            top: `${adultChairRect.top}px`,
+            width: `${adultChairRect.width}px`,
+            height: `${adultChairRect.height}px`,
+            transform: chairPlacementTransform,
+          }}
+          className="group absolute cursor-pointer focus-visible:outline-2 rounded-sm z-[14] transition-transform duration-700"
         >
           {enc009.chairCreaked && (
             <span
@@ -1923,15 +1946,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Finite quiet visual dark coffee stream from Bode's cast-iron kettle spout into the untouched second cup (strictly zero audio!) */}
-        {isSilentPouring009 && (() => {
-          const { arc } = computePourServingGeometry(
-            { x: 731, y: 654 },
-            { kettleVariant: 'iron', allowCupAlign: false }
-          );
+        {/* Finite quiet visual dark coffee stream — rendered ONLY during 'pouring' phase after Bode & cup finish aligning */}
+        {isSilentStreamFlowing009 && silentPourGeometry009 && (() => {
+          const { arc } = silentPourGeometry009;
           return (
             <svg
               data-testid="silent-pour-stream-009"
+              data-pour-phase={resolvedSilentPhase009}
               viewBox={`0 0 ${arc.width} ${arc.height}`}
               aria-hidden="true"
               className="pointer-events-none absolute z-[24] animate-pour-stream overflow-visible"
@@ -1940,7 +1961,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 top: `${arc.top}px`,
                 width: `${arc.width}px`,
                 height: `${arc.height}px`,
-                animationDuration: '2.2s',
+                animationDuration: '1.52s',
               }}
             >
               <path
@@ -1964,20 +1985,31 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Second cup before the adult chair — visibly EMPTY on arrival, served & untouched after silent iron-kettle pour */}
+        {/* Second cup resting before the empty adult chair — aligns smoothly during pouring and returns afterward */}
         <button
           type="button"
           data-testid="untouched-second-cup-009"
           data-art-slot="segundaXicara004"
           data-served={enc009.secondCupServed ? 'true' : 'false'}
           data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
+          data-pour-phase={resolvedSilentPhase009}
+          data-cup-align-dx={cup009AlignDx}
           onClick={() => onMaterialGesture?.('touch_untouched_cup_009')}
           title={
             enc009.secondCupServed
               ? 'Sentir o calor à distância da segunda xícara intocada'
               : 'Observar a segunda xícara ainda vazia diante da cadeira'
           }
-          className="group absolute left-[664px] top-[624px] w-[134px] h-[110px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
+          style={{
+            left: `${effectiveCup009.cupRect.left}px`,
+            top: `${effectiveCup009.cupRect.top}px`,
+            width: `${effectiveCup009.cupRect.width}px`,
+            height: `${effectiveCup009.cupRect.height}px`,
+            transition: world.reducedMotion
+              ? 'none'
+              : 'left 480ms cubic-bezier(0.22, 1, 0.36, 1), top 480ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="group absolute z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
           <img
             src={enc009.secondCupServed ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
@@ -2003,24 +2035,26 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Matte dark cast-iron kettle resting on the oak table ONLY when Bode is not actively holding it during silent service */}
-        {enc009.ironKettleUsed && !isSilentPouring009 && (
+        {/* Dedicated matte cast-iron kettle resting on the oak table ONLY when Bode is not holding it during silent service */}
+        {enc009.ironKettleUsed && !isSilentPourActive009 && (
           <button
             type="button"
             data-testid="iron-kettle-009"
             data-pouring="false"
             onClick={() => onMaterialGesture?.('touch_iron_kettle_009')}
             title="Sentir o ferro fosco do bule"
-            className="group absolute left-[988px] top-[580px] w-[116px] h-[104px] z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700"
+            style={{
+              left: `${ironKettleRestRect.left}px`,
+              top: `${ironKettleRestRect.top}px`,
+              width: `${ironKettleRestRect.width}px`,
+              height: `${ironKettleRestRect.height}px`,
+            }}
+            className="group absolute z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700"
           >
             <img
-              src={ASSETS.buleSprite}
-              alt="Bule de ferro escuro pousado em silêncio"
+              src={ASSETS.buleFerro009}
+              alt="Bule de ferro escuro pousado em silêncio sobre o carvalho"
               className="w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.9)] transition-transform duration-300 group-hover:scale-[1.03]"
-              style={{
-                transform: 'scaleX(-1)',
-                filter: 'grayscale(0.92) brightness(0.52) contrast(1.25)',
-              }}
             />
             <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
               Bule de ferro fosco

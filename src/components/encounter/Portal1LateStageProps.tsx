@@ -4,6 +4,8 @@ import { experienceClock } from '../../game/experienceClock';
 import {
   CORD_ANCHOR_015,
   CORD_MAX_LENGTH_015,
+  getStepsRegionForView016,
+  getStepTargetForView016,
   isShelfItemIlluminated016,
   Portal1LateMorningId,
   SALT_BOUNDARY_X_012,
@@ -1530,6 +1532,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         data-descent-view={descentView}
         onPointerDown={(e) => {
           if (paused || !enc.lanternLit) return;
+          if ((e.target as HTMLElement | null)?.closest('button')) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDraggingLantern016(e.pointerId);
           updateLanternFromPointer(e);
@@ -1572,24 +1575,36 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             draggable={false}
           />
 
-          {/* Interactive damp stone steps observation target */}
-          <button
-            type="button"
-            data-testid="cup016-stone-step"
-            aria-label="Primeiro degrau de pedra úmida"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (paused) return;
-              onMoveLanternBeam016?.(34, 72);
-            }}
-            style={{
-              left: '16%',
-              top: '58%',
-              width: '38%',
-              height: '34%',
-            }}
-            className="pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
-          />
+          {/* Interactive damp stone steps observation target aligned strictly to active perspective */}
+          {(() => {
+            const stepRegion = getStepsRegionForView016(descentView);
+            const stepTarget = getStepTargetForView016(descentView);
+            return (
+              <button
+                type="button"
+                data-testid="cup016-stone-step"
+                data-perspective={descentView}
+                data-steps-illuminated={enc.stepsIlluminated ? 'true' : 'false'}
+                aria-label={
+                  inDeepCellar
+                    ? 'Degraus úmidos de pedra do porão'
+                    : 'Primeiro degrau de pedra visível na soleira entreaberta'
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (paused) return;
+                  onMoveLanternBeam016?.(stepTarget.x, stepTarget.y);
+                }}
+                style={{
+                  left: `${stepRegion.xMin}%`,
+                  top: `${stepRegion.yMin}%`,
+                  width: `${stepRegion.xMax - stepRegion.xMin}%`,
+                  height: `${stepRegion.yMax - stepRegion.yMin}%`,
+                }}
+                className="pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
+              />
+            );
+          })()}
 
           {/* Right-wall wooden shelf items — grounded strictly on the painted planks and accessible ONLY in cellar_steps */}
           {inDeepCellar ? (
@@ -1656,17 +1671,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 );
               })}
             </div>
-          ) : (
-            /* At door_threshold, the deep lower shelf stays swallowed by darkness until you actually step down */
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(108deg, transparent 0%, rgba(5,4,3,0.45) 48%, rgba(4,3,3,0.94) 66%, rgba(3,2,2,0.98) 100%)',
-              }}
-            />
-          )}
+          ) : null}
 
           {/* Short-range honest lantern chiaroscuro darkness veil */}
           <div
@@ -1691,19 +1696,26 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           />
         </div>
 
-        {/* Direct progression control on door_threshold: step down onto cellar_steps */}
+        {/* Direct progression control on door_threshold: step down onto cellar_steps once threshold step is illuminated */}
         {!inDeepCellar && (
           <button
             type="button"
             data-testid="cup016-descend-steps-btn"
+            data-ready={enc.stepsIlluminated ? 'true' : 'false'}
             onClick={(e) => {
               e.stopPropagation();
               if (paused) return;
               onSetCellarDescentView016?.('cellar_steps');
             }}
-            className="pointer-events-auto absolute left-[24%] top-[68%] cursor-pointer rounded-md border border-amber-200/45 bg-[#120d09]/88 px-4 py-2 font-serif text-xs text-amber-100 shadow-[0_12px_28px_rgba(0,0,0,0.85)] transition hover:border-amber-200/80"
+            className={`pointer-events-auto absolute left-[62%] top-[54%] -translate-x-1/2 cursor-pointer rounded-md border px-4 py-2 font-serif text-xs shadow-[0_12px_28px_rgba(0,0,0,0.85)] transition ${
+              enc.stepsIlluminated
+                ? 'border-amber-200/60 bg-[#120d09]/92 text-amber-100 hover:border-amber-200/90'
+                : 'border-stone-500/35 bg-[#120d09]/80 text-stone-300/85 hover:border-amber-200/45'
+            }`}
           >
-            Descer os primeiros degraus
+            {enc.stepsIlluminated
+              ? 'Descer os primeiros degraus'
+              : 'Ilumine o primeiro degrau na fresta'}
           </button>
         )}
 

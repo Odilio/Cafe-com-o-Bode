@@ -18,9 +18,13 @@ import {
   BODE_CUP_STAGE_POS,
   computeDynamicPourArc,
   computePourServingGeometry,
+  CUP_009_STAGE_GEOMETRY,
+  getCup009EffectivePositions,
   getSeatedKettleSpoutStagePos,
   mapCupToStageCoords,
+  MAX_BODE_SERVING_REACH_PX,
   MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX,
+  resolvePourPhaseState,
   SEATED_BODE_STAGE_RECT,
   STAGE_H,
   TABLE_TOP_Y,
@@ -258,34 +262,71 @@ test('seated Bode framing aligns torso edge to TABLE_TOP_Y and gravity pour geom
     `Expected seated torso horizon (${torsoHorizonY}) to align with table rear edge (${TABLE_TOP_Y})`
   );
 
-  // Default player cup position: Bode leans smoothly within reach, zero cup shift needed, steep gravity drop
+  // Default player cup position: subtle bounded Bode lean + smooth cup alignment keeps gravity drop strictly vertical
   const playerCupStage = mapCupToStageCoords(415, 455);
   const playerMeniscus = { x: playerCupStage.x - 6, y: playerCupStage.y - 34 };
   const defaultPour = computePourServingGeometry(playerMeniscus, { kettleVariant: 'copper' });
-  assert.equal(defaultPour.cupAlignDx, 0);
-  assert.ok(Math.abs(defaultPour.targetMeniscus.x - defaultPour.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX);
+  assert.ok(
+    defaultPour.bodeShiftX >= MAX_BODE_SERVING_REACH_PX.min &&
+      defaultPour.bodeShiftX <= MAX_BODE_SERVING_REACH_PX.max
+  );
+  assert.ok(Math.abs(defaultPour.targetMeniscus.x - defaultPour.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX + 1);
   assert.ok(defaultPour.targetMeniscus.y - defaultPour.spout.y >= 120);
 
-  // Far-right dragged cup: Bode leans up to reach bound AND cup aligns visually so horizontal run stays strictly gravitational
+  // Far-right dragged cup: Bode torso stays subtly bounded (never slides artificially) while cup aligns smoothly
   const farRightCup = mapCupToStageCoords(820, 455);
-  const farRightPour = computePourServingGeometry(
-    { x: farRightCup.x - 6, y: farRightCup.y - 34 },
-    { kettleVariant: 'copper' }
-  );
-  assert.ok(farRightPour.bodeShiftX > 0 && farRightPour.cupAlignDx < 0);
+  const farRightMeniscus = { x: farRightCup.x - 6, y: farRightCup.y - 34 };
+  const farRightPour = computePourServingGeometry(farRightMeniscus, { kettleVariant: 'copper' });
+  assert.equal(farRightPour.bodeShiftX, MAX_BODE_SERVING_REACH_PX.max);
+  assert.ok(farRightPour.cupAlignDx < 0);
   assert.ok(
     Math.abs(farRightPour.targetMeniscus.x - farRightPour.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX + 1
   );
 
-  // Cup 009 cast-iron kettle silent pour into untouched second cup (870, 626)
-  const pour009 = computePourServingGeometry(
-    { x: 870, y: 626 },
-    { kettleVariant: 'iron', allowCupAlign: false }
+  // 3-phase synchronized pour lifecycle: approaching aligns cup & Bode BEFORE stream appears; pouring tracks effective cup & steam; retreating resets cleanly
+  const rawFarSteam = { x: farRightCup.x, y: farRightCup.y - 54 };
+  const approachingState = resolvePourPhaseState('approaching', farRightMeniscus, rawFarSteam, farRightPour);
+  assert.equal(approachingState.isActive, true);
+  assert.equal(approachingState.showLiquidStream, false);
+  assert.equal(approachingState.cupAlignDx, farRightPour.cupAlignDx);
+  assert.equal(approachingState.effectiveSteamOrigin.x, rawFarSteam.x + farRightPour.cupAlignDx);
+
+  const pouringState = resolvePourPhaseState('pouring', farRightMeniscus, rawFarSteam, farRightPour);
+  assert.equal(pouringState.showLiquidStream, true);
+  assert.equal(pouringState.effectiveMeniscus.x, farRightPour.targetMeniscus.x);
+  assert.equal(pouringState.effectiveSteamOrigin.x, rawFarSteam.x + farRightPour.cupAlignDx);
+
+  const retreatingState = resolvePourPhaseState('retreating', farRightMeniscus, rawFarSteam, farRightPour);
+  assert.equal(retreatingState.isActive, true);
+  assert.equal(retreatingState.showLiquidStream, false);
+  assert.equal(retreatingState.cupAlignDx, 0);
+  assert.equal(retreatingState.bodeShiftX, 0);
+  assert.equal(retreatingState.effectiveSteamOrigin.x, rawFarSteam.x);
+
+  // Cup 009 unified geometry: untouched second cup rests genuinely in front of the empty adult chair (not pulled near Bode)
+  assert.ok(
+    Math.abs(CUP_009_STAGE_GEOMETRY.secondCupCenter.x - CUP_009_STAGE_GEOMETRY.adultChairCenterX) <= 80,
+    'Expected Cup 009 second cup to rest directly before the adult empty chair'
   );
-  assert.equal(pour009.cupAlignDx, 0);
-  assert.ok(Math.abs(pour009.targetMeniscus.x - pour009.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX);
+  assert.ok(
+    ASSETS.buleFerro009.endsWith('bule_ferro_009.webp'),
+    'Expected dedicated resting iron kettle asset registered in ASSETS'
+  );
+
+  // Cup 009 silent iron-kettle pour uses CUP_009_STAGE_GEOMETRY with temporary alignment & gravity trajectory
+  const pour009 = computePourServingGeometry(CUP_009_STAGE_GEOMETRY.secondCupMeniscus, {
+    kettleVariant: 'iron',
+    allowCupAlign: true,
+  });
+  const effective009DuringPour = getCup009EffectivePositions(pour009.cupAlignDx);
+  assert.ok(pour009.cupAlignDx < 0, 'Expected Cup 009 second cup to align temporarily during service');
+  assert.ok(Math.abs(pour009.targetMeniscus.x - pour009.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX + 1);
   assert.ok(Math.abs(pour009.arc.left + pour009.arc.startX - pour009.spout.x) < 1.5);
-  assert.ok(Math.abs(pour009.arc.left + pour009.arc.endX - 870) < 1.5);
+  assert.ok(Math.abs(pour009.arc.left + pour009.arc.endX - effective009DuringPour.meniscus.x) < 1.5);
+  assert.equal(
+    effective009DuringPour.steamOrigin.x,
+    CUP_009_STAGE_GEOMETRY.secondCupSteamOrigin.x + pour009.cupAlignDx
+  );
 
   const spout = getSeatedKettleSpoutStagePos();
   const arc = computeDynamicPourArc(spout, playerMeniscus);

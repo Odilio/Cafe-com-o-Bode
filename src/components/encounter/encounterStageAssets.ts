@@ -29,14 +29,78 @@ export const SEATED_IRON_KETTLE_SPOUT_NORM = { x: 455 / 1120, y: 551 / 840 };
 export const SEATED_SERVING_LEAN_PX = { dx: 36, dy: 4 };
 /** Maximum natural horizontal offset between kettle spout lip and target cup meniscus for a realistic gravity-driven pour */
 export const MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX = 54;
-/** Maximum natural seated serving lean Bode can extend horizontally across the oak table */
-export const MAX_BODE_SERVING_REACH_PX = { min: -56, max: 112 };
+/** Maximum subtle torso lean Bode can extend horizontally without sliding artificially across the table */
+export const MAX_BODE_SERVING_REACH_PX = { min: -28, max: 44 };
 
 export type SeatedKettleVariant = 'copper' | 'iron';
+export type PourSequencePhase = 'idle' | 'approaching' | 'pouring' | 'retreating';
+
+export const POUR_SEQUENCE_TIMINGS_MS = {
+  standard: {
+    approaching: 480,
+    pouring: 920,
+    retreating: 440,
+  },
+  silent009: {
+    approaching: 540,
+    pouring: 1520,
+    retreating: 520,
+  },
+} as const;
 
 export interface StagePoint {
   x: number;
   y: number;
+}
+
+export interface StageRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Single authoritative geometric reference for Xícara 009 (empty adult chair, untouched second cup,
+ * cup opening/meniscus, steam origin, and resting cast-iron kettle on the oak table).
+ * Shared directly by Portal1StageProps, MorningEncounterView, and unit tests.
+ */
+export const CUP_009_STAGE_GEOMETRY = {
+  adultChairRect: { left: 1126, top: 318, width: 186, height: 284 } as StageRect,
+  adultChairCenterX: 1219,
+  secondCupRect: { left: 1094, top: 582, width: 134, height: 110 } as StageRect,
+  secondCupCenter: { x: 1161, y: 637 } as StagePoint,
+  secondCupMeniscus: { x: 1161, y: 612 } as StagePoint,
+  secondCupSteamOrigin: { x: 1161, y: 596 } as StagePoint,
+  ironKettleRestRect: { left: 584, top: 618, width: 108, height: 98 } as StageRect,
+} as const;
+
+export function getCup009EffectivePositions(cupAlignDx = 0): {
+  cupRect: StageRect;
+  cupCenter: StagePoint;
+  meniscus: StagePoint;
+  steamOrigin: StagePoint;
+} {
+  return {
+    cupRect: {
+      left: CUP_009_STAGE_GEOMETRY.secondCupRect.left + cupAlignDx,
+      top: CUP_009_STAGE_GEOMETRY.secondCupRect.top,
+      width: CUP_009_STAGE_GEOMETRY.secondCupRect.width,
+      height: CUP_009_STAGE_GEOMETRY.secondCupRect.height,
+    },
+    cupCenter: {
+      x: CUP_009_STAGE_GEOMETRY.secondCupCenter.x + cupAlignDx,
+      y: CUP_009_STAGE_GEOMETRY.secondCupCenter.y,
+    },
+    meniscus: {
+      x: CUP_009_STAGE_GEOMETRY.secondCupMeniscus.x + cupAlignDx,
+      y: CUP_009_STAGE_GEOMETRY.secondCupMeniscus.y,
+    },
+    steamOrigin: {
+      x: CUP_009_STAGE_GEOMETRY.secondCupSteamOrigin.x + cupAlignDx,
+      y: CUP_009_STAGE_GEOMETRY.secondCupSteamOrigin.y,
+    },
+  };
 }
 
 export interface DynamicPourArcGeometry {
@@ -67,6 +131,88 @@ export interface PourServingGeometry {
   targetMeniscus: StagePoint;
   /** Gravity-curved SVG pour ribbon from spout tip directly into effective targetMeniscus */
   arc: DynamicPourArcGeometry;
+}
+
+export interface ResolvedPourPhaseState {
+  phase: PourSequencePhase;
+  /** True throughout approaching -> pouring -> retreating */
+  isActive: boolean;
+  /** True strictly during 'pouring' after Bode and cup finish approaching */
+  showLiquidStream: boolean;
+  /** Effective Bode serving torso shift for the current phase */
+  bodeShiftX: number;
+  bodeShiftY: number;
+  /** Effective temporary cup alignment shift for the current phase */
+  cupAlignDx: number;
+  /** Effective cup opening meniscus matching visual cup position */
+  effectiveMeniscus: StagePoint;
+  /** Effective steam origin matching visual cup position */
+  effectiveSteamOrigin: StagePoint;
+}
+
+/**
+ * Resolves synchronized Bode shift, cup alignment, liquid-stream visibility, and steam origin
+ * across the 3-phase pour lifecycle (`approaching` -> `pouring` -> `retreating`).
+ */
+export function resolvePourPhaseState(
+  phase: PourSequencePhase,
+  rawMeniscus: StagePoint,
+  rawSteamOrigin: StagePoint,
+  geometry: PourServingGeometry | null
+): ResolvedPourPhaseState {
+  if (phase === 'idle' || !geometry) {
+    return {
+      phase: 'idle',
+      isActive: false,
+      showLiquidStream: false,
+      bodeShiftX: 0,
+      bodeShiftY: 0,
+      cupAlignDx: 0,
+      effectiveMeniscus: rawMeniscus,
+      effectiveSteamOrigin: rawSteamOrigin,
+    };
+  }
+  if (phase === 'approaching') {
+    return {
+      phase,
+      isActive: true,
+      showLiquidStream: false,
+      bodeShiftX: geometry.bodeShiftX,
+      bodeShiftY: geometry.bodeShiftY,
+      cupAlignDx: geometry.cupAlignDx,
+      effectiveMeniscus: geometry.targetMeniscus,
+      effectiveSteamOrigin: {
+        x: rawSteamOrigin.x + geometry.cupAlignDx,
+        y: rawSteamOrigin.y,
+      },
+    };
+  }
+  if (phase === 'pouring') {
+    return {
+      phase,
+      isActive: true,
+      showLiquidStream: true,
+      bodeShiftX: geometry.bodeShiftX,
+      bodeShiftY: geometry.bodeShiftY,
+      cupAlignDx: geometry.cupAlignDx,
+      effectiveMeniscus: geometry.targetMeniscus,
+      effectiveSteamOrigin: {
+        x: rawSteamOrigin.x + geometry.cupAlignDx,
+        y: rawSteamOrigin.y,
+      },
+    };
+  }
+  // 'retreating': stream stops cleanly while Bode & cup glide back to resting positions
+  return {
+    phase: 'retreating',
+    isActive: true,
+    showLiquidStream: false,
+    bodeShiftX: 0,
+    bodeShiftY: 0,
+    cupAlignDx: 0,
+    effectiveMeniscus: rawMeniscus,
+    effectiveSteamOrigin: rawSteamOrigin,
+  };
 }
 
 /**

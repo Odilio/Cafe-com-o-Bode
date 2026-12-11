@@ -128,6 +128,18 @@ export interface RectRegion2D {
   yMax: number;
 }
 
+// Aligned in normalized painting coordinates (0..100%) to porta_porao.webp (16:9) — ajar doorway & visible stone steps on the right
+export const DOOR_THRESHOLD_STEPS_REGION_016: RectRegion2D = {
+  xMin: 56,
+  xMax: 68,
+  yMin: 50,
+  yMax: 88,
+};
+
+export const DOOR_THRESHOLD_INITIAL_LANTERN_016 = { x: 46, y: 61 } as const;
+export const DOOR_THRESHOLD_STEP_TARGET_016 = { x: 62, y: 63 } as const;
+export const CELLAR_STEPS_TARGET_016 = { x: 34, y: 72 } as const;
+
 // Aligned in normalized painting coordinates (0..100%) to porao_degraus_016.webp (16:9)
 export const STEPS_REGION_016: RectRegion2D = {
   xMin: 14,
@@ -142,6 +154,14 @@ export const SHELF_REGION_016: RectRegion2D = {
   yMin: 14,
   yMax: 65,
 };
+
+export function getStepsRegionForView016(view: Encounter016DescentView): RectRegion2D {
+  return view === 'door_threshold' ? DOOR_THRESHOLD_STEPS_REGION_016 : STEPS_REGION_016;
+}
+
+export function getStepTargetForView016(view: Encounter016DescentView): { x: number; y: number } {
+  return view === 'door_threshold' ? DOOR_THRESHOLD_STEP_TARGET_016 : CELLAR_STEPS_TARGET_016;
+}
 
 // Grounded directly on the painted upper & lower wooden planks of porao_degraus_016.webp
 export const SHELF_ITEM_POSITIONS_016: Record<CellarShelfItemId016, { x: number; y: number }> = {
@@ -2100,6 +2120,20 @@ export function setCellarDescentViewIn016(
         reason: 'must_pass_door_threshold_first',
       };
     }
+    // Validate threshold step illumination before descending onto the cellar stairs
+    if (!enc.stepsIlluminated && (enc.stepsDescended ?? 0) < 1) {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Ilumine primeiro o degrau visível na soleira entreaberta antes de descer os degraus.',
+        },
+        audioCue: 'none',
+        changed: false,
+        rejected: true,
+        reason: 'must_illuminate_step_first',
+      };
+    }
   }
 
   const nextStepsDescended: 0 | 1 | 2 =
@@ -2111,6 +2145,15 @@ export function setCellarDescentViewIn016(
     view === 'cellar_steps' && enc.stepId === 'm016_acender_lampiao'
       ? 'm016_descer_degrau'
       : enc.stepId;
+
+  const nextLanternPos =
+    view === 'door_threshold'
+      ? enc.stepsIlluminated
+        ? DOOR_THRESHOLD_STEP_TARGET_016
+        : DOOR_THRESHOLD_INITIAL_LANTERN_016
+      : view === 'cellar_steps'
+        ? CELLAR_STEPS_TARGET_016
+        : { x: enc.lanternX, y: enc.lanternY };
 
   return {
     world: {
@@ -2126,22 +2169,8 @@ export function setCellarDescentViewIn016(
         stepId: nextStepId,
         descentView: view,
         stepsDescended: nextStepsDescended,
-        lanternX:
-          view === 'door_threshold'
-            ? 34
-            : view === 'cellar_steps'
-              ? enc.stepsIlluminated
-                ? enc.lanternX
-                : 34
-              : enc.lanternX,
-        lanternY:
-          view === 'door_threshold'
-            ? 74
-            : view === 'cellar_steps'
-              ? enc.stepsIlluminated
-                ? enc.lanternY
-                : 72
-              : enc.lanternY,
+        lanternX: nextLanternPos.x,
+        lanternY: nextLanternPos.y,
       },
     },
     audioCue: 'wood_creak',
@@ -2192,7 +2221,8 @@ export function moveLanternBeamIn016(
     };
   }
 
-  const hitSteps = isPointInRegion2D(clampedX, clampedY, STEPS_REGION_016);
+  const activeStepsRegion = getStepsRegionForView016(currentView);
+  const hitSteps = isPointInRegion2D(clampedX, clampedY, activeStepsRegion);
   // Shelf illumination is strictly gated to cellar_steps — NEVER while merely at table or door_threshold!
   const hitShelf =
     currentView === 'cellar_steps' && isPointInRegion2D(clampedX, clampedY, SHELF_REGION_016);
@@ -2207,11 +2237,6 @@ export function moveLanternBeamIn016(
     nextStep = 'm016_descer_degrau';
   }
 
-  const nextStepsDescended: 0 | 1 | 2 =
-    currentView === 'cellar_steps' && nextShelf
-      ? 2
-      : (enc.stepsDescended ?? (currentView === 'cellar_steps' ? 1 : 0));
-
   return {
     world: {
       ...world,
@@ -2224,7 +2249,8 @@ export function moveLanternBeamIn016(
         ...enc,
         stepId: nextStep,
         descentView: currentView,
-        stepsDescended: nextStepsDescended,
+        // Illumination updates strictly what was revealed — NEVER mutates protagonist stepsDescended!
+        stepsDescended: enc.stepsDescended ?? 0,
         lanternX: clampedX,
         lanternY: clampedY,
         stepsIlluminated: nextSteps,
@@ -2616,7 +2642,10 @@ export function advancePortal1LateMorning(
     const enc = world.encounter016;
     if (choiceId === 'c016_acender_lampiao') return lightLanternIn016(world);
     if (choiceId === 'c016_aproximar_soleira') return setCellarDescentViewIn016(world, 'door_threshold');
-    if (choiceId === 'c016_iluminar_degrau') return moveLanternBeamIn016(world, 34, 72);
+    if (choiceId === 'c016_iluminar_degrau') {
+      const target = getStepTargetForView016(enc.descentView ?? 'table');
+      return moveLanternBeamIn016(world, target.x, target.y);
+    }
     if (choiceId === 'c016_descer_degraus') return setCellarDescentViewIn016(world, 'cellar_steps');
     if (choiceId === 'c016_iluminar_prateleira') {
       const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;

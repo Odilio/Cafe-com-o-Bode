@@ -72,6 +72,7 @@ export const ASSETS = {
   xicaraVazia: '/assets/runtime/objetos/xicara_vazia.webp',
   xicara014Marcada: '/assets/runtime/objetos/xicara_014_marcada.webp',
   buleSprite: '/assets/runtime/objetos/bule.webp',
+  buleFerro009: '/assets/runtime/objetos/bule_ferro_009.webp',
   velaSprite: '/assets/runtime/objetos/vela_apagada.webp',
   espelhoSprite: '/assets/runtime/objetos/espelho.webp',
   colherSprite: '/assets/runtime/objetos/colher.webp',
@@ -721,6 +722,7 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoManipulandoLivre,
       ASSETS.bodeSentadoManipulandoLivreFrente,
       ASSETS.cadeiraAdulta004,
+      ASSETS.buleFerro009,
       ASSETS.xicara,
       ASSETS.xicaraVazia
     );

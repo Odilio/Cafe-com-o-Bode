@@ -45,6 +45,9 @@ import {
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
+  POUR_SEQUENCE_TIMINGS_MS,
+  PourSequencePhase,
+  resolvePourPhaseState,
   SEATED_BODE_STAGE_RECT,
   SHARED_BODE_POSE_MAP as POSE_ASSET_MAP,
   STAGE_H,
@@ -175,7 +178,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [draggingCup, setDraggingCup] = useState<boolean>(false);
   const [warmthPulse, setWarmthPulse] = useState<boolean>(false);
   const [isSippingAnim, setIsSippingAnim] = useState<boolean>(false);
-  const [isPouringAnim, setIsPouringAnim] = useState<boolean>(false);
+  const [pourPhase, setPourPhase] = useState<PourSequencePhase>('idle');
+  const isPouringAnim = pourPhase !== 'idle';
   const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
@@ -265,16 +269,38 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.sipAnimationNonce, world.reducedMotion]);
 
-  // Trigger visible copper-kettle coffee pour stream when pourEventCount increments (governed by experienceClock)
+  // Trigger 3-phase synchronized copper-kettle coffee pour (approaching -> pouring -> retreating) via experienceClock
   useEffect(() => {
     if (enc.pourEventCount > prevPourCountRef.current) {
       prevPourCountRef.current = enc.pourEventCount;
       if (!world.reducedMotion) {
-        setIsPouringAnim(true);
-        return experienceClock.setTimeout(() => setIsPouringAnim(false), 1080);
+        setPourPhase('approaching');
       }
+    } else if (enc.pourEventCount < prevPourCountRef.current) {
+      prevPourCountRef.current = enc.pourEventCount;
+      setPourPhase('idle');
     }
   }, [enc.pourEventCount, world.reducedMotion]);
+
+  useEffect(() => {
+    if (pourPhase === 'idle') return;
+    if (pourPhase === 'approaching') {
+      return experienceClock.setTimeout(
+        () => setPourPhase('pouring'),
+        POUR_SEQUENCE_TIMINGS_MS.standard.approaching
+      );
+    }
+    if (pourPhase === 'pouring') {
+      return experienceClock.setTimeout(
+        () => setPourPhase('retreating'),
+        POUR_SEQUENCE_TIMINGS_MS.standard.pouring
+      );
+    }
+    return experienceClock.setTimeout(
+      () => setPourPhase('idle'),
+      POUR_SEQUENCE_TIMINGS_MS.standard.retreating
+    );
+  }, [pourPhase]);
 
   // Etapa 2: Staged visual transition (normal steam -> hesitation -> staircase) via experienceClock
   useEffect(() => {
@@ -370,6 +396,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   }, [paused, world.reducedMotion]);
 
   const cupStagePos = useMemo(() => mapCupToStageCoords(cup.x, cup.y), [cup.x, cup.y]);
+  const effectivePlayerSteamXRef = useRef<number>(cupStagePos.x);
   const showPlayerCup =
     enc.coffeeServedInEncounter ||
     enc.coffeeOfferStatus !== 'unoffered' ||
@@ -393,6 +420,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     let rafId = 0;
     let phase = 0;
     let last = performance.now();
+    let smoothedCupSteamX = effectivePlayerSteamXRef.current;
 
     const drawWisps = (ox: number, oy: number, heatAlpha: number, scale = 1) => {
       for (let i = 0; i < 4; i++) {
@@ -499,6 +527,14 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       last = now;
       if (!paused && !world.reducedMotion) {
         phase += dt;
+        const targetSteamX = effectivePlayerSteamXRef.current;
+        const followRate = 1 - Math.exp(-dt * 9.5);
+        smoothedCupSteamX += (targetSteamX - smoothedCupSteamX) * followRate;
+        if (Math.abs(targetSteamX - smoothedCupSteamX) < 0.4) {
+          smoothedCupSteamX = targetSteamX;
+        }
+      } else {
+        smoothedCupSteamX = effectivePlayerSteamXRef.current;
       }
 
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
@@ -528,17 +564,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           drawStaircase(790, 445, pulse * 0.74, 5);
         }
 
-        // 3. Player's cup steam responds strictly to real cup.fill & cup.heat (ZERO steam when empty or cold!)
+        // 3. Player's cup steam responds strictly to real cup.fill & cup.heat and tracks effective visual cup X
         if (enc.coffeeServedInEncounter && cup.fill > 0.06 && cup.heat > 0.22) {
           const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
-          drawWisps(cupStagePos.x, cupStagePos.y - 54, heatAlpha, 1);
+          drawWisps(smoothedCupSteamX, cupStagePos.y - 54, heatAlpha, 1);
         }
 
         // 3b. Readiness shimmer during mov6_escutar_trono before the staircase manifests (hesitation cue)
         if (enc.stepId === 'mov6_escutar_trono' && !enc.steamStaircaseActive) {
           const playerCupHot =
             enc.coffeeServedInEncounter && cup.fill >= 0.14 && cup.heat >= 0.3;
-          const rx = playerCupHot ? cupStagePos.x : BODE_CUP_STAGE_POS.x + 8;
+          const rx = playerCupHot ? smoothedCupSteamX : BODE_CUP_STAGE_POS.x + 8;
           const ry = playerCupHot ? cupStagePos.y - 54 : BODE_CUP_STAGE_POS.y - 38;
           const readyPulse = 0.22 + 0.18 * Math.max(0, Math.sin(phase * 1.1));
           drawStaircase(rx, ry, readyPulse, 3);
@@ -555,7 +591,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             cup.heat > 0.22
           ) {
             const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45) * stageIntensity;
-            drawStaircase(cupStagePos.x, cupStagePos.y - 54, heatAlpha, stageSteps);
+            drawStaircase(smoothedCupSteamX, cupStagePos.y - 54, heatAlpha, stageSteps);
           } else if (enc.steamSource === 'bode_cup' || enc.steamStaircaseActive) {
             drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86 * stageIntensity, stageSteps);
           }
@@ -698,9 +734,22 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           { kettleVariant: 'copper' }
         )
       : null;
-  const bodeTransformCss = pourGeometry
-    ? `${activePose.transformStyle} translate3d(${pourGeometry.bodeShiftX}px, ${pourGeometry.bodeShiftY}px, 0)`
-    : activePose.transformStyle;
+  const pourPhaseState = resolvePourPhaseState(
+    pourPhase,
+    { x: cupStagePos.x - 6, y: cupStagePos.y - 34 },
+    { x: cupStagePos.x, y: cupStagePos.y - 54 },
+    pourGeometry
+  );
+  effectivePlayerSteamXRef.current = pourPhaseState.effectiveSteamOrigin.x;
+  const bodeTransformCss =
+    pourPhaseState.bodeShiftX !== 0 || pourPhaseState.bodeShiftY !== 0
+      ? `${activePose.transformStyle} translate3d(${pourPhaseState.bodeShiftX}px, ${pourPhaseState.bodeShiftY}px, 0)`
+      : activePose.transformStyle;
+  const bodeTransitionCss = world.reducedMotion
+    ? 'none'
+    : isPouringAnim
+      ? 'transform 430ms cubic-bezier(0.22, 1, 0.36, 1), filter 400ms ease-out, opacity 350ms ease-out'
+      : 'transform 620ms ease-out, filter 450ms ease-out, opacity 350ms ease-out';
   const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
@@ -925,7 +974,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 WebkitMaskImage: showWideHallScene
                   ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
                   : undefined,
-                transition: world.reducedMotion ? 'none' : 'transform 650ms ease-out, filter 450ms ease-out, opacity 350ms ease-out',
+                transition: bodeTransitionCss,
               }}
             />
           </div>
@@ -990,9 +1039,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     className="h-full w-auto object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
                     style={{
                       transform: bodeTransformCss,
-                      transition: world.reducedMotion
-                        ? 'none'
-                        : 'transform 650ms ease-out, filter 450ms ease-out, opacity 350ms ease-out',
+                      transition: bodeTransitionCss,
                     }}
                   />
                 </div>
@@ -1104,12 +1151,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </>
         )}
 
-        {/* Dynamic gravity-driven coffee pour stream from seated kettle spout straight into the player's cup meniscus — active ONLY while pouring */}
-        {pourGeometry && (() => {
+        {/* Dynamic gravity-driven coffee pour stream — rendered strictly during 'pouring' AFTER Bode & cup align */}
+        {pourPhaseState.showLiquidStream && pourGeometry && (() => {
           const { arc } = pourGeometry;
           return (
             <div
               data-testid="encounter-pour-stream"
+              data-pour-phase={pourPhase}
               aria-hidden="true"
               className="pointer-events-none absolute z-[24] animate-pour-stream"
               style={{
@@ -1211,8 +1259,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               draggingCup ? 'cursor-grabbing' : 'cursor-grab'
             }`}
             data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
+            data-pour-phase={pourPhase}
+            data-cup-align-dx={pourPhaseState.cupAlignDx}
             style={{
-              left: `${cupStagePos.x + (pourGeometry?.cupAlignDx ?? 0)}px`,
+              left: `${cupStagePos.x + pourPhaseState.cupAlignDx}px`,
               top: `${cupStagePos.y}px`,
               width: '188px',
               opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
@@ -1221,7 +1271,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               transition:
                 draggingCup || world.reducedMotion
                   ? 'none'
-                  : 'left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease, transform 220ms ease',
+                  : 'left 430ms cubic-bezier(0.22, 1, 0.36, 1), top 430ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease, transform 220ms ease',
             }}
           >
             {/* Contact shadow grounding saucer directly onto dark oak grain */}
@@ -1307,12 +1357,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                       className="transition-all duration-700"
                     />
                     <ellipse cx="48" cy="19" rx="22" ry="4.5" fill="#d8b579" opacity="0.24" />
-                    {(isPouringAnim || isStirringAnim) && (
+                    {(pourPhaseState.showLiquidStream || isStirringAnim) && (
                       <ellipse
                         cx="60"
                         cy="22"
-                        rx={isPouringAnim ? '34' : '28'}
-                        ry={isPouringAnim ? '10' : '8'}
+                        rx={pourPhaseState.showLiquidStream ? '34' : '28'}
+                        ry={pourPhaseState.showLiquidStream ? '10' : '8'}
                         fill="none"
                         stroke="#D8B579"
                         strokeWidth="1.4"

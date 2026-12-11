@@ -111,10 +111,15 @@ import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
   computePourServingGeometry,
+  CUP_009_STAGE_GEOMETRY,
   DOOR_STAGE_RECT,
+  getCup009EffectivePositions,
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
+  POUR_SEQUENCE_TIMINGS_MS,
+  PourSequencePhase,
+  resolvePourPhaseState,
   SEATED_BODE_STAGE_RECT,
   SHARED_BODE_POSE_MAP,
   STAGE_H,
@@ -399,8 +404,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isCoffeeRippling, setIsCoffeeRippling] = useState(false);
   const [isLampFlickering, setIsLampFlickering] = useState(false);
   const [isSippingAnim, setIsSippingAnim] = useState(false);
-  const [isPouringAnim, setIsPouringAnim] = useState(false);
-  const [isSilentPourAnimating009, setIsSilentPourAnimating009] = useState(false);
+  const [pourPhase, setPourPhase] = useState<PourSequencePhase>('idle');
+  const [silentPourPhase009, setSilentPourPhase009] = useState<PourSequencePhase>('idle');
+  const isPouringAnim = pourPhase !== 'idle';
+  const isSilentPourAnimating009 = silentPourPhase009 !== 'idle';
   const [bodeLivingActivity, setBodeLivingActivity] = useState<BodeLivingActivitySpec | null>(null);
   const [bodeActingPhase, setBodeActingPhase] = useState<BodeActingPhase>('inicio');
   const [materialWhisper, setMaterialWhisper] = useState<{ id: number; text: string } | null>(null);
@@ -425,6 +432,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
   const prevSecondCupServed009Ref = useRef<boolean>(world.encounter009.secondCupServed);
+  const targetPlayerSteamXRef = useRef<number>(0);
+  const targetSecondCup009SteamRef = useRef<{ x: number; y: number }>(
+    CUP_009_STAGE_GEOMETRY.secondCupSteamOrigin
+  );
   const prevEnc006Ref = useRef(world.encounter006);
   const whisperNonceRef = useRef<number>(0);
   const actingElapsedMsRef = useRef<number>(0);
@@ -619,30 +630,45 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
   }, [episodeId]);
 
-  // Cup 009 finite silent iron-kettle pour animation (~2.4s visual pour -> settles calmly into escuta; zero audio!)
+  // Cup 009 finite 3-phase silent iron-kettle pour (approaching -> pouring -> retreating; zero audio!)
   // Edge detection and timeout ownership are strictly separated so React StrictMode cleanup never cancels completion (§7).
   useEffect(() => {
     if (episodeId !== '009') {
       prevSecondCupServed009Ref.current = world.encounter009.secondCupServed;
-      setIsSilentPourAnimating009(false);
+      setSilentPourPhase009('idle');
       return;
     }
     const servedNow = world.encounter009.secondCupServed;
     if (servedNow && !prevSecondCupServed009Ref.current) {
       prevSecondCupServed009Ref.current = true;
       if (!world.reducedMotion) {
-        setIsSilentPourAnimating009(true);
+        setSilentPourPhase009('approaching');
       }
     } else if (!servedNow) {
       prevSecondCupServed009Ref.current = false;
-      setIsSilentPourAnimating009(false);
+      setSilentPourPhase009('idle');
     }
   }, [episodeId, world.encounter009.secondCupServed, world.reducedMotion]);
 
   useEffect(() => {
-    if (!isSilentPourAnimating009) return;
-    return experienceClock.setTimeout(() => setIsSilentPourAnimating009(false), 2400);
-  }, [isSilentPourAnimating009]);
+    if (silentPourPhase009 === 'idle') return;
+    if (silentPourPhase009 === 'approaching') {
+      return experienceClock.setTimeout(
+        () => setSilentPourPhase009('pouring'),
+        POUR_SEQUENCE_TIMINGS_MS.silent009.approaching
+      );
+    }
+    if (silentPourPhase009 === 'pouring') {
+      return experienceClock.setTimeout(
+        () => setSilentPourPhase009('retreating'),
+        POUR_SEQUENCE_TIMINGS_MS.silent009.pouring
+      );
+    }
+    return experienceClock.setTimeout(
+      () => setSilentPourPhase009('idle'),
+      POUR_SEQUENCE_TIMINGS_MS.silent009.retreating
+    );
+  }, [silentPourPhase009]);
 
   useEffect(() => {
     if (encState.sipAnimationNonce > prevSipNonceRef.current) {
@@ -665,18 +691,33 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     if (currentPourCount > prevPourCountRef.current) {
       prevPourCountRef.current = currentPourCount;
       if (!world.reducedMotion) {
-        setIsPouringAnim(true);
+        setPourPhase('approaching');
       }
     } else if (currentPourCount < prevPourCountRef.current) {
       prevPourCountRef.current = currentPourCount;
-      setIsPouringAnim(false);
+      setPourPhase('idle');
     }
   }, [currentPourCount, world.reducedMotion]);
 
   useEffect(() => {
-    if (!isPouringAnim) return;
-    return experienceClock.setTimeout(() => setIsPouringAnim(false), 980);
-  }, [isPouringAnim]);
+    if (pourPhase === 'idle') return;
+    if (pourPhase === 'approaching') {
+      return experienceClock.setTimeout(
+        () => setPourPhase('pouring'),
+        POUR_SEQUENCE_TIMINGS_MS.standard.approaching
+      );
+    }
+    if (pourPhase === 'pouring') {
+      return experienceClock.setTimeout(
+        () => setPourPhase('retreating'),
+        POUR_SEQUENCE_TIMINGS_MS.standard.pouring
+      );
+    }
+    return experienceClock.setTimeout(
+      () => setPourPhase('idle'),
+      POUR_SEQUENCE_TIMINGS_MS.standard.retreating
+    );
+  }, [pourPhase]);
 
   const prevLampFlickeredRef = useRef<boolean>(world.encounter002.lampFlickered);
   useEffect(() => {
@@ -1156,12 +1197,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
 
     const wideHallNow = episodeId !== '014' && encState.framing === 'plano_amplo';
-    const cupX = episodeId === '014' ? 840 : episodeId === '006' ? 1068 : seatedCupStagePos.x;
+    const fixedCupX = episodeId === '014' ? 840 : episodeId === '006' ? 1068 : null;
     const cupY = episodeId === '014' ? 625 : episodeId === '006' ? 630 : seatedCupStagePos.y;
+    let smoothedPlayerSteamX =
+      fixedCupX ?? (targetPlayerSteamXRef.current || seatedCupStagePos.x);
+    let smoothedCup009SteamX = targetSecondCup009SteamRef.current.x;
     let rafId = 0;
     const start = performance.now();
+    let lastNow = start;
     const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
       const t = (now - start) / 1000;
+      const followRate = 1 - Math.exp(-dt * 9.5);
+      const nextPlayerTargetX = fixedCupX ?? (targetPlayerSteamXRef.current || seatedCupStagePos.x);
+      smoothedPlayerSteamX += (nextPlayerTargetX - smoothedPlayerSteamX) * followRate;
+      if (Math.abs(nextPlayerTargetX - smoothedPlayerSteamX) < 0.4) {
+        smoothedPlayerSteamX = nextPlayerTargetX;
+      }
+      const nextCup009Target = targetSecondCup009SteamRef.current;
+      smoothedCup009SteamX += (nextCup009Target.x - smoothedCup009SteamX) * followRate;
+      if (Math.abs(nextCup009Target.x - smoothedCup009SteamX) < 0.4) {
+        smoothedCup009SteamX = nextCup009Target.x;
+      }
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
       const drawWisps = (ox: number, oy: number, strength: number) => {
         for (let i = 0; i < 4; i++) {
@@ -1184,17 +1242,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         drawWisps(392, 610, 0.3);
       } else {
         if (cup.fill > 0.08 && cup.heat > 0.22) {
-          drawWisps(cupX, cupY - 46, Math.min(1, cup.heat));
+          drawWisps(smoothedPlayerSteamX, cupY - 46, Math.min(1, cup.heat));
           if (episodeId !== '014') {
             drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
           }
         }
-        // Second cup steam in 004 and ONLY AFTER serving in 009 (empty cup emits ZERO steam!)
+        // Second cup steam in 004 and ONLY AFTER pouring begins in 009, tracking effective cup position!
         if (episodeId === '004') {
           drawWisps(832, 554, 0.52);
-        } else if (episodeId === '009' && world.encounter009.secondCupServed) {
-          const pourBoost = isSilentPourAnimating009 ? 0.85 : 0.6;
-          drawWisps(731, 610, pourBoost);
+        } else if (
+          episodeId === '009' &&
+          world.encounter009.secondCupServed &&
+          silentPourPhase009 !== 'approaching'
+        ) {
+          const pourBoost = silentPourPhase009 === 'pouring' ? 0.85 : 0.6;
+          drawWisps(smoothedCup009SteamX, nextCup009Target.y, pourBoost);
         } else if (
           episodeId === '010' &&
           world.encounter010.doorCupServed &&
@@ -1217,7 +1279,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     episodeId,
     encState.framing,
     world.encounter009.secondCupServed,
-    isSilentPourAnimating009,
+    silentPourPhase009,
     world.encounter010.doorCupServed,
     world.encounter010.doorCupFill,
   ]);
@@ -1393,29 +1455,58 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     () => getBodeActingPhaseTransform(bodeLivingActivity, bodeActingPhase),
     [bodeLivingActivity, bodeActingPhase]
   );
-  const activePourGeometry =
-    !isHallContemplation && !isAwayFromTable007 && episodeId !== '014' && bodeIsSeatedSprite
-      ? isSilentPourAnimating009 && episodeId === '009'
-        ? computePourServingGeometry(
-            { x: 731, y: 654 },
-            { kettleVariant: 'iron', allowCupAlign: false }
-          )
-        : isPouringAnim
-          ? computePourServingGeometry(
-              { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 },
-              {
-                kettleVariant: episodeId === '009' ? 'iron' : 'copper',
-                baseShiftX: bodeLivingActivity ? actingTransform.shiftX : 0,
-                baseShiftY: bodeLivingActivity ? actingTransform.shiftY : 0,
-              }
-            )
-          : null
+  const canComputeSeatedPour =
+    !isHallContemplation && !isAwayFromTable007 && episodeId !== '014' && bodeIsSeatedSprite;
+  const silentPourGeometry009 =
+    canComputeSeatedPour && isSilentPourAnimating009 && episodeId === '009'
+      ? computePourServingGeometry(CUP_009_STAGE_GEOMETRY.secondCupMeniscus, {
+          kettleVariant: 'iron',
+          allowCupAlign: true,
+        })
       : null;
-  const bodeUnifiedTransform = activePourGeometry
-    ? `${poseMeta.transformStyle} translate3d(${activePourGeometry.bodeShiftX}px, ${activePourGeometry.bodeShiftY}px, 0)`
-    : bodeLivingActivity && !isHallContemplation && !isHallMid007
-      ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
-      : poseMeta.transformStyle;
+  const playerPourGeometry =
+    canComputeSeatedPour && isPouringAnim && !isSilentPourAnimating009
+      ? computePourServingGeometry(
+          { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 },
+          {
+            kettleVariant: episodeId === '009' ? 'iron' : 'copper',
+            baseShiftX: bodeLivingActivity ? actingTransform.shiftX : 0,
+            baseShiftY: bodeLivingActivity ? actingTransform.shiftY : 0,
+          }
+        )
+      : null;
+  const silentPourPhaseState009 = resolvePourPhaseState(
+    episodeId === '009' ? silentPourPhase009 : 'idle',
+    CUP_009_STAGE_GEOMETRY.secondCupMeniscus,
+    CUP_009_STAGE_GEOMETRY.secondCupSteamOrigin,
+    silentPourGeometry009
+  );
+  const playerPourPhaseState = resolvePourPhaseState(
+    !isSilentPourAnimating009 ? pourPhase : 'idle',
+    { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 },
+    { x: seatedCupStagePos.x, y: seatedCupStagePos.y - 46 },
+    playerPourGeometry
+  );
+  const activePourPhaseState =
+    episodeId === '009' && isSilentPourAnimating009
+      ? silentPourPhaseState009
+      : playerPourPhaseState;
+  targetPlayerSteamXRef.current = playerPourPhaseState.effectiveSteamOrigin.x;
+  targetSecondCup009SteamRef.current = getCup009EffectivePositions(
+    silentPourPhaseState009.cupAlignDx
+  ).steamOrigin;
+
+  const bodeUnifiedTransform =
+    activePourPhaseState.bodeShiftX !== 0 || activePourPhaseState.bodeShiftY !== 0
+      ? `${poseMeta.transformStyle} translate3d(${activePourPhaseState.bodeShiftX}px, ${activePourPhaseState.bodeShiftY}px, 0)`
+      : bodeLivingActivity && !isHallContemplation && !isHallMid007
+        ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
+        : poseMeta.transformStyle;
+  const bodeTransitionClass = world.reducedMotion
+    ? 'transition-none'
+    : isPouringAny
+      ? 'transition-all duration-[440ms] ease-out'
+      : 'transition-all duration-700 ease-out';
   // Single authoritative cup-lift state across base pose and 3-phase acting arc (§4)
   const bodeCupLifted = useMemo(
     () => isBodeCupLifted(baseActivePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
@@ -1883,7 +1974,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 <img
                   src={bodeSpriteSrc}
                   alt={`O Bode ${poseMeta.altPose}`}
-                  className={`max-h-full w-auto object-contain transition-all duration-700 ease-out ${
+                  className={`max-h-full w-auto object-contain ${bodeTransitionClass} ${
                     !isHallContemplation && !isHallMid007 ? 'group-hover:brightness-[1.06]' : ''
                   }`}
                   style={{
@@ -2051,7 +2142,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       src={bodeFrontLayerSrc}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
+                      className={`max-h-full w-auto object-contain ${bodeTransitionClass}`}
                       style={{
                         transform: bodeUnifiedTransform,
                         filter:
@@ -2168,12 +2259,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Dynamic gravity-driven pour stream from seated kettle spout straight into player's cup meniscus — active ONLY while pouring */}
-          {isPouringAnim && activePourGeometry && !isSilentPourAnimating009 && (() => {
-            const { arc } = activePourGeometry;
+          {/* Dynamic gravity-driven pour stream — rendered strictly during 'pouring' AFTER Bode & cup align */}
+          {!isSilentPourAnimating009 && playerPourPhaseState.showLiquidStream && playerPourGeometry && (() => {
+            const { arc } = playerPourGeometry;
             return (
               <div
                 data-testid={`morning-pour-stream-${episodeId}`}
+                data-pour-phase={pourPhase}
                 aria-hidden="true"
                 className="pointer-events-none absolute z-[24] animate-pour-stream"
                 style={{
@@ -2831,6 +2923,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onDirectListenDoor010={handleDirectListenDoor010}
               onDirectTapNapkin010={handleDirectTapNapkin010}
               isSilentPourAnimating009={isSilentPourAnimating009}
+              silentPourPhase009={silentPourPhase009}
+              silentPourGeometry009={silentPourGeometry009}
             />
           )}
 
@@ -3015,6 +3109,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-cup-x={Math.round(cup.x)}
               data-cup-y={Math.round(cup.y)}
               data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
+              data-pour-phase={pourPhase}
+              data-cup-align-dx={playerPourPhaseState.cupAlignDx}
               onPointerDown={(e) => {
                 if (paused || !onMoveCup || bodeCoffeeService) return;
                 if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
@@ -3079,14 +3175,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 isDraggingCup ? 'cursor-grabbing' : 'cursor-grab'
               }`}
               style={{
-                left: `${seatedCupStagePos.x - 83 + (isPouringAnim && !isSilentPourAnimating009 ? (activePourGeometry?.cupAlignDx ?? 0) : 0)}px`,
+                left: `${seatedCupStagePos.x - 83 + playerPourPhaseState.cupAlignDx}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
                 opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
                 pointerEvents: bodeCoffeeService ? 'none' : 'auto',
                 transition:
                   isDraggingCup || world.reducedMotion
                     ? 'none'
-                    : 'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+                    : 'left 430ms cubic-bezier(0.22, 1, 0.36, 1), top 430ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
               }}
             >
               <button

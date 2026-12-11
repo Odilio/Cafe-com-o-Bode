@@ -56,6 +56,7 @@ import {
   placeWaterBowlIn011,
   ringBrassBellIn013,
   rotateMarkedCupIn017,
+  DOOR_THRESHOLD_STEP_TARGET_016,
   setCellarDescentViewIn016,
   SHELF_ITEM_POSITIONS_016,
   startSugarActionIn013,
@@ -442,10 +443,10 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   assert.equal(w.encounter016.lanternLit, true);
   w = setCellarDescentViewIn016(w, 'door_threshold').world;
   assert.equal(w.encounter016.descentView, 'door_threshold');
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
+  assert.equal(w.encounter016.stepsIlluminated, true);
   w = setCellarDescentViewIn016(w, 'cellar_steps').world;
   assert.equal(w.encounter016.descentView, 'cellar_steps');
-  w = moveLanternBeamIn016(w, 28, 72).world;
-  assert.equal(w.encounter016.stepsIlluminated, true);
   const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
   w = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
   w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
@@ -553,6 +554,7 @@ test('Fase 1 (011, 015, 016, 017): real physical validation refuses invalid drop
 
   w016 = lightLanternIn016(w016).world;
   w016 = setCellarDescentViewIn016(w016, 'door_threshold').world;
+  w016 = moveLanternBeamIn016(w016, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
   w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
   w016 = moveLanternBeamIn016(w016, 22, 74).world;
   assert.equal(isShelfItemIlluminated016(w016.encounter016, 'frasco_medo'), false);
@@ -626,6 +628,7 @@ test('Fase 2 & 6: kettle hot-water provenance, everyday cat separation, bespoke 
   assert.equal(isBlackCatPresentInCafe(w016), true);
   w016 = lightLanternIn016(w016).world;
   w016 = setCellarDescentViewIn016(w016, 'door_threshold').world;
+  w016 = moveLanternBeamIn016(w016, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
   w016 = setCellarDescentViewIn016(w016, 'cellar_steps').world;
   assert.equal(isBlackCatPresentInCafe(w016), false);
 

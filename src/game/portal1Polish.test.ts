@@ -38,6 +38,7 @@ import {
   placeCleanClothIn011,
   placeWaterBowlIn011,
   ringBrassBellIn013,
+  DOOR_THRESHOLD_STEP_TARGET_016,
   setCellarDescentViewIn016,
   SHELF_ITEM_POSITIONS_016,
   startSugarActionIn013,
@@ -228,9 +229,22 @@ test('Item 10.6 (Cup 016): enforces 3-stage descent, forbids beam teleport, and 
   assert.equal(beamOnTable.world.encounter016.descentView, 'table');
   assert.equal(beamOnTable.world.encounter016.stepsIlluminated, false);
 
-  // Step 2: door_threshold allows illuminating steps, but STILL blocks inspecting deep shelf items
+  // Step 2: door_threshold uses porta_porao.webp right-side ajar step region and blocks premature descent & shelf inspection
   w = setCellarDescentViewIn016(w, 'door_threshold').world;
   assert.equal(w.encounter016.descentView, 'door_threshold');
+  assert.equal(w.encounter016.stepsIlluminated, false);
+
+  // Attempting to descend before illuminating the threshold step MUST be rejected cleanly
+  const unlitStepDescent = setCellarDescentViewIn016(w, 'cellar_steps');
+  assert.equal(unlitStepDescent.changed, false);
+  assert.equal(unlitStepDescent.reason, 'must_illuminate_step_first');
+  assert.equal(unlitStepDescent.world.encounter016.descentView, 'door_threshold');
+
+  // Old cellar-left coordinates (34, 72) MUST NOT illuminate the right-side ajar steps in door_threshold
+  const leftMissAtThreshold = moveLanternBeamIn016(w, 34, 72).world;
+  assert.equal(leftMissAtThreshold.encounter016.stepsIlluminated, false);
+
+  // Upper shelf coordinates at door_threshold still cannot illuminate or inspect the deep cellar shelf
   const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
   const beamAtThreshold = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
   assert.equal(beamAtThreshold.encounter016.shelfIlluminated, false);
@@ -238,11 +252,18 @@ test('Item 10.6 (Cup 016): enforces 3-stage descent, forbids beam teleport, and 
   assert.equal(earlyShelfInspect.changed, false);
   assert.equal(earlyShelfInspect.world.encounter016.inspectedShelfItems.length, 0);
 
-  // Step 3: cellar_steps allows illuminating and inspecting shelf items
-  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
-  w = moveLanternBeamIn016(w, 30, 72).world;
+  // Illuminating the right-side ajar steps in door_threshold unlocks descending to cellar_steps
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
   assert.equal(w.encounter016.stepsIlluminated, true);
+  assert.equal(w.encounter016.stepsDescended, 0);
+
+  // Step 3: cellar_steps allows illuminating and inspecting shelf items WITHOUT mutating stepsDescended
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+  assert.equal(w.encounter016.descentView, 'cellar_steps');
+  assert.equal(w.encounter016.stepsDescended, 1);
   w = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
+  assert.equal(w.encounter016.shelfIlluminated, true);
+  assert.equal(w.encounter016.stepsDescended, 1);
   w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
   assert.ok(w.encounter016.inspectedShelfItems.includes('frasco_medo'));
 });
@@ -568,8 +589,8 @@ test('Continuous Portal I Campaign (001 -> 017 -> Ruptura I -> Desvelamento I) v
   // --- 016: A Luz que Desce (3-stage descent) ---
   w = lightLanternIn016(w).world;
   w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
   w = setCellarDescentViewIn016(w, 'cellar_steps').world;
-  w = moveLanternBeamIn016(w, 30, 72).world;
   const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
   w = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
   w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
