@@ -1618,6 +1618,54 @@ class CafeAudioEngine {
     }
   }
 
+  /**
+   * Subtle, sober ritual breath marking passage between prologue movements.
+   * Reinforces the shift from dry desert wind toward rainy threshold / interior hush
+   * without abrupt UI clicks or melodramatic stingers.
+   */
+  public playPrologueMovementTransition(
+    fromEnv: AcousticEnvironment,
+    toEnv: AcousticEnvironment,
+    rainBlend: number
+  ): void {
+    if (this.isAudioOutputBlocked()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const envChanged = fromEnv !== toEnv;
+    const baseFreq = toEnv === 'street' ? 110 : 87.31; // A2 (rain threshold) vs F2 (desert)
+
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    harm.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * (rainBlend >= 0.45 ? 1.03 : 0.98), now + 1.05);
+    harm.frequency.setValueAtTime(baseFreq * 1.5, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(envChanged ? 360 : 240, now);
+    filter.frequency.exponentialRampToValueAtTime(140, now + 1.15);
+
+    const peak = envChanged ? 0.048 : 0.026;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+
+    osc.connect(filter);
+    harm.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+
+    osc.start(now);
+    harm.start(now);
+    osc.stop(now + 1.24);
+    harm.stop(now + 1.24);
+  }
+
   public playDepartureSequence(): void {
     this.setMusicalMood('despedida');
     this.setAcousticEnvironment('street');

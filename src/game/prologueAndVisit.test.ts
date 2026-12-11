@@ -11,6 +11,13 @@ import {
   retreatPrologueCursor,
 } from './prologue';
 import {
+  computePrologueLayerTransforms,
+  getPrologueMovementStaging,
+  PROLOGUE_MOVEMENT_STAGING,
+  PROLOGUE_TRANSITION_TIMING,
+} from './prologueStaging';
+import { cafeAudio } from './audio';
+import {
   beginNextVisitFromInterval,
   canDepartCurrentVisit,
   completeFarewellToInterval,
@@ -1200,6 +1207,75 @@ test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidate
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'objetos'));
 });
+
+test('Prologue layered parallax, per-movement framing (m4_retorno horn headroom), microanimations, and ritual transition timing', () => {
+  // 1. Every prologue movement has an explicit staging entry with non-empty objectPosition
+  for (const m of PROLOGUE_MOVEMENTS) {
+    const st = getPrologueMovementStaging(m.id);
+    assert.equal(st, PROLOGUE_MOVEMENT_STAGING[m.id]);
+    assert.ok(st.objectPosition.length > 0, `${m.id} must define explicit objectPosition`);
+    assert.ok(st.lights.length >= 1, `${m.id} must define at least one breathing light source`);
+  }
+
+  // Not every movement shares a generic center crop
+  const uniquePositions = new Set(PROLOGUE_MOVEMENTS.map((m) => getPrologueMovementStaging(m.id).objectPosition));
+  assert.ok(uniquePositions.size >= 3, 'Movements must use tailored per-movement framing rather than a single generic crop');
+
+  // 2. m4_retorno strictly preserves Bode head & horns (top-anchored framing + zero vertical drift + tight vertical parallax + gentle top scrim)
+  const m4 = getPrologueMovementStaging('m4_retorno');
+  assert.equal(m4.objectPosition, '50% 4%');
+  assert.equal(m4.transformOrigin, '50% 10%');
+  assert.equal(m4.cameraDrift.dyPx, 0, 'm4_retorno vertical camera drift must be 0 to protect horn headroom');
+  assert.ok(m4.parallax.midground.maxY <= 3, 'm4_retorno vertical midground parallax must remain tightly bounded');
+  assert.equal(m4.topScrimStyle, 'gentle', 'm4_retorno must use gentle top scrim so horn tips remain legible');
+  assert.equal(m4.atmosphere.rainZone, 'right_half');
+  assert.ok(m4.atmosphere.rainStrength >= 0.45);
+  assert.ok(m4.lights.length >= 2, 'm4_retorno should breathe both Bode oil lantern and street window light');
+
+  // 3. Strict 3-plane parallax depth ordering (|bg| < |mid| < |fg|) on m4_retorno, m5_cadeira_xicara, m6_portal_abertura
+  for (const id of ['m4_retorno', 'm5_cadeira_xicara', 'm6_portal_abertura'] as const) {
+    const t = computePrologueLayerTransforms(id, { nx: 0.85, ny: -0.65 });
+    assert.ok(
+      Math.abs(t.background.x) < Math.abs(t.midground.x),
+      `${id}: background X (${t.background.x}) must move less than midground X (${t.midground.x})`
+    );
+    assert.ok(
+      Math.abs(t.midground.x) < Math.abs(t.foreground.x),
+      `${id}: midground X (${t.midground.x}) must move less than foreground X (${t.foreground.x})`
+    );
+    assert.notEqual(t.background.cssTransform, t.midground.cssTransform);
+    assert.notEqual(t.midground.cssTransform, t.foreground.cssTransform);
+
+    // Reduced motion zeroes all parallax displacement cleanly
+    const reduced = computePrologueLayerTransforms(id, { nx: 0.9, ny: 0.9 }, { reducedMotion: true });
+    assert.equal(reduced.background.x, 0);
+    assert.equal(reduced.midground.x, 0);
+    assert.equal(reduced.foreground.x, 0);
+    assert.equal(reduced.background.y, 0);
+    assert.equal(reduced.midground.y, 0);
+    assert.equal(reduced.foreground.y, 0);
+  }
+
+  // 4. Indoor coffee steam & gothic left-window rain on m5_cadeira_xicara; full rain on m6_portal_abertura
+  const m5 = getPrologueMovementStaging('m5_cadeira_xicara');
+  assert.ok(m5.atmosphere.steamOrigin, 'm5_cadeira_xicara must emit rising steam from the ceramic cup');
+  assert.equal(m5.atmosphere.rainZone, 'left_window');
+  assert.ok(m5.atmosphere.rainStrength > 0.25);
+
+  const m6 = getPrologueMovementStaging('m6_portal_abertura');
+  assert.equal(m6.atmosphere.rainZone, 'full');
+  assert.ok(m6.atmosphere.rainStrength >= 0.8);
+
+  // 5. Ritual transition timing preserves short overlapping crossfade + contemplative text hold
+  assert.ok(PROLOGUE_TRANSITION_TIMING.crossfadeMs >= 600 && PROLOGUE_TRANSITION_TIMING.crossfadeMs <= 1000);
+  assert.ok(PROLOGUE_TRANSITION_TIMING.textRevealPauseMs >= 300 && PROLOGUE_TRANSITION_TIMING.textRevealPauseMs < PROLOGUE_TRANSITION_TIMING.crossfadeMs);
+
+  // 6. Audio transition breath is headless-safe (does not throw without Web Audio API)
+  assert.doesNotThrow(() => {
+    cafeAudio.playPrologueMovementTransition('desert', 'street', 0.65);
+  });
+});
+
 
 
 

@@ -181,6 +181,36 @@ body,
   animation: doorGlowPulse 4.8s ease-in-out infinite;
 }
 
+@keyframes prologueFadeOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes prologueFadeIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.prologue-fade-out {
+  will-change: opacity, transform;
+}
+
+.prologue-fade-in {
+  will-change: opacity, transform;
+}
+
 /* Custom subtle dark scrollbars for journal and dialogue */
 .nigredo-scroll::-webkit-scrollbar {
   width: 6px;
@@ -218,7 +248,9 @@ textarea:focus-visible {
   .bode-subtle-breath,
   .animate-flame,
   .animate-shimmer,
-  .animate-door-glow {
+  .animate-door-glow,
+  .prologue-fade-out,
+  .prologue-fade-in {
     animation: none !important;
   }
 }

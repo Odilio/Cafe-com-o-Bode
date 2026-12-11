@@ -9,8 +9,16 @@ import {
   isFinalPrologueMovement,
   PROLOGUE_MOVEMENTS,
   PrologueCursor,
+  PrologueMovement,
   retreatPrologueCursor,
 } from '../game/prologue';
+import {
+  computePrologueLayerTransforms,
+  getPrologueMovementStaging,
+  PROLOGUE_TRANSITION_TIMING,
+  PrologueLayerTransforms,
+  PrologueMovementStaging,
+} from '../game/prologueStaging';
 import { getCharacterRevealDelayMs, getTextRevealCadence } from '../game/textSound';
 import { TextSpeedMode } from '../game/types';
 
@@ -27,6 +35,267 @@ interface PrologueViewProps {
   onComplete: () => void;
   onSkip: () => void;
 }
+
+interface MovementLayerContentProps {
+  movement: PrologueMovement;
+  staging: PrologueMovementStaging;
+  transforms: PrologueLayerTransforms;
+  reducedMotion: boolean;
+  isActive: boolean;
+  driftBgRef?: React.RefObject<HTMLDivElement | null>;
+  driftMidRef?: React.RefObject<HTMLDivElement | null>;
+  lightRefs?: React.MutableRefObject<(HTMLDivElement | null)[]>;
+}
+
+/**
+ * Renders a single prologue movement split into distinct parallax planes:
+ * 1. `background`: distant atmospheric backdrop / deep chiaroscuro wash (slowest mouse reaction)
+ * 2. `midground`: framed painting / subject + anchored breathing light sources (medium mouse reaction)
+ * (Layer 3 `foreground` — drifting mist, close rain streaks, indoor steam & smoke — lives above in PrologueView
+ *  so atmospheric particles glide seamlessly across ritual movement crossfades.)
+ */
+const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
+  movement,
+  staging,
+  transforms,
+  reducedMotion,
+  isActive,
+  driftBgRef,
+  driftMidRef,
+  lightRefs,
+}) => {
+  const layerTransition = reducedMotion
+    ? 'none'
+    : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)';
+
+  const renderBreathingLights = () => (
+    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {staging.lights.map((light, idx) => (
+        <div
+          key={`${movement.id}-light-${idx}`}
+          ref={
+            isActive && lightRefs
+              ? (el) => {
+                  lightRefs.current[idx] = el;
+                }
+              : undefined
+          }
+          data-breathing-light="true"
+          className="absolute inset-0 mix-blend-screen"
+          style={{
+            opacity: (light.minOpacity + light.maxOpacity) * 0.5,
+            background: `radial-gradient(ellipse ${light.radiusXPct}% ${light.radiusYPct}% at ${light.xPct}% ${light.yPct}%, ${light.coreColor} 0%, ${light.midColor} 46%, rgba(0, 0, 0, 0) 100%)`,
+          }}
+        />
+      ))}
+    </div>
+  );
+
+  // Movement 6: Portal I opening title card — true 3-plane separation (rainy street BG, floating emblem+title MID, rain+mist FG)
+  if (movement.visualKind === 'portal_title_card') {
+    return (
+      <div className="relative h-full w-full bg-[#111318]">
+        {/* Plane 1: Background rainy street moving slowest */}
+        <div
+          data-parallax-layer={isActive ? 'background' : undefined}
+          className="absolute inset-0 overflow-hidden"
+          style={{
+            transform: transforms.background.cssTransform,
+            transformOrigin: transforms.background.transformOrigin,
+            transition: layerTransition,
+          }}
+        >
+          <div ref={isActive ? driftBgRef : undefined} className="h-full w-full will-change-transform">
+            <img
+              src={ASSETS.ruaChuvosa}
+              alt={movement.imageAlt}
+              referrerPolicy="no-referrer"
+              data-object-position={staging.objectPosition}
+              className="h-full w-full object-cover opacity-52"
+              style={{ objectPosition: staging.objectPosition }}
+            />
+          </div>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at 50% 42%, rgba(216, 181, 121, 0.14) 0%, rgba(16, 18, 23, 0.84) 62%, rgba(12, 13, 17, 0.96) 100%)',
+            }}
+          />
+          {renderBreathingLights()}
+        </div>
+
+        {/* Plane 2: Midground floating alchemical emblem & Portal I typography */}
+        <div
+          data-parallax-layer={isActive ? 'midground' : undefined}
+          className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-28 sm:pb-24"
+          style={{
+            transform: transforms.midground.cssTransform,
+            transformOrigin: '50% 46%',
+            transition: layerTransition,
+          }}
+        >
+          <div ref={isActive ? driftMidRef : undefined} className="flex flex-col items-center will-change-transform">
+            <svg
+              viewBox="0 0 120 72"
+              className="w-16 h-10 sm:w-20 sm:h-12 mb-4 text-[#D8B579] drop-shadow-[0_6px_22px_rgba(0,0,0,0.8)]"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="60" cy="24" r="11" stroke="currentColor" strokeWidth="1.3" />
+              <circle cx="60" cy="24" r="3.2" fill="currentColor" opacity="0.85" />
+              <path
+                d="M47 47 C51 56, 69 56, 73 47 C67 52, 53 52, 47 47 Z"
+                fill="currentColor"
+                opacity="0.82"
+              />
+              <line x1="16" y1="62" x2="104" y2="62" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
+            </svg>
+            <h1
+              className="font-display text-4xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
+              style={{ textShadow: '0 4px 28px rgba(0,0,0,0.88)', textWrap: 'balance' }}
+            >
+              {movement.title}
+            </h1>
+            {movement.subtitle && (
+              <p className="mt-2 text-xs sm:text-sm tracking-[0.24em] uppercase text-[#C7B18F]/90">
+                {movement.subtitle}
+              </p>
+            )}
+            {movement.chapterLabel && (
+              <p className="mt-4 text-xs sm:text-sm text-[#D8C9B2]/85">
+                {movement.chapterLabel}
+              </p>
+            )}
+            {movement.portalLabel && (
+              <p className="mt-2 font-display italic text-xl sm:text-3xl text-[#D8B579]">
+                {movement.portalLabel}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Movements 1–5: Multi-plane illustrated plates with per-movement object-position framing
+  const plateSlotTestId =
+    movement.visualKind === 'sacred_two_goats'
+      ? 'prologue-plate-slot-m1'
+      : movement.visualKind === 'hands_burden'
+        ? 'prologue-plate-slot-m2'
+        : movement.visualKind === 'bode_return'
+          ? 'prologue-plate-slot-m4'
+          : movement.visualKind === 'cafe_table'
+            ? 'prologue-plate-slot-m5'
+            : undefined;
+
+  const imgSrc =
+    movement.plateAssetSrc ??
+    (movement.visualKind === 'approved_desert'
+      ? ASSETS.prologoDeserto
+      : movement.visualKind === 'bode_return'
+        ? ASSETS.ruaChuvosa
+        : movement.visualKind === 'cafe_table'
+          ? ASSETS.sala
+          : ASSETS.prologoDeserto);
+
+  const bgAtmosphereGradient =
+    movement.visualKind === 'bode_return'
+      ? 'linear-gradient(100deg, rgba(164, 114, 56, 0.22) 0%, rgba(18, 17, 20, 0.35) 48%, rgba(74, 98, 122, 0.24) 100%)'
+      : movement.visualKind === 'cafe_table'
+        ? 'radial-gradient(ellipse 64% 58% at 38% 36%, rgba(216, 152, 74, 0.14) 0%, rgba(16, 18, 22, 0.55) 68%, rgba(10, 9, 10, 0.92) 100%)'
+        : 'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(196, 132, 68, 0.14) 0%, rgba(16, 12, 10, 0.72) 66%, rgba(10, 8, 7, 0.96) 100%)';
+
+  return (
+    <div
+      data-testid={isActive ? plateSlotTestId : undefined}
+      role={
+        movement.visualKind === 'sacred_two_goats' || movement.visualKind === 'hands_burden'
+          ? 'img'
+          : undefined
+      }
+      aria-label={
+        movement.visualKind === 'sacred_two_goats' || movement.visualKind === 'hands_burden'
+          ? movement.imageAlt
+          : undefined
+      }
+      className="relative h-full w-full bg-[#0E0B09]"
+    >
+      {/* Plane 1: Deep atmospheric backdrop moving slower than the central artwork */}
+      <div
+        data-parallax-layer={isActive ? 'background' : undefined}
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{
+          transform: transforms.background.cssTransform,
+          transformOrigin: transforms.background.transformOrigin,
+          transition: layerTransition,
+        }}
+      >
+        <div ref={isActive ? driftBgRef : undefined} className="h-full w-full will-change-transform">
+          <img
+            src={imgSrc}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover opacity-35 blur-[10px] brightness-[0.65] scale-[1.06]"
+            style={{ objectPosition: staging.objectPosition }}
+          />
+          <div className="absolute inset-0" style={{ background: bgAtmosphereGradient }} />
+        </div>
+      </div>
+
+      {/* Plane 2: Central framed painting & anchored breathing light sources */}
+      <div
+        data-parallax-layer={isActive ? 'midground' : undefined}
+        className="absolute inset-0 overflow-hidden"
+        style={{
+          transform: transforms.midground.cssTransform,
+          transformOrigin: transforms.midground.transformOrigin,
+          transition: layerTransition,
+        }}
+      >
+        <div
+          ref={isActive ? driftMidRef : undefined}
+          className="relative h-full w-full will-change-transform"
+          style={{ transformOrigin: staging.transformOrigin }}
+        >
+          <img
+            data-testid={
+              isActive && movement.visualKind === 'approved_desert'
+                ? 'prologue-desert-artwork'
+                : isActive && movement.visualKind === 'bode_return'
+                  ? 'prologue-bode-return-artwork'
+                  : isActive && movement.visualKind === 'cafe_table'
+                    ? 'prologue-cafe-table-artwork'
+                    : undefined
+            }
+            src={imgSrc}
+            alt={movement.imageAlt}
+            referrerPolicy="no-referrer"
+            data-object-position={staging.objectPosition}
+            className="h-full w-full object-cover"
+            style={{ objectPosition: staging.objectPosition }}
+          />
+
+          {/* Subtle depth sheen & anchored breathing lamp/candle/lantern light */}
+          {renderBreathingLights()}
+
+          {/* Soft vignette anchored to midground framing */}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                movement.visualKind === 'bode_return'
+                  ? 'radial-gradient(ellipse 84% 86% at 50% 42%, rgba(0, 0, 0, 0) 58%, rgba(8, 7, 8, 0.56) 100%)'
+                  : 'radial-gradient(ellipse 80% 78% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(8, 7, 7, 0.62) 100%)',
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const PrologueView: React.FC<PrologueViewProps> = ({
   reducedMotion = false,
@@ -45,17 +314,45 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     movementIndex: 0,
     fragmentIndex: 0,
   });
+  const [outgoingMovement, setOutgoingMovement] = useState<PrologueMovement | null>(null);
+  const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
+  const [textHoldActive, setTextHoldActive] = useState<boolean>(false);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
   const [revealedChars, setRevealedChars] = useState<number>(0);
-  const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [pointerNorm, setPointerNorm] = useState<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+
+  const fgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const driftBgRef = useRef<HTMLDivElement | null>(null);
+  const driftMidRef = useRef<HTMLDivElement | null>(null);
+  const mistVeilRef = useRef<HTMLDivElement | null>(null);
+  const lightRefs = useRef<(HTMLDivElement | null)[]>([]);
   const pausedRef = useRef<boolean>(paused);
+  const pointerNormRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+  const prevMovementIndexRef = useRef<number>(cursor.movementIndex);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
 
   const movement = getPrologueMovement(cursor.movementIndex);
+  const staging = useMemo(() => getPrologueMovementStaging(movement.id), [movement.id]);
+  const outgoingStaging = useMemo(
+    () => (outgoingMovement ? getPrologueMovementStaging(outgoingMovement.id) : null),
+    [outgoingMovement]
+  );
+
+  const transforms = useMemo(
+    () => computePrologueLayerTransforms(movement.id, pointerNorm, { reducedMotion }),
+    [movement.id, pointerNorm, reducedMotion]
+  );
+  const outgoingTransforms = useMemo(
+    () =>
+      outgoingMovement
+        ? computePrologueLayerTransforms(outgoingMovement.id, pointerNorm, { reducedMotion })
+        : null,
+    [outgoingMovement, pointerNorm, reducedMotion]
+  );
+
   const activeFragment =
     movement.fragments[cursor.fragmentIndex] ?? movement.fragments[0] ?? movement.lines;
   const fullFragmentText = useMemo(() => activeFragment.join('\n'), [activeFragment]);
@@ -63,7 +360,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     () => getTextRevealCadence(textSpeed, textAnimationEnabled, reducedMotion),
     [textSpeed, textAnimationEnabled, reducedMotion]
   );
-  const fragmentFullyRevealed = cadence.immediate || revealedChars >= fullFragmentText.length;
+  const fragmentFullyRevealed =
+    cadence.immediate || (!textHoldActive && revealedChars >= fullFragmentText.length);
 
   const isLastFragmentOfMovement = cursor.fragmentIndex >= movement.fragments.length - 1;
   const isFinalStep = isFinalPrologueMovement(cursor.movementIndex) && isLastFragmentOfMovement;
@@ -76,10 +374,52 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     cafeAudio.setPrologueRainBlend(movement.rainBlend);
   }, [movement.acousticEnv, movement.rainBlend]);
 
+  // Ritual transition between movements: short overlapping crossfade, acoustic breath, and brief pause before new text
+  useEffect(() => {
+    const prevIdx = prevMovementIndexRef.current;
+    if (prevIdx === cursor.movementIndex) return;
+    const prevMov = getPrologueMovement(prevIdx);
+    prevMovementIndexRef.current = cursor.movementIndex;
+
+    cafeAudio.playPrologueMovementTransition(
+      prevMov.acousticEnv,
+      movement.acousticEnv,
+      movement.rainBlend
+    );
+
+    if (reducedMotion) {
+      setOutgoingMovement(null);
+      setIsTransitioning(false);
+      setTextHoldActive(false);
+      return;
+    }
+
+    setOutgoingMovement(prevMov);
+    setIsTransitioning(true);
+    setTextHoldActive(!cadence.immediate);
+
+    const cancelFade = experienceClock.setTimeout(() => {
+      setIsTransitioning(false);
+      setOutgoingMovement(null);
+    }, PROLOGUE_TRANSITION_TIMING.crossfadeMs);
+
+    const cancelTextHold = cadence.immediate
+      ? undefined
+      : experienceClock.setTimeout(() => {
+          setTextHoldActive(false);
+        }, PROLOGUE_TRANSITION_TIMING.textRevealPauseMs);
+
+    return () => {
+      cancelFade();
+      cancelTextHold?.();
+    };
+  }, [cursor.movementIndex, movement.acousticEnv, movement.rainBlend, reducedMotion, cadence.immediate]);
+
   // Reset reveal progress cleanly on fragment change
   useEffect(() => {
     if (cadence.immediate) {
       setRevealedChars(fullFragmentText.length);
+      setTextHoldActive(false);
       return;
     }
     setRevealedChars(0);
@@ -88,7 +428,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
   // Governed by experienceClock (§8): do NOT include `paused` in deps so pause freezes remaining ms without resetting.
   useEffect(() => {
-    if (cadence.immediate || revealedChars >= fullFragmentText.length) return;
+    if (cadence.immediate || textHoldActive || revealedChars >= fullFragmentText.length) return;
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
     return experienceClock.setTimeout(() => {
@@ -99,11 +439,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
       setRevealedChars(nextCount);
     }, delayMs);
-  }, [cadence, revealedChars, fullFragmentText]);
+  }, [cadence, textHoldActive, revealedChars, fullFragmentText]);
 
-  // Optional browser speech narration routed centrally through cafeAudio so masterVolume,
-  // voiceVolume, voiceEnabled, global mute, pause, and ducking are strictly honored (§1 & §8).
-  // Do NOT put `paused` in deps: cafeAudio.setPaused() suspends/resumes speechSynthesis cleanly without restarting from char 0.
+  // Optional browser speech narration routed centrally through cafeAudio
   useEffect(() => {
     cafeAudio.stopNarration();
     if (!narrationEnabled || muted || voiceVolume <= 0.01) return;
@@ -130,27 +468,56 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     activeFragment,
   ]);
 
-  // Ambient dust (desert) morphing smoothly into rain streaks (street)
+  // Unified zero-React-re-render atmosphere, subtle camera drift, light breathing, 2-depth rain, mist, & indoor steam loop
   useEffect(() => {
-    const canvas = rainCanvasRef.current;
+    const canvas = fgCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let rafId = 0;
-    const drops = Array.from({ length: 84 }, () => ({
+    const atmo = staging.atmosphere;
+    const driftSpec = staging.cameraDrift;
+    const lights = staging.lights;
+
+    // Distant softer rain drops + foreground sharper slanted rain streaks
+    const farDrops = Array.from({ length: 78 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      len: 12 + Math.random() * 20,
-      speed: 0.45 + Math.random() * 0.48,
-      alpha: 0.08 + Math.random() * 0.18,
+      len: 10 + Math.random() * 14,
+      speed: 0.42 + Math.random() * 0.34,
+      alpha: 0.08 + Math.random() * 0.13,
+      width: 0.85,
     }));
-    const grains = Array.from({ length: 42 }, () => ({
+    const nearDrops = Array.from({ length: 68 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      r: 0.8 + Math.random() * 1.8,
-      speed: 0.04 + Math.random() * 0.06,
-      alpha: 0.1 + Math.random() * 0.2,
+      len: 18 + Math.random() * 26,
+      speed: 0.72 + Math.random() * 0.56,
+      alpha: 0.14 + Math.random() * 0.24,
+      width: 1.25,
+    }));
+    const dustGrains = Array.from({ length: 52 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.8 + Math.random() * 1.9,
+      speed: 0.032 + Math.random() * 0.055,
+      alpha: 0.11 + Math.random() * 0.22,
+      phase: Math.random() * Math.PI * 2,
+    }));
+    const steamPuffs = Array.from({ length: 18 }, (_, idx) => ({
+      age: idx / 18,
+      driftSeed: (Math.random() - 0.5) * 1.4,
+      size: 16 + Math.random() * 24,
+      speed: 0.15 + Math.random() * 0.09,
+      alpha: 0.12 + Math.random() * 0.12,
+    }));
+    const smokeWisps = Array.from({ length: 14 }, (_, idx) => ({
+      age: idx / 14,
+      x: 0.18 + Math.random() * 0.64,
+      driftSeed: (Math.random() - 0.5) * 1.2,
+      size: 38 + Math.random() * 44,
+      speed: 0.075 + Math.random() * 0.055,
+      alpha: 0.065 + Math.random() * 0.075,
     }));
 
     const resize = () => {
@@ -161,47 +528,185 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     resize();
     window.addEventListener('resize', resize);
 
+    let elapsedSec = 0;
+
+    const getRainBounds = (): { minX: number; maxX: number } => {
+      if (atmo.rainZone === 'right_half') return { minX: 0.44, maxX: 1.08 };
+      if (atmo.rainZone === 'left_window') return { minX: -0.02, maxX: 0.3 };
+      return { minX: -0.04, maxX: 1.08 };
+    };
+
     const drawFrame = (dt: number) => {
+      elapsedSec += dt;
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      const dustStrength = Math.max(0, 1 - movement.rainBlend * 1.25);
-      const rainStrength = Math.max(0, (movement.rainBlend - 0.25) / 0.75);
+      // 1. Update slow contemplative camera drift directly on DOM refs (0 React re-renders)
+      if (!reducedMotion) {
+        const omega = (Math.PI * 2) / Math.max(1, driftSpec.periodSec);
+        const driftX = Math.sin(elapsedSec * omega) * driftSpec.dxPx;
+        const driftY = Math.cos(elapsedSec * omega * 0.72) * driftSpec.dyPx;
+        const scaleBreath =
+          1 + ((Math.sin(elapsedSec * omega * 0.5 - Math.PI / 2) + 1) * 0.5) * driftSpec.scaleDelta;
 
-      if (dustStrength > 0.02) {
-        for (const g of grains) {
+        if (driftBgRef.current) {
+          driftBgRef.current.style.transform = `translate3d(${(driftX * 0.45).toFixed(2)}px, ${(driftY * 0.45).toFixed(2)}px, 0) scale(${(1 + (scaleBreath - 1) * 0.6).toFixed(4)})`;
+        }
+        if (driftMidRef.current) {
+          driftMidRef.current.style.transform = `translate3d(${driftX.toFixed(2)}px, ${driftY.toFixed(2)}px, 0) scale(${scaleBreath.toFixed(4)})`;
+        }
+        if (mistVeilRef.current && atmo.mistStrength > 0.01) {
+          const mistShiftX = Math.sin(elapsedSec * 0.24) * 18;
+          const mistOpacity = atmo.mistStrength * (0.78 + 0.22 * Math.sin(elapsedSec * 0.45));
+          mistVeilRef.current.style.transform = `translate3d(${mistShiftX.toFixed(1)}px, 0, 0)`;
+          mistVeilRef.current.style.opacity = mistOpacity.toFixed(3);
+        }
+      }
+
+      // 2. Update subtle breathing light overlays anchored to each scene's real light source
+      for (let i = 0; i < lights.length; i++) {
+        const el = lightRefs.current[i];
+        const spec = lights[i];
+        if (!el || !spec) continue;
+        if (reducedMotion) {
+          el.style.opacity = ((spec.minOpacity + spec.maxOpacity) * 0.5).toFixed(3);
+        } else {
+          const wave =
+            0.5 +
+            0.35 * Math.sin((elapsedSec * Math.PI * 2) / spec.periodSec + i * 1.4) +
+            0.15 * Math.sin((elapsedSec * Math.PI * 2) / (spec.periodSec * 0.43) + i * 0.8);
+          const opacity = spec.minOpacity + (spec.maxOpacity - spec.minOpacity) * Math.max(0, Math.min(1, wave));
+          el.style.opacity = opacity.toFixed(3);
+        }
+      }
+
+      const ptr = pointerNormRef.current;
+
+      // 3. Desert dust / indoor warm motes
+      if (atmo.dustStrength > 0.02) {
+        const isSplitDesert = atmo.rainZone === 'right_half';
+        for (const g of dustGrains) {
           if (!reducedMotion) {
             g.x += g.speed * dt;
-            g.y -= g.speed * 0.15 * dt;
+            g.y -= g.speed * 0.14 * dt + Math.sin(elapsedSec * 0.9 + g.phase) * 0.004 * dt;
             if (g.x > 1.05) g.x = -0.05;
             if (g.y < -0.05) g.y = 1.05;
+            if (g.y > 1.05) g.y = -0.05;
           }
-          ctx.fillStyle = `rgba(222, 168, 108, ${g.alpha * dustStrength})`;
+          const sideMask = isSplitDesert ? Math.max(0, Math.min(1, (0.64 - g.x) / 0.28)) : 1;
+          const alpha = g.alpha * atmo.dustStrength * sideMask;
+          if (alpha <= 0.01) continue;
+          ctx.fillStyle = `rgba(226, 174, 114, ${alpha.toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(g.x * w, g.y * h, g.r, 0, Math.PI * 2);
+          ctx.arc(g.x * w - ptr.nx * 9, g.y * h - ptr.ny * 5, g.r, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      if (rainStrength > 0.02) {
-        ctx.lineWidth = 1;
-        for (const d of drops) {
+      // 4. Multi-depth gothic rain streaks (distant soft layer + foreground crisper layer)
+      if (atmo.rainStrength > 0.02 && atmo.rainZone !== 'none') {
+        const { minX, maxX } = getRainBounds();
+        const spanX = maxX - minX;
+        const drawRainPass = (
+          drops: typeof farDrops,
+          parallaxMulX: number,
+          parallaxMulY: number,
+          colorRgb: string
+        ) => {
+          ctx.lineCap = 'round';
+          for (const d of drops) {
+            if (!reducedMotion) {
+              d.y += d.speed * dt;
+              d.x -= d.speed * 0.14 * dt;
+              if (d.y > 1.08) {
+                d.y = -0.06;
+                d.x = Math.random();
+              }
+              if (d.x < -0.08) d.x += 1.12;
+            }
+            const normX = minX + d.x * spanX;
+            let edgeFade = 1;
+            if (atmo.rainZone === 'right_half') {
+              edgeFade = Math.max(0, Math.min(1, (normX - 0.44) / 0.16));
+            } else if (atmo.rainZone === 'left_window') {
+              edgeFade = Math.max(0, Math.min(1, (0.29 - normX) / 0.11));
+              const vertMask = d.y > 0.04 && d.y < 0.78 ? 1 : 0;
+              edgeFade *= vertMask;
+            }
+            const alpha = d.alpha * atmo.rainStrength * edgeFade;
+            if (alpha <= 0.01) continue;
+            const px = normX * w - ptr.nx * parallaxMulX;
+            const py = d.y * h - ptr.ny * parallaxMulY;
+            ctx.lineWidth = d.width;
+            ctx.strokeStyle = `rgba(${colorRgb}, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - d.len * 0.15, py + d.len);
+            ctx.stroke();
+          }
+        };
+
+        drawRainPass(farDrops, 5, 2.5, '168, 198, 220');
+        drawRainPass(nearDrops, 18, 8, '196, 218, 236');
+      }
+
+      // 5. Subtle curling indoor/ritual smoke wisps (e.g. m2_maos_faltas & m1 brazier)
+      if (atmo.smokeStrength > 0.02) {
+        for (const s of smokeWisps) {
           if (!reducedMotion) {
-            d.y += d.speed * dt;
-            d.x -= d.speed * 0.12 * dt;
-            if (d.y > 1.06) {
-              d.y = -0.05;
-              d.x = Math.random() * 1.15;
+            s.age += s.speed * dt;
+            if (s.age >= 1) {
+              s.age = 0;
+              s.x = 0.2 + Math.random() * 0.6;
             }
           }
-          const px = d.x * w;
-          const py = d.y * h;
-          ctx.strokeStyle = `rgba(176, 204, 224, ${d.alpha * rainStrength})`;
+          const env = Math.sin(s.age * Math.PI);
+          const px = s.x * w + Math.sin(s.age * 5.2 + s.driftSeed * 4) * 26 - ptr.nx * 14;
+          const py = (0.76 - s.age * 0.56) * h - ptr.ny * 6;
+          const rad = s.size * (0.7 + s.age * 0.9);
+          const alpha = s.alpha * atmo.smokeStrength * env;
+          if (alpha <= 0.005) continue;
+          const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+          grad.addColorStop(0, `rgba(218, 204, 184, ${alpha.toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(218, 204, 184, 0)');
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(px - d.len * 0.13, py + d.len);
-          ctx.stroke();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 6. Delicate rising coffee steam wisps directly above the ceramic cup on m5_cadeira_xicara
+      if (atmo.steamOrigin) {
+        const originX = (atmo.steamOrigin.xPct / 100) * w - ptr.nx * staging.parallax.midground.maxX;
+        const originY = (atmo.steamOrigin.yPct / 100) * h - ptr.ny * staging.parallax.midground.maxY;
+        const spreadX = (atmo.steamOrigin.widthPct / 100) * w;
+        for (const p of steamPuffs) {
+          if (!reducedMotion) {
+            p.age += p.speed * dt;
+            if (p.age >= 1) {
+              p.age = 0;
+              p.driftSeed = (Math.random() - 0.5) * 1.4;
+            }
+          }
+          const envelope = Math.sin(p.age * Math.PI) * (1 - p.age * 0.25);
+          const risePx = p.age * Math.min(185, h * 0.22);
+          const swayPx =
+            Math.sin(p.age * 6.4 + p.driftSeed * 3.1) * (8 + p.age * 22) + p.driftSeed * spreadX * 0.32;
+          const px = originX + swayPx;
+          const py = originY - risePx;
+          const rad = p.size * (0.55 + p.age * 1.35);
+          const alpha = p.alpha * envelope;
+          if (alpha <= 0.005) continue;
+          const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+          grad.addColorStop(0, `rgba(232, 224, 212, ${alpha.toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(214, 206, 196, ${(alpha * 0.45).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(214, 206, 196, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     };
@@ -212,6 +717,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     }
 
     let last = performance.now();
+    let rafId = 0;
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -223,9 +729,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [movement.rainBlend, reducedMotion, paused]);
+  }, [staging, reducedMotion, paused]);
 
   const revealFragmentImmediately = useCallback(() => {
+    setTextHoldActive(false);
     setRevealedChars(fullFragmentText.length);
   }, [fullFragmentText.length]);
 
@@ -273,15 +780,17 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     if (reducedMotion || paused) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-    const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-    setParallax({ x: Number((-nx * 9).toFixed(1)), y: Number((-ny * 6).toFixed(1)) });
+    const nx = Number((((e.clientX - rect.left) / rect.width - 0.5) * 2).toFixed(3));
+    const ny = Number((((e.clientY - rect.top) / rect.height - 0.5) * 2).toFixed(3));
+    pointerNormRef.current = { nx, ny };
+    setPointerNorm({ nx, ny });
   };
 
   const visibleFragmentLines = useMemo(() => {
+    if (textHoldActive && !cadence.immediate) return [''];
     const slice = cadence.immediate ? fullFragmentText : fullFragmentText.slice(0, revealedChars);
     return slice.split('\n');
-  }, [cadence.immediate, fullFragmentText, revealedChars]);
+  }, [cadence.immediate, textHoldActive, fullFragmentText, revealedChars]);
 
   const speechAvailable = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const primaryButtonLabel = isFinalStep
@@ -292,6 +801,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       ? movement.continueLabel
       : 'Continuar';
 
+  const crossfadeDuration = `${PROLOGUE_TRANSITION_TIMING.crossfadeMs}ms`;
+
   return (
     <main
       data-testid="prologue-view"
@@ -299,313 +810,111 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       data-movement-id={movement.id}
       data-fragment-index={cursor.fragmentIndex}
       data-fragment-count={movement.fragments.length}
+      data-transition-state={isTransitioning ? 'transitioning' : 'settled'}
       data-uses-small-chair="false"
       aria-label="Prólogo da Nigredo — O Bode no Deserto"
       onPointerMove={handlePointerMove}
       className="relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between"
     >
-      {/* Visual Stage keyed strictly by movement.id so reading fragments keeps the painting steady with gentle atmospheric parallax */}
-      <div
-        key={movement.id}
-        className="absolute inset-0 overflow-hidden transition-opacity duration-700"
-        style={
-          reducedMotion
-            ? undefined
-            : {
-                transform: `translate3d(${parallax.x}px, ${parallax.y}px, 0) scale(1.035)`,
-                transition: 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 700ms ease',
-              }
-        }
-      >
-        {/* Movement 1: Os dois bodes diante do sagrado (Drop-in plate slot + painterly dusk chiaroscuro) */}
-        {movement.visualKind === 'sacred_two_goats' && (
+      {/* Visual Stage: overlapping ritual crossfade between outgoing & active movement with 3-plane parallax */}
+      <div className="absolute inset-0 overflow-hidden">
+        {/* Outgoing movement layer fading & drifting quietly away */}
+        {outgoingMovement && outgoingStaging && outgoingTransforms && !reducedMotion && (
           <div
-            data-testid="prologue-plate-slot-m1"
-            role="img"
-            aria-label={movement.imageAlt}
-            className="relative h-full w-full bg-[#110C09]"
+            key={`out-${outgoingMovement.id}`}
+            aria-hidden="true"
+            className="prologue-fade-out pointer-events-none absolute inset-0 overflow-hidden"
+            style={{
+              animation: `prologueFadeOut ${crossfadeDuration} cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+              zIndex: 1,
+            }}
           >
-            {movement.plateAssetSrc ? (
-              <img
-                src={movement.plateAssetSrc}
-                alt={movement.imageAlt}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-center"
-              />
-            ) : (
-              <>
-                <img
-                  src={ASSETS.prologoDeserto}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover object-top opacity-46 brightness-[0.72] contrast-[1.14] scale-[1.08]"
-                  style={{
-                    transform: reducedMotion ? 'scale(1.08)' : 'scale(1.11)',
-                    transition: reducedMotion ? 'none' : 'transform 16s ease-out',
-                  }}
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 68% 58% at 50% 38%, rgba(218, 138, 66, 0.14) 0%, rgba(24, 15, 11, 0.72) 56%, rgba(11, 8, 7, 0.96) 100%)',
-                  }}
-                />
-                <div className="absolute inset-x-10 top-20 bottom-[38%] flex items-center justify-center pointer-events-none">
-                  <div className="flex flex-col items-center gap-6 opacity-70">
-                    <div className="h-24 w-px bg-gradient-to-b from-transparent via-[#D8B579]/55 to-transparent" />
-                    <div className="flex items-center gap-10">
-                      <span className="h-2.5 w-2.5 rounded-full border border-[#E0BC88]/65" />
-                      <span className="h-px w-16 bg-gradient-to-r from-[#D8B579]/30 via-[#D8B579]/75 to-[#D8B579]/30" />
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#B1623D]/75 ring-4 ring-[#B1623D]/20" />
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Movement 2: As mãos humanas depositando suas faltas (Drop-in plate slot + ember chiaroscuro) */}
-        {movement.visualKind === 'hands_burden' && (
-          <div
-            data-testid="prologue-plate-slot-m2"
-            role="img"
-            aria-label={movement.imageAlt}
-            className="relative h-full w-full bg-[#0E0A08]"
-          >
-            {movement.plateAssetSrc ? (
-              <img
-                src={movement.plateAssetSrc}
-                alt={movement.imageAlt}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-center"
-              />
-            ) : (
-              <>
-                <img
-                  src={ASSETS.prologoDeserto}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover object-bottom opacity-32 blur-[3px] brightness-[0.58] contrast-[1.18] scale-[1.06]"
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 56% 50% at 50% 42%, rgba(186, 114, 58, 0.2) 0%, rgba(20, 13, 10, 0.82) 55%, rgba(10, 8, 7, 0.97) 100%)',
-                  }}
-                />
-                <div className="absolute inset-x-10 top-24 bottom-[38%] flex items-center justify-center pointer-events-none">
-                  <div className="flex flex-col items-center gap-4 opacity-65">
-                    <div className="flex items-end gap-5">
-                      <span className="h-16 w-px bg-gradient-to-b from-transparent via-[#D8B579]/40 to-[#D8B579]/10" />
-                      <span className="h-24 w-px bg-gradient-to-b from-transparent via-[#E0BC88]/60 to-[#D8B579]/15" />
-                      <span className="h-16 w-px bg-gradient-to-b from-transparent via-[#D8B579]/40 to-[#D8B579]/10" />
-                    </div>
-                    <span className="h-px w-28 bg-gradient-to-r from-transparent via-[#B17D43]/60 to-transparent" />
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Movement 3: Approved Reference Artwork — O Bode sozinho no deserto */}
-        {movement.visualKind === 'approved_desert' && (
-          <div className="relative h-full w-full bg-[#120D0A]">
-            <img
-              data-testid="prologue-desert-artwork"
-              src={movement.plateAssetSrc ?? ASSETS.prologoDeserto}
-              alt={movement.imageAlt}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover object-center"
-              style={{
-                transform: reducedMotion ? 'scale(1)' : 'scale(1.03)',
-                transition: reducedMotion ? 'none' : 'transform 14s ease-out',
-              }}
+            <MovementScenePlanes
+              movement={outgoingMovement}
+              staging={outgoingStaging}
+              transforms={outgoingTransforms}
+              reducedMotion={reducedMotion}
+              isActive={false}
             />
           </div>
         )}
 
-        {/* Movement 4: O retorno da figura exilada (Drop-in plate slot + provisional dusk-to-rain transition) */}
-        {movement.visualKind === 'bode_return' && (
-          <div
-            data-testid="prologue-plate-slot-m4"
-            className="relative h-full w-full bg-[#121318]"
-          >
-            {movement.plateAssetSrc ? (
-              <img
-                src={movement.plateAssetSrc}
-                alt={movement.imageAlt}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-center"
-              />
-            ) : (
-              <>
-                <img
-                  src={ASSETS.ruaChuvosa}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover object-center opacity-55"
-                />
-                <img
-                  src={ASSETS.prologoDeserto}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover object-center opacity-22 mix-blend-screen"
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse at 50% 42%, rgba(212, 155, 75, 0.2) 0%, rgba(16, 17, 22, 0.78) 60%, rgba(11, 10, 12, 0.94) 100%)',
-                  }}
-                />
-                <div className="absolute inset-x-0 bottom-[18%] flex justify-center pointer-events-none">
-                  <img
-                    src={ASSETS.bodeRepouso}
-                    alt={movement.imageAlt}
-                    referrerPolicy="no-referrer"
-                    className="h-[64vh] max-h-[560px] w-auto object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.9)]"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Movement 5: A cadeira adulta e a xícara servida na cafeteria (NEVER renders cadeira_pequena.webp!) */}
-        {movement.visualKind === 'cafe_table' && (
-          <div
-            data-testid="prologue-plate-slot-m5"
-            className="relative h-full w-full bg-[#131419]"
-          >
-            {movement.plateAssetSrc ? (
-              <img
-                src={movement.plateAssetSrc}
-                alt={movement.imageAlt}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-center"
-              />
-            ) : (
-              <>
-                {/* Wide café hall featuring adult wooden chairs around the oak table — zero Small Chair! */}
-                <img
-                  src={ASSETS.sala}
-                  alt={movement.imageAlt}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover object-center brightness-[0.88] contrast-[1.04]"
-                />
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 58% 48% at 50% 52%, rgba(216, 172, 108, 0.12) 0%, rgba(16, 15, 18, 0.42) 64%, rgba(10, 10, 13, 0.82) 100%)',
-                  }}
-                />
-                <img
-                  src={ASSETS.mesaFrontal}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-x-0 bottom-0 w-full h-[42%] object-cover object-top"
-                />
-                <div className="absolute left-1/2 -translate-x-1/2 bottom-[24%] flex items-end pointer-events-none">
-                  <img
-                    src={ASSETS.xicara}
-                    alt="Xícara fumegante servida sobre a mesa de carvalho"
-                    referrerPolicy="no-referrer"
-                    className="w-[148px] h-auto object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)]"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Movement 6: Portal I — Luz e Sombra opening title card */}
-        {movement.visualKind === 'portal_title_card' && (
-          <div className="relative h-full w-full bg-[#111318]">
-            <img
-              src={ASSETS.ruaChuvosa}
-              alt={movement.imageAlt}
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover object-center opacity-50 scale-[1.02]"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 42%, rgba(216, 181, 121, 0.14) 0%, rgba(16, 18, 23, 0.86) 62%, rgba(12, 13, 17, 0.96) 100%)',
-              }}
-            />
-            <div className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-28 sm:pb-24">
-              <svg
-                viewBox="0 0 120 72"
-                className="w-16 h-10 sm:w-20 sm:h-12 mb-4 text-[#D8B579]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="60" cy="24" r="11" stroke="currentColor" strokeWidth="1.3" />
-                <circle cx="60" cy="24" r="3.2" fill="currentColor" opacity="0.85" />
-                <path
-                  d="M47 47 C51 56, 69 56, 73 47 C67 52, 53 52, 47 47 Z"
-                  fill="currentColor"
-                  opacity="0.82"
-                />
-                <line x1="16" y1="62" x2="104" y2="62" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
-              </svg>
-              <h1
-                className="font-display text-4xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
-                style={{ textShadow: '0 4px 28px rgba(0,0,0,0.85)', textWrap: 'balance' }}
-              >
-                {movement.title}
-              </h1>
-              {movement.subtitle && (
-                <p className="mt-2 text-xs sm:text-sm tracking-[0.24em] uppercase text-[#C7B18F]/90">
-                  {movement.subtitle}
-                </p>
-              )}
-              {movement.chapterLabel && (
-                <p className="mt-4 text-xs sm:text-sm text-[#D8C9B2]/85">
-                  {movement.chapterLabel}
-                </p>
-              )}
-              {movement.portalLabel && (
-                <p className="mt-2 font-display italic text-xl sm:text-3xl text-[#D8B579]">
-                  {movement.portalLabel}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
+        {/* Active movement layer entering smoothly */}
+        <div
+          key={`in-${movement.id}`}
+          className="prologue-fade-in absolute inset-0 overflow-hidden"
+          style={{
+            animation:
+              isTransitioning && !reducedMotion
+                ? `prologueFadeIn ${crossfadeDuration} cubic-bezier(0.22, 1, 0.36, 1) forwards`
+                : 'none',
+            zIndex: 2,
+          }}
+        >
+          <MovementScenePlanes
+            movement={movement}
+            staging={staging}
+            transforms={transforms}
+            reducedMotion={reducedMotion}
+            isActive={true}
+            driftBgRef={driftBgRef}
+            driftMidRef={driftMidRef}
+            lightRefs={lightRefs}
+          />
+        </div>
       </div>
 
-      {/* Measured contrast scrim for reading legibility across every luminance frame */}
+      {/* Plane 3: Foreground atmospheric mist veil + 2-depth rain/dust/steam/smoke canvas reacting fastest to mouse */}
       <div
-        className="absolute inset-x-0 top-0 h-28 pointer-events-none z-10"
+        data-parallax-layer="foreground"
+        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
         style={{
-          background: 'linear-gradient(to bottom, rgba(12, 10, 9, 0.84) 0%, rgba(12, 10, 9, 0) 100%)',
+          transform: transforms.foreground.cssTransform,
+          transformOrigin: '50% 50%',
+          transition: reducedMotion ? 'none' : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-      />
+      >
+        {staging.atmosphere.mistStrength > 0.02 && (
+          <div
+            ref={mistVeilRef}
+            aria-hidden="true"
+            className="absolute -inset-x-10 bottom-[18%] h-[42%] will-change-transform"
+            style={{
+              opacity: staging.atmosphere.mistStrength * 0.82,
+              background:
+                movement.visualKind === 'bode_return'
+                  ? 'radial-gradient(ellipse 64% 55% at 68% 68%, rgba(164, 186, 204, 0.14) 0%, rgba(120, 138, 154, 0.05) 48%, rgba(0, 0, 0, 0) 100%)'
+                  : movement.visualKind === 'portal_title_card'
+                    ? 'radial-gradient(ellipse 76% 58% at 50% 72%, rgba(172, 194, 212, 0.15) 0%, rgba(118, 136, 152, 0.05) 54%, rgba(0, 0, 0, 0) 100%)'
+                    : 'radial-gradient(ellipse 68% 52% at 50% 76%, rgba(208, 178, 142, 0.11) 0%, rgba(0, 0, 0, 0) 100%)',
+            }}
+          />
+        )}
+        <canvas
+          ref={fgCanvasRef}
+          className="absolute inset-0 h-full w-full pointer-events-none"
+          aria-hidden="true"
+        />
+      </div>
+
+      {/* Measured contrast scrim for reading legibility — gentle top scrim on m4_retorno so Bode's horns stay clear */}
       <div
-        className="absolute inset-x-0 bottom-0 h-[52%] pointer-events-none z-10"
+        className={`absolute inset-x-0 top-0 pointer-events-none z-10 ${
+          staging.topScrimStyle === 'gentle' ? 'h-20' : 'h-28'
+        }`}
         style={{
           background:
-            'linear-gradient(to top, rgba(12, 10, 9, 0.97) 0%, rgba(12, 10, 9, 0.82) 58%, rgba(12, 10, 9, 0) 100%)',
+            staging.topScrimStyle === 'gentle'
+              ? 'linear-gradient(to bottom, rgba(12, 10, 9, 0.56) 0%, rgba(12, 10, 9, 0) 100%)'
+              : 'linear-gradient(to bottom, rgba(12, 10, 9, 0.82) 0%, rgba(12, 10, 9, 0) 100%)',
         }}
       />
-
-      {/* Ambient dust -> rain particles canvas */}
-      <canvas
-        ref={rainCanvasRef}
-        className="absolute inset-0 h-full w-full pointer-events-none z-10"
-        aria-hidden="true"
+      <div
+        className="absolute inset-x-0 bottom-0 h-[50%] pointer-events-none z-10"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(12, 10, 9, 0.96) 0%, rgba(12, 10, 9, 0.78) 54%, rgba(12, 10, 9, 0) 100%)',
+        }}
       />
 
       {/* Top minimal bar: movement indicator + optional narration + mute + skip */}
@@ -662,7 +971,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       </header>
 
       {/* Bottom literary text + player-controlled fragmented pacing */}
-      <section className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center">
+      <section
+        className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center"
+        style={{
+          opacity: textHoldActive && !cadence.immediate ? 0.35 : 1,
+          transform: textHoldActive && !cadence.immediate ? 'translateY(4px)' : 'translateY(0)',
+          transition: reducedMotion ? 'none' : 'opacity 420ms ease, transform 420ms ease',
+        }}
+      >
         {movement.visualKind !== 'portal_title_card' && (
           <h2 className="font-display text-xl sm:text-3xl text-[#F2E6D2] tracking-[0.02em] mb-3 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
             {movement.title}
