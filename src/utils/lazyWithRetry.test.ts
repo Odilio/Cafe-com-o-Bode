@@ -12,12 +12,15 @@ import {
   isSeatedBodeSprite,
   resolveBodeForegroundLayer,
   resolveBodePoseAsset,
+  resolveContextualBodePoseAsset,
 } from '../game/assets';
 import {
   BODE_CUP_STAGE_POS,
   computeDynamicPourArc,
+  computePourServingGeometry,
   getSeatedKettleSpoutStagePos,
   mapCupToStageCoords,
+  MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX,
   SEATED_BODE_STAGE_RECT,
   STAGE_H,
   TABLE_TOP_Y,
@@ -195,17 +198,58 @@ test('all seated Bode poses resolve exclusively to seated sprites with distinct 
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoRepouso, 'seated'), ASSETS.bodeSentadoRepousoFrente);
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoSorriso, 'seated'), ASSETS.bodeSentadoSorrisoFrente);
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoServindo, 'seated'), ASSETS.bodeSentadoServindoFrente);
+  assert.equal(
+    resolveBodeForegroundLayer(ASSETS.bodeSentadoServindoFerro, 'seated'),
+    ASSETS.bodeSentadoServindoFerroFrente
+  );
+  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoBeber, 'seated'), ASSETS.bodeSentadoBeberFrente);
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoJanela, 'seated'), ASSETS.bodeSentadoJanelaFrente);
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoPorta, 'seated'), ASSETS.bodeSentadoPortaFrente);
   assert.equal(
     resolveBodeForegroundLayer(ASSETS.bodeSentadoManipulando, 'seated'),
     ASSETS.bodeSentadoManipulandoFrente
   );
-  assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoBeber, 'seated'), null);
+  assert.equal(
+    resolveBodeForegroundLayer(ASSETS.bodeSentadoManipulandoLivre, 'seated'),
+    ASSETS.bodeSentadoManipulandoLivreFrente
+  );
   assert.equal(resolveBodeForegroundLayer(ASSETS.bodeSentadoRepouso, 'standing'), null);
+
+  // Contextual manipulation distinguishes cloth/napkin vs cloth-free open hands
+  assert.equal(
+    resolveContextualBodePoseAsset('manipular_objeto', '002', undefined, {
+      stepId: 'm002_filtrar_luz',
+      posture: 'seated',
+    }),
+    ASSETS.bodeSentadoManipulando
+  );
+  assert.equal(
+    resolveContextualBodePoseAsset('manipular_objeto', '003', undefined, {
+      stepId: 'm003_frasco_aberto',
+      posture: 'seated',
+    }),
+    ASSETS.bodeSentadoManipulandoLivre
+  );
+  assert.equal(
+    resolveContextualBodePoseAsset('manipular_objeto', '007', undefined, {
+      stepId: 'm007_chave',
+      posture: 'seated',
+    }),
+    ASSETS.bodeSentadoManipulandoLivre
+  );
+
+  // Cup 009 silent coffee service resolves to cast-iron kettle pose instead of copper kettle
+  assert.equal(
+    resolveContextualBodePoseAsset('servir_cafe', '009', undefined, { posture: 'seated' }),
+    ASSETS.bodeSentadoServindoFerro
+  );
+  assert.equal(
+    resolveContextualBodePoseAsset('servir_cafe', '001', undefined, { posture: 'seated' }),
+    ASSETS.bodeSentadoServindo
+  );
 });
 
-test('seated Bode framing aligns torso edge to TABLE_TOP_Y and dynamic pour arc flows from spout into player cup meniscus', () => {
+test('seated Bode framing aligns torso edge to TABLE_TOP_Y and gravity pour geometry eliminates diagonal trajectories', () => {
   const spriteTop = STAGE_H - SEATED_BODE_STAGE_RECT.bottom - SEATED_BODE_STAGE_RECT.height;
   assert.ok(spriteTop >= 60 && spriteTop <= 115, `Expected unclipped horn clearance, got spriteTop=${spriteTop}`);
   const torsoHorizonY = spriteTop + SEATED_BODE_STAGE_RECT.height * (772 / 840);
@@ -214,17 +258,38 @@ test('seated Bode framing aligns torso edge to TABLE_TOP_Y and dynamic pour arc 
     `Expected seated torso horizon (${torsoHorizonY}) to align with table rear edge (${TABLE_TOP_Y})`
   );
 
-  const spout = getSeatedKettleSpoutStagePos();
+  // Default player cup position: Bode leans smoothly within reach, zero cup shift needed, steep gravity drop
   const playerCupStage = mapCupToStageCoords(415, 455);
   const playerMeniscus = { x: playerCupStage.x - 6, y: playerCupStage.y - 34 };
-  const arc = computeDynamicPourArc(spout, playerMeniscus);
+  const defaultPour = computePourServingGeometry(playerMeniscus, { kettleVariant: 'copper' });
+  assert.equal(defaultPour.cupAlignDx, 0);
+  assert.ok(Math.abs(defaultPour.targetMeniscus.x - defaultPour.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX);
+  assert.ok(defaultPour.targetMeniscus.y - defaultPour.spout.y >= 120);
 
+  // Far-right dragged cup: Bode leans up to reach bound AND cup aligns visually so horizontal run stays strictly gravitational
+  const farRightCup = mapCupToStageCoords(820, 455);
+  const farRightPour = computePourServingGeometry(
+    { x: farRightCup.x - 6, y: farRightCup.y - 34 },
+    { kettleVariant: 'copper' }
+  );
+  assert.ok(farRightPour.bodeShiftX > 0 && farRightPour.cupAlignDx < 0);
+  assert.ok(
+    Math.abs(farRightPour.targetMeniscus.x - farRightPour.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX + 1
+  );
+
+  // Cup 009 cast-iron kettle silent pour into untouched second cup (870, 626)
+  const pour009 = computePourServingGeometry(
+    { x: 870, y: 626 },
+    { kettleVariant: 'iron', allowCupAlign: false }
+  );
+  assert.equal(pour009.cupAlignDx, 0);
+  assert.ok(Math.abs(pour009.targetMeniscus.x - pour009.spout.x) <= MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX);
+  assert.ok(Math.abs(pour009.arc.left + pour009.arc.startX - pour009.spout.x) < 1.5);
+  assert.ok(Math.abs(pour009.arc.left + pour009.arc.endX - 870) < 1.5);
+
+  const spout = getSeatedKettleSpoutStagePos();
+  const arc = computeDynamicPourArc(spout, playerMeniscus);
   assert.ok(arc.width >= 36 && arc.height >= 48);
-  assert.ok(Math.abs(arc.left + arc.startX - spout.x) < 1.5);
-  assert.ok(Math.abs(arc.top + arc.startY - spout.y) < 1.5);
-  assert.ok(Math.abs(arc.left + arc.endX - playerMeniscus.x) < 1.5);
-  assert.ok(Math.abs(arc.top + arc.endY - playerMeniscus.y) < 1.5);
-  // Ensure the pour lands in the player's cup rather than Bode's own cup
   const distToPlayer = Math.hypot(arc.left + arc.endX - playerMeniscus.x, arc.top + arc.endY - playerMeniscus.y);
   const distToBodeCup = Math.hypot(arc.left + arc.endX - BODE_CUP_STAGE_POS.x, arc.top + arc.endY - BODE_CUP_STAGE_POS.y);
   assert.ok(distToPlayer < 2 && distToBodeCup > 120);

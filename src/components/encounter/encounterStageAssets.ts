@@ -23,8 +23,16 @@ export const SEATED_BODE_STAGE_RECT = { left: 428, bottom: 248, width: 744, heig
 
 /** Normalized copper kettle spout lip coordinate inside 1120x840 bode_sentado_servindo.webp */
 export const SEATED_KETTLE_SPOUT_NORM = { x: 463 / 1120, y: 550 / 840 };
+/** Normalized cast-iron kettle spout lip coordinate inside 1120x840 bode_sentado_servindo_ferro.webp */
+export const SEATED_IRON_KETTLE_SPOUT_NORM = { x: 455 / 1120, y: 551 / 840 };
 /** Subtle serving lean applied consistently to both body & foreground layers of servir_cafe */
 export const SEATED_SERVING_LEAN_PX = { dx: 36, dy: 4 };
+/** Maximum natural horizontal offset between kettle spout lip and target cup meniscus for a realistic gravity-driven pour */
+export const MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX = 54;
+/** Maximum natural seated serving lean Bode can extend horizontally across the oak table */
+export const MAX_BODE_SERVING_REACH_PX = { min: -56, max: 112 };
+
+export type SeatedKettleVariant = 'copper' | 'iron';
 
 export interface StagePoint {
   x: number;
@@ -46,25 +54,104 @@ export interface DynamicPourArcGeometry {
   highlightPathD: string;
 }
 
+export interface PourServingGeometry {
+  /** Extra horizontal shift applied identically to Bode body sprite, foreground hand layer, and spout origin */
+  bodeShiftX: number;
+  /** Extra vertical shift applied identically to Bode body sprite, foreground hand layer, and spout origin */
+  bodeShiftY: number;
+  /** Temporary visual alignment shift applied to a far-away cup during pouring so liquid always obeys gravity */
+  cupAlignDx: number;
+  /** Effective stage-space spout tip after applying SEATED_SERVING_LEAN_PX + bodeShift */
+  spout: StagePoint;
+  /** Effective stage-space cup opening meniscus after applying cupAlignDx */
+  targetMeniscus: StagePoint;
+  /** Gravity-curved SVG pour ribbon from spout tip directly into effective targetMeniscus */
+  arc: DynamicPourArcGeometry;
+}
+
 /**
- * Computes the exact stage-space (1600x900) copper kettle spout tip when O Bode
- * is rendered in `bode_sentado_servindo.webp` at SEATED_BODE_STAGE_RECT.
+ * Computes the exact stage-space (1600x900) kettle spout tip when O Bode
+ * is rendered in `bode_sentado_servindo.webp` (copper) or `bode_sentado_servindo_ferro.webp` (iron)
+ * at SEATED_BODE_STAGE_RECT.
  */
 export function getSeatedKettleSpoutStagePos(
-  extraShift: { dx?: number; dy?: number } = {}
+  extraShift: { dx?: number; dy?: number } = {},
+  kettleVariant: SeatedKettleVariant = 'copper'
 ): StagePoint {
   const spriteTop = STAGE_H - SEATED_BODE_STAGE_RECT.bottom - SEATED_BODE_STAGE_RECT.height;
+  const norm = kettleVariant === 'iron' ? SEATED_IRON_KETTLE_SPOUT_NORM : SEATED_KETTLE_SPOUT_NORM;
   return {
     x:
       SEATED_BODE_STAGE_RECT.left +
-      SEATED_BODE_STAGE_RECT.width * SEATED_KETTLE_SPOUT_NORM.x +
+      SEATED_BODE_STAGE_RECT.width * norm.x +
       SEATED_SERVING_LEAN_PX.dx +
       (extraShift.dx ?? 0),
     y:
       spriteTop +
-      SEATED_BODE_STAGE_RECT.height * SEATED_KETTLE_SPOUT_NORM.y +
+      SEATED_BODE_STAGE_RECT.height * norm.y +
       SEATED_SERVING_LEAN_PX.dy +
       (extraShift.dy ?? 0),
+  };
+}
+
+/**
+ * Computes a coordinated, gravity-faithful pour geometry:
+ * 1. Leans Bode subtly within seated reach bounds so the spout approaches directly above the target cup opening.
+ * 2. If the player dragged the cup unusually far across the oak table, smoothly brings the cup closer during the pour
+ *    so the liquid falls steeply under gravity instead of forming an impossible diagonal jet.
+ * 3. Guarantees identical geometric shift (`bodeShiftX`, `bodeShiftY`) across Bode body, foreground hands, and spout.
+ */
+export function computePourServingGeometry(
+  rawTargetMeniscus: StagePoint,
+  options: {
+    kettleVariant?: SeatedKettleVariant;
+    baseShiftX?: number;
+    baseShiftY?: number;
+    allowCupAlign?: boolean;
+  } = {}
+): PourServingGeometry {
+  const kettleVariant = options.kettleVariant ?? 'copper';
+  const baseShiftX = options.baseShiftX ?? 0;
+  const baseShiftY = options.baseShiftY ?? 0;
+  const allowCupAlign = options.allowCupAlign ?? true;
+
+  const baseSpout = getSeatedKettleSpoutStagePos(
+    { dx: baseShiftX, dy: baseShiftY },
+    kettleVariant
+  );
+  // Ideal slight forward offset: spout sits ~28px to the left of the cup center (kettle points right)
+  const idealSpoutOffset = 28;
+  const desiredExtraBodeShiftX = rawTargetMeniscus.x - (baseSpout.x + idealSpoutOffset);
+  const clampedExtraBodeShiftX = Math.max(
+    MAX_BODE_SERVING_REACH_PX.min,
+    Math.min(MAX_BODE_SERVING_REACH_PX.max, Math.round(desiredExtraBodeShiftX))
+  );
+
+  const bodeShiftX = baseShiftX + clampedExtraBodeShiftX;
+  const bodeShiftY = baseShiftY;
+  const spout = getSeatedKettleSpoutStagePos({ dx: bodeShiftX, dy: bodeShiftY }, kettleVariant);
+
+  let cupAlignDx = 0;
+  const remainingDx = rawTargetMeniscus.x - spout.x;
+  if (allowCupAlign && Math.abs(remainingDx) > MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX) {
+    const desiredEndX =
+      spout.x + Math.sign(remainingDx) * MAX_GRAVITY_POUR_HORIZONTAL_RUN_PX;
+    cupAlignDx = Math.round(desiredEndX - rawTargetMeniscus.x);
+  }
+
+  const targetMeniscus: StagePoint = {
+    x: rawTargetMeniscus.x + cupAlignDx,
+    y: rawTargetMeniscus.y,
+  };
+  const arc = computeDynamicPourArc(spout, targetMeniscus);
+
+  return {
+    bodeShiftX,
+    bodeShiftY,
+    cupAlignDx,
+    spout,
+    targetMeniscus,
+    arc,
   };
 }
 
@@ -92,9 +179,9 @@ export function computeDynamicPourArc(
   const endY = Number((targetMeniscus.y - top).toFixed(1));
   const dx = endX - startX;
   const dy = endY - startY;
-  // Parabolic gravity curve: leaves spout with horizontal momentum, drops nearly vertically into cup
-  const ctrlX = Number((startX + dx * 0.72).toFixed(1));
-  const ctrlY = Number((startY + dy * 0.18).toFixed(1));
+  // Steep parabolic gravity curve: brief horizontal exit momentum followed by near-vertical gravitational drop
+  const ctrlX = Number((startX + dx * 0.84).toFixed(1));
+  const ctrlY = Number((startY + dy * 0.14).toFixed(1));
 
   return {
     left,

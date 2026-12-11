@@ -468,7 +468,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                 />
                 <div className="absolute inset-x-0 bottom-[18%] flex justify-center pointer-events-none">
                   <img
-                    src={ASSETS.bodeAlegorico}
+                    src={ASSETS.bodeRepouso}
                     alt={movement.imageAlt}
                     referrerPolicy="no-referrer"
                     className="h-[64vh] max-h-[560px] w-auto object-contain drop-shadow-[0_24px_48px_rgba(0,0,0,0.9)]"

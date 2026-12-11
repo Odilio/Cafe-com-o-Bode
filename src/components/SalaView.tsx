@@ -214,7 +214,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
                 ? 'Aproximar-se da porta estreita do porão'
                 : 'Perceber a porta estreita revelada ao fundo'
             }
-            className="group pointer-events-auto absolute left-[53%] top-[24%] flex flex-col items-center cursor-pointer bg-transparent border-0 p-2 focus-visible:outline-2"
+            className="group pointer-events-auto absolute left-[86%] top-[36%] -translate-x-1/2 flex flex-col items-center cursor-pointer bg-transparent border-0 p-2 focus-visible:outline-2"
           >
             <div
               className="relative w-11 h-28 sm:w-12 sm:h-32 rounded-t-full transition-all duration-500 flex items-center justify-center"

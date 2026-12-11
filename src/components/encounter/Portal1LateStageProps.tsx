@@ -1560,11 +1560,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               : { inset: 0 }
           }
         >
-          {/* Full subterranean stone stairs & right-wall wooden shelf painting */}
+          {/* Seamless architectural transition: arched cellar doorway at door_threshold -> descending stone steps at cellar_steps */}
           <img
-            src={ASSETS.poraoDegraus016}
-            alt="Degraus úmidos de pedra do porão e prateleira de madeira na parede"
-            className="pointer-events-none h-full w-full object-fill"
+            src={inDeepCellar ? ASSETS.poraoDegraus016 : ASSETS.porao}
+            alt={
+              inDeepCellar
+                ? 'Degraus úmidos de pedra do porão e prateleira de madeira na parede'
+                : 'Porta arqueada de carvalho entreaberta revelando os primeiros degraus de pedra do porão'
+            }
+            className="pointer-events-none h-full w-full object-fill transition-opacity duration-500"
             draggable={false}
           />
 

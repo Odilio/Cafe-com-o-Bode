@@ -16,8 +16,7 @@ import { getPersistedChair009Position } from '../../game/materialObjects';
 import { Portal1MorningId } from '../../game/morningsPortal1';
 import { WorldState } from '../../game/types';
 import {
-  computeDynamicPourArc,
-  getSeatedKettleSpoutStagePos,
+  computePourServingGeometry,
   mapCupToStageCoords,
 } from './encounterStageAssets';
 
@@ -1336,7 +1335,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       );
     }
 
-    if (enc007.spatialZone === 'cellar_threshold') {
+    if (spatialStage007 === 'cellar_threshold') {
       return (
         <div
           data-testid="cellar-threshold-007"
@@ -1344,11 +1343,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-key-used={enc007.keyUsed ? 'true' : 'false'}
           className="absolute inset-0 z-[22] pointer-events-none"
         >
-          {/* Direct interactive brass door lock / latch target */}
+          {/* Direct interactive wrought-iron keyhole & ring latch target aligned to gothic porta_porao.webp (886, 444) */}
           {(() => {
             const keyNearLock =
               isDraggingKey007 &&
-              Math.hypot(980 + keyDragOffset007.x - 800, 558 + keyDragOffset007.y - 504) < 110;
+              Math.hypot(1086 + keyDragOffset007.x - 886, 538 + keyDragOffset007.y - 444) < 120;
             return (
               <button
                 type="button"
@@ -1356,7 +1355,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 data-key-contact={keyNearLock ? 'true' : 'false'}
                 onClick={() => onUseKeyOnCellarDoor007?.()}
                 title="Tocar a fechadura da porta do porão com a chave"
-                className="pointer-events-auto group absolute left-[742px] top-[446px] w-[116px] h-[116px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300"
+                className="pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300"
                 style={{
                   background: keyNearLock
                     ? 'radial-gradient(circle, rgba(232,196,132,0.52) 0%, rgba(192,144,82,0.2) 58%, transparent 80%)'
@@ -1403,14 +1402,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   // Ignore
                 }
                 const distToLock = Math.hypot(
-                  980 + keyDragOffset007.x - 800,
-                  558 + keyDragOffset007.y - 504
+                  1086 + keyDragOffset007.x - 886,
+                  538 + keyDragOffset007.y - 444
                 );
                 setKeyDragOffset007({ x: 0, y: 0 });
                 if (drag?.moved) {
                   // Always suppress trailing click after any drag so missed drags never unlock the door!
                   e.currentTarget.dataset.dragged = '1';
-                  if (distToLock < 110) {
+                  if (distToLock < 120) {
                     onUseKeyOnCellarDoor007?.();
                   }
                 }
@@ -1428,7 +1427,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 onUseKeyOnCellarDoor007?.();
               }}
               title="Arrastar a chave enferrujada até a fechadura ou clicar"
-              className={`pointer-events-auto group absolute left-[924px] top-[530px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
+              className={`pointer-events-auto group absolute left-[1030px] top-[510px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
                 isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
               }`}
               style={{
@@ -1924,20 +1923,24 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Finite quiet visual dark coffee stream from seated kettle spout into the untouched second cup (strictly zero audio!) */}
+        {/* Finite quiet visual dark coffee stream from Bode's cast-iron kettle spout into the untouched second cup (strictly zero audio!) */}
         {isSilentPouring009 && (() => {
-          const arc = computeDynamicPourArc(getSeatedKettleSpoutStagePos(), { x: 870, y: 626 });
+          const { arc } = computePourServingGeometry(
+            { x: 731, y: 654 },
+            { kettleVariant: 'iron', allowCupAlign: false }
+          );
           return (
             <svg
               data-testid="silent-pour-stream-009"
               viewBox={`0 0 ${arc.width} ${arc.height}`}
               aria-hidden="true"
-              className="pointer-events-none absolute z-[22] animate-pour-stream overflow-visible"
+              className="pointer-events-none absolute z-[24] animate-pour-stream overflow-visible"
               style={{
                 left: `${arc.left}px`,
                 top: `${arc.top}px`,
                 width: `${arc.width}px`,
                 height: `${arc.height}px`,
+                animationDuration: '2.2s',
               }}
             >
               <path
@@ -1974,7 +1977,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               ? 'Sentir o calor à distância da segunda xícara intocada'
               : 'Observar a segunda xícara ainda vazia diante da cadeira'
           }
-          className="group absolute left-[804px] top-[592px] w-[142px] h-[116px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
+          className="group absolute left-[664px] top-[624px] w-[134px] h-[110px] z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
         >
           <img
             src={enc009.secondCupServed ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
@@ -2000,19 +2003,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Matte dark cast-iron kettle once used (tilts briefly during finite pour, then rests calmly on oak table) */}
-        {enc009.ironKettleUsed && (
+        {/* Matte dark cast-iron kettle resting on the oak table ONLY when Bode is not actively holding it during silent service */}
+        {enc009.ironKettleUsed && !isSilentPouring009 && (
           <button
             type="button"
             data-testid="iron-kettle-009"
-            data-pouring={isSilentPouring009 ? 'true' : 'false'}
+            data-pouring="false"
             onClick={() => onMaterialGesture?.('touch_iron_kettle_009')}
             title="Sentir o ferro fosco do bule"
-            className={`group absolute w-[116px] h-[104px] z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700 ${
-              isSilentPouring009
-                ? 'left-[724px] top-[446px] rotate-[18deg]'
-                : 'left-[654px] top-[488px] rotate-0'
-            }`}
+            className="group absolute left-[988px] top-[580px] w-[116px] h-[104px] z-[20] cursor-pointer focus-visible:outline-2 rounded-sm transition-all duration-700"
           >
             <img
               src={ASSETS.buleSprite}

@@ -110,9 +110,8 @@ import { DialogueBand } from './DialogueBand';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
-  computeDynamicPourArc,
+  computePourServingGeometry,
   DOOR_STAGE_RECT,
-  getSeatedKettleSpoutStagePos,
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
@@ -1195,7 +1194,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           drawWisps(832, 554, 0.52);
         } else if (episodeId === '009' && world.encounter009.secondCupServed) {
           const pourBoost = isSilentPourAnimating009 ? 0.85 : 0.6;
-          drawWisps(875, 556, pourBoost);
+          drawWisps(731, 610, pourBoost);
         } else if (
           episodeId === '010' &&
           world.encounter010.doorCupServed &&
@@ -1285,6 +1284,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
     stepId: encState.stepId,
     posture: bodePosture,
+    kettleVariant: episodeId === '009' ? 'iron' : 'copper',
   });
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
@@ -1393,6 +1393,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     () => getBodeActingPhaseTransform(bodeLivingActivity, bodeActingPhase),
     [bodeLivingActivity, bodeActingPhase]
   );
+  const activePourGeometry =
+    !isHallContemplation && !isAwayFromTable007 && episodeId !== '014' && bodeIsSeatedSprite
+      ? isSilentPourAnimating009 && episodeId === '009'
+        ? computePourServingGeometry(
+            { x: 731, y: 654 },
+            { kettleVariant: 'iron', allowCupAlign: false }
+          )
+        : isPouringAnim
+          ? computePourServingGeometry(
+              { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 },
+              {
+                kettleVariant: episodeId === '009' ? 'iron' : 'copper',
+                baseShiftX: bodeLivingActivity ? actingTransform.shiftX : 0,
+                baseShiftY: bodeLivingActivity ? actingTransform.shiftY : 0,
+              }
+            )
+          : null
+      : null;
+  const bodeUnifiedTransform = activePourGeometry
+    ? `${poseMeta.transformStyle} translate3d(${activePourGeometry.bodeShiftX}px, ${activePourGeometry.bodeShiftY}px, 0)`
+    : bodeLivingActivity && !isHallContemplation && !isHallMid007
+      ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
+      : poseMeta.transformStyle;
   // Single authoritative cup-lift state across base pose and 3-phase acting arc (§4)
   const bodeCupLifted = useMemo(
     () => isBodeCupLifted(baseActivePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
@@ -1864,9 +1887,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     !isHallContemplation && !isHallMid007 ? 'group-hover:brightness-[1.06]' : ''
                   }`}
                   style={{
-                    transform: bodeLivingActivity && !isHallContemplation && !isHallMid007
-                      ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
-                      : poseMeta.transformStyle,
+                    transform: bodeUnifiedTransform,
                     filter: isHallContemplation || isHallMid007
                       ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
                       : isBodeBehindCounter007
@@ -2032,10 +2053,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       referrerPolicy="no-referrer"
                       className="max-h-full w-auto object-contain transition-all duration-700 ease-out"
                       style={{
-                        transform:
-                          bodeLivingActivity && !isHallContemplation && !isHallMid007
-                            ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
-                            : poseMeta.transformStyle,
+                        transform: bodeUnifiedTransform,
                         filter:
                           episodeId === '002' && !enc002.clothOnLamp
                             ? 'brightness(1.08) contrast(1.06) drop-shadow(0 4px 6px rgba(0,0,0,0.46))'
@@ -2150,14 +2168,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Dynamic curved pour stream from seated kettle spout straight into player's cup meniscus — active ONLY while pouring */}
-          {isPouringAnim && episodeId !== '014' && !isHallContemplation && !isAwayFromTable007 && (() => {
-            const spout = getSeatedKettleSpoutStagePos({
-              dx: bodeLivingActivity ? actingTransform.shiftX : 0,
-              dy: bodeLivingActivity ? actingTransform.shiftY : 0,
-            });
-            const meniscus = { x: seatedCupStagePos.x - 6, y: seatedCupStagePos.y - 34 };
-            const arc = computeDynamicPourArc(spout, meniscus);
+          {/* Dynamic gravity-driven pour stream from seated kettle spout straight into player's cup meniscus — active ONLY while pouring */}
+          {isPouringAnim && activePourGeometry && !isSilentPourAnimating009 && (() => {
+            const { arc } = activePourGeometry;
             return (
               <div
                 data-testid={`morning-pour-stream-${episodeId}`}
@@ -3066,7 +3079,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 isDraggingCup ? 'cursor-grabbing' : 'cursor-grab'
               }`}
               style={{
-                left: `${seatedCupStagePos.x - 83}px`,
+                left: `${seatedCupStagePos.x - 83 + (isPouringAnim && !isSilentPourAnimating009 ? (activePourGeometry?.cupAlignDx ?? 0) : 0)}px`,
                 top: `${seatedCupStagePos.y - 68}px`,
                 opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
                 pointerEvents: bodeCoffeeService ? 'none' : 'auto',

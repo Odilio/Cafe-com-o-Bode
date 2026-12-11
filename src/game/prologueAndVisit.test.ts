@@ -1191,9 +1191,11 @@ test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidate
     '009',
     '010',
   ]);
-  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 16);
+  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 18);
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeTituloCanonico'));
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoRepouso'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoManipulandoLivre'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoServindoFerro'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'prologo'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'objetos'));

@@ -33,13 +33,18 @@ export const ASSETS = {
   bodeSentadoSorrisoFrente: '/assets/runtime/bode/bode_sentado_sorriso_frente.webp',
   bodeSentadoServindo: '/assets/runtime/bode/bode_sentado_servindo.webp',
   bodeSentadoServindoFrente: '/assets/runtime/bode/bode_sentado_servindo_frente.webp',
+  bodeSentadoServindoFerro: '/assets/runtime/bode/bode_sentado_servindo_ferro.webp',
+  bodeSentadoServindoFerroFrente: '/assets/runtime/bode/bode_sentado_servindo_ferro_frente.webp',
   bodeSentadoBeber: '/assets/runtime/bode/bode_sentado_beber.webp',
+  bodeSentadoBeberFrente: '/assets/runtime/bode/bode_sentado_beber_frente.webp',
   bodeSentadoJanela: '/assets/runtime/bode/bode_sentado_janela.webp',
   bodeSentadoJanelaFrente: '/assets/runtime/bode/bode_sentado_janela_frente.webp',
   bodeSentadoPorta: '/assets/runtime/bode/bode_sentado_porta.webp',
   bodeSentadoPortaFrente: '/assets/runtime/bode/bode_sentado_porta_frente.webp',
   bodeSentadoManipulando: '/assets/runtime/bode/bode_sentado_manipulando.webp',
   bodeSentadoManipulandoFrente: '/assets/runtime/bode/bode_sentado_manipulando_frente.webp',
+  bodeSentadoManipulandoLivre: '/assets/runtime/bode/bode_sentado_manipulando_livre.webp',
+  bodeSentadoManipulandoLivreFrente: '/assets/runtime/bode/bode_sentado_manipulando_livre_frente.webp',
 
   // Supporting characters & Prologue artwork / drop-in slots
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -261,12 +266,14 @@ export interface ContextualBodePoseOptions {
   activeTopicId?: string | null;
   manipulationContext?: BodeManipulationContext;
   posture?: BodePostureRegime;
+  kettleVariant?: 'copper' | 'iron';
 }
 
 /**
- * Context-aware Bode pose resolver (§4 & Group A/B seated/standing regimes): determines
- * cloth-sprite compatibility primarily by actual object context and distinguishes seated
- * across-the-table encounters from standing hall/counter presence.
+ * Context-aware Bode pose resolver (§4–§6 & Group A/B seated/standing regimes):
+ * - Reserves cloth-holding manipulation pose exclusively for cloth/napkin contexts and uses
+ *   `bode_sentado_manipulando_livre.webp` for all cloth-free seated manipulations.
+ * - Uses `bode_sentado_servindo_ferro.webp` for Cup 009's cast-iron kettle silent coffee service.
  */
 export function resolveContextualBodePoseAsset(
   pose: BodePose,
@@ -275,11 +282,23 @@ export function resolveContextualBodePoseAsset(
   contextOptions?: ContextualBodePoseOptions
 ): string {
   const posture: BodePostureRegime = contextOptions?.posture ?? 'standing';
+  const get = (key: ArtAssetKey): string => overrides?.[key] ?? (ASSETS[key] as string);
+
+  if (pose === 'servir_cafe' && posture === 'seated') {
+    const useIronKettle = contextOptions?.kettleVariant === 'iron' || episodeId === '009';
+    if (useIronKettle) {
+      return get('bodeSentadoServindoFerro');
+    }
+  }
+
   if (pose === 'manipular_objeto') {
     const context =
       contextOptions?.manipulationContext ??
       inferBodeManipulationContext(episodeId, contextOptions?.stepId, contextOptions?.activeTopicId);
     if (context !== 'cloth_or_napkin') {
+      if (posture === 'seated') {
+        return get('bodeSentadoManipulandoLivre');
+      }
       return resolveBodePoseAsset('olhar_xicara', overrides, posture);
     }
   }
@@ -301,9 +320,12 @@ export function resolveBodeForegroundLayer(
   if (spriteSrc === get('bodeSentadoRepouso')) return get('bodeSentadoRepousoFrente');
   if (spriteSrc === get('bodeSentadoSorriso')) return get('bodeSentadoSorrisoFrente');
   if (spriteSrc === get('bodeSentadoServindo')) return get('bodeSentadoServindoFrente');
+  if (spriteSrc === get('bodeSentadoServindoFerro')) return get('bodeSentadoServindoFerroFrente');
+  if (spriteSrc === get('bodeSentadoBeber')) return get('bodeSentadoBeberFrente');
   if (spriteSrc === get('bodeSentadoJanela')) return get('bodeSentadoJanelaFrente');
   if (spriteSrc === get('bodeSentadoPorta')) return get('bodeSentadoPortaFrente');
   if (spriteSrc === get('bodeSentadoManipulando')) return get('bodeSentadoManipulandoFrente');
+  if (spriteSrc === get('bodeSentadoManipulandoLivre')) return get('bodeSentadoManipulandoLivreFrente');
   return null;
 }
 
@@ -391,10 +413,12 @@ export const BODE_ART_INTEGRATION_SLOTS: readonly ArtAssetKey[] = [
   'bodeSentadoRepouso',
   'bodeSentadoSorriso',
   'bodeSentadoServindo',
+  'bodeSentadoServindoFerro',
   'bodeSentadoBeber',
   'bodeSentadoJanela',
   'bodeSentadoPorta',
   'bodeSentadoManipulando',
+  'bodeSentadoManipulandoLivre',
   'bodeTituloCanonico',
   'bodeAlegorico',
 ];
@@ -686,6 +710,20 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoRepousoFrente,
       ASSETS.vitrola006
     );
+  } else if (context === '009') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoServindoFerro,
+      ASSETS.bodeSentadoServindoFerroFrente,
+      ASSETS.bodeSentadoManipulandoLivre,
+      ASSETS.bodeSentadoManipulandoLivreFrente,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.xicara,
+      ASSETS.xicaraVazia
+    );
   } else {
     urls.push(
       ASSETS.cafeteriaHabitada,
@@ -697,10 +735,13 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoServindo,
       ASSETS.bodeSentadoServindoFrente,
       ASSETS.bodeSentadoBeber,
+      ASSETS.bodeSentadoBeberFrente,
       ASSETS.bodeSentadoJanela,
       ASSETS.bodeSentadoJanelaFrente,
       ASSETS.bodeSentadoPorta,
       ASSETS.bodeSentadoPortaFrente,
+      ASSETS.bodeSentadoManipulandoLivre,
+      ASSETS.bodeSentadoManipulandoLivreFrente,
       ASSETS.xicara
     );
   }

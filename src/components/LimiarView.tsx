@@ -958,7 +958,26 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           className="fixed inset-0 pointer-events-none"
           style={{
             background:
-              'radial-gradient(circle at 74% 58%, rgba(242, 184, 88, 0.24) 0%, rgba(212, 134, 48, 0.08) 34%, transparent 62%)',
+              'radial-gradient(circle at 61% 34%, rgba(242, 184, 88, 0.24) 0%, rgba(212, 134, 48, 0.08) 34%, transparent 62%)',
+          }}
+        />
+      )}
+      {isScene007 && rt.scene007DarkSteamObserved && rt.scene007RustyKeyTaken && !scene007Done && (
+        <button
+          type="button"
+          data-testid="limiar-door-ring-hotspot"
+          aria-label="Aproximar-se da argola de ferro da porta do porão"
+          onClick={() => {
+            if (!rt.scene007DoorApproached) {
+              onSceneAction('007', 'approach_cellar_door_007');
+            } else {
+              onSceneAction('007', 'resolve_cellar_door_007', 'turned_latch');
+            }
+          }}
+          className="fixed left-[55%] top-[49%] -translate-x-1/2 -translate-y-1/2 z-[12] hidden lg:flex h-24 w-24 items-center justify-center rounded-full cursor-pointer transition-opacity duration-300 opacity-75 hover:opacity-100 focus-visible:outline-2"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(216, 181, 121, 0.24) 0%, rgba(160, 118, 68, 0.06) 56%, transparent 78%)',
           }}
         />
       )}

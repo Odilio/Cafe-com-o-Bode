@@ -40,9 +40,8 @@ import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
-  computeDynamicPourArc,
+  computePourServingGeometry,
   DOOR_STAGE_RECT,
-  getSeatedKettleSpoutStagePos,
   getSharedCameraTransform,
   mapCupToStageCoords,
   NarrativeFocusTarget,
@@ -692,6 +691,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const bodeSpriteSrc = resolveBodePoseAsset(effectiveBodePose, undefined, bodePosture);
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
+  const pourGeometry =
+    isPouringAnim && showPlayerCup && !showWideHallScene && bodeIsSeatedSprite
+      ? computePourServingGeometry(
+          { x: cupStagePos.x - 6, y: cupStagePos.y - 34 },
+          { kettleVariant: 'copper' }
+        )
+      : null;
+  const bodeTransformCss = pourGeometry
+    ? `${activePose.transformStyle} translate3d(${pourGeometry.bodeShiftX}px, ${pourGeometry.bodeShiftY}px, 0)`
+    : activePose.transformStyle;
   const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
@@ -908,7 +917,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
               }`}
               style={{
-                transform: activePose.transformStyle,
+                transform: bodeTransformCss,
                 filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined,
                 maskImage: showWideHallScene
                   ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
@@ -980,7 +989,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="h-full w-auto object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
                     style={{
-                      transform: activePose.transformStyle,
+                      transform: bodeTransformCss,
                       transition: world.reducedMotion
                         ? 'none'
                         : 'transform 650ms ease-out, filter 450ms ease-out, opacity 350ms ease-out',
@@ -1095,11 +1104,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </>
         )}
 
-        {/* Dynamic curved coffee pour stream from seated kettle spout straight into the player's cup meniscus — active ONLY while pouring */}
-        {isPouringAnim && showPlayerCup && !showWideHallScene && (() => {
-          const spout = getSeatedKettleSpoutStagePos();
-          const meniscus = { x: cupStagePos.x - 6, y: cupStagePos.y - 34 };
-          const arc = computeDynamicPourArc(spout, meniscus);
+        {/* Dynamic gravity-driven coffee pour stream from seated kettle spout straight into the player's cup meniscus — active ONLY while pouring */}
+        {pourGeometry && (() => {
+          const { arc } = pourGeometry;
           return (
             <div
               data-testid="encounter-pour-stream"
@@ -1205,7 +1212,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             }`}
             data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
             style={{
-              left: `${cupStagePos.x}px`,
+              left: `${cupStagePos.x + (pourGeometry?.cupAlignDx ?? 0)}px`,
               top: `${cupStagePos.y}px`,
               width: '188px',
               opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
