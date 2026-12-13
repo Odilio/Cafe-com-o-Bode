@@ -1951,14 +1951,25 @@ export function isEpisodeLegitimatelyConcludable(
     const enc15 = world.encounter015;
     if (enc15.stepId === 'm015_chegada_corda') return false;
     const closed15 = enc15.conversationFinished || enc15.stepId === 'm015_silencio_livre';
-    return enc15.cordCut && enc15.cupMovedFreelyAfterCut && closed15;
+    return (
+      enc15.cordCut &&
+      enc15.cupMovedFreelyAfterCut &&
+      Boolean(enc15.bodePutKnifeAway) &&
+      closed15
+    );
   }
 
   if (id === '016') {
     const enc16 = world.encounter016;
     if (enc16.stepId === 'm016_chegada_lampiao') return false;
     const closed16 = enc16.conversationFinished || enc16.stepId === 'm016_silencio_livre';
-    return enc16.lanternLit && enc16.stepsIlluminated && enc16.shelfIlluminated && closed16;
+    return (
+      enc16.lanternLit &&
+      enc16.stepsIlluminated &&
+      enc16.shelfIlluminated &&
+      enc16.inspectedShelfItems.length >= 1 &&
+      closed16
+    );
   }
 
   if (id === '017') {

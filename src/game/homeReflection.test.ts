@@ -38,7 +38,11 @@ import {
   resolveVisitIntervalStage,
   returnToSameVisitFromFarewell,
 } from './visitLifecycle';
-import { HOME_PLATES, projectCoverImageRect } from '../components/HomeReflectionView';
+import {
+  HOME_PLATES,
+  projectCoverImageRect,
+  resolveHomeEpisodeReflection,
+} from '../components/HomeReflectionView';
 import { PaperSheetState, WorldState } from './types';
 
 function makeSealedPaper(promptValue: string, body: string): PaperSheetState {
@@ -645,4 +649,28 @@ test('§11 Continuity: Notes written at home after Cup 001 remain preserved when
     'Segunda manhã guardada no caderno.'
   );
 });
+
+test('Finalização Portal I: HomeReflectionView differentiates domestic passages & atmosphere across completed mornings', () => {
+  const episodes = [
+    '001', '002', '003', '004', '005', '006', '007', '008', '009', '010',
+    '011', '012', '013', '014', '015', '016', '017', 'ruptura_1',
+  ] as const;
+
+  const eveningPassages = new Set<string>();
+  const nightPassages = new Set<string>();
+  for (const ep of episodes) {
+    const evening = resolveHomeEpisodeReflection(ep, 'mesa_luminaria');
+    const night = resolveHomeEpisodeReflection(ep, 'janela_noite');
+    const dawn = resolveHomeEpisodeReflection(ep, 'madrugada_mesa');
+    assert.ok(evening.passage.length > 20, `${ep} evening passage missing`);
+    assert.ok(night.passage.length > 20, `${ep} night passage missing`);
+    assert.ok(dawn.passage.length > 20, `${ep} dawn passage missing`);
+    assert.notEqual(evening.passage, night.passage);
+    eveningPassages.add(evening.passage);
+    nightPassages.add(night.passage);
+  }
+  assert.equal(eveningPassages.size, episodes.length, 'Every Portal I morning must have a distinct domestic passage');
+  assert.equal(nightPassages.size, episodes.length, 'Every Portal I morning must have a distinct night passage');
+});
+
 

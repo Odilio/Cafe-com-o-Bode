@@ -2227,6 +2227,10 @@ export function getContemplativeBeats(episodeId: EpisodeId): ContemplativeBeat[]
             lanternLit: true,
             stepsIlluminated: true,
             shelfIlluminated: true,
+            inspectedShelfItems:
+              world.encounter016.inspectedShelfItems.length > 0
+                ? world.encounter016.inspectedShelfItems
+                : ['frasco_medo'],
             descentView: 'table',
             stepsDescended: 2,
             conversationFinished: true,

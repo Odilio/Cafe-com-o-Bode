@@ -46,13 +46,21 @@ export const ASSETS = {
   bodeSentadoManipulandoLivre: '/assets/runtime/bode/bode_sentado_manipulando_livre.webp',
   bodeSentadoManipulandoLivreFrente: '/assets/runtime/bode/bode_sentado_manipulando_livre_frente.webp',
 
-  // Supporting characters & Prologue artwork / drop-in slots
+  // Supporting characters & Prologue artwork / separated depth layers
   protagonista: '/assets/runtime/personagens/protagonista.webp',
   prologoDoisBodes: '/assets/runtime/prologo/prologue_sacred_two_goats_1796452572626.jpg' as string | null,
   prologoMaosFaltas: '/assets/runtime/prologo/prologue_hands_burden_1796452573402.jpg' as string | null,
   prologoDeserto: '/assets/runtime/prologo/prologue_exile_desert_1796478526440.jpg',
+  prologoDesertoFundo: '/assets/runtime/prologo/prologo_deserto_fundo.webp',
+  prologoDesertoBode: '/assets/runtime/prologo/prologo_deserto_bode.webp',
+  prologoDesertoPrimeiroPlano: '/assets/runtime/prologo/prologo_deserto_primeiro_plano.webp',
   prologoRetorno: '/assets/runtime/prologo/prologue_bode_return_1796452576925.jpg' as string | null,
+  prologoRetornoFundo: '/assets/runtime/prologo/prologo_retorno_fundo.webp',
+  prologoRetornoBode: '/assets/runtime/prologo/prologo_retorno_bode.webp',
   prologoMesaCadeiraAdulta: '/assets/runtime/prologo/prologue_adult_chair_table_1796452576380.jpg' as string | null,
+  prologoMesaFundo: '/assets/runtime/prologo/prologo_mesa_fundo.webp',
+  prologoMesaFrente: '/assets/runtime/prologo/prologo_mesa_frente.webp',
+  prologoMesaJanelasMask: '/assets/runtime/prologo/prologo_mesa_janelas_mask.webp',
 
   // Architectural & atmospheric backdrops
   ruaChuvosa: '/assets/runtime/cenarios/rua_chuvosa.webp',

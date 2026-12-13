@@ -8,7 +8,7 @@ import {
   getHomeNextMorningAvailability,
   resolveHomeReflectionMoment,
 } from '../game/visitLifecycle';
-import { HomeReflectionMoment, WorldState } from '../game/types';
+import { EpisodeId, HomeReflectionMoment, WorldState } from '../game/types';
 import { ShareCardPreviewModal } from './ShareCardPreviewModal';
 
 export interface NormalizedImageRect {
@@ -132,6 +132,343 @@ export const HOME_PLATES: readonly HomeScenePlate[] = [
   },
 ];
 
+export interface HomeEpisodeReflectionProfile {
+  episodeId: EpisodeId;
+  /** Brief domestic passage for evening desk reflection (provisional draft submitted for authorial approval) */
+  passage: string;
+  /** Quiet variation when lingering by the night window */
+  nightPassage: string;
+  /** Quiet dawn variation before returning to the café */
+  dawnPassage: string;
+  /** Subtle per-morning optical adjustment layered over the 3 domestic paintings */
+  lightModifier: string;
+  /** Subtle radial atmospheric glaze distinguishing lighting across mornings */
+  ambientWash: string;
+  /** Rain density multiplier applied inside the window clip */
+  rainScale: number;
+  /** Subtle horizontal drift factor for rain streaks */
+  rainSlant: number;
+  /** Warmth/coolness tint for illuminated indoor dust motes */
+  dustTint: string;
+}
+
+export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeReflectionProfile>> = {
+  '001': {
+    episodeId: '001',
+    passage:
+      'O vapor da primeira xícara já se dissipou, mas o ruído surdo atrás da porta do porão ainda acompanha o silêncio da casa.',
+    nightPassage:
+      'Lá fora a chuva escorre no mesmo passo lento da rua onde você encontrou a cafeteria. A porta do fundo permanece na memória.',
+    dawnPassage:
+      'A claridade fria entra devagar pela vidraça. Algo da primeira manhã ainda pede retorno.',
+    lightModifier: 'brightness(0.97) contrast(1.03) sepia(0.06)',
+    ambientWash:
+      'radial-gradient(circle at 46% 52%, rgba(214, 152, 82, 0.12) 0%, rgba(18, 22, 32, 0.06) 55%, rgba(8, 10, 14, 0.24) 100%)',
+    rainScale: 1.05,
+    rainSlant: 0.08,
+    dustTint: '#E9C98E',
+  },
+  '002': {
+    episodeId: '002',
+    passage:
+      'Sob a luminária, a diferença entre o que se mostra à luz e o que se recolhe atrás do pano continua nítida sobre a escrivaninha.',
+    nightPassage:
+      'No reflexo escuro da vidraça, o rosto aparece apenas por metade; o resto permanece quieto na penumbra do quarto.',
+    dawnPassage:
+      'A luz baixa da madrugada desenha os contornos da mesa sem esconder as sombras nos cantos.',
+    lightModifier: 'brightness(0.94) contrast(1.06) saturate(0.95)',
+    ambientWash:
+      'radial-gradient(circle at 38% 48%, rgba(226, 178, 108, 0.14) 0%, rgba(16, 18, 26, 0.1) 52%, rgba(7, 8, 12, 0.28) 100%)',
+    rainScale: 0.92,
+    rainSlant: 0.06,
+    dustTint: '#E6CFA0',
+  },
+  '003': {
+    episodeId: '003',
+    passage:
+      'O quarto guarda o peso leve de tudo o que foi nomeado sem pressa. Sobre a madeira, o que fica fechado ainda respira.',
+    nightPassage:
+      'Entre o vidro úmido e a estante quieta, os pequenos recipientes da memória parecem esperar sua vez em silêncio.',
+    dawnPassage:
+      'A manhã nasce úmida e limpa. Os rótulos da véspera já não parecem tão distantes.',
+    lightModifier: 'brightness(0.95) saturate(0.92) hue-rotate(-4deg)',
+    ambientWash:
+      'radial-gradient(circle at 64% 34%, rgba(124, 162, 194, 0.13) 0%, rgba(24, 20, 16, 0.08) 56%, rgba(8, 10, 15, 0.26) 100%)',
+    rainScale: 1.2,
+    rainSlant: 0.11,
+    dustTint: '#D8C7A8',
+  },
+  '004': {
+    episodeId: '004',
+    passage:
+      'Uma xícara pousada fora do centro muda toda a mesa. Em casa, até a cadeira junto à escrivaninha parece ocupada pelo silêncio.',
+    nightPassage:
+      'A chuva fina risca o vidro enquanto o quarto devolve a sensação de um peso que não precisava ser carregado sozinho.',
+    dawnPassage:
+      'O primeiro cinza da madrugada alcança os papéis e alivia a rigidez dos objetos.',
+    lightModifier: 'brightness(0.93) contrast(1.04) saturate(0.9)',
+    ambientWash:
+      'radial-gradient(circle at 52% 62%, rgba(188, 134, 78, 0.11) 0%, rgba(15, 18, 25, 0.12) 58%, rgba(8, 9, 13, 0.28) 100%)',
+    rainScale: 0.85,
+    rainSlant: 0.07,
+    dustTint: '#DFC59C',
+  },
+  '005': {
+    episodeId: '005',
+    passage:
+      'Entre o sim e o não que ficaram sobre a madeira, a casa devolve o tempo de escutar sem responder no impulso.',
+    nightPassage:
+      'Junto à janela, nenhuma escolha pede pressa. As gotas descem uma a uma, sem se atropelar.',
+    dawnPassage:
+      'A luz fria separa com calma a borda da mesa do resto do quarto.',
+    lightModifier: 'brightness(0.96) contrast(1.05) saturate(0.96)',
+    ambientWash:
+      'radial-gradient(circle at 44% 56%, rgba(208, 158, 94, 0.1) 0%, rgba(18, 24, 36, 0.12) 54%, rgba(9, 10, 15, 0.25) 100%)',
+    rainScale: 1.0,
+    rainSlant: 0.09,
+    dustTint: '#E5CE9E',
+  },
+  '006': {
+    episodeId: '006',
+    passage:
+      'Depois da fresta entreaberta, o silêncio doméstico não soa mais vazio: há espaço entre o que se sente e o que se defende.',
+    nightPassage:
+      'A vidraça escura guarda a umidade da rua e o murmúrio distante de quem não precisou erguer a voz.',
+    dawnPassage:
+      'Um fio de claridade atravessa a escrivaninha e encontra o caderno ainda aberto.',
+    lightModifier: 'brightness(0.92) saturate(0.88) contrast(1.05)',
+    ambientWash:
+      'radial-gradient(circle at 60% 30%, rgba(136, 166, 198, 0.14) 0%, rgba(16, 16, 22, 0.1) 56%, rgba(7, 9, 14, 0.3) 100%)',
+    rainScale: 1.28,
+    rainSlant: 0.12,
+    dustTint: '#D2C4AC',
+  },
+  '007': {
+    episodeId: '007',
+    passage:
+      'O que ficou lacrado na gaveta da cafeteria não precisa ser reaberto aqui. A escrivaninha de casa respeita esse repouso.',
+    nightPassage:
+      'Na penumbra do vidro, o segredo guardado fora de alcance pesa menos do que quando tentava ocupar todas as mãos.',
+    dawnPassage:
+      'A madrugada pousa leve sobre o tampo da mesa; o que foi confiado ao lacre segue intacto.',
+    lightModifier: 'brightness(0.94) sepia(0.09) contrast(1.04)',
+    ambientWash:
+      'radial-gradient(circle at 42% 58%, rgba(196, 122, 74, 0.14) 0%, rgba(20, 15, 16, 0.12) 56%, rgba(9, 8, 12, 0.28) 100%)',
+    rainScale: 0.9,
+    rainSlant: 0.06,
+    dustTint: '#E4BD90',
+  },
+  '008': {
+    episodeId: '008',
+    passage:
+      'O gesto repetido sem pensar fica mais visível quando o quarto silencia. Sob a luminária, a mão descansa sobre o tampo.',
+    nightPassage:
+      'As gotas repetem o mesmo trajeto no vidro até encontrarem um desvio mínimo.',
+    dawnPassage:
+      'A luz pálida da madrugada devolve nitidez aos objetos cotidianos da mesa.',
+    lightModifier: 'brightness(0.95) contrast(1.03) saturate(0.94)',
+    ambientWash:
+      'radial-gradient(circle at 48% 50%, rgba(210, 168, 102, 0.11) 0%, rgba(18, 21, 30, 0.1) 55%, rgba(8, 10, 14, 0.24) 100%)',
+    rainScale: 1.1,
+    rainSlant: 0.08,
+    dustTint: '#E7D1A2',
+  },
+  '009': {
+    episodeId: '009',
+    passage:
+      'Uma segunda xícara diante de uma cadeira vazia deixa sua marca sem alarde. O quarto parece um pouco mais amplo esta noite.',
+    nightPassage:
+      'Junto à janela, o espaço desocupado do quarto já não incomoda como ausência: apenas permanece.',
+    dawnPassage:
+      'A claridade fria entra sem ruído e encontra a escrivaninha quieta.',
+    lightModifier: 'brightness(0.96) saturate(0.97) sepia(0.05)',
+    ambientWash:
+      'radial-gradient(circle at 50% 46%, rgba(224, 174, 106, 0.13) 0%, rgba(18, 22, 32, 0.08) 54%, rgba(9, 10, 15, 0.24) 100%)',
+    rainScale: 0.78,
+    rainSlant: 0.05,
+    dustTint: '#EED2A0',
+  },
+  '010': {
+    episodeId: '010',
+    passage:
+      'O que se partiu não volta a ser liso, mas continua servindo. Na luz quieta de casa, a marca na borda não pede disfarce.',
+    nightPassage:
+      'A chuva escorre sobre um vidro antigo sem pedir que ele seja novo.',
+    dawnPassage:
+      'A madrugada ilumina o papel aberto e a madeira gasta com a mesma sobriedade.',
+    lightModifier: 'brightness(0.93) contrast(1.06) sepia(0.08)',
+    ambientWash:
+      'radial-gradient(circle at 40% 54%, rgba(202, 148, 84, 0.13) 0%, rgba(20, 18, 22, 0.11) 55%, rgba(8, 9, 13, 0.29) 100%)',
+    rainScale: 1.12,
+    rainSlant: 0.1,
+    dustTint: '#E4C696',
+  },
+  '011': {
+    episodeId: '011',
+    passage:
+      'Recuar um passo deu espaço para que o animal bebesse. Em casa, o silêncio também se aproxima quando ninguém o apressa.',
+    nightPassage:
+      'Além da vidraça úmida, a noite respira baixo — sem pressa de ser tocada.',
+    dawnPassage:
+      'A primeira luz do dia entra rente ao chão, serena como água parada numa tigela.',
+    lightModifier: 'brightness(0.94) saturate(0.91) hue-rotate(-5deg)',
+    ambientWash:
+      'radial-gradient(circle at 62% 38%, rgba(132, 168, 190, 0.14) 0%, rgba(18, 20, 26, 0.09) 56%, rgba(8, 10, 14, 0.27) 100%)',
+    rainScale: 1.24,
+    rainSlant: 0.11,
+    dustTint: '#D6CEB8',
+  },
+  '012': {
+    episodeId: '012',
+    passage:
+      'A linha fina de sal mostrou que um limite pode acalmar em vez de ferir. A luminária desenha no tampo uma fronteira morna.',
+    nightPassage:
+      'A chama firme da memória sustenta o quarto enquanto a chuva tamborila quieta do lado de fora.',
+    dawnPassage:
+      'Na claridade da madrugada, cada objeto permanece no próprio lugar sem invadir o outro.',
+    lightModifier: 'brightness(0.97) contrast(1.04) sepia(0.07)',
+    ambientWash:
+      'radial-gradient(circle at 44% 50%, rgba(232, 178, 98, 0.15) 0%, rgba(20, 18, 22, 0.08) 54%, rgba(8, 9, 13, 0.24) 100%)',
+    rainScale: 0.72,
+    rainSlant: 0.05,
+    dustTint: '#F0D59E',
+  },
+  '013': {
+    episodeId: '013',
+    passage:
+      'O tinido breve da sineta ainda parece suspender o automatismo no meio do gesto. Aqui, até o silêncio tem contorno claro.',
+    nightPassage:
+      'Um não ouvido a tempo não fecha a casa; apenas impede que a mão aja sem consentimento.',
+    dawnPassage:
+      'A manhã desponta limpa e breve. O gesto que começa agora já não precisa correr.',
+    lightModifier: 'brightness(0.96) contrast(1.05) saturate(0.95)',
+    ambientWash:
+      'radial-gradient(circle at 48% 48%, rgba(218, 176, 110, 0.12) 0%, rgba(18, 22, 30, 0.1) 56%, rgba(8, 10, 14, 0.25) 100%)',
+    rainScale: 0.88,
+    rainSlant: 0.07,
+    dustTint: '#E9D3A6',
+  },
+  '014': {
+    episodeId: '014',
+    passage:
+      'Olhar para a marca sem recuar muda o modo como a sombra atravessa a escrivaninha. Nada aqui precisa ser escondido às pressas.',
+    nightPassage:
+      'O vidro escuro devolve apenas o que está diante dele, sem acrescentar ameaça.',
+    dawnPassage:
+      'A luz fria toca os livros e as folhas dobradas com clareza tranquila.',
+    lightModifier: 'brightness(0.92) contrast(1.08) saturate(0.92)',
+    ambientWash:
+      'radial-gradient(circle at 55% 42%, rgba(164, 146, 128, 0.12) 0%, rgba(16, 17, 24, 0.13) 56%, rgba(7, 8, 12, 0.31) 100%)',
+    rainScale: 1.15,
+    rainSlant: 0.1,
+    dustTint: '#DDD0B8',
+  },
+  '015': {
+    episodeId: '015',
+    passage:
+      'Quando o nó se parte limpo, a ferramenta volta a descansar guardada. A escrivaninha parece mais leve depois do corte.',
+    nightPassage:
+      'A chuva escorre livre pela vidraça; nenhuma corda invisível puxa a mão de volta.',
+    dawnPassage:
+      'A primeira luz da madrugada alcança a madeira desimpedida.',
+    lightModifier: 'brightness(0.96) contrast(1.04) saturate(0.93)',
+    ambientWash:
+      'radial-gradient(circle at 46% 52%, rgba(204, 166, 108, 0.11) 0%, rgba(17, 21, 28, 0.1) 56%, rgba(8, 10, 14, 0.24) 100%)',
+    rainScale: 0.82,
+    rainSlant: 0.06,
+    dustTint: '#E6D4B2',
+  },
+  '016': {
+    episodeId: '016',
+    passage:
+      'A luz baixa do lampião mostrou que o porão guarda vestígios, não emboscadas. Sob a luminária, o quarto retoma o fôlego.',
+    nightPassage:
+      'Lá fora o escuro é fundo, mas o vidro já não parece uma parede fechada.',
+    dawnPassage:
+      'Antes de o sol subir, a claridade curta basta para distinguir o primeiro passo.',
+    lightModifier: 'brightness(0.91) sepia(0.11) contrast(1.07)',
+    ambientWash:
+      'radial-gradient(circle at 42% 54%, rgba(228, 158, 76, 0.16) 0%, rgba(18, 16, 20, 0.14) 54%, rgba(7, 8, 12, 0.32) 100%)',
+    rainScale: 1.08,
+    rainSlant: 0.09,
+    dustTint: '#F1CA86',
+  },
+  '017': {
+    episodeId: '017',
+    passage:
+      'Todos os vestígios estiveram sobre a mesma madeira, e a cadeira pequena permaneceu junto à parede. A casa silencia antes do limiar.',
+    nightPassage:
+      'A noite inteira parece concentrada atrás do vidro úmido, como quem aguarda apenas o momento de ver.',
+    dawnPassage:
+      'A madrugada pousa quieta sobre a mesa. A travessia até o espelho aguarda sem pressa.',
+    lightModifier: 'brightness(0.92) contrast(1.07) saturate(0.89)',
+    ambientWash:
+      'radial-gradient(circle at 50% 45%, rgba(184, 150, 104, 0.12) 0%, rgba(15, 18, 28, 0.14) 55%, rgba(6, 8, 13, 0.32) 100%)',
+    rainScale: 1.3,
+    rainSlant: 0.12,
+    dustTint: '#DFCFAF',
+  },
+  ruptura_1: {
+    episodeId: 'ruptura_1',
+    passage:
+      'Depois do espelho no porão, a casa parece estranhamente nítida. O que foi reconhecido já não precisa permanecer no escuro.',
+    nightPassage:
+      'Diante da janela noturna, o reflexo no vidro sustenta o olhar sem desviar.',
+    dawnPassage:
+      'A primeira claridade fria repousa sobre a escrivaninha e sobre o caderno aberto. O primeiro portal fechou seu círculo.',
+    lightModifier: 'brightness(0.96) contrast(1.06) saturate(0.9)',
+    ambientWash:
+      'radial-gradient(circle at 50% 40%, rgba(212, 186, 138, 0.14) 0%, rgba(18, 22, 34, 0.12) 56%, rgba(8, 10, 16, 0.28) 100%)',
+    rainScale: 0.7,
+    rainSlant: 0.05,
+    dustTint: '#EFE0BE',
+  },
+};
+
+export function resolveHomeEpisodeReflection(
+  episodeId: EpisodeId,
+  moment: HomeReflectionMoment
+): {
+  passage: string;
+  lightModifier: string;
+  ambientWash: string;
+  rainScale: number;
+  rainSlant: number;
+  dustTint: string;
+} {
+  const plate = HOME_PLATES.find((p) => p.id === moment) ?? HOME_PLATES[0];
+  const profile = HOME_EPISODE_REFLECTIONS[episodeId];
+  if (!profile) {
+    return {
+      passage: plate.atmosphereLine,
+      lightModifier: '',
+      ambientWash: 'none',
+      rainScale: 1,
+      rainSlant: 0.07,
+      dustTint:
+        moment === 'janela_noite'
+          ? '#D6C4A4'
+          : moment === 'madrugada_mesa'
+            ? '#EAE0CE'
+            : '#E9C98E',
+    };
+  }
+  const passage =
+    moment === 'janela_noite'
+      ? profile.nightPassage
+      : moment === 'madrugada_mesa'
+        ? profile.dawnPassage
+        : profile.passage;
+  return {
+    passage,
+    lightModifier: profile.lightModifier,
+    ambientWash: profile.ambientWash,
+    rainScale: profile.rainScale,
+    rainSlant: profile.rainSlant,
+    dustTint: moment === 'madrugada_mesa' ? '#EAE0CE' : profile.dustTint,
+  };
+}
+
 const DAWN_TRANSITION_MS = 1450;
 const DAWN_TRANSITION_REDUCED_MS = 320;
 
@@ -174,6 +511,24 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     () => getEpisode(world.visit.episodeId),
     [world.visit.episodeId]
   );
+
+  const episodeReflection = useMemo(
+    () => resolveHomeEpisodeReflection(world.visit.episodeId, displayedMoment),
+    [world.visit.episodeId, displayedMoment]
+  );
+
+  const playerNoteForEpisode = useMemo(() => {
+    const writing = world.personalNotebook.writings.find(
+      (entry) => entry.episodeId === world.visit.episodeId
+    );
+    const trimmed = writing?.body?.trim() ?? '';
+    return {
+      hasNote: Boolean(writing && (trimmed.length > 0 || (writing.strokes?.length ?? 0) > 0)),
+      excerpt: trimmed.length > 110 ? `${trimmed.slice(0, 107).trimEnd()}…` : trimmed,
+      totalNotes: world.personalNotebook.writings.length,
+    };
+  }, [world.personalNotebook.writings, world.visit.episodeId]);
+
   const nextAvailability = useMemo(
     () => getHomeNextMorningAvailability(world),
     [world]
@@ -234,7 +589,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   );
 
   // Subtle domestic window-bounded rain & illuminated lamp dust motes
-  // Honors paused, reducedMotion, AND redraws immediately on resize even in reducedMotion mode
+  // Modulated gently by the completed morning's atmosphere, honoring paused & reducedMotion
   useEffect(() => {
     const canvas = ambientCanvasRef.current;
     if (!canvas) return;
@@ -244,7 +599,8 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     let rafId = 0;
     let elapsed = 0;
 
-    const streaks = Array.from({ length: activePlate.rainDensity }, () => ({
+    const streakCount = Math.max(14, Math.round(activePlate.rainDensity * episodeReflection.rainScale));
+    const streaks = Array.from({ length: streakCount }, () => ({
       u: Math.random(),
       v: Math.random(),
       len: 10 + Math.random() * 18,
@@ -299,7 +655,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         ctx.globalAlpha = s.alpha;
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px - s.len * 0.07, py + s.len);
+        ctx.lineTo(px - s.len * episodeReflection.rainSlant, py + s.len);
         ctx.stroke();
       }
       ctx.restore();
@@ -322,12 +678,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         }
         const shimmer = 0.08 + 0.06 * Math.sin(elapsedSec * 0.85 + m.phase);
         ctx.globalAlpha = shimmer;
-        ctx.fillStyle =
-          activePlate.id === 'janela_noite'
-            ? '#D6C4A4'
-            : activePlate.id === 'madrugada_mesa'
-              ? '#EAE0CE'
-              : '#E9C98E';
+        ctx.fillStyle = episodeReflection.dustTint;
         ctx.beginPath();
         ctx.arc(
           dustPx.left + m.u * dustPx.width,
@@ -346,7 +697,6 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       const rect = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.floor(rect.width));
       canvas.height = Math.max(1, Math.floor(rect.height));
-      // Immediately repaint static/paused frame after resize so reducedMotion never leaves a blank canvas
       drawFrame(0, elapsed);
     };
     resize();
@@ -378,6 +728,9 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     activePlate.rainColor,
     activePlate.windowRect,
     activePlate.dustRect,
+    episodeReflection.rainScale,
+    episodeReflection.rainSlant,
+    episodeReflection.dustTint,
     world.reducedMotion,
     imageAspect,
   ]);
@@ -390,7 +743,6 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       setLingerWhisper(null);
       onLingerInHome();
     } else {
-      // Remain serenely in late-night window contemplation indefinitely (never cycle back or jump to dawn)
       setLingerWhisper(
         'A noite permanece quieta junto à janela. Não há pressa para que a manhã comece.'
       );
@@ -444,6 +796,9 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       {/* Crossfading 16:9 Full-Screen Painterly Domestic Compositions */}
       {HOME_PLATES.map((plate) => {
         const isCurrent = plate.id === activePlate.id;
+        const combinedFilter = episodeReflection.lightModifier
+          ? `${plate.lightFilter} ${episodeReflection.lightModifier}`
+          : plate.lightFilter;
         return (
           <img
             key={plate.id}
@@ -462,11 +817,20 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
               world.reducedMotion ? '' : 'transition-opacity duration-1000 ease-in-out'
             } ${isCurrent ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
             style={{
-              filter: plate.lightFilter,
+              filter: combinedFilter,
             }}
           />
         );
       })}
+
+      {/* Subtle Per-Morning Domestic Lighting Glaze */}
+      {episodeReflection.ambientWash !== 'none' && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none z-[5]"
+          style={{ background: episodeReflection.ambientWash }}
+        />
+      )}
 
       {/* Subtle Window-Bounded Rain & Illuminated Lamp Dust Layer */}
       <canvas
@@ -481,7 +845,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         className="absolute inset-0 pointer-events-none z-10"
         style={{
           background:
-            'linear-gradient(to top, rgba(12, 14, 19, 0.94) 0%, rgba(12, 14, 19, 0.56) 30%, rgba(12, 14, 19, 0.12) 66%, rgba(12, 14, 19, 0.26) 100%)',
+            'linear-gradient(to top, rgba(12, 14, 19, 0.95) 0%, rgba(12, 14, 19, 0.62) 34%, rgba(12, 14, 19, 0.14) 68%, rgba(12, 14, 19, 0.26) 100%)',
         }}
       />
 
@@ -512,7 +876,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 text-[11px] tracking-[0.12em] uppercase text-[#EFE3CE] bg-[#14161D]/85 border border-[#B17D43]/30 rounded-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 whitespace-nowrap"
         >
-          Caderno
+          Caderno pessoal
         </span>
       </button>
 
@@ -540,25 +904,29 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         </div>
       )}
 
-      {/* Quiet Domestic Footer Band — Strictly 3 Primary Actions */}
+      {/* Quiet Domestic Footer Band — Clear Separation: Morning Record vs Private Player Notes */}
       <section
         aria-hidden={paused}
-        className={`relative z-20 w-full max-w-3xl mx-auto px-6 pb-9 sm:pb-11 pt-4 ${
+        className={`relative z-20 w-full max-w-3xl mx-auto px-6 pb-8 sm:pb-10 pt-4 ${
           controlsBlocked ? 'pointer-events-none' : ''
         }`}
       >
-        <div className="space-y-3 text-center sm:text-left">
-          <p className="text-[11px] tracking-[0.24em] uppercase text-[#C7B18F]/80">
+        {/* 1. Morning Record / Domestic Passage */}
+        <div
+          data-testid="home-morning-record"
+          className="space-y-2.5 text-center sm:text-left"
+        >
+          <p className="text-[11px] tracking-[0.22em] uppercase text-[#C7B18F]/85">
             {isDawnTransitioning
-              ? `Amanhecer · Após ${completedEp.codeLabel}`
-              : `O Recolhimento · Após ${completedEp.codeLabel}`}
+              ? `Amanhecer · Após ${completedEp.codeLabel} — ${completedEp.title}`
+              : `Registro da manhã · ${completedEp.codeLabel} — ${completedEp.title}`}
           </p>
 
           <p
             data-testid="home-atmosphere-line"
-            className="font-display text-xl sm:text-2xl text-[#EFE3CE] leading-relaxed max-w-2xl"
+            className="font-display text-lg sm:text-2xl text-[#EFE3CE] leading-relaxed max-w-2xl"
           >
-            {activePlate.atmosphereLine}
+            {episodeReflection.passage}
           </p>
 
           {lingerWhisper && !unavailableMessage && !isDawnTransitioning && (
@@ -582,23 +950,43 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           )}
         </div>
 
+        {/* 2. Clearly Separated Private Player Notebook Band */}
+        <div
+          data-testid="home-private-notes-band"
+          className="mt-4 pt-3.5 border-t border-[#B17D43]/22 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-center sm:text-left"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-[10px] tracking-[0.2em] uppercase text-[#B9A382]/85">
+              Suas anotações privadas
+            </p>
+            <p className="text-xs text-[#CFC0A8]/90 leading-snug max-w-xl">
+              {playerNoteForEpisode.hasNote
+                ? playerNoteForEpisode.excerpt
+                  ? `“${playerNoteForEpisode.excerpt}”`
+                  : 'Você guardou traços pessoais desta manhã no caderno.'
+                : 'Seu caderno pessoal permanece em branco para esta manhã. Escrever é sempre opcional.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="home-revisit-notes-btn"
+            disabled={controlsBlocked}
+            tabIndex={controlsBlocked ? -1 : 0}
+            onClick={handleOpenNotes}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm text-[#E5D7BF] hover:text-[#FAF1E0] bg-[#181B23]/84 hover:bg-[#232733]/92 border border-[#B17D43]/34 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-4 h-4 text-[#D8B579]" />
+            Revisitar minhas anotações
+          </button>
+        </div>
+
+        {/* 3. Optional Continuation Controls */}
         <nav
           aria-label="Ações do recolhimento"
-          className="mt-6 flex flex-wrap items-center justify-center sm:justify-between gap-3"
+          className="mt-4 pt-3.5 border-t border-[#B17D43]/16 flex flex-wrap items-center justify-center sm:justify-between gap-3"
         >
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
-            <button
-              type="button"
-              data-testid="home-revisit-notes-btn"
-              disabled={controlsBlocked}
-              tabIndex={controlsBlocked ? -1 : 0}
-              onClick={handleOpenNotes}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#E5D7BF] hover:text-[#FAF1E0] bg-[#181B23]/84 hover:bg-[#232733]/92 border border-[#B17D43]/34 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
-            >
-              <BookOpen className="w-4 h-4 text-[#D8B579]" />
-              Revisitar minhas anotações
-            </button>
-
             <button
               type="button"
               data-testid="home-linger-btn"
@@ -609,6 +997,22 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             >
               <Clock className="w-4 h-4 text-[#C4A676]" />
               Permanecer mais um pouco
+            </button>
+
+            <button
+              type="button"
+              data-testid="home-share-card-btn"
+              disabled={controlsBlocked}
+              tabIndex={controlsBlocked ? -1 : 0}
+              onClick={() => {
+                if (controlsBlocked) return;
+                cafeAudio.playPaperRustle();
+                setShareCardOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-2 py-2 text-[11px] tracking-[0.1em] uppercase text-[#BFA988]/80 hover:text-[#E7C992] transition-colors cursor-pointer disabled:opacity-45"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              Cartão desta xícara
             </button>
           </div>
 
@@ -624,25 +1028,6 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             {isDawnTransitioning ? 'Amanhecendo…' : 'Uma nova manhã'}
           </button>
         </nav>
-
-        {/* Discreet, non-mandatory closing card option (Etapa 7) */}
-        <div className="mt-3 flex justify-center sm:justify-start">
-          <button
-            type="button"
-            data-testid="home-share-card-btn"
-            disabled={controlsBlocked}
-            tabIndex={controlsBlocked ? -1 : 0}
-            onClick={() => {
-              if (controlsBlocked) return;
-              cafeAudio.playPaperRustle();
-              setShareCardOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#BFA988]/75 hover:text-[#E7C992] transition-colors cursor-pointer disabled:opacity-45"
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            Guardar ou compartilhar cartão desta xícara
-          </button>
-        </div>
       </section>
 
       {shareCardOpen && (

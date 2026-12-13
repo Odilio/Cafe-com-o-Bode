@@ -121,6 +121,7 @@ import {
   advanceContemplativeScene,
   beginContemplativeScene,
   canAccessLimiarPerspective,
+  canEnterRuptura1Chamber,
   cancelContemplativeScene,
   executeSceneAction,
   getContemplativeBeats,
@@ -721,6 +722,12 @@ export default function App() {
     world.perspective === 'mesa' &&
     !freeCafeExplore &&
     !isLegacyContemplativeOverlayActive;
+  const isRuptura1ChamberActive =
+    world.perspective === 'limiar' &&
+    !isAnySeatedEncounterActive &&
+    !isContextualTabletopLook &&
+    canEnterRuptura1Chamber(world, { isSandbox }) &&
+    world.dramaturgia.activeEpisodeId !== '007';
 
   // §11 HUD-free contemplation guard: never hide interface while a mandatory narrative decision is pending
   const hasMandatoryNarrativeChoice = useMemo(() => {
@@ -3151,8 +3158,8 @@ export default function App() {
 
       {screen === 'playing' && (
         <>
-          {/* Hide permanent 4-region TopNavigation during seated morning encounters, contextual top-down table looks, or HUD-free contemplation */}
-          {!isAnySeatedEncounterActive && !isContextualTabletopLook && (
+          {/* Hide permanent 4-region TopNavigation during seated morning encounters, contextual top-down table looks, Ruptura I chamber, or HUD-free contemplation */}
+          {!isAnySeatedEncounterActive && !isContextualTabletopLook && !isRuptura1ChamberActive && (
             <TopNavigation
               perspective={world.perspective}
               journalCount={world.journalEntries.length + world.dramaturgia.completedEpisodes.length}
@@ -3608,6 +3615,7 @@ export default function App() {
                     world={world}
                     isSandbox={isSandbox}
                     paused={anyOverlayPaused}
+                    muted={settings.muted}
                     registeredIds={registeredIds}
                     lanternLit={world.portal1.lanternLitOnStairs}
                     heardVoice={world.portal1.heardDoorVoice}
@@ -3626,6 +3634,13 @@ export default function App() {
                     onAdvanceCampaignEpisode={handleAdvanceCampaignEpisode}
                     onReopenSealedLetter007={handleReopenSealedLetter007}
                     onOpenDesvelamento1={() => setActiveAnatomiaId('nigredo_1_exilio')}
+                    onOpenJournal={() => {
+                      cafeAudio.playMaterialTouch('paper');
+                      setPortalMapOpen(false);
+                      setJournalOpen(true);
+                    }}
+                    onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
+                    onOpenPause={openPauseMenu}
                   />
                 )}
               </Suspense>

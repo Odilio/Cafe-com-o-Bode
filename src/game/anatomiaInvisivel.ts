@@ -60,11 +60,6 @@ export const TOTAL_ANATOMIA_UNVEILINGS = 22;
 export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = [
   // Page 1
   {
-    kind: 'italic',
-    text: 'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras. Não serviu café. Quando voltei à mesa, havia folhas dobradas sob o pires da xícara marcada. A letra era inclinada, firme, sem pressa. Não estava escrito que eram para mim. Também não estava escrito que não eram.',
-  },
-  { kind: 'separator' },
-  {
     kind: 'paragraph',
     text: 'Você passou dezessete manhãs olhando para aquilo que tinha deixado no escuro. Diante do espelho, disse: eu vi. Ver é o começo. Agora falta compreender o que ficou preso junto com aquilo que você viu.',
   },
@@ -554,15 +549,6 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   {
     kind: 'italic',
     text: 'Uma prisão também pode ser muito bem arrumada.',
-  },
-  { kind: 'separator' },
-  {
-    kind: 'italic',
-    text: 'Dobrei as folhas e guardei-as no bolso do casaco. O Bode continuava lavando as xícaras, de costas para mim. Na saída, percebi que tinha alinhado a cadeira à mesa antes de ir embora.',
-  },
-  {
-    kind: 'italic',
-    text: 'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.',
   },
 ] as const;
 

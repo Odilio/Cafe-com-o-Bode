@@ -13,11 +13,19 @@ import {
   retreatPrologueCursor,
 } from '../game/prologue';
 import {
+  computeObjectCoverRect,
+  computePrologueEntranceZoom,
   computePrologueLayerTransforms,
+  computePrologueSubjectMotion,
+  computePrologueWindGust,
+  getPrologueMovementAssetUrls,
   getPrologueMovementStaging,
   PROLOGUE_TRANSITION_TIMING,
+  projectPaintingPointToStage,
   PrologueLayerTransforms,
   PrologueMovementStaging,
+  ProloguePlaneName,
+  PrologueSubjectMotion,
 } from '../game/prologueStaging';
 import { getCharacterRevealDelayMs, getTextRevealCadence } from '../game/textSound';
 import { TextSpeedMode } from '../game/types';
@@ -39,82 +47,147 @@ interface PrologueViewProps {
 interface MovementLayerContentProps {
   movement: PrologueMovement;
   staging: PrologueMovementStaging;
-  transforms: PrologueLayerTransforms;
-  reducedMotion: boolean;
+  initialTransforms: PrologueLayerTransforms;
+  initialSubjectMotion: PrologueSubjectMotion;
+  stageSize: { width: number; height: number };
   isActive: boolean;
-  driftBgRef?: React.RefObject<HTMLDivElement | null>;
-  driftMidRef?: React.RefObject<HTMLDivElement | null>;
+  bgPlaneRef?: React.RefObject<HTMLDivElement | null>;
+  midPlaneRef?: React.RefObject<HTMLDivElement | null>;
+  subjectMotionRef?: React.RefObject<HTMLDivElement | null>;
+  fgPlaneRef?: React.RefObject<HTMLDivElement | null>;
+  cloudBandRef?: React.RefObject<HTMLDivElement | null>;
+  midAtmoCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
+  windowRainCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   lightRefs?: React.MutableRefObject<(HTMLDivElement | null)[]>;
 }
 
+const preloadedPrologueImages = new Set<string>();
+
+function preloadImageUrls(urls: string[]): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  for (const url of urls) {
+    if (!url || preloadedPrologueImages.has(url)) continue;
+    preloadedPrologueImages.add(url);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+}
+
 /**
- * Renders a single prologue movement split into distinct parallax planes:
- * 1. `background`: distant atmospheric backdrop / deep chiaroscuro wash (slowest mouse reaction)
- * 2. `midground`: framed painting / subject + anchored breathing light sources (medium mouse reaction)
- * (Layer 3 `foreground` — drifting mist, close rain streaks, indoor steam & smoke — lives above in PrologueView
- *  so atmospheric particles glide seamlessly across ritual movement crossfades.)
+ * Renders a single prologue movement with true separated depth planes (no blurred duplicate copies):
+ * - Single-transform-per-plane architecture: `bgPlaneRef`, `midPlaneRef`, and `fgPlaneRef` each receive
+ *   ONE combined parallax + slow camera drift transform from the unified RAF clock.
+ * - `subjectMotionRef` drives organic walking gait & subtle stride cadence for the isolated goat (M3)
+ *   and canonical Bode (M4) without disturbing outer plane bounds or M4 horn headroom.
+ * - `midAtmoCanvasRef` renders depth-sandwiched wind veils, grounded contact shadows, and hoof dust
+ *   strictly BEHIND the midground subject and IN FRONT of the distant landscape.
+ * - Breathing lights are projected from exact original painting coordinates using `computeObjectCoverRect`
+ *   inside the plane they physically belong to (e.g. M4 lantern glow lives inside Bode's moving wrapper).
+ * - On M5, gothic window rain & glass beads render on `windowRainCanvasRef` INSIDE the background plane
+ *   and are clipped by `prologo_mesa_janelas_mask.webp`, strictly behind the foreground oak table & cup.
  */
 const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
   movement,
   staging,
-  transforms,
-  reducedMotion,
+  initialTransforms,
+  initialSubjectMotion,
+  stageSize,
   isActive,
-  driftBgRef,
-  driftMidRef,
+  bgPlaneRef,
+  midPlaneRef,
+  subjectMotionRef,
+  fgPlaneRef,
+  cloudBandRef,
+  midAtmoCanvasRef,
+  windowRainCanvasRef,
   lightRefs,
 }) => {
-  const layerTransition = reducedMotion
-    ? 'none'
-    : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)';
-
-  const renderBreathingLights = () => (
-    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-      {staging.lights.map((light, idx) => (
-        <div
-          key={`${movement.id}-light-${idx}`}
-          ref={
-            isActive && lightRefs
-              ? (el) => {
-                  lightRefs.current[idx] = el;
-                }
-              : undefined
-          }
-          data-breathing-light="true"
-          className="absolute inset-0 mix-blend-screen"
-          style={{
-            opacity: (light.minOpacity + light.maxOpacity) * 0.5,
-            background: `radial-gradient(ellipse ${light.radiusXPct}% ${light.radiusYPct}% at ${light.xPct}% ${light.yPct}%, ${light.coreColor} 0%, ${light.midColor} 46%, rgba(0, 0, 0, 0) 100%)`,
-          }}
-        />
-      ))}
-    </div>
+  const coverRect = useMemo(
+    () => computeObjectCoverRect(staging.paintingSize, stageSize, staging.objectPosition),
+    [staging.paintingSize, stageSize, staging.objectPosition]
   );
 
-  // Movement 6: Portal I opening title card — true 3-plane separation (rainy street BG, floating emblem+title MID, rain+mist FG)
+  const renderPlaneLights = (targetPlane: ProloguePlaneName) => {
+    const planeLights = staging.lights
+      .map((light, idx) => ({ light, idx }))
+      .filter(({ light }) => light.plane === targetPlane);
+    if (planeLights.length === 0) return null;
+
+    return (
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        {planeLights.map(({ light, idx }) => {
+          const cx = coverRect.offsetX + (light.xPct / 100) * coverRect.renderWidth;
+          const cy = coverRect.offsetY + (light.yPct / 100) * coverRect.renderHeight;
+          const rx = (light.radiusXPct / 100) * coverRect.renderWidth;
+          const ry = (light.radiusYPct / 100) * coverRect.renderHeight;
+          return (
+            <div
+              key={`${movement.id}-light-${idx}`}
+              ref={
+                isActive && lightRefs
+                  ? (el) => {
+                      lightRefs.current[idx] = el;
+                    }
+                  : undefined
+              }
+              data-breathing-light="true"
+              data-light-plane={light.plane}
+              className="absolute inset-0 mix-blend-screen"
+              style={{
+                opacity: (light.minOpacity + light.maxOpacity) * 0.5,
+                background: `radial-gradient(ellipse ${rx.toFixed(1)}px ${ry.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, ${light.coreColor} 0%, ${light.midColor} 46%, rgba(0, 0, 0, 0) 100%)`,
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderSkyClouds = (tone: 'desert' | 'storm' | 'dusk') => {
+    if (staging.atmosphere.cloudDriftStrength <= 0.01) return null;
+    const background =
+      tone === 'desert'
+        ? 'radial-gradient(ellipse 44% 58% at 24% 38%, rgba(226, 172, 102, 0.28) 0%, rgba(42, 46, 56, 0.16) 54%, rgba(0, 0, 0, 0) 100%), radial-gradient(ellipse 48% 64% at 72% 24%, rgba(22, 30, 44, 0.42) 0%, rgba(0, 0, 0, 0) 76%)'
+        : tone === 'storm'
+          ? 'radial-gradient(ellipse 46% 56% at 28% 30%, rgba(210, 166, 108, 0.20) 0%, rgba(0, 0, 0, 0) 72%), radial-gradient(ellipse 52% 62% at 74% 22%, rgba(34, 48, 62, 0.36) 0%, rgba(0, 0, 0, 0) 78%)'
+          : 'radial-gradient(ellipse 42% 54% at 30% 34%, rgba(204, 146, 86, 0.20) 0%, rgba(0, 0, 0, 0) 72%), radial-gradient(ellipse 50% 60% at 76% 24%, rgba(18, 24, 34, 0.42) 0%, rgba(0, 0, 0, 0) 78%)';
+    return (
+      <div
+        ref={isActive ? cloudBandRef : undefined}
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-[14%] top-0 h-[48%] will-change-transform"
+        style={{
+          opacity: staging.atmosphere.cloudDriftStrength * 0.48,
+          background,
+        }}
+      />
+    );
+  };
+
+  // Movement 6: Portal I opening title card — rainy street BG, stable typography MID
   if (movement.visualKind === 'portal_title_card') {
     return (
       <div className="relative h-full w-full bg-[#111318]">
-        {/* Plane 1: Background rainy street moving slowest */}
         <div
+          ref={isActive ? bgPlaneRef : undefined}
           data-parallax-layer={isActive ? 'background' : undefined}
-          className="absolute inset-0 overflow-hidden"
+          className="absolute inset-0 overflow-hidden will-change-transform"
           style={{
-            transform: transforms.background.cssTransform,
-            transformOrigin: transforms.background.transformOrigin,
-            transition: layerTransition,
+            transform: initialTransforms.background.cssTransform,
+            transformOrigin: initialTransforms.background.transformOrigin,
           }}
         >
-          <div ref={isActive ? driftBgRef : undefined} className="h-full w-full will-change-transform">
-            <img
-              src={ASSETS.ruaChuvosa}
-              alt={movement.imageAlt}
-              referrerPolicy="no-referrer"
-              data-object-position={staging.objectPosition}
-              className="h-full w-full object-cover opacity-52"
-              style={{ objectPosition: staging.objectPosition }}
-            />
-          </div>
+          <img
+            src={ASSETS.ruaChuvosa}
+            alt={movement.imageAlt}
+            referrerPolicy="no-referrer"
+            data-object-position={staging.objectPosition}
+            className="h-full w-full object-cover opacity-52"
+            style={{ objectPosition: staging.objectPosition }}
+          />
+          {renderSkyClouds('storm')}
           <div
             className="absolute inset-0"
             style={{
@@ -122,63 +195,58 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
                 'radial-gradient(ellipse at 50% 42%, rgba(216, 181, 121, 0.14) 0%, rgba(16, 18, 23, 0.84) 62%, rgba(12, 13, 17, 0.96) 100%)',
             }}
           />
-          {renderBreathingLights()}
+          {renderPlaneLights('background')}
         </div>
 
-        {/* Plane 2: Midground floating alchemical emblem & Portal I typography */}
+        {/* Plane 2: Serene, crisp alchemical emblem & Portal I title card */}
         <div
+          ref={isActive ? midPlaneRef : undefined}
           data-parallax-layer={isActive ? 'midground' : undefined}
-          className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-28 sm:pb-24"
+          className="relative z-10 flex h-full flex-col items-center justify-center text-center px-6 pb-28 sm:pb-24 will-change-transform"
           style={{
-            transform: transforms.midground.cssTransform,
-            transformOrigin: '50% 46%',
-            transition: layerTransition,
+            transform: initialTransforms.midground.cssTransform,
+            transformOrigin: initialTransforms.midground.transformOrigin,
           }}
         >
-          <div ref={isActive ? driftMidRef : undefined} className="flex flex-col items-center will-change-transform">
-            <svg
-              viewBox="0 0 120 72"
-              className="w-16 h-10 sm:w-20 sm:h-12 mb-4 text-[#D8B579] drop-shadow-[0_6px_22px_rgba(0,0,0,0.8)]"
-              fill="none"
-              aria-hidden="true"
-            >
-              <circle cx="60" cy="24" r="11" stroke="currentColor" strokeWidth="1.3" />
-              <circle cx="60" cy="24" r="3.2" fill="currentColor" opacity="0.85" />
-              <path
-                d="M47 47 C51 56, 69 56, 73 47 C67 52, 53 52, 47 47 Z"
-                fill="currentColor"
-                opacity="0.82"
-              />
-              <line x1="16" y1="62" x2="104" y2="62" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
-            </svg>
-            <h1
-              className="font-display text-4xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
-              style={{ textShadow: '0 4px 28px rgba(0,0,0,0.88)', textWrap: 'balance' }}
-            >
-              {movement.title}
-            </h1>
-            {movement.subtitle && (
-              <p className="mt-2 text-xs sm:text-sm tracking-[0.24em] uppercase text-[#C7B18F]/90">
-                {movement.subtitle}
-              </p>
-            )}
-            {movement.chapterLabel && (
-              <p className="mt-4 text-xs sm:text-sm text-[#D8C9B2]/85">
-                {movement.chapterLabel}
-              </p>
-            )}
-            {movement.portalLabel && (
-              <p className="mt-2 font-display italic text-xl sm:text-3xl text-[#D8B579]">
-                {movement.portalLabel}
-              </p>
-            )}
-          </div>
+          <svg
+            viewBox="0 0 120 72"
+            className="w-16 h-10 sm:w-20 sm:h-12 mb-4 text-[#D8B579] drop-shadow-[0_6px_22px_rgba(0,0,0,0.8)]"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="60" cy="24" r="11" stroke="currentColor" strokeWidth="1.3" />
+            <circle cx="60" cy="24" r="3.2" fill="currentColor" opacity="0.85" />
+            <path
+              d="M47 47 C51 56, 69 56, 73 47 C67 52, 53 52, 47 47 Z"
+              fill="currentColor"
+              opacity="0.82"
+            />
+            <line x1="16" y1="62" x2="104" y2="62" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
+          </svg>
+          <h1
+            className="font-display text-4xl sm:text-6xl font-semibold tracking-[0.04em] text-[#F4EAD6]"
+            style={{ textShadow: '0 4px 28px rgba(0,0,0,0.88)', textWrap: 'balance' }}
+          >
+            {movement.title}
+          </h1>
+          {movement.subtitle && (
+            <p className="mt-2 text-xs sm:text-sm tracking-[0.24em] uppercase text-[#C7B18F]/90">
+              {movement.subtitle}
+            </p>
+          )}
+          {movement.chapterLabel && (
+            <p className="mt-4 text-xs sm:text-sm text-[#D8C9B2]/85">{movement.chapterLabel}</p>
+          )}
+          {movement.portalLabel && (
+            <p className="mt-2 font-display italic text-xl sm:text-3xl text-[#D8B579]">
+              {movement.portalLabel}
+            </p>
+          )}
         </div>
       </div>
     );
   }
 
-  // Movements 1–5: Multi-plane illustrated plates with per-movement object-position framing
   const plateSlotTestId =
     movement.visualKind === 'sacred_two_goats'
       ? 'prologue-plate-slot-m1'
@@ -190,22 +258,148 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
             ? 'prologue-plate-slot-m5'
             : undefined;
 
-  const imgSrc =
-    movement.plateAssetSrc ??
-    (movement.visualKind === 'approved_desert'
-      ? ASSETS.prologoDeserto
-      : movement.visualKind === 'bode_return'
-        ? ASSETS.ruaChuvosa
-        : movement.visualKind === 'cafe_table'
-          ? ASSETS.sala
-          : ASSETS.prologoDeserto);
+  const separated = staging.separatedLayers;
 
-  const bgAtmosphereGradient =
-    movement.visualKind === 'bode_return'
-      ? 'linear-gradient(100deg, rgba(164, 114, 56, 0.22) 0%, rgba(18, 17, 20, 0.35) 48%, rgba(74, 98, 122, 0.24) 100%)'
-      : movement.visualKind === 'cafe_table'
-        ? 'radial-gradient(ellipse 64% 58% at 38% 36%, rgba(216, 152, 74, 0.14) 0%, rgba(16, 18, 22, 0.55) 68%, rgba(10, 9, 10, 0.92) 100%)'
-        : 'radial-gradient(ellipse 70% 60% at 50% 42%, rgba(196, 132, 68, 0.14) 0%, rgba(16, 12, 10, 0.72) 66%, rgba(10, 8, 7, 0.96) 100%)';
+  // Movements III, IV, V: Genuine separated layers produced directly from the approved paintings
+  if (separated) {
+    const isDesert = movement.visualKind === 'approved_desert';
+    const isBodeReturn = movement.visualKind === 'bode_return';
+    const isCafeTable = movement.visualKind === 'cafe_table';
+
+    return (
+      <div
+        data-testid={isActive ? plateSlotTestId : undefined}
+        data-separated-depth="true"
+        className="relative h-full w-full bg-[#0E0B09]"
+      >
+        {/* Plane 1: Clean reconstructed background landscape / gothic architecture */}
+        <div
+          ref={isActive ? bgPlaneRef : undefined}
+          data-parallax-layer={isActive ? 'background' : undefined}
+          className="absolute inset-0 overflow-hidden will-change-transform"
+          style={{
+            transform: initialTransforms.background.cssTransform,
+            transformOrigin: initialTransforms.background.transformOrigin,
+          }}
+        >
+          <img
+            data-testid={isActive ? `prologue-${movement.id}-bg` : undefined}
+            src={separated.backgroundSrc}
+            alt={separated.midgroundSrc || separated.foregroundSrc ? '' : movement.imageAlt}
+            aria-hidden={Boolean(separated.midgroundSrc || separated.foregroundSrc)}
+            referrerPolicy="no-referrer"
+            data-object-position={staging.objectPosition}
+            className="h-full w-full object-cover"
+            style={{ objectPosition: staging.objectPosition }}
+          />
+
+          {/* Slow-drifting high cloud banks across the desert sunset (M3) or storm threshold (M4) */}
+          {isDesert && renderSkyClouds('desert')}
+          {isBodeReturn && renderSkyClouds('storm')}
+
+          {/* M5 Rain & glass beads strictly BEHIND the arched gothic window glass panes */}
+          {isCafeTable && separated.windowMaskSrc && (
+            <canvas
+              ref={isActive ? windowRainCanvasRef : undefined}
+              data-testid={isActive ? 'prologue-m5-window-rain' : undefined}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            />
+          )}
+
+          {renderPlaneLights('background')}
+        </div>
+
+        {/* Mid-Atmosphere Plane: Depth-sandwiched wind veils, grounded hoof shadows & hoof dust BEHIND goat/Bode */}
+        {(isDesert || isBodeReturn) && (
+          <canvas
+            ref={isActive ? midAtmoCanvasRef : undefined}
+            data-testid={isActive ? `prologue-${movement.id}-mid-atmo` : undefined}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          />
+        )}
+
+        {/* Plane 2: Isolated transparent midground subject (M3 walking animal goat / M4 approaching canonical Bode) */}
+        {separated.midgroundSrc && (
+          <div
+            ref={isActive ? midPlaneRef : undefined}
+            data-parallax-layer={isActive ? 'midground' : undefined}
+            className="pointer-events-none absolute inset-0 overflow-hidden will-change-transform"
+            style={{
+              transform: initialTransforms.midground.cssTransform,
+              transformOrigin: initialTransforms.midground.transformOrigin,
+            }}
+          >
+            <div
+              ref={isActive ? subjectMotionRef : undefined}
+              data-subject-motion={isActive ? movement.id : undefined}
+              className="relative h-full w-full will-change-transform"
+              style={{
+                transform: initialSubjectMotion.cssTransform,
+                transformOrigin: initialSubjectMotion.transformOrigin,
+              }}
+            >
+              <img
+                data-testid={
+                  isActive && isDesert
+                    ? 'prologue-desert-artwork'
+                    : isActive && isBodeReturn
+                      ? 'prologue-bode-return-artwork'
+                      : undefined
+                }
+                src={separated.midgroundSrc}
+                alt={movement.imageAlt}
+                referrerPolicy="no-referrer"
+                data-object-position={staging.objectPosition}
+                className="h-full w-full object-cover"
+                style={{ objectPosition: staging.objectPosition }}
+              />
+              {renderPlaneLights('midground')}
+            </div>
+          </div>
+        )}
+
+        {/* Plane 3: Isolated transparent foreground plane (M3 rocky outcrops / M5 oak table, adult chair & cup) */}
+        {separated.foregroundSrc && (
+          <div
+            ref={isActive ? fgPlaneRef : undefined}
+            data-parallax-layer={isActive ? 'foreground-art' : undefined}
+            className="pointer-events-none absolute inset-0 overflow-hidden will-change-transform"
+            style={{
+              transform: initialTransforms.foreground.cssTransform,
+              transformOrigin: initialTransforms.foreground.transformOrigin,
+            }}
+          >
+            <img
+              data-testid={isActive && isCafeTable ? 'prologue-cafe-table-artwork' : undefined}
+              src={separated.foregroundSrc}
+              alt={isCafeTable ? movement.imageAlt : ''}
+              aria-hidden={!isCafeTable}
+              referrerPolicy="no-referrer"
+              data-object-position={staging.objectPosition}
+              className="h-full w-full object-cover"
+              style={{ objectPosition: staging.objectPosition }}
+            />
+            {renderPlaneLights('foreground')}
+          </div>
+        )}
+
+        {/* Restrained framing vignette */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: isBodeReturn
+              ? 'radial-gradient(ellipse 84% 88% at 50% 42%, rgba(0, 0, 0, 0) 60%, rgba(8, 7, 8, 0.50) 100%)'
+              : 'radial-gradient(ellipse 82% 80% at 50% 46%, rgba(0, 0, 0, 0) 56%, rgba(8, 7, 7, 0.58) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Movements I & II: Preserved approved paintings enhanced with living sky clouds, warm fire/candle breath & drift
+  const imgSrc = movement.plateAssetSrc ?? ASSETS.prologoDeserto;
 
   return (
     <div
@@ -222,80 +416,155 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
       }
       className="relative h-full w-full bg-[#0E0B09]"
     >
-      {/* Plane 1: Deep atmospheric backdrop moving slower than the central artwork */}
       <div
-        data-parallax-layer={isActive ? 'background' : undefined}
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{
-          transform: transforms.background.cssTransform,
-          transformOrigin: transforms.background.transformOrigin,
-          transition: layerTransition,
-        }}
-      >
-        <div ref={isActive ? driftBgRef : undefined} className="h-full w-full will-change-transform">
-          <img
-            src={imgSrc}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover opacity-35 blur-[10px] brightness-[0.65] scale-[1.06]"
-            style={{ objectPosition: staging.objectPosition }}
-          />
-          <div className="absolute inset-0" style={{ background: bgAtmosphereGradient }} />
-        </div>
-      </div>
-
-      {/* Plane 2: Central framed painting & anchored breathing light sources */}
-      <div
+        ref={isActive ? midPlaneRef : undefined}
         data-parallax-layer={isActive ? 'midground' : undefined}
-        className="absolute inset-0 overflow-hidden"
+        className="absolute inset-0 overflow-hidden will-change-transform"
         style={{
-          transform: transforms.midground.cssTransform,
-          transformOrigin: transforms.midground.transformOrigin,
-          transition: layerTransition,
+          transform: initialTransforms.midground.cssTransform,
+          transformOrigin: initialTransforms.midground.transformOrigin,
         }}
       >
+        <img
+          src={imgSrc}
+          alt={movement.imageAlt}
+          referrerPolicy="no-referrer"
+          data-object-position={staging.objectPosition}
+          className="h-full w-full object-cover"
+          style={{ objectPosition: staging.objectPosition }}
+        />
+        {movement.visualKind === 'sacred_two_goats' && renderSkyClouds('dusk')}
+        {renderPlaneLights('midground')}
         <div
-          ref={isActive ? driftMidRef : undefined}
-          className="relative h-full w-full will-change-transform"
-          style={{ transformOrigin: staging.transformOrigin }}
-        >
-          <img
-            data-testid={
-              isActive && movement.visualKind === 'approved_desert'
-                ? 'prologue-desert-artwork'
-                : isActive && movement.visualKind === 'bode_return'
-                  ? 'prologue-bode-return-artwork'
-                  : isActive && movement.visualKind === 'cafe_table'
-                    ? 'prologue-cafe-table-artwork'
-                    : undefined
-            }
-            src={imgSrc}
-            alt={movement.imageAlt}
-            referrerPolicy="no-referrer"
-            data-object-position={staging.objectPosition}
-            className="h-full w-full object-cover"
-            style={{ objectPosition: staging.objectPosition }}
-          />
-
-          {/* Subtle depth sheen & anchored breathing lamp/candle/lantern light */}
-          {renderBreathingLights()}
-
-          {/* Soft vignette anchored to midground framing */}
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                movement.visualKind === 'bode_return'
-                  ? 'radial-gradient(ellipse 84% 86% at 50% 42%, rgba(0, 0, 0, 0) 58%, rgba(8, 7, 8, 0.56) 100%)'
-                  : 'radial-gradient(ellipse 80% 78% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(8, 7, 7, 0.62) 100%)',
-            }}
-          />
-        </div>
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 80% 78% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(8, 7, 7, 0.62) 100%)',
+          }}
+        />
       </div>
     </div>
   );
 };
+
+interface ParticleStore {
+  farDrops: Array<{ x: number; y: number; len: number; speed: number; alpha: number; width: number }>;
+  nearDrops: Array<{ x: number; y: number; len: number; speed: number; alpha: number; width: number }>;
+  windowDrops: Array<{ x: number; y: number; len: number; speed: number; alpha: number; width: number }>;
+  windowBeads: Array<{ x: number; y: number; r: number; speed: number; wobblePhase: number; alpha: number }>;
+  dustGrains: Array<{ x: number; y: number; r: number; speed: number; alpha: number; phase: number }>;
+  groundSand: Array<{ x: number; y: number; len: number; speed: number; alpha: number; phase: number }>;
+  windStreaks: Array<{ x: number; y: number; len: number; speed: number; alpha: number; curve: number; phase: number; depth: number }>;
+  embers: Array<{ age: number; offsetSeed: number; driftSeed: number; size: number; speed: number; alpha: number }>;
+  hoofDust: Array<{ age: number; active: boolean; originX: number; originY: number; vx: number; vy: number; size: number; alpha: number }>;
+  steamPuffs: Array<{ age: number; driftSeed: number; size: number; speed: number; alpha: number }>;
+  smokeWisps: Array<{ age: number; offsetSeed: number; driftSeed: number; size: number; speed: number; alpha: number }>;
+  streetRipples: Array<{ x: number; y: number; age: number; maxR: number; speed: number; alpha: number }>;
+}
+
+function createPersistentParticles(): ParticleStore {
+  return {
+    farDrops: Array.from({ length: 82 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      len: 10 + Math.random() * 14,
+      speed: 0.42 + Math.random() * 0.34,
+      alpha: 0.08 + Math.random() * 0.14,
+      width: 0.85,
+    })),
+    nearDrops: Array.from({ length: 74 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      len: 18 + Math.random() * 28,
+      speed: 0.72 + Math.random() * 0.56,
+      alpha: 0.14 + Math.random() * 0.24,
+      width: 1.25,
+    })),
+    windowDrops: Array.from({ length: 78 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      len: 16 + Math.random() * 24,
+      speed: 0.68 + Math.random() * 0.48,
+      alpha: 0.18 + Math.random() * 0.24,
+      width: 1.15,
+    })),
+    windowBeads: Array.from({ length: 18 }, () => ({
+      x: 0.08 + Math.random() * 0.84,
+      y: Math.random(),
+      r: 1.4 + Math.random() * 1.9,
+      speed: 0.032 + Math.random() * 0.055,
+      wobblePhase: Math.random() * Math.PI * 2,
+      alpha: 0.24 + Math.random() * 0.24,
+    })),
+    dustGrains: Array.from({ length: 58 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.8 + Math.random() * 1.9,
+      speed: 0.038 + Math.random() * 0.058,
+      alpha: 0.12 + Math.random() * 0.22,
+      phase: Math.random() * Math.PI * 2,
+    })),
+    groundSand: Array.from({ length: 44 }, () => ({
+      x: Math.random(),
+      y: 0.58 + Math.random() * 0.38,
+      len: 28 + Math.random() * 68,
+      speed: 0.12 + Math.random() * 0.14,
+      alpha: 0.09 + Math.random() * 0.16,
+      phase: Math.random() * Math.PI * 2,
+    })),
+    windStreaks: Array.from({ length: 32 }, (_, idx) => ({
+      x: Math.random(),
+      y: 0.16 + Math.random() * 0.76,
+      len: 90 + Math.random() * 190,
+      speed: 0.18 + Math.random() * 0.2,
+      alpha: 0.068 + Math.random() * 0.112,
+      curve: (Math.random() - 0.5) * 30,
+      phase: Math.random() * Math.PI * 2,
+      depth: idx % 2 === 0 ? 0 : 1, // 0 = mid-atmosphere behind subject, 1 = foreground
+    })),
+    embers: Array.from({ length: 24 }, (_, idx) => ({
+      age: idx / 24,
+      offsetSeed: (Math.random() - 0.5) * 1.5,
+      driftSeed: Math.random() * Math.PI * 2,
+      size: 1.2 + Math.random() * 2.1,
+      speed: 0.18 + Math.random() * 0.18,
+      alpha: 0.55 + Math.random() * 0.4,
+    })),
+    hoofDust: Array.from({ length: 14 }, () => ({
+      age: 1,
+      active: false,
+      originX: 0,
+      originY: 0,
+      vx: 0,
+      vy: 0,
+      size: 10,
+      alpha: 0,
+    })),
+    steamPuffs: Array.from({ length: 22 }, (_, idx) => ({
+      age: idx / 22,
+      driftSeed: (Math.random() - 0.5) * 1.3,
+      size: 16 + Math.random() * 26,
+      speed: 0.135 + Math.random() * 0.08,
+      alpha: 0.17 + Math.random() * 0.14,
+    })),
+    smokeWisps: Array.from({ length: 18 }, (_, idx) => ({
+      age: idx / 18,
+      offsetSeed: (Math.random() - 0.5) * 1.4,
+      driftSeed: (Math.random() - 0.5) * 1.2,
+      size: 28 + Math.random() * 38,
+      speed: 0.095 + Math.random() * 0.065,
+      alpha: 0.075 + Math.random() * 0.085,
+    })),
+    streetRipples: Array.from({ length: 20 }, (_, idx) => ({
+      x: 0.12 + Math.random() * 0.76,
+      y: 0.62 + Math.random() * 0.34,
+      age: idx / 20,
+      maxR: 10 + Math.random() * 19,
+      speed: 0.38 + Math.random() * 0.28,
+      alpha: 0.14 + Math.random() * 0.16,
+    })),
+  };
+}
 
 export const PrologueView: React.FC<PrologueViewProps> = ({
   reducedMotion = false,
@@ -319,20 +588,58 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const [textHoldActive, setTextHoldActive] = useState<boolean>(false);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
   const [revealedChars, setRevealedChars] = useState<number>(0);
-  const [pointerNorm, setPointerNorm] = useState<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+  const [entranceObservationActive, setEntranceObservationActive] = useState<boolean>(false);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
 
+  const stageRef = useRef<HTMLElement | null>(null);
   const fgCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const driftBgRef = useRef<HTMLDivElement | null>(null);
-  const driftMidRef = useRef<HTMLDivElement | null>(null);
+  const midAtmoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const windowRainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const windowMaskImgRef = useRef<HTMLImageElement | null>(null);
+  const bgPlaneRef = useRef<HTMLDivElement | null>(null);
+  const midPlaneRef = useRef<HTMLDivElement | null>(null);
+  const subjectMotionRef = useRef<HTMLDivElement | null>(null);
+  const fgPlaneRef = useRef<HTMLDivElement | null>(null);
+  const cloudBandRef = useRef<HTMLDivElement | null>(null);
   const mistVeilRef = useRef<HTMLDivElement | null>(null);
   const lightRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const pausedRef = useRef<boolean>(paused);
-  const pointerNormRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
-  const prevMovementIndexRef = useRef<number>(cursor.movementIndex);
+  const entranceZoomPlaneRef = useRef<HTMLDivElement | null>(null);
+  const entranceDoorGlowRef = useRef<HTMLDivElement | null>(null);
+  const entranceLanternGlowRef = useRef<HTMLDivElement | null>(null);
+  const entranceClosingVeilRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
+  // Persistent animation clock & particle store — NEVER recreated on pause/resume
+  const particlesRef = useRef<ParticleStore | null>(null);
+  if (!particlesRef.current) {
+    particlesRef.current = createPersistentParticles();
+  }
+  const elapsedSecRef = useRef<number>(0);
+  const movementElapsedSecRef = useRef<number>(0);
+  const lastStepIndexRef = useRef<number>(0);
+  const hoofSpawnCooldownRef = useRef<number>(0);
+  const entranceObservationRef = useRef<boolean>(false);
+  const entranceElapsedSecRef = useRef<number>(0);
+  const entranceCompletedRef = useRef<boolean>(false);
+  const entranceLastAudioRainRef = useRef<number>(-1);
+  const onCompleteRef = useRef<() => void>(onComplete);
+  const lastClockMsRef = useRef<number>(experienceClock.nowMs());
+
+  // Smoothly eased pointer & fragment-dolly state (single source of truth; returns smoothly to 0 on pointer leave)
+  const targetPointerRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+  const currentPointerRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+  const targetFragProgRef = useRef<number>(0);
+  const currentFragProgRef = useRef<number>(0);
+  const fragmentIndexRef = useRef<number>(cursor.fragmentIndex);
+
+  // Live reactive refs so animation & transition effects never reset unnecessarily
+  const pausedRef = useRef<boolean>(paused);
+  const reducedMotionRef = useRef<boolean>(reducedMotion);
+  const prevMovementIndexRef = useRef<number>(cursor.movementIndex);
+  const cancelFadeRef = useRef<(() => void) | null>(null);
+  const cancelTextHoldRef = useRef<(() => void) | null>(null);
 
   const movement = getPrologueMovement(cursor.movementIndex);
   const staging = useMemo(() => getPrologueMovementStaging(movement.id), [movement.id]);
@@ -340,18 +647,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     () => (outgoingMovement ? getPrologueMovementStaging(outgoingMovement.id) : null),
     [outgoingMovement]
   );
-
-  const transforms = useMemo(
-    () => computePrologueLayerTransforms(movement.id, pointerNorm, { reducedMotion }),
-    [movement.id, pointerNorm, reducedMotion]
-  );
-  const outgoingTransforms = useMemo(
-    () =>
-      outgoingMovement
-        ? computePrologueLayerTransforms(outgoingMovement.id, pointerNorm, { reducedMotion })
-        : null,
-    [outgoingMovement, pointerNorm, reducedMotion]
-  );
+  const stagingRef = useRef<PrologueMovementStaging>(staging);
+  const stageSizeRef = useRef<{ width: number; height: number }>(stageSize);
 
   const activeFragment =
     movement.fragments[cursor.fragmentIndex] ?? movement.fragments[0] ?? movement.lines;
@@ -360,9 +657,140 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     () => getTextRevealCadence(textSpeed, textAnimationEnabled, reducedMotion),
     [textSpeed, textAnimationEnabled, reducedMotion]
   );
+  const cadenceImmediateRef = useRef<boolean>(cadence.immediate);
+
+  useEffect(() => {
+    fragmentIndexRef.current = cursor.fragmentIndex;
+    targetFragProgRef.current =
+      movement.fragments.length > 1
+        ? cursor.fragmentIndex / (movement.fragments.length - 1)
+        : 0;
+  }, [cursor.fragmentIndex, movement.fragments.length]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused) {
+      lastClockMsRef.current = experienceClock.nowMs();
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    stagingRef.current = staging;
+  }, [staging]);
+
+  useEffect(() => {
+    stageSizeRef.current = stageSize;
+  }, [stageSize]);
+
+  useEffect(() => {
+    cadenceImmediateRef.current = cadence.immediate;
+  }, [cadence.immediate]);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    entranceObservationRef.current = entranceObservationActive;
+  }, [entranceObservationActive]);
+
+  // Measure real stage size so painting-to-stage projections stay exact across any viewport/resize
+  useEffect(() => {
+    const updateSize = () => {
+      const rect = stageRef.current?.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect?.width || window.innerWidth || 1280));
+      const h = Math.max(1, Math.round(rect?.height || window.innerHeight || 720));
+      stageSizeRef.current = { width: w, height: h };
+      setStageSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  // Preload current + next movement's separated layers so transitions never flash empty frames
+  useEffect(() => {
+    const currentUrls = getPrologueMovementAssetUrls(movement.id, movement.plateAssetSrc);
+    preloadImageUrls(currentUrls);
+    const nextIdx = cursor.movementIndex + 1;
+    if (nextIdx < PROLOGUE_MOVEMENTS.length) {
+      const nextMov = getPrologueMovement(nextIdx);
+      preloadImageUrls(getPrologueMovementAssetUrls(nextMov.id, nextMov.plateAssetSrc));
+    }
+  }, [cursor.movementIndex, movement.id, movement.plateAssetSrc]);
+
+  // Load M5 architectural window mask image once for exact gothic mullion masking
+  useEffect(() => {
+    const maskUrl = staging.separatedLayers?.windowMaskSrc;
+    if (!maskUrl || typeof Image === 'undefined') {
+      windowMaskImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      windowMaskImgRef.current = img;
+    };
+    img.src = maskUrl;
+    if (img.complete && img.naturalWidth > 0) {
+      windowMaskImgRef.current = img;
+    }
+  }, [staging.separatedLayers?.windowMaskSrc]);
+
+  const initialTransforms = useMemo(
+    () =>
+      computePrologueLayerTransforms(movement.id, reducedMotion ? { nx: 0, ny: 0 } : currentPointerRef.current, {
+        reducedMotion,
+        driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
+        fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
+      }),
+    [movement.id, reducedMotion]
+  );
+
+  const initialSubjectMotion = useMemo(
+    () =>
+      computePrologueSubjectMotion(movement.id, {
+        elapsedSec: reducedMotion ? 0 : movementElapsedSecRef.current,
+        fragmentIndex: cursor.fragmentIndex,
+        reducedMotion,
+      }),
+    [movement.id, reducedMotion]
+  );
+
+  const outgoingTransforms = useMemo(
+    () =>
+      outgoingMovement
+        ? computePrologueLayerTransforms(
+            outgoingMovement.id,
+            reducedMotion ? { nx: 0, ny: 0 } : currentPointerRef.current,
+            {
+              reducedMotion,
+              driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
+              fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
+            }
+          )
+        : null,
+    [outgoingMovement, reducedMotion]
+  );
+
+  const outgoingSubjectMotion = useMemo(
+    () =>
+      outgoingMovement
+        ? computePrologueSubjectMotion(outgoingMovement.id, {
+            elapsedSec: reducedMotion ? 0 : movementElapsedSecRef.current,
+            fragmentIndex: fragmentIndexRef.current,
+            reducedMotion,
+          })
+        : null,
+    [outgoingMovement, reducedMotion]
+  );
+
   const fragmentFullyRevealed =
     cadence.immediate || (!textHoldActive && revealedChars >= fullFragmentText.length);
-
   const isLastFragmentOfMovement = cursor.fragmentIndex >= movement.fragments.length - 1;
   const isFinalStep = isFinalPrologueMovement(cursor.movementIndex) && isLastFragmentOfMovement;
   const canGoBack = cursor.movementIndex > 0 || cursor.fragmentIndex > 0;
@@ -374,20 +802,49 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     cafeAudio.setPrologueRainBlend(movement.rainBlend);
   }, [movement.acousticEnv, movement.rainBlend]);
 
-  // Ritual transition between movements: short overlapping crossfade, acoustic breath, and brief pause before new text
+  // Clean up any active transition timers only on unmount
+  useEffect(() => {
+    return () => {
+      cancelFadeRef.current?.();
+      cancelTextHoldRef.current?.();
+      cancelFadeRef.current = null;
+      cancelTextHoldRef.current = null;
+    };
+  }, []);
+
+  // Ritual transition between movements: depends ONLY on cursor.movementIndex so changing textSpeed
+  // or reducedMotion mid-transition can NEVER cancel callbacks and strand isTransitioning/outgoingMovement!
   useEffect(() => {
     const prevIdx = prevMovementIndexRef.current;
     if (prevIdx === cursor.movementIndex) return;
     const prevMov = getPrologueMovement(prevIdx);
+    const nextMov = getPrologueMovement(cursor.movementIndex);
     prevMovementIndexRef.current = cursor.movementIndex;
+
+    // Reset per-movement walking journey clock, footstep counter & hoof dust cleanly on movement change (never on pause!)
+    movementElapsedSecRef.current = 0;
+    lastStepIndexRef.current = 0;
+    currentFragProgRef.current = 0;
+    hoofSpawnCooldownRef.current = 0;
+    if (particlesRef.current) {
+      for (const puff of particlesRef.current.hoofDust) {
+        puff.active = false;
+        puff.age = 1;
+      }
+    }
+
+    cancelFadeRef.current?.();
+    cancelTextHoldRef.current?.();
+    cancelFadeRef.current = null;
+    cancelTextHoldRef.current = null;
 
     cafeAudio.playPrologueMovementTransition(
       prevMov.acousticEnv,
-      movement.acousticEnv,
-      movement.rainBlend
+      nextMov.acousticEnv,
+      nextMov.rainBlend
     );
 
-    if (reducedMotion) {
+    if (reducedMotionRef.current) {
       setOutgoingMovement(null);
       setIsTransitioning(false);
       setTextHoldActive(false);
@@ -396,24 +853,66 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
     setOutgoingMovement(prevMov);
     setIsTransitioning(true);
-    setTextHoldActive(!cadence.immediate);
+    const shouldHoldText = !cadenceImmediateRef.current;
+    setTextHoldActive(shouldHoldText);
 
-    const cancelFade = experienceClock.setTimeout(() => {
+    cancelFadeRef.current = experienceClock.setTimeout(() => {
+      cancelFadeRef.current = null;
       setIsTransitioning(false);
       setOutgoingMovement(null);
     }, PROLOGUE_TRANSITION_TIMING.crossfadeMs);
 
-    const cancelTextHold = cadence.immediate
-      ? undefined
-      : experienceClock.setTimeout(() => {
-          setTextHoldActive(false);
-        }, PROLOGUE_TRANSITION_TIMING.textRevealPauseMs);
+    if (shouldHoldText) {
+      cancelTextHoldRef.current = experienceClock.setTimeout(() => {
+        cancelTextHoldRef.current = null;
+        setTextHoldActive(false);
+      }, PROLOGUE_TRANSITION_TIMING.textRevealPauseMs);
+    }
+  }, [cursor.movementIndex]);
 
-    return () => {
-      cancelFade();
-      cancelTextHold?.();
-    };
-  }, [cursor.movementIndex, movement.acousticEnv, movement.rainBlend, reducedMotion, cadence.immediate]);
+  // Safety recovery: if reducedMotion turns ON mid-transition or while pointer was offset,
+  // immediately clear outgoing transition state, cancel residual pointer offsets, and stabilize all layers.
+  useEffect(() => {
+    if (!reducedMotion) return;
+    cancelFadeRef.current?.();
+    cancelTextHoldRef.current?.();
+    cancelFadeRef.current = null;
+    cancelTextHoldRef.current = null;
+    setOutgoingMovement(null);
+    setIsTransitioning(false);
+    setTextHoldActive(false);
+    targetPointerRef.current = { nx: 0, ny: 0 };
+    currentPointerRef.current = { nx: 0, ny: 0 };
+
+    const neutral = computePrologueLayerTransforms(stagingRef.current.movementId, { nx: 0, ny: 0 }, {
+      reducedMotion: true,
+      driftSeconds: 0,
+      fragmentProgress: 0,
+    });
+    const neutralSubject = computePrologueSubjectMotion(stagingRef.current.movementId, {
+      elapsedSec: 0,
+      fragmentIndex: 0,
+      reducedMotion: true,
+    });
+    if (bgPlaneRef.current) bgPlaneRef.current.style.transform = neutral.background.cssTransform;
+    if (midPlaneRef.current) midPlaneRef.current.style.transform = neutral.midground.cssTransform;
+    if (subjectMotionRef.current) {
+      subjectMotionRef.current.style.transform = neutralSubject.cssTransform;
+      subjectMotionRef.current.style.transformOrigin = neutralSubject.transformOrigin;
+    }
+    if (fgPlaneRef.current) fgPlaneRef.current.style.transform = neutral.foreground.cssTransform;
+    if (cloudBandRef.current) cloudBandRef.current.style.transform = 'translate3d(0, 0, 0)';
+    if (mistVeilRef.current) mistVeilRef.current.style.transform = 'translate3d(0, 0, 0)';
+  }, [reducedMotion]);
+
+  // Safety recovery: if cadence becomes immediate mid-transition, release textHoldActive & reveal text cleanly
+  useEffect(() => {
+    if (!cadence.immediate) return;
+    cancelTextHoldRef.current?.();
+    cancelTextHoldRef.current = null;
+    setTextHoldActive(false);
+    setRevealedChars(fullFragmentText.length);
+  }, [cadence.immediate, fullFragmentText.length]);
 
   // Reset reveal progress cleanly on fragment change
   useEffect(() => {
@@ -425,8 +924,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setRevealedChars(0);
   }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
 
-  // Progressive fragment reveal with subtle organic narrator text sound & expressive literary punctuation pauses
-  // Governed by experienceClock (§8): do NOT include `paused` in deps so pause freezes remaining ms without resetting.
+  // Progressive fragment reveal governed strictly by experienceClock (pause freezes remaining ms)
   useEffect(() => {
     if (cadence.immediate || textHoldActive || revealedChars >= fullFragmentText.length) return;
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
@@ -468,157 +966,653 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     activeFragment,
   ]);
 
-  // Unified zero-React-re-render atmosphere, subtle camera drift, light breathing, 2-depth rain, mist, & indoor steam loop
+  // Unified zero-React-re-render single-clock loop for layered parallax, walking gait, drift,
+  // wind gusts, sky clouds, depth-sandwiched dust/shadows, altar embers, window rain & glass beads,
+  // fire/candle smoke, and cup-anchored coffee steam.
+  // Deliberately omits `paused` from dependencies so pausing NEVER recreates or resets particles/elapsed time!
   useEffect(() => {
-    const canvas = fgCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const fgCanvas = fgCanvasRef.current;
+    if (!fgCanvas) return;
+    const fgCtx = fgCanvas.getContext('2d');
+    if (!fgCtx) return;
 
-    const atmo = staging.atmosphere;
-    const driftSpec = staging.cameraDrift;
-    const lights = staging.lights;
+    const particles = particlesRef.current!;
 
-    // Distant softer rain drops + foreground sharper slanted rain streaks
-    const farDrops = Array.from({ length: 78 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      len: 10 + Math.random() * 14,
-      speed: 0.42 + Math.random() * 0.34,
-      alpha: 0.08 + Math.random() * 0.13,
-      width: 0.85,
-    }));
-    const nearDrops = Array.from({ length: 68 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      len: 18 + Math.random() * 26,
-      speed: 0.72 + Math.random() * 0.56,
-      alpha: 0.14 + Math.random() * 0.24,
-      width: 1.25,
-    }));
-    const dustGrains = Array.from({ length: 52 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: 0.8 + Math.random() * 1.9,
-      speed: 0.032 + Math.random() * 0.055,
-      alpha: 0.11 + Math.random() * 0.22,
-      phase: Math.random() * Math.PI * 2,
-    }));
-    const steamPuffs = Array.from({ length: 18 }, (_, idx) => ({
-      age: idx / 18,
-      driftSeed: (Math.random() - 0.5) * 1.4,
-      size: 16 + Math.random() * 24,
-      speed: 0.15 + Math.random() * 0.09,
-      alpha: 0.12 + Math.random() * 0.12,
-    }));
-    const smokeWisps = Array.from({ length: 14 }, (_, idx) => ({
-      age: idx / 14,
-      x: 0.18 + Math.random() * 0.64,
-      driftSeed: (Math.random() - 0.5) * 1.2,
-      size: 38 + Math.random() * 44,
-      speed: 0.075 + Math.random() * 0.055,
-      alpha: 0.065 + Math.random() * 0.075,
-    }));
-
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.floor(rect.width));
-      canvas.height = Math.max(1, Math.floor(rect.height));
+    const syncCanvasSizes = () => {
+      const fgRect = fgCanvas.getBoundingClientRect();
+      const fw = Math.max(1, Math.floor(fgRect.width || stageSizeRef.current.width));
+      const fh = Math.max(1, Math.floor(fgRect.height || stageSizeRef.current.height));
+      if (fgCanvas.width !== fw || fgCanvas.height !== fh) {
+        fgCanvas.width = fw;
+        fgCanvas.height = fh;
+      }
+      const midCanvas = midAtmoCanvasRef.current;
+      if (midCanvas) {
+        const mr = midCanvas.getBoundingClientRect();
+        const mw = Math.max(1, Math.floor(mr.width || fw));
+        const mh = Math.max(1, Math.floor(mr.height || fh));
+        if (midCanvas.width !== mw || midCanvas.height !== mh) {
+          midCanvas.width = mw;
+          midCanvas.height = mh;
+        }
+      }
+      const winCanvas = windowRainCanvasRef.current;
+      if (winCanvas) {
+        const wr = winCanvas.getBoundingClientRect();
+        const ww = Math.max(1, Math.floor(wr.width || fw));
+        const wh = Math.max(1, Math.floor(wr.height || fh));
+        if (winCanvas.width !== ww || winCanvas.height !== wh) {
+          winCanvas.width = ww;
+          winCanvas.height = wh;
+        }
+      }
     };
-    resize();
-    window.addEventListener('resize', resize);
 
-    let elapsedSec = 0;
+    syncCanvasSizes();
+    window.addEventListener('resize', syncCanvasSizes);
 
-    const getRainBounds = (): { minX: number; maxX: number } => {
-      if (atmo.rainZone === 'right_half') return { minX: 0.44, maxX: 1.08 };
-      if (atmo.rainZone === 'left_window') return { minX: -0.02, maxX: 0.3 };
-      return { minX: -0.04, maxX: 1.08 };
+    const drawWindStreaks = (
+      ctx: CanvasRenderingContext2D,
+      targetDepth: 0 | 1,
+      w: number,
+      h: number,
+      dt: number,
+      isReduced: boolean,
+      strength: number,
+      wind: ReturnType<typeof computePrologueWindGust>,
+      shiftX: number,
+      shiftY: number,
+      isSplitDesert: boolean,
+      warmTone: boolean,
+      elapsedSec: number
+    ) => {
+      if (strength <= 0.02) return;
+      const isSlowDesert = stagingRef.current.movementId === 'm3_deserto';
+      const speedMul = isSlowDesert
+        ? 0.34 + wind.intensity * 0.42
+        : 0.65 + wind.intensity * 1.15;
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const st of particles.windStreaks) {
+        if (st.depth !== targetDepth) continue;
+        if (!isReduced && dt > 0) {
+          st.x += st.speed * speedMul * wind.directionX * dt;
+          if (wind.directionX > 0 && st.x > 1.24) {
+            st.x = -0.22;
+            st.y = 0.16 + Math.random() * 0.74;
+          } else if (wind.directionX < 0 && st.x < -0.24) {
+            st.x = 1.22;
+            st.y = 0.16 + Math.random() * 0.74;
+          }
+        }
+        const sideMask = isSplitDesert
+          ? Math.max(0, Math.min(1, (0.64 - st.x) / 0.28))
+          : 1;
+        const gustBoost = 0.65 + wind.gustPulse * 0.95;
+        const alpha = st.alpha * strength * gustBoost * sideMask;
+        if (alpha <= 0.008) continue;
+
+        const px = st.x * w + shiftX;
+        const py = st.y * h + Math.sin(elapsedSec * 1.15 + st.phase) * 7 + shiftY;
+        const halfLen = st.len * (0.82 + wind.gustPulse * 0.42) * 0.5;
+        const x0 = px - halfLen * wind.directionX;
+        const x1 = px + halfLen * wind.directionX;
+        const y0 = py + st.curve * 0.28;
+        const y1 = py - st.curve * 0.22;
+        const ctrlY = py + Math.sin(elapsedSec * 1.6 + st.phase) * 10 - st.curve * 0.45;
+
+        const rgb = warmTone ? '234, 192, 134' : '192, 214, 232';
+        const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+        grad.addColorStop(0, `rgba(${rgb}, 0)`);
+        grad.addColorStop(0.4, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+        grad.addColorStop(0.72, `rgba(${rgb}, ${(alpha * 0.68).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${rgb}, 0)`);
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = targetDepth === 0 ? 1.45 : 2.05;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(px, ctrlY, x1, y1);
+        ctx.stroke();
+      }
+      ctx.restore();
     };
 
     const drawFrame = (dt: number) => {
-      elapsedSec += dt;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
+      const currentStaging = stagingRef.current;
+      const atmo = currentStaging.atmosphere;
+      const lights = currentStaging.lights;
+      const isReduced = reducedMotionRef.current;
 
-      // 1. Update slow contemplative camera drift directly on DOM refs (0 React re-renders)
-      if (!reducedMotion) {
-        const omega = (Math.PI * 2) / Math.max(1, driftSpec.periodSec);
-        const driftX = Math.sin(elapsedSec * omega) * driftSpec.dxPx;
-        const driftY = Math.cos(elapsedSec * omega * 0.72) * driftSpec.dyPx;
-        const scaleBreath =
-          1 + ((Math.sin(elapsedSec * omega * 0.5 - Math.PI / 2) + 1) * 0.5) * driftSpec.scaleDelta;
+      const isEntranceObs = entranceObservationRef.current;
 
-        if (driftBgRef.current) {
-          driftBgRef.current.style.transform = `translate3d(${(driftX * 0.45).toFixed(2)}px, ${(driftY * 0.45).toFixed(2)}px, 0) scale(${(1 + (scaleBreath - 1) * 0.6).toFixed(4)})`;
+      if (dt > 0) {
+        if (isEntranceObs) {
+          entranceElapsedSecRef.current += dt;
         }
-        if (driftMidRef.current) {
-          driftMidRef.current.style.transform = `translate3d(${driftX.toFixed(2)}px, ${driftY.toFixed(2)}px, 0) scale(${scaleBreath.toFixed(4)})`;
-        }
-        if (mistVeilRef.current && atmo.mistStrength > 0.01) {
-          const mistShiftX = Math.sin(elapsedSec * 0.24) * 18;
-          const mistOpacity = atmo.mistStrength * (0.78 + 0.22 * Math.sin(elapsedSec * 0.45));
-          mistVeilRef.current.style.transform = `translate3d(${mistShiftX.toFixed(1)}px, 0, 0)`;
-          mistVeilRef.current.style.opacity = mistOpacity.toFixed(3);
+        if (!isReduced) {
+          elapsedSecRef.current += dt;
+          if (!isEntranceObs) {
+            movementElapsedSecRef.current += dt;
+          }
+          hoofSpawnCooldownRef.current = Math.max(0, hoofSpawnCooldownRef.current - dt);
+          // Smooth exponential ease toward targetPointerRef & targetFragProgRef
+          const lerpAlpha = 1 - Math.exp(-dt * 5.6);
+          const cur = currentPointerRef.current;
+          const tgt = targetPointerRef.current;
+          cur.nx += (tgt.nx - cur.nx) * lerpAlpha;
+          cur.ny += (tgt.ny - cur.ny) * lerpAlpha;
+          if (Math.abs(cur.nx) < 0.0005 && tgt.nx === 0) cur.nx = 0;
+          if (Math.abs(cur.ny) < 0.0005 && tgt.ny === 0) cur.ny = 0;
+
+          const fragAlpha = 1 - Math.exp(-dt * 1.85);
+          currentFragProgRef.current += (targetFragProgRef.current - currentFragProgRef.current) * fragAlpha;
         }
       }
 
-      // 2. Update subtle breathing light overlays anchored to each scene's real light source
+      const elapsedSec = elapsedSecRef.current;
+      const movementElapsedSec = movementElapsedSecRef.current;
+      const ptr = isReduced || isEntranceObs ? { nx: 0, ny: 0 } : currentPointerRef.current;
+      const wind = computePrologueWindGust(elapsedSec, currentStaging.movementId, isReduced);
+
+      // Wordless café entrance observation scene: slow zoom into the doorway + swelling rain sound + zero text
+      if (isEntranceObs) {
+        const zoom = computePrologueEntranceZoom(entranceElapsedSecRef.current, isReduced);
+        if (entranceZoomPlaneRef.current) {
+          entranceZoomPlaneRef.current.style.transform = zoom.cssTransform;
+          entranceZoomPlaneRef.current.style.transformOrigin = zoom.transformOrigin;
+        }
+        if (entranceDoorGlowRef.current) {
+          const glowPulse = isReduced ? 0.72 : 0.62 + zoom.progress * 0.34 + Math.sin(elapsedSec * 2.1) * 0.05;
+          entranceDoorGlowRef.current.style.opacity = Math.min(1, glowPulse).toFixed(3);
+        }
+        if (entranceLanternGlowRef.current) {
+          const lanternPulse = isReduced
+            ? 0.78
+            : 0.68 + 0.22 * Math.sin(elapsedSec * 3.4) + 0.08 * Math.sin(elapsedSec * 8.1);
+          entranceLanternGlowRef.current.style.opacity = Math.min(1, lanternPulse).toFixed(3);
+        }
+        if (entranceClosingVeilRef.current) {
+          entranceClosingVeilRef.current.style.opacity = zoom.closingVeilOpacity.toFixed(3);
+        }
+        if (Math.abs(zoom.rainBlend - entranceLastAudioRainRef.current) >= 0.025) {
+          entranceLastAudioRainRef.current = zoom.rainBlend;
+          cafeAudio.setPrologueRainBlend(zoom.rainBlend, 0.28);
+        }
+
+        // Draw rising rain intensity & glistening wet cobblestone ripples over the approaching doorway
+        syncCanvasSizes();
+        const ew = fgCanvas.width;
+        const eh = fgCanvas.height;
+        fgCtx.clearRect(0, 0, ew, eh);
+        const rainBoost = 0.85 + zoom.progress * 0.45;
+        const rainSlant = 0.15 + zoom.progress * 0.05;
+        const rainSpeedMul = 0.92 + zoom.progress * 0.28;
+        const drawEntranceRain = (
+          drops: typeof particles.farDrops,
+          colorRgb: string
+        ) => {
+          fgCtx.lineCap = 'round';
+          for (const d of drops) {
+            if (!isReduced && dt > 0) {
+              d.y += d.speed * rainSpeedMul * dt;
+              d.x -= d.speed * rainSlant * dt;
+              if (d.y > 1.08) {
+                d.y = -0.06;
+                d.x = Math.random();
+              }
+              if (d.x < -0.08) d.x += 1.12;
+            }
+            const alpha = Math.min(0.48, d.alpha * rainBoost);
+            if (alpha <= 0.01) continue;
+            const px = d.x * ew;
+            const py = d.y * eh;
+            fgCtx.lineWidth = d.width;
+            fgCtx.strokeStyle = `rgba(${colorRgb}, ${alpha.toFixed(3)})`;
+            fgCtx.beginPath();
+            fgCtx.moveTo(px, py);
+            fgCtx.lineTo(px - d.len * rainSlant, py + d.len);
+            fgCtx.stroke();
+          }
+        };
+        drawEntranceRain(particles.farDrops, '172, 200, 222');
+        drawEntranceRain(particles.nearDrops, '204, 224, 240');
+
+        for (const r of particles.streetRipples) {
+          if (!isReduced && dt > 0) {
+            r.age += r.speed * (1 + zoom.progress * 0.25) * dt;
+            if (r.age >= 1) {
+              r.age = 0;
+              r.x = Math.random();
+              r.y = 0.62 + Math.random() * 0.34;
+            }
+          }
+          const rxNorm = 0.28 + Math.max(0, Math.min(1, r.x)) * 0.68;
+          const ryFrac = Math.max(0, Math.min(1, (r.y - 0.62) / 0.34));
+          const ryNorm = 0.80 + ryFrac * 0.18;
+          const env = Math.sin(r.age * Math.PI);
+          const alpha = r.alpha * (0.72 + zoom.progress * 0.36) * env;
+          if (alpha <= 0.008) continue;
+          const rx = r.maxR * (0.28 + r.age * 1.05);
+          const ry = rx * 0.28;
+          fgCtx.strokeStyle = `rgba(222, 190, 136, ${alpha.toFixed(3)})`;
+          fgCtx.lineWidth = 0.95;
+          fgCtx.beginPath();
+          fgCtx.ellipse(rxNorm * ew, ryNorm * eh, rx, ry, 0, 0, Math.PI * 2);
+          fgCtx.stroke();
+        }
+
+        if (zoom.completed && !entranceCompletedRef.current) {
+          entranceCompletedRef.current = true;
+          onCompleteRef.current();
+        }
+        return;
+      }
+
+      const liveTransforms = computePrologueLayerTransforms(currentStaging.movementId, ptr, {
+        reducedMotion: isReduced,
+        driftSeconds: isReduced ? 0 : elapsedSec,
+        fragmentProgress: isReduced ? 0 : currentFragProgRef.current,
+      });
+      const subjectMotion = computePrologueSubjectMotion(currentStaging.movementId, {
+        elapsedSec: isReduced ? 0 : movementElapsedSec,
+        fragmentIndex: fragmentIndexRef.current,
+        reducedMotion: isReduced,
+      });
+
+      // Trigger subtle, authentic footstep sound strictly once per discrete planted step (1.3s on M3, 1.65s on M4)
+      if (!isReduced && dt > 0 && subjectMotion.stepIndex > lastStepIndexRef.current) {
+        lastStepIndexRef.current = subjectMotion.stepIndex;
+        if (currentStaging.movementId === 'm3_deserto') {
+          const proximity = 0.95 - subjectMotion.walkProgress * 0.42;
+          cafeAudio.playPrologueFootstep('desert_sand', proximity);
+        } else if (currentStaging.movementId === 'm4_retorno') {
+          const proximity = 0.58 + subjectMotion.walkProgress * 0.36;
+          cafeAudio.playPrologueFootstep('wet_cobble', proximity);
+        }
+      }
+
+      // 1. Apply ONE single transform per separated depth plane + solemn discrete-step motion on isolated subject
+      if (bgPlaneRef.current) {
+        bgPlaneRef.current.style.transform = liveTransforms.background.cssTransform;
+        bgPlaneRef.current.style.transformOrigin = liveTransforms.background.transformOrigin;
+      }
+      if (midPlaneRef.current) {
+        midPlaneRef.current.style.transform = liveTransforms.midground.cssTransform;
+        midPlaneRef.current.style.transformOrigin = liveTransforms.midground.transformOrigin;
+      }
+      if (subjectMotionRef.current) {
+        subjectMotionRef.current.style.transform = subjectMotion.cssTransform;
+        subjectMotionRef.current.style.transformOrigin = subjectMotion.transformOrigin;
+      }
+      if (fgPlaneRef.current) {
+        fgPlaneRef.current.style.transform = liveTransforms.foreground.cssTransform;
+        fgPlaneRef.current.style.transformOrigin = liveTransforms.foreground.transformOrigin;
+      }
+
+      // Drifting sky cloud bank (M1 dusk clouds, M3 desert storm sky, M4 threshold clouds, M6 dawn clouds)
+      if (cloudBandRef.current && atmo.cloudDriftStrength > 0.01) {
+        const cloudShiftX = isReduced
+          ? 0
+          : Math.sin(elapsedSec * 0.16) * 52 + wind.gustPulse * 14 * wind.directionX;
+        const cloudShiftY = isReduced ? 0 : Math.cos(elapsedSec * 0.11) * 6;
+        cloudBandRef.current.style.transform = `translate3d(${cloudShiftX.toFixed(1)}px, ${cloudShiftY.toFixed(1)}px, 0)`;
+      }
+
+      // Soft foreground mist ribbon (single foreground parallax offset + wind gust breathe)
+      if (mistVeilRef.current && atmo.mistStrength > 0.01) {
+        const mistShiftX = isReduced
+          ? 0
+          : Math.sin(elapsedSec * 0.28) * 26 + wind.gustPulse * 18 * wind.directionX + liveTransforms.foreground.x * 0.72;
+        const mistShiftY = isReduced ? 0 : liveTransforms.foreground.y * 0.5;
+        const mistOpacity = isReduced
+          ? atmo.mistStrength * 0.78
+          : atmo.mistStrength * (0.72 + 0.28 * Math.sin(elapsedSec * 0.45) + wind.gustPulse * 0.12);
+        mistVeilRef.current.style.transform = `translate3d(${mistShiftX.toFixed(1)}px, ${mistShiftY.toFixed(1)}px, 0)`;
+        mistVeilRef.current.style.opacity = Math.min(0.95, mistOpacity).toFixed(3);
+      }
+
+      // 2. Update organic breathing/flickering light overlays anchored to their real physical planes
       for (let i = 0; i < lights.length; i++) {
         const el = lightRefs.current[i];
         const spec = lights[i];
         if (!el || !spec) continue;
-        if (reducedMotion) {
+        if (isReduced) {
           el.style.opacity = ((spec.minOpacity + spec.maxOpacity) * 0.5).toFixed(3);
         } else {
           const wave =
             0.5 +
-            0.35 * Math.sin((elapsedSec * Math.PI * 2) / spec.periodSec + i * 1.4) +
-            0.15 * Math.sin((elapsedSec * Math.PI * 2) / (spec.periodSec * 0.43) + i * 0.8);
+            0.32 * Math.sin((elapsedSec * Math.PI * 2) / spec.periodSec + i * 1.4) +
+            0.14 * Math.sin((elapsedSec * Math.PI * 2) / (spec.periodSec * 0.43) + i * 0.8) +
+            0.06 * Math.sin(elapsedSec * 7.4 + i * 2.1);
           const opacity = spec.minOpacity + (spec.maxOpacity - spec.minOpacity) * Math.max(0, Math.min(1, wave));
           el.style.opacity = opacity.toFixed(3);
         }
       }
 
-      const ptr = pointerNormRef.current;
+      syncCanvasSizes();
+      const w = fgCanvas.width;
+      const h = fgCanvas.height;
+      const stageDims = { width: w, height: h };
+      fgCtx.clearRect(0, 0, w, h);
 
-      // 3. Desert dust / indoor warm motes
+      // Single foreground & midground atmospheric parallax offsets (canvases themselves stay un-transformed)
+      const fgShiftX = isReduced ? 0 : liveTransforms.foreground.x;
+      const fgShiftY = isReduced ? 0 : liveTransforms.foreground.y;
+      const midShiftX = isReduced ? 0 : liveTransforms.midground.x;
+      const midShiftY = isReduced ? 0 : liveTransforms.midground.y;
+
+      // 2b. Mid-Atmosphere Canvas (M3 desert valley wind, grounded goat hoof shadow & hoof dust;
+      //     M4 threshold wind veil behind Bode & warm wet-cobblestone lantern reflection beneath hooves)
+      const midCanvas = midAtmoCanvasRef.current;
+      if (midCanvas) {
+        const mCtx = midCanvas.getContext('2d');
+        if (mCtx) {
+          const mw = midCanvas.width;
+          const mh = midCanvas.height;
+          mCtx.clearRect(0, 0, mw, mh);
+
+          // Depth-sandwiched wind streaks sweeping BEHIND the goat / Bode
+          drawWindStreaks(
+            mCtx,
+            0,
+            mw,
+            mh,
+            dt,
+            isReduced,
+            atmo.windStreaksStrength * 0.9,
+            wind,
+            midShiftX * 0.65,
+            midShiftY * 0.65,
+            atmo.rainZone === 'right_half',
+            true,
+            elapsedSec
+          );
+
+          // Grounded contact shadow & hoof-kick desert dust following the walking subject
+          if (subjectMotion.groundAnchorPct) {
+            const anchorStage = projectPaintingPointToStage(
+              subjectMotion.groundAnchorPct,
+              currentStaging.paintingSize,
+              { width: mw, height: mh },
+              currentStaging.objectPosition,
+              liveTransforms.midground
+            );
+            const sx = anchorStage.x + subjectMotion.dxPx * liveTransforms.midground.scale;
+            const sy = anchorStage.y + subjectMotion.dyPx * liveTransforms.midground.scale;
+
+            if (currentStaging.movementId === 'm3_deserto') {
+              // Grounded soft shadow on rocky desert path (moves & shrinks with walking goat)
+              const shadowRx = Math.max(24, 62 * anchorStage.pixelScale * subjectMotion.scaleFactor);
+              const shadowRy = shadowRx * 0.24;
+              const sGrad = mCtx.createRadialGradient(sx, sy + 4, shadowRx * 0.1, sx, sy + 4, shadowRx);
+              sGrad.addColorStop(0, 'rgba(10, 7, 5, 0.56)');
+              sGrad.addColorStop(0.55, 'rgba(10, 7, 5, 0.26)');
+              sGrad.addColorStop(1, 'rgba(10, 7, 5, 0)');
+              mCtx.save();
+              mCtx.translate(sx, sy + 4);
+              mCtx.scale(1, shadowRy / shadowRx);
+              mCtx.fillStyle = sGrad;
+              mCtx.beginPath();
+              mCtx.arc(0, 0, shadowRx, 0, Math.PI * 2);
+              mCtx.fill();
+              mCtx.restore();
+
+              // Spawn subtle ochre dust puff behind goat's hooves on each hoof strike
+              if (!isReduced && dt > 0 && subjectMotion.hoofStrikePulse > 0.68 && hoofSpawnCooldownRef.current <= 0) {
+                const slot = particles.hoofDust.find((p) => !p.active);
+                if (slot) {
+                  slot.active = true;
+                  slot.age = 0;
+                  slot.originX = sx - 12 * subjectMotion.scaleFactor + (Math.random() - 0.5) * 26;
+                  slot.originY = sy + 2 + (Math.random() - 0.5) * 6;
+                  slot.vx = (18 + Math.random() * 24) * wind.intensity;
+                  slot.vy = -(8 + Math.random() * 14);
+                  slot.size = (10 + Math.random() * 11) * subjectMotion.scaleFactor;
+                  slot.alpha = 0.18 + Math.random() * 0.12;
+                  hoofSpawnCooldownRef.current = 0.34;
+                }
+              }
+
+              // Render active hoof-kick dust puffs drifting downwind
+              for (const puff of particles.hoofDust) {
+                if (!puff.active) continue;
+                if (!isReduced && dt > 0) {
+                  puff.age += dt * 0.72;
+                  if (puff.age >= 1) {
+                    puff.active = false;
+                    continue;
+                  }
+                }
+                const env = Math.sin(puff.age * Math.PI) * (1 - puff.age * 0.3);
+                const px = puff.originX + puff.vx * puff.age;
+                const py = puff.originY + puff.vy * puff.age;
+                const rad = puff.size * (0.65 + puff.age * 1.45);
+                const alpha = puff.alpha * env;
+                if (alpha <= 0.006) continue;
+                const dGrad = mCtx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+                dGrad.addColorStop(0, `rgba(218, 172, 114, ${alpha.toFixed(3)})`);
+                dGrad.addColorStop(1, 'rgba(218, 172, 114, 0)');
+                mCtx.fillStyle = dGrad;
+                mCtx.beginPath();
+                mCtx.arc(px, py, rad, 0, Math.PI * 2);
+                mCtx.fill();
+              }
+            } else if (currentStaging.movementId === 'm4_retorno') {
+              // Grounded hoof shadow + warm amber lantern reflection pool on wet cobblestones
+              const shadowRx = Math.max(38, 92 * anchorStage.pixelScale * subjectMotion.scaleFactor);
+              const shadowRy = shadowRx * 0.22;
+              const sGrad = mCtx.createRadialGradient(sx, sy, shadowRx * 0.12, sx, sy, shadowRx);
+              sGrad.addColorStop(0, 'rgba(8, 7, 8, 0.54)');
+              sGrad.addColorStop(0.6, 'rgba(8, 7, 8, 0.22)');
+              sGrad.addColorStop(1, 'rgba(8, 7, 8, 0)');
+              mCtx.save();
+              mCtx.translate(sx, sy);
+              mCtx.scale(1, shadowRy / shadowRx);
+              mCtx.fillStyle = sGrad;
+              mCtx.beginPath();
+              mCtx.arc(0, 0, shadowRx, 0, Math.PI * 2);
+              mCtx.fill();
+              mCtx.restore();
+
+              // Warm flickering lantern reflection pool on wet cobblestones right of hooves
+              const lanternShimmer = isReduced ? 0.8 : 0.72 + 0.28 * Math.sin(elapsedSec * 3.1);
+              const lx = sx + shadowRx * 1.15;
+              const ly = sy - 4;
+              const lRx = shadowRx * 1.25;
+              const lGrad = mCtx.createRadialGradient(lx, ly, lRx * 0.08, lx, ly, lRx);
+              lGrad.addColorStop(0, `rgba(246, 178, 82, ${(0.18 * lanternShimmer).toFixed(3)})`);
+              lGrad.addColorStop(0.55, `rgba(196, 122, 46, ${(0.07 * lanternShimmer).toFixed(3)})`);
+              lGrad.addColorStop(1, 'rgba(196, 122, 46, 0)');
+              mCtx.save();
+              mCtx.translate(lx, ly);
+              mCtx.scale(1, 0.26);
+              mCtx.fillStyle = lGrad;
+              mCtx.beginPath();
+              mCtx.arc(0, 0, lRx, 0, Math.PI * 2);
+              mCtx.fill();
+              mCtx.restore();
+            }
+          }
+        }
+      }
+
+      // 3. M5 Architectural Window Rain & Glass Beads — drawn inside background plane & masked by gothic mullions
+      const winCanvas = windowRainCanvasRef.current;
+      if (winCanvas && atmo.rainZone === 'window_masked' && atmo.rainStrength > 0.02) {
+        const wCtx = winCanvas.getContext('2d');
+        if (wCtx) {
+          const ww = winCanvas.width;
+          const wh = winCanvas.height;
+          wCtx.clearRect(0, 0, ww, wh);
+          const cover = computeObjectCoverRect(
+            currentStaging.paintingSize,
+            { width: ww, height: wh },
+            currentStaging.objectPosition
+          );
+          const winLeft = cover.offsetX + cover.renderWidth * 0.015;
+          const winWidth = cover.renderWidth * 0.27;
+          const winTop = cover.offsetY + cover.renderHeight * 0.01;
+          const winHeight = cover.renderHeight * 0.76;
+
+          wCtx.save();
+          wCtx.globalCompositeOperation = 'source-over';
+          wCtx.lineCap = 'round';
+          const winSlant = wind.slantRatio * 0.95;
+          for (const d of particles.windowDrops) {
+            if (!isReduced && dt > 0) {
+              d.y += d.speed * (0.9 + wind.intensity * 0.35) * dt;
+              d.x -= d.speed * winSlant * dt;
+              if (d.y > 1.08) {
+                d.y = -0.06;
+                d.x = Math.random();
+              }
+              if (d.x < -0.08) d.x += 1.12;
+            }
+            const px = winLeft + d.x * winWidth;
+            const py = winTop + d.y * winHeight;
+            const alpha = d.alpha * atmo.rainStrength;
+            wCtx.lineWidth = d.width;
+            wCtx.strokeStyle = `rgba(186, 212, 232, ${alpha.toFixed(3)})`;
+            wCtx.beginPath();
+            wCtx.moveTo(px, py);
+            wCtx.lineTo(px - d.len * winSlant, py + d.len);
+            wCtx.stroke();
+          }
+
+          // Slow translucent raindrops trickling down the leaded glass panes
+          for (const b of particles.windowBeads) {
+            if (!isReduced && dt > 0) {
+              const surge = 0.55 + 0.45 * Math.sin(elapsedSec * 1.4 + b.wobblePhase);
+              b.y += b.speed * surge * dt;
+              if (b.y > 1.04) {
+                b.y = -0.04;
+                b.x = 0.08 + Math.random() * 0.84;
+              }
+            }
+            const bx = winLeft + b.x * winWidth + Math.sin(b.y * 22 + b.wobblePhase) * 1.8;
+            const by = winTop + b.y * winHeight;
+            const bAlpha = b.alpha * atmo.rainStrength;
+            // Faint wet trail above bead
+            wCtx.strokeStyle = `rgba(196, 222, 240, ${(bAlpha * 0.35).toFixed(3)})`;
+            wCtx.lineWidth = b.r * 0.55;
+            wCtx.beginPath();
+            wCtx.moveTo(bx, by - 12);
+            wCtx.lineTo(bx, by);
+            wCtx.stroke();
+            // Bright tiny water bead catchlight
+            wCtx.fillStyle = `rgba(218, 236, 248, ${bAlpha.toFixed(3)})`;
+            wCtx.beginPath();
+            wCtx.arc(bx, by, b.r, 0, Math.PI * 2);
+            wCtx.fill();
+          }
+
+          // Clip strictly to the gothic leaded glass panes using the architectural alpha mask
+          const maskImg = windowMaskImgRef.current;
+          if (maskImg && maskImg.complete && maskImg.naturalWidth > 0) {
+            wCtx.globalCompositeOperation = 'destination-in';
+            wCtx.drawImage(maskImg, cover.offsetX, cover.offsetY, cover.renderWidth, cover.renderHeight);
+          }
+          wCtx.restore();
+        }
+      }
+
+      // 4. Desert dust / cliff grit / indoor warm motes modulated by live wind gusts
+      //    On M3, desert sand drifts slowly and steadily across the goat's silhouette
       if (atmo.dustStrength > 0.02) {
         const isSplitDesert = atmo.rainZone === 'right_half';
-        for (const g of dustGrains) {
-          if (!reducedMotion) {
-            g.x += g.speed * dt;
-            g.y -= g.speed * 0.14 * dt + Math.sin(elapsedSec * 0.9 + g.phase) * 0.004 * dt;
+        const isSlowDesert = currentStaging.movementId === 'm3_deserto';
+        const dustSpeedMul = isSlowDesert
+          ? 0.36 + wind.intensity * 0.46
+          : 0.7 + wind.intensity * 1.15;
+        for (const g of particles.dustGrains) {
+          if (!isReduced && dt > 0) {
+            g.x += g.speed * dustSpeedMul * dt;
+            g.y -= g.speed * (isSlowDesert ? 0.06 : 0.14) * dt + Math.sin(elapsedSec * 0.9 + g.phase) * 0.003 * dt;
             if (g.x > 1.05) g.x = -0.05;
             if (g.y < -0.05) g.y = 1.05;
             if (g.y > 1.05) g.y = -0.05;
           }
-          const sideMask = isSplitDesert ? Math.max(0, Math.min(1, (0.64 - g.x) / 0.28)) : 1;
-          const alpha = g.alpha * atmo.dustStrength * sideMask;
+          const sideMask = isSplitDesert ? Math.max(0, Math.min(1, (0.60 - g.x) / 0.25)) : 1;
+          const alpha = g.alpha * atmo.dustStrength * (0.85 + wind.gustPulse * 0.34) * sideMask;
           if (alpha <= 0.01) continue;
-          ctx.fillStyle = `rgba(226, 174, 114, ${alpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(g.x * w - ptr.nx * 9, g.y * h - ptr.ny * 5, g.r, 0, Math.PI * 2);
-          ctx.fill();
+          fgCtx.fillStyle = `rgba(228, 176, 116, ${alpha.toFixed(3)})`;
+          fgCtx.beginPath();
+          fgCtx.arc(g.x * w + midShiftX * 0.7, g.y * h + midShiftY * 0.7, g.r, 0, Math.PI * 2);
+          fgCtx.fill();
         }
       }
 
-      // 4. Multi-depth gothic rain streaks (distant soft layer + foreground crisper layer)
-      if (atmo.rainStrength > 0.02 && atmo.rainZone !== 'none') {
-        const { minX, maxX } = getRainBounds();
+      // 5. Sand ribbons hugging the desert ground & drifting slowly past the walking goat
+      if (atmo.groundSandStrength > 0.02) {
+        const isSplitDesert = atmo.rainZone === 'right_half';
+        const isSlowDesert = currentStaging.movementId === 'm3_deserto';
+        const sandSpeedMul = isSlowDesert
+          ? 0.34 + wind.intensity * 0.5
+          : 0.65 + wind.intensity * 1.25;
+        fgCtx.lineCap = 'round';
+        for (const s of particles.groundSand) {
+          if (!isReduced && dt > 0) {
+            s.x += s.speed * sandSpeedMul * dt;
+            if (s.x > 1.12) {
+              s.x = -0.12;
+              s.y = isSlowDesert ? 0.36 + Math.random() * 0.56 : 0.58 + Math.random() * 0.38;
+            }
+          }
+          const sideMask = isSplitDesert ? Math.max(0, Math.min(1, (0.58 - s.x) / 0.24)) : 1;
+          const alpha = s.alpha * atmo.groundSandStrength * (0.84 + wind.gustPulse * 0.52) * sideMask;
+          if (alpha <= 0.008) continue;
+          const px = s.x * w + fgShiftX * 0.95;
+          const py = s.y * h + Math.sin(elapsedSec * 1.1 + s.phase) * 3.4 + fgShiftY * 0.7;
+          const dynLen = s.len * (isSlowDesert ? 1.15 : 0.85) * (0.88 + wind.gustPulse * 0.38);
+          const grad = fgCtx.createLinearGradient(px - dynLen, py, px + dynLen * 0.45, py);
+          grad.addColorStop(0, 'rgba(222, 176, 118, 0)');
+          grad.addColorStop(0.55, `rgba(222, 176, 118, ${alpha.toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(222, 176, 118, 0)');
+          fgCtx.strokeStyle = grad;
+          fgCtx.lineWidth = isSlowDesert ? 2.1 : 1.65;
+          fgCtx.beginPath();
+          fgCtx.moveTo(px - dynLen, py + 1.8);
+          fgCtx.lineTo(px + dynLen * 0.45, py - 1.4);
+          fgCtx.stroke();
+        }
+      }
+
+      // 5b. Sweeping foreground translucent wind current streaks (visible gusts across M1, M3, M4, M6)
+      drawWindStreaks(
+        fgCtx,
+        1,
+        w,
+        h,
+        dt,
+        isReduced,
+        atmo.windStreaksStrength,
+        wind,
+        fgShiftX * 0.92,
+        fgShiftY * 0.7,
+        atmo.rainZone === 'right_half',
+        currentStaging.movementId !== 'm6_portal_abertura',
+        elapsedSec
+      );
+
+      // 6. Open-air gothic rain streaks slanted dynamically by live wind gusts (M4 right half & M6 full)
+      if (atmo.rainStrength > 0.02 && (atmo.rainZone === 'full' || atmo.rainZone === 'right_half')) {
+        const minX = atmo.rainZone === 'right_half' ? 0.46 : -0.04;
+        const maxX = 1.08;
         const spanX = maxX - minX;
+        const rainSlant = wind.slantRatio;
+        const rainSpeedMul = 0.88 + wind.intensity * 0.34;
         const drawRainPass = (
-          drops: typeof farDrops,
-          parallaxMulX: number,
-          parallaxMulY: number,
+          drops: typeof particles.farDrops,
+          shiftX: number,
+          shiftY: number,
           colorRgb: string
         ) => {
-          ctx.lineCap = 'round';
+          fgCtx.lineCap = 'round';
           for (const d of drops) {
-            if (!reducedMotion) {
-              d.y += d.speed * dt;
-              d.x -= d.speed * 0.14 * dt;
+            if (!isReduced && dt > 0) {
+              d.y += d.speed * rainSpeedMul * dt;
+              d.x -= d.speed * rainSlant * dt;
               if (d.y > 1.08) {
                 d.y = -0.06;
                 d.x = Math.random();
@@ -626,155 +1620,319 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
               if (d.x < -0.08) d.x += 1.12;
             }
             const normX = minX + d.x * spanX;
-            let edgeFade = 1;
-            if (atmo.rainZone === 'right_half') {
-              edgeFade = Math.max(0, Math.min(1, (normX - 0.44) / 0.16));
-            } else if (atmo.rainZone === 'left_window') {
-              edgeFade = Math.max(0, Math.min(1, (0.29 - normX) / 0.11));
-              const vertMask = d.y > 0.04 && d.y < 0.78 ? 1 : 0;
-              edgeFade *= vertMask;
-            }
+            const edgeFade =
+              atmo.rainZone === 'right_half'
+                ? Math.max(0, Math.min(1, (normX - 0.46) / 0.16))
+                : 1;
             const alpha = d.alpha * atmo.rainStrength * edgeFade;
             if (alpha <= 0.01) continue;
-            const px = normX * w - ptr.nx * parallaxMulX;
-            const py = d.y * h - ptr.ny * parallaxMulY;
-            ctx.lineWidth = d.width;
-            ctx.strokeStyle = `rgba(${colorRgb}, ${alpha.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(px, py);
-            ctx.lineTo(px - d.len * 0.15, py + d.len);
-            ctx.stroke();
+            const px = normX * w + shiftX;
+            const py = d.y * h + shiftY;
+            fgCtx.lineWidth = d.width;
+            fgCtx.strokeStyle = `rgba(${colorRgb}, ${alpha.toFixed(3)})`;
+            fgCtx.beginPath();
+            fgCtx.moveTo(px, py);
+            fgCtx.lineTo(px - d.len * rainSlant, py + d.len);
+            fgCtx.stroke();
           }
         };
 
-        drawRainPass(farDrops, 5, 2.5, '168, 198, 220');
-        drawRainPass(nearDrops, 18, 8, '196, 218, 236');
+        drawRainPass(particles.farDrops, midShiftX * 0.55, midShiftY * 0.55, '168, 198, 220');
+        drawRainPass(particles.nearDrops, fgShiftX * 1.0, fgShiftY * 1.0, '196, 218, 236');
       }
 
-      // 5. Subtle curling indoor/ritual smoke wisps (e.g. m2_maos_faltas & m1 brazier)
-      if (atmo.smokeStrength > 0.02) {
-        for (const s of smokeWisps) {
-          if (!reducedMotion) {
+      // 7. Wet cobblestone rain-ripple reflections (M4 right rainy street & M6 Portal I rainy street)
+      if (atmo.streetReflectionStrength > 0.02) {
+        const isRightStreetOnly = atmo.rainZone === 'right_half';
+        for (const r of particles.streetRipples) {
+          if (!isReduced && dt > 0) {
+            r.age += r.speed * dt;
+            if (r.age >= 1) {
+              r.age = 0;
+              r.x = isRightStreetOnly ? 0.48 + Math.random() * 0.44 : 0.12 + Math.random() * 0.76;
+              r.y = 0.64 + Math.random() * 0.32;
+            }
+          }
+          const rxNorm = isRightStreetOnly ? 0.48 + (r.x * 0.44) : r.x;
+          const env = Math.sin(r.age * Math.PI);
+          const alpha = r.alpha * atmo.streetReflectionStrength * env;
+          if (alpha <= 0.008) continue;
+          const rx = r.maxR * (0.25 + r.age * 0.95);
+          const ry = rx * 0.28;
+          const px = rxNorm * w + liveTransforms.background.x;
+          const py = r.y * h + liveTransforms.background.y;
+          fgCtx.strokeStyle = `rgba(216, 186, 134, ${alpha.toFixed(3)})`;
+          fgCtx.lineWidth = 0.9;
+          fgCtx.beginPath();
+          fgCtx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+          fgCtx.stroke();
+        }
+      }
+
+      // 7b. Rising crackling fire/candle embers carried sideways by the cliff wind (M1 brazier & M2 candle)
+      if (atmo.emberStrength > 0.02 && atmo.emberOrigin) {
+        const originPlane = liveTransforms[atmo.emberOrigin.plane];
+        const projected = projectPaintingPointToStage(
+          { xPct: atmo.emberOrigin.xPct, yPct: atmo.emberOrigin.yPct },
+          currentStaging.paintingSize,
+          stageDims,
+          currentStaging.objectPosition,
+          originPlane
+        );
+        const spreadPx =
+          (atmo.emberOrigin.widthPct / 100) * currentStaging.paintingSize.width * projected.pixelScale;
+
+        for (const em of particles.embers) {
+          if (!isReduced && dt > 0) {
+            em.age += em.speed * (0.85 + wind.intensity * 0.45) * dt;
+            if (em.age >= 1) {
+              em.age = 0;
+              em.offsetSeed = (Math.random() - 0.5) * 1.5;
+              em.driftSeed = Math.random() * Math.PI * 2;
+            }
+          }
+          const env = Math.sin(em.age * Math.PI) * (1 - em.age * 0.35);
+          const flicker = 0.7 + 0.3 * Math.sin(elapsedSec * 14 + em.driftSeed * 5);
+          const alpha = em.alpha * atmo.emberStrength * env * flicker;
+          if (alpha <= 0.02) continue;
+
+          const risePx = em.age * Math.min(260, h * 0.34);
+          const windPushPx = em.age * em.age * (85 * wind.intensity) * wind.directionX;
+          const px =
+            projected.x +
+            em.offsetSeed * spreadPx * 0.55 +
+            windPushPx +
+            Math.sin(em.age * 7.5 + em.driftSeed) * 14;
+          const py = projected.y - risePx;
+          const r = em.size * (1.15 - em.age * 0.55);
+
+          const eGrad = fgCtx.createRadialGradient(px, py, 0, px, py, r * 3.2);
+          eGrad.addColorStop(0, `rgba(255, 224, 152, ${alpha.toFixed(3)})`);
+          eGrad.addColorStop(0.42, `rgba(244, 146, 56, ${(alpha * 0.72).toFixed(3)})`);
+          eGrad.addColorStop(1, 'rgba(214, 92, 24, 0)');
+          fgCtx.fillStyle = eGrad;
+          fgCtx.beginPath();
+          fgCtx.arc(px, py, r * 3.2, 0, Math.PI * 2);
+          fgCtx.fill();
+        }
+      }
+
+      // 8. Painting-projected fire/candle smoke wisps leaning with live wind drafts (M1 altar & M2 incense)
+      if (atmo.smokeStrength > 0.02 && atmo.smokeOrigin) {
+        const originPlane = liveTransforms[atmo.smokeOrigin.plane];
+        const projected = projectPaintingPointToStage(
+          { xPct: atmo.smokeOrigin.xPct, yPct: atmo.smokeOrigin.yPct },
+          currentStaging.paintingSize,
+          stageDims,
+          currentStaging.objectPosition,
+          originPlane
+        );
+        const spreadPx =
+          (atmo.smokeOrigin.widthPct / 100) * currentStaging.paintingSize.width * projected.pixelScale;
+
+        for (const s of particles.smokeWisps) {
+          if (!isReduced && dt > 0) {
             s.age += s.speed * dt;
             if (s.age >= 1) {
               s.age = 0;
-              s.x = 0.2 + Math.random() * 0.6;
+              s.offsetSeed = (Math.random() - 0.5) * 1.4;
+              s.driftSeed = (Math.random() - 0.5) * 1.2;
             }
           }
-          const env = Math.sin(s.age * Math.PI);
-          const px = s.x * w + Math.sin(s.age * 5.2 + s.driftSeed * 4) * 26 - ptr.nx * 14;
-          const py = (0.76 - s.age * 0.56) * h - ptr.ny * 6;
-          const rad = s.size * (0.7 + s.age * 0.9);
+          const env = Math.sin(s.age * Math.PI) * (1 - s.age * 0.24);
+          const risePx = s.age * Math.min(250, h * 0.32);
+          const windLean = s.age * s.age * 42 * wind.intensity * (atmo.windStreaksStrength > 0.25 ? wind.directionX : -0.35);
+          const px =
+            projected.x +
+            s.offsetSeed * spreadPx * 0.45 +
+            windLean +
+            Math.sin(s.age * 5.2 + s.driftSeed * 4) * (14 + s.age * 28);
+          const py = projected.y - risePx;
+          const rad = s.size * (0.65 + s.age * 1.25) * Math.min(1.3, Math.max(0.7, projected.pixelScale));
           const alpha = s.alpha * atmo.smokeStrength * env;
           if (alpha <= 0.005) continue;
-          const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+          const grad = fgCtx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
           grad.addColorStop(0, `rgba(218, 204, 184, ${alpha.toFixed(3)})`);
           grad.addColorStop(1, 'rgba(218, 204, 184, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-          ctx.fill();
+          fgCtx.fillStyle = grad;
+          fgCtx.beginPath();
+          fgCtx.arc(px, py, rad, 0, Math.PI * 2);
+          fgCtx.fill();
         }
       }
 
-      // 6. Delicate rising coffee steam wisps directly above the ceramic cup on m5_cadeira_xicara
+      // 9. Painting-projected rising coffee steam strictly from M5 cup rim (follows foreground oak table!)
       if (atmo.steamOrigin) {
-        const originX = (atmo.steamOrigin.xPct / 100) * w - ptr.nx * staging.parallax.midground.maxX;
-        const originY = (atmo.steamOrigin.yPct / 100) * h - ptr.ny * staging.parallax.midground.maxY;
-        const spreadX = (atmo.steamOrigin.widthPct / 100) * w;
-        for (const p of steamPuffs) {
-          if (!reducedMotion) {
+        const originPlane = liveTransforms[atmo.steamOrigin.plane];
+        const projected = projectPaintingPointToStage(
+          { xPct: atmo.steamOrigin.xPct, yPct: atmo.steamOrigin.yPct },
+          currentStaging.paintingSize,
+          stageDims,
+          currentStaging.objectPosition,
+          originPlane
+        );
+        const spreadPx =
+          (atmo.steamOrigin.widthPct / 100) * currentStaging.paintingSize.width * projected.pixelScale;
+
+        for (const p of particles.steamPuffs) {
+          if (!isReduced && dt > 0) {
             p.age += p.speed * dt;
             if (p.age >= 1) {
               p.age = 0;
-              p.driftSeed = (Math.random() - 0.5) * 1.4;
+              p.driftSeed = (Math.random() - 0.5) * 1.3;
             }
           }
-          const envelope = Math.sin(p.age * Math.PI) * (1 - p.age * 0.25);
-          const risePx = p.age * Math.min(185, h * 0.22);
+          const envelope = Math.sin(p.age * Math.PI) * (1 - p.age * 0.2);
+          const risePx = p.age * Math.min(230, h * 0.27);
           const swayPx =
-            Math.sin(p.age * 6.4 + p.driftSeed * 3.1) * (8 + p.age * 22) + p.driftSeed * spreadX * 0.32;
-          const px = originX + swayPx;
-          const py = originY - risePx;
-          const rad = p.size * (0.55 + p.age * 1.35);
+            Math.sin(p.age * 6.2 + p.driftSeed * 3.1) * (7 + p.age * 22) +
+            p.driftSeed * spreadPx * 0.24;
+          const px = projected.x + swayPx;
+          const py = projected.y - risePx;
+          const rad = p.size * (0.48 + p.age * 1.32) * Math.min(1.25, Math.max(0.7, projected.pixelScale));
           const alpha = p.alpha * envelope;
           if (alpha <= 0.005) continue;
-          const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
-          grad.addColorStop(0, `rgba(232, 224, 212, ${alpha.toFixed(3)})`);
-          grad.addColorStop(0.55, `rgba(214, 206, 196, ${(alpha * 0.45).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(214, 206, 196, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-          ctx.fill();
+          const grad = fgCtx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+          grad.addColorStop(0, `rgba(236, 228, 216, ${alpha.toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(216, 208, 198, ${(alpha * 0.45).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(216, 208, 198, 0)');
+          fgCtx.fillStyle = grad;
+          fgCtx.beginPath();
+          fgCtx.arc(px, py, rad, 0, Math.PI * 2);
+          fgCtx.fill();
         }
       }
     };
 
-    if (reducedMotion || paused) {
-      drawFrame(0);
-      return () => window.removeEventListener('resize', resize);
-    }
+    // Paint initial settled frame immediately
+    drawFrame(0);
+    lastClockMsRef.current = experienceClock.nowMs();
 
-    let last = performance.now();
     let rafId = 0;
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      drawFrame(dt);
+    const tick = () => {
+      const nowMs = experienceClock.nowMs();
+      const shouldTick = !pausedRef.current && (!reducedMotionRef.current || entranceObservationRef.current);
+      if (shouldTick) {
+        const dt = Math.max(0, Math.min(0.05, (nowMs - lastClockMsRef.current) / 1000));
+        lastClockMsRef.current = nowMs;
+        drawFrame(dt);
+      } else {
+        // Keep clock baseline synced so resuming continues from the exact frozen point with zero jump
+        lastClockMsRef.current = nowMs;
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
+
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', syncCanvasSizes);
     };
-  }, [staging, reducedMotion, paused]);
+  }, [staging, reducedMotion]);
 
   const revealFragmentImmediately = useCallback(() => {
+    cancelTextHoldRef.current?.();
+    cancelTextHoldRef.current = null;
     setTextHoldActive(false);
     setRevealedChars(fullFragmentText.length);
   }, [fullFragmentText.length]);
 
+  const finishEntranceObservation = useCallback(() => {
+    if (entranceCompletedRef.current) return;
+    entranceCompletedRef.current = true;
+    cafeAudio.stopNarration();
+    onComplete();
+  }, [onComplete]);
+
   const handleNext = useCallback(() => {
+    if (entranceObservationActive) {
+      if (entranceElapsedSecRef.current >= 0.7) {
+        finishEntranceObservation();
+      }
+      return;
+    }
     const result = advancePrologueCursor(cursor);
     if (result.completed) {
       cafeAudio.stopNarration();
-      onComplete();
+      if (isReplay) {
+        onComplete();
+        return;
+      }
+      // Transition seamlessly into the wordless café entrance observation zoom
+      entranceElapsedSecRef.current = 0;
+      entranceCompletedRef.current = false;
+      entranceLastAudioRainRef.current = -1;
+      entranceObservationRef.current = true;
+      setOutgoingMovement(null);
+      setIsTransitioning(false);
+      setEntranceObservationActive(true);
+      cafeAudio.startAmbience('street');
+      cafeAudio.setPrologueRainBlend(0.85, 0.45);
       return;
     }
     setCursor(result.cursor);
-  }, [cursor, onComplete]);
+  }, [cursor, entranceObservationActive, finishEntranceObservation, isReplay, onComplete]);
+
+  // Unified advance command shared by both the primary "Continuar" button and keyboard shortcuts (§5)
+  const handleAdvanceCommand = useCallback(() => {
+    if (entranceObservationActive) {
+      if (entranceElapsedSecRef.current >= 0.7) {
+        finishEntranceObservation();
+      }
+      return;
+    }
+    if (!cadence.immediate && !fragmentFullyRevealed) {
+      revealFragmentImmediately();
+      return;
+    }
+    handleNext();
+  }, [
+    entranceObservationActive,
+    finishEntranceObservation,
+    cadence.immediate,
+    fragmentFullyRevealed,
+    revealFragmentImmediately,
+    handleNext,
+  ]);
 
   const handlePrev = useCallback(() => {
+    if (entranceObservationActive) return;
     if (!canGoBack) return;
     setCursor((prev) => retreatPrologueCursor(prev));
-  }, [canGoBack]);
+  }, [canGoBack, entranceObservationActive]);
 
   const handleSkipClick = useCallback(() => {
     cafeAudio.stopNarration();
     onSkip();
   }, [onSkip]);
 
-  // Player-controlled keyboard pacing (Space/Enter reveals cleanly without sound bursts, then advances)
+  // Player-controlled keyboard pacing — guards interactive focused controls so Space/Enter
+  // on mute, narration, skip, pause, or prev buttons never also fires text advance simultaneously.
   useEffect(() => {
     if (paused) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
+      const target = e.target as HTMLElement | null;
+      const onInteractiveControl = Boolean(
+        target?.closest('button, a, input, select, textarea, [role="button"]')
+      );
+
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (onInteractiveControl) return;
         e.preventDefault();
-        if (!fragmentFullyRevealed) {
-          revealFragmentImmediately();
-        } else {
-          handleNext();
-        }
+        handleAdvanceCommand();
+      } else if (e.key === 'ArrowRight') {
+        if (target?.closest('input, textarea, select')) return;
+        e.preventDefault();
+        handleAdvanceCommand();
       } else if (e.key === 'ArrowLeft') {
+        if (target?.closest('input, textarea, select')) return;
         e.preventDefault();
         handlePrev();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, fragmentFullyRevealed, revealFragmentImmediately, handleNext, handlePrev]);
+  }, [paused, handleAdvanceCommand, handlePrev]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (reducedMotion || paused) return;
@@ -782,8 +1940,12 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = Number((((e.clientX - rect.left) / rect.width - 0.5) * 2).toFixed(3));
     const ny = Number((((e.clientY - rect.top) / rect.height - 0.5) * 2).toFixed(3));
-    pointerNormRef.current = { nx, ny };
-    setPointerNorm({ nx, ny });
+    targetPointerRef.current = { nx, ny };
+  };
+
+  // Smoothly return parallax toward neutral center when pointer exits the prologue viewport
+  const handlePointerLeave = () => {
+    targetPointerRef.current = { nx: 0, ny: 0 };
   };
 
   const visibleFragmentLines = useMemo(() => {
@@ -802,79 +1964,183 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       : 'Continuar';
 
   const crossfadeDuration = `${PROLOGUE_TRANSITION_TIMING.crossfadeMs}ms`;
+  const animationPlayState = paused ? 'paused' : 'running';
 
   return (
     <main
+      ref={stageRef}
       data-testid="prologue-view"
+      data-prologue-phase={entranceObservationActive ? 'entrance_observation' : 'literary_prologue'}
       data-movement-index={cursor.movementIndex}
-      data-movement-id={movement.id}
+      data-movement-id={entranceObservationActive ? 'entrance_observation' : movement.id}
       data-fragment-index={cursor.fragmentIndex}
       data-fragment-count={movement.fragments.length}
       data-transition-state={isTransitioning ? 'transitioning' : 'settled'}
+      data-paused={paused ? 'true' : 'false'}
       data-uses-small-chair="false"
-      aria-label="Prólogo da Nigredo — O Bode no Deserto"
+      aria-label={
+        entranceObservationActive
+          ? 'Chegada silenciosa diante da entrada da cafeteria sob a chuva'
+          : 'Prólogo da Nigredo — O Bode no Deserto'
+      }
       onPointerMove={handlePointerMove}
-      className="relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between"
+      onPointerLeave={handlePointerLeave}
+      onClick={
+        entranceObservationActive
+          ? () => {
+              if (entranceElapsedSecRef.current >= 0.7) {
+                finishEntranceObservation();
+              }
+            }
+          : undefined
+      }
+      className={`relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between ${
+        entranceObservationActive ? 'cursor-pointer' : ''
+      }`}
     >
-      {/* Visual Stage: overlapping ritual crossfade between outgoing & active movement with 3-plane parallax */}
-      <div className="absolute inset-0 overflow-hidden">
-        {/* Outgoing movement layer fading & drifting quietly away */}
-        {outgoingMovement && outgoingStaging && outgoingTransforms && !reducedMotion && (
+      {/* Visual Stage: Wordless Café Entrance Zoom OR Layered Literary Prologue */}
+      {entranceObservationActive ? (
+        <div
+          data-testid="prologue-entrance-observation"
+          className="absolute inset-0 overflow-hidden"
+          style={{
+            animationName: reducedMotion ? 'none' : 'prologueFadeIn',
+            animationDuration: '1100ms',
+            animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            animationFillMode: 'forwards',
+            animationPlayState,
+          }}
+        >
           <div
-            key={`out-${outgoingMovement.id}`}
-            aria-hidden="true"
-            className="prologue-fade-out pointer-events-none absolute inset-0 overflow-hidden"
+            ref={entranceZoomPlaneRef}
+            data-entrance-zoom-plane="true"
+            className="absolute inset-0 will-change-transform"
             style={{
-              animation: `prologueFadeOut ${crossfadeDuration} cubic-bezier(0.22, 1, 0.36, 1) forwards`,
-              zIndex: 1,
+              transform: 'scale(1)',
+              transformOrigin: '26.5% 52.5%',
+            }}
+          >
+            <img
+              src={ASSETS.ruaChuvosa}
+              alt="Fachada da cafeteria sob a chuva da manhã com a porta de madeira entreaberta iluminada por dentro"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover object-center"
+            />
+            {/* Warm amber light spilling out of the half-open wooden door (locked onto the zooming facade) */}
+            <div
+              ref={entranceDoorGlowRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: '26.5%',
+                top: '52.5%',
+                width: '32%',
+                height: '58%',
+                opacity: 0.62,
+                background:
+                  'radial-gradient(ellipse at 50% 50%, rgba(248, 184, 88, 0.28) 0%, rgba(196, 122, 46, 0.12) 48%, rgba(0, 0, 0, 0) 78%)',
+                mixBlendMode: 'screen',
+              }}
+            />
+            {/* Hanging brass wall lantern above the doorway */}
+            <div
+              ref={entranceLanternGlowRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: '33.8%',
+                top: '14.5%',
+                width: '20%',
+                height: '28%',
+                opacity: 0.76,
+                background:
+                  'radial-gradient(ellipse at 50% 50%, rgba(255, 202, 108, 0.36) 0%, rgba(214, 136, 48, 0.14) 46%, rgba(0, 0, 0, 0) 76%)',
+                mixBlendMode: 'screen',
+              }}
+            />
+          </div>
+          {/* Soft atmospheric vignette keeping the eye drawn into the warm doorway */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 76% 74% at 32% 50%, rgba(0, 0, 0, 0) 44%, rgba(9, 10, 13, 0.62) 100%)',
+            }}
+          />
+          {/* Smooth closing dark veil right at the doorway threshold */}
+          <div
+            ref={entranceClosingVeilRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-30 bg-[#0c0a09]"
+            style={{ opacity: 0 }}
+          />
+        </div>
+      ) : (
+        <div className="absolute inset-0 overflow-hidden">
+          {outgoingMovement && outgoingStaging && outgoingTransforms && outgoingSubjectMotion && !reducedMotion && (
+            <div
+              key={`out-${outgoingMovement.id}`}
+              aria-hidden="true"
+              className="prologue-fade-out pointer-events-none absolute inset-0 overflow-hidden"
+              style={{
+                animationName: 'prologueFadeOut',
+                animationDuration: crossfadeDuration,
+                animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                animationFillMode: 'forwards',
+                animationPlayState,
+                zIndex: 1,
+              }}
+            >
+              <MovementScenePlanes
+                movement={outgoingMovement}
+                staging={outgoingStaging}
+                initialTransforms={outgoingTransforms}
+                initialSubjectMotion={outgoingSubjectMotion}
+                stageSize={stageSize}
+                isActive={false}
+              />
+            </div>
+          )}
+
+          <div
+            key={`in-${movement.id}`}
+            className="prologue-fade-in absolute inset-0 overflow-hidden"
+            style={{
+              animationName: isTransitioning && !reducedMotion ? 'prologueFadeIn' : 'none',
+              animationDuration: crossfadeDuration,
+              animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              animationFillMode: 'forwards',
+              animationPlayState,
+              zIndex: 2,
             }}
           >
             <MovementScenePlanes
-              movement={outgoingMovement}
-              staging={outgoingStaging}
-              transforms={outgoingTransforms}
-              reducedMotion={reducedMotion}
-              isActive={false}
+              movement={movement}
+              staging={staging}
+              initialTransforms={initialTransforms}
+              initialSubjectMotion={initialSubjectMotion}
+              stageSize={stageSize}
+              isActive={true}
+              bgPlaneRef={bgPlaneRef}
+              midPlaneRef={midPlaneRef}
+              subjectMotionRef={subjectMotionRef}
+              fgPlaneRef={fgPlaneRef}
+              cloudBandRef={cloudBandRef}
+              midAtmoCanvasRef={midAtmoCanvasRef}
+              windowRainCanvasRef={windowRainCanvasRef}
+              lightRefs={lightRefs}
             />
           </div>
-        )}
-
-        {/* Active movement layer entering smoothly */}
-        <div
-          key={`in-${movement.id}`}
-          className="prologue-fade-in absolute inset-0 overflow-hidden"
-          style={{
-            animation:
-              isTransitioning && !reducedMotion
-                ? `prologueFadeIn ${crossfadeDuration} cubic-bezier(0.22, 1, 0.36, 1) forwards`
-                : 'none',
-            zIndex: 2,
-          }}
-        >
-          <MovementScenePlanes
-            movement={movement}
-            staging={staging}
-            transforms={transforms}
-            reducedMotion={reducedMotion}
-            isActive={true}
-            driftBgRef={driftBgRef}
-            driftMidRef={driftMidRef}
-            lightRefs={lightRefs}
-          />
         </div>
-      </div>
+      )}
 
-      {/* Plane 3: Foreground atmospheric mist veil + 2-depth rain/dust/steam/smoke canvas reacting fastest to mouse */}
+      {/* Atmospheric overlay in un-transformed stage coordinates (zero duplicated parallax) */}
       <div
-        data-parallax-layer="foreground"
+        data-parallax-layer="atmosphere"
         className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-        style={{
-          transform: transforms.foreground.cssTransform,
-          transformOrigin: '50% 50%',
-          transition: reducedMotion ? 'none' : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
       >
-        {staging.atmosphere.mistStrength > 0.02 && (
+        {!entranceObservationActive && staging.atmosphere.mistStrength > 0.02 && (
           <div
             ref={mistVeilRef}
             aria-hidden="true"
@@ -897,157 +2163,181 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         />
       </div>
 
-      {/* Measured contrast scrim for reading legibility — gentle top scrim on m4_retorno so Bode's horns stay clear */}
-      <div
-        className={`absolute inset-x-0 top-0 pointer-events-none z-10 ${
-          staging.topScrimStyle === 'gentle' ? 'h-20' : 'h-28'
-        }`}
-        style={{
-          background:
-            staging.topScrimStyle === 'gentle'
-              ? 'linear-gradient(to bottom, rgba(12, 10, 9, 0.56) 0%, rgba(12, 10, 9, 0) 100%)'
-              : 'linear-gradient(to bottom, rgba(12, 10, 9, 0.82) 0%, rgba(12, 10, 9, 0) 100%)',
-        }}
-      />
-      <div
-        className="absolute inset-x-0 bottom-0 h-[50%] pointer-events-none z-10"
-        style={{
-          background:
-            'linear-gradient(to top, rgba(12, 10, 9, 0.96) 0%, rgba(12, 10, 9, 0.78) 54%, rgba(12, 10, 9, 0) 100%)',
-        }}
-      />
-
-      {/* Top minimal bar: movement indicator + optional narration + mute + skip */}
-      <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-10 pt-5 sm:pt-6">
-        <div className="flex items-center gap-2.5 text-xs text-[#C7B18F]/90 min-w-0">
-          <span className="tracking-[0.18em] uppercase truncate">{movement.orderLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums text-[#A99B88] shrink-0">
-            {cursor.movementIndex + 1} / {PROLOGUE_MOVEMENTS.length}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {speechAvailable && (
-            <button
-              type="button"
-              data-testid="prologue-narration-btn"
-              onClick={() => setNarrationEnabled((v) => !v)}
-              className="px-2.5 sm:px-3 py-1.5 text-xs text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#171513]/75 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {narrationEnabled ? 'Narração: Ligada' : 'Narração: Opcional'}
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="prologue-mute-btn"
-            onClick={onToggleMute}
-            aria-label={muted ? 'Reativar som' : 'Silenciar som'}
-            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#171513]/75 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer shrink-0"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            data-testid="prologue-skip-btn"
-            onClick={handleSkipClick}
-            className="px-3 sm:px-3.5 py-1.5 text-xs text-[#C7B18F] hover:text-[#F4EAD6] bg-[#171513]/75 hover:bg-[#221D19] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {isReplay ? 'Fechar prólogo' : 'Pular introdução'}
-          </button>
-          {onOpenPause && (
-            <button
-              type="button"
-              data-testid="open-pause-btn"
-              onClick={onOpenPause}
-              aria-label="Menu de pausa (Esc)"
-              title="Pausa (Esc)"
-              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#171513]/75 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer shrink-0"
-            >
-              <Pause className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Bottom literary text + player-controlled fragmented pacing */}
-      <section
-        className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center"
-        style={{
-          opacity: textHoldActive && !cadence.immediate ? 0.35 : 1,
-          transform: textHoldActive && !cadence.immediate ? 'translateY(4px)' : 'translateY(0)',
-          transition: reducedMotion ? 'none' : 'opacity 420ms ease, transform 420ms ease',
-        }}
-      >
-        {movement.visualKind !== 'portal_title_card' && (
-          <h2 className="font-display text-xl sm:text-3xl text-[#F2E6D2] tracking-[0.02em] mb-3 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
-            {movement.title}
-          </h2>
-        )}
-
+      {/* Subtle corner pause icon during wordless entrance (no text clutter) */}
+      {entranceObservationActive && onOpenPause && (
         <div
-          data-testid="prologue-fragment-text"
-          onClick={() => {
-            if (!fragmentFullyRevealed) revealFragmentImmediately();
-          }}
-          className="min-h-[4.5rem] space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] cursor-pointer"
+          className="fixed top-5 right-6 z-20"
+          onClick={(e) => e.stopPropagation()}
         >
-          {visibleFragmentLines.map((line, i) => (
-            <p key={`${movement.id}-${cursor.fragmentIndex}-${i}`}>{line}</p>
-          ))}
+          <button
+            type="button"
+            data-testid="open-pause-btn"
+            onClick={onOpenPause}
+            aria-label="Menu de pausa (Esc)"
+            title="Pausa (Esc)"
+            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/40 hover:text-[#D8B579] bg-[#141210]/35 hover:bg-[#171513]/75 border border-[#B17D43]/15 hover:border-[#B17D43]/35 rounded-sm transition-all duration-300 cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
         </div>
+      )}
 
-        {/* Quiet progress hairlines (movements + subtle fragment dots when multi-fragment) */}
-        <div className="mt-5 flex flex-col items-center gap-2" aria-hidden="true">
-          {movement.fragments.length > 1 && (
-            <div className="flex items-center gap-1.5">
-              {movement.fragments.map((_, fi) => (
-                <span
-                  key={fi}
-                  className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
-                    fi === cursor.fragmentIndex ? 'bg-[#D8B579]' : 'bg-[#E0CCAC]/25'
-                  }`}
-                />
+      {/* Literary UI (scrims, header, prose, controls) — COMPLETELY ABSENT during wordless entrance observation */}
+      {!entranceObservationActive && (
+        <>
+          {/* Measured contrast scrim for reading legibility — gentle top scrim on m4_retorno so Bode's horns stay clear */}
+          <div
+            className={`absolute inset-x-0 top-0 pointer-events-none z-10 ${
+              staging.topScrimStyle === 'gentle' ? 'h-20' : 'h-28'
+            }`}
+            style={{
+              background:
+                staging.topScrimStyle === 'gentle'
+                  ? 'linear-gradient(to bottom, rgba(12, 10, 9, 0.50) 0%, rgba(12, 10, 9, 0) 100%)'
+                  : 'linear-gradient(to bottom, rgba(12, 10, 9, 0.82) 0%, rgba(12, 10, 9, 0) 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-x-0 bottom-0 h-[50%] pointer-events-none z-10"
+            style={{
+              background:
+                'linear-gradient(to top, rgba(12, 10, 9, 0.96) 0%, rgba(12, 10, 9, 0.78) 54%, rgba(12, 10, 9, 0) 100%)',
+            }}
+          />
+
+          {/* Top minimal bar: movement indicator + optional narration + mute + skip + pause */}
+          <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-10 pt-5 sm:pt-6">
+            <div className="flex items-center gap-2.5 text-xs text-[#C7B18F]/90 min-w-0">
+              <span className="tracking-[0.18em] uppercase truncate">{movement.orderLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums text-[#A99B88] shrink-0">
+                {cursor.movementIndex + 1} / {PROLOGUE_MOVEMENTS.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              {speechAvailable && (
+                <button
+                  type="button"
+                  data-testid="prologue-narration-btn"
+                  onClick={() => setNarrationEnabled((v) => !v)}
+                  className="px-2.5 sm:px-3 py-1.5 text-xs text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#171513]/75 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {narrationEnabled ? 'Narração: Ligada' : 'Narração: Opcional'}
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="prologue-mute-btn"
+                onClick={onToggleMute}
+                aria-label={muted ? 'Reativar som' : 'Silenciar som'}
+                className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#171513]/75 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer shrink-0"
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                data-testid="prologue-skip-btn"
+                onClick={handleSkipClick}
+                className="px-3 sm:px-3.5 py-1.5 text-xs text-[#C7B18F] hover:text-[#F4EAD6] bg-[#171513]/75 hover:bg-[#221D19] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isReplay ? 'Fechar prólogo' : 'Pular introdução'}
+              </button>
+              {onOpenPause && (
+                <button
+                  type="button"
+                  data-testid="open-pause-btn"
+                  onClick={onOpenPause}
+                  aria-label="Menu de pausa (Esc)"
+                  title="Pausa (Esc)"
+                  className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/85 hover:text-[#D8B579] bg-[#171513]/75 border border-[#B17D43]/25 rounded-sm transition-colors cursor-pointer shrink-0"
+                >
+                  <Pause className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Bottom literary text + player-controlled fragmented pacing */}
+          <section
+            className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center"
+            style={{
+              opacity: textHoldActive && !cadence.immediate ? 0.35 : 1,
+              transform: textHoldActive && !cadence.immediate ? 'translateY(4px)' : 'translateY(0)',
+              transition: reducedMotion || paused ? 'none' : 'opacity 420ms ease, transform 420ms ease',
+            }}
+          >
+            {movement.visualKind !== 'portal_title_card' && (
+              <h2 className="font-display text-xl sm:text-3xl text-[#F2E6D2] tracking-[0.02em] mb-3 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">
+                {movement.title}
+              </h2>
+            )}
+
+            <div
+              data-testid="prologue-fragment-text"
+              onClick={() => {
+                if (!fragmentFullyRevealed) revealFragmentImmediately();
+              }}
+              className="min-h-[4.5rem] space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] cursor-pointer"
+            >
+              {visibleFragmentLines.map((line, i) => (
+                <p key={`${movement.id}-${cursor.fragmentIndex}-${i}`}>{line}</p>
               ))}
             </div>
-          )}
-          <div className="flex items-center justify-center gap-2">
-            {PROLOGUE_MOVEMENTS.map((m, i) => (
-              <span
-                key={m.id}
-                className={`h-[2px] transition-all duration-300 ${
-                  i === cursor.movementIndex
-                    ? 'w-9 bg-[#D8B579]'
-                    : i < cursor.movementIndex
-                      ? 'w-5 bg-[#B17D43]/60'
-                      : 'w-4 bg-[#E0CCAC]/20'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
 
-        <div className="mt-5 flex items-center justify-center gap-3">
-          {canGoBack && (
-            <button
-              type="button"
-              data-testid="prologue-prev-btn"
-              onClick={handlePrev}
-              className="px-4 py-2.5 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#181513]/80 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Anterior
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="prologue-next-btn"
-            onClick={handleNext}
-            className="px-6 py-2.5 text-xs sm:text-sm font-medium tracking-wide text-[#14110F] bg-[#D8B579] hover:bg-[#E7C992] active:bg-[#C09A5E] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {primaryButtonLabel}
-          </button>
-        </div>
-      </section>
+            {/* Quiet progress hairlines (movements + subtle fragment dots when multi-fragment) */}
+            <div className="mt-5 flex flex-col items-center gap-2" aria-hidden="true">
+              {movement.fragments.length > 1 && (
+                <div className="flex items-center gap-1.5">
+                  {movement.fragments.map((_, fi) => (
+                    <span
+                      key={fi}
+                      className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
+                        fi === cursor.fragmentIndex ? 'bg-[#D8B579]' : 'bg-[#E0CCAC]/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center justify-center gap-2">
+                {PROLOGUE_MOVEMENTS.map((m, i) => (
+                  <span
+                    key={m.id}
+                    className={`h-[2px] transition-all duration-300 ${
+                      i === cursor.movementIndex
+                        ? 'w-9 bg-[#D8B579]'
+                        : i < cursor.movementIndex
+                          ? 'w-5 bg-[#B17D43]/60'
+                          : 'w-4 bg-[#E0CCAC]/20'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-center gap-3">
+              {canGoBack && (
+                <button
+                  type="button"
+                  data-testid="prologue-prev-btn"
+                  onClick={handlePrev}
+                  className="px-4 py-2.5 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#181513]/80 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Anterior
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="prologue-next-btn"
+                onClick={handleAdvanceCommand}
+                className="px-6 py-2.5 text-xs sm:text-sm font-medium tracking-wide text-[#14110F] bg-[#D8B579] hover:bg-[#E7C992] active:bg-[#C09A5E] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {primaryButtonLabel}
+              </button>
+            </div>
+          </section>
+        </>
+      )}
     </main>
   );
 };

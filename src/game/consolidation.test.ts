@@ -581,12 +581,24 @@ test('§14 A Anatomia do Invisível preserves 22-unveiling scope, stays strictly
   assert.ok(exilio?.manuscriptParagraphs && exilio.manuscriptParagraphs.length > 100);
   assert.ok(
     exilio.manuscriptParagraphs[0].startsWith(
-      'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras.'
+      'Você passou dezessete manhãs olhando para aquilo que tinha deixado no escuro.'
     )
   );
   assert.equal(
     exilio.manuscriptParagraphs[exilio.manuscriptParagraphs.length - 1],
-    'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.'
+    'Uma prisão também pode ser muito bem arrumada.'
+  );
+  assert.equal(
+    exilio.manuscriptParagraphs.some((p) => p.includes('Depois do espelho')),
+    false
+  );
+  assert.equal(
+    exilio.manuscriptParagraphs.some((p) => p.includes('Dobrei as folhas')),
+    false
+  );
+  assert.equal(
+    exilio.manuscriptParagraphs.some((p) => p.includes('Na manhã seguinte')),
+    false
   );
   assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
 

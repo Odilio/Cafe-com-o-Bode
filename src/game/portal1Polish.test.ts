@@ -632,3 +632,88 @@ test('Continuous Portal I Campaign (001 -> 017 -> Ruptura I -> Desvelamento I) v
   assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
   assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
 });
+
+test('Finalização Portal I: hardened manifestation completion rules for Cups 011, 013, 015, and 016', () => {
+  // 011: Moving bowl away while sniffing interrupts cleanly WITHOUT lowering waterLevel
+  let w11 = enterEpisode(createInitialWorldState(), '011');
+  w11 = advancePortal1LateMorning(w11, '011', 'c011_olhar_tigela').world;
+  w11 = placeWaterBowlIn011(w11, { x: 66, y: 78 }).world;
+  w11 = placeCleanClothIn011(w11, { x: 54, y: 80 }).world;
+  w11 = advancePortal1LateMorning(w11, '011', 'c011_ir_espaco').world;
+  w11 = stepBackAndGiveSpaceIn011(w11).world;
+  assert.equal(w11.encounter011.animalState, 'sniffing');
+  assert.equal(w11.encounter011.waterLevel, 1);
+
+  // Move bowl away to invalid spot before drinking completes
+  w11 = {
+    ...w11,
+    encounter011: {
+      ...w11.encounter011,
+      bowlFloorPos: { x: 88, y: 30 },
+      bowlPos: { x: 88, y: 30 },
+    },
+  };
+  const interrupted11 = advanceAnimalDrinkingIn011(w11);
+  assert.equal(interrupted11.rejected, true);
+  assert.equal(interrupted11.reason, 'bowl_or_cloth_moved_before_drinking');
+  assert.equal(interrupted11.world.encounter011.waterLevel, 1);
+  assert.equal(interrupted11.world.encounter011.animalState, 'retreated');
+
+  // 013: Repeat sugar decision after recording cannot duplicate sugarScoops
+  let w13 = enterEpisode(createInitialWorldState(), '013');
+  w13 = startSugarActionIn013(w13).world;
+  w13 = ringBrassBellIn013(w13).world;
+  const first13 = chooseSugarAfterNoIn013(w13, 'used_later');
+  assert.equal(first13.changed, true);
+  const scoopsAfterFirst = first13.world.tableObjects.xicara.sugarScoops ?? 0;
+  const repeat13 = chooseSugarAfterNoIn013(first13.world, 'used_later');
+  assert.equal(repeat13.rejected, true);
+  assert.equal(repeat13.reason, 'sugar_decision_already_recorded');
+  assert.equal(repeat13.world.tableObjects.xicara.sugarScoops ?? 0, scoopsAfterFirst);
+
+  // 015: Cannot conclude before bodePutKnifeAway === true; succeeds once knife is put away
+  let w15 = enterEpisode(createInitialWorldState(), '015');
+  w15 = testCupCordTensionIn015(w15, { x: 20, y: 60 }).world;
+  w15 = cutCordWithCleanKnifeIn015(w15, 'player', { x: 64, y: 50 }).world;
+  w15 = moveCupFreelyAfterCutIn015(w15, { x: 25, y: 60 }).world;
+  assert.equal(w15.encounter015.bodePutKnifeAway, false);
+  const premature15 = advancePortal1LateMorning(w15, '015', 'c015_concluir');
+  assert.equal(premature15.rejected, true);
+  assert.equal(premature15.reason, 'bode_knife_not_put_away');
+  assert.equal(premature15.world.dramaturgia.completedEpisodes.includes('015'), false);
+
+  w15 = finishBodeKnifeCleanupIn015(w15).world;
+  assert.equal(w15.encounter015.bodePutKnifeAway, true);
+  w15 = advancePortal1LateMorning(w15, '015', 'c015_concluir').world;
+  assert.equal(w15.dramaturgia.completedEpisodes.includes('015'), true);
+
+  // 016: Cannot conclude with 0 inspected shelf items; succeeds with 1 inspected item (not all 4)
+  let w16 = enterEpisode(createInitialWorldState(), '016');
+  w16 = lightLanternIn016(w16).world;
+  w16 = setCellarDescentViewIn016(w16, 'door_threshold').world;
+  w16 = moveLanternBeamIn016(w16, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
+  w16 = setCellarDescentViewIn016(w16, 'cellar_steps').world;
+  w16 = moveLanternBeamIn016(w16, SHELF_ITEM_POSITIONS_016.frasco_medo.x, SHELF_ITEM_POSITIONS_016.frasco_medo.y).world;
+  assert.equal(w16.encounter016.shelfIlluminated, true);
+  assert.equal(w16.encounter016.inspectedShelfItems.length, 0);
+
+  const premature16 = advancePortal1LateMorning(w16, '016', 'c016_concluir');
+  assert.equal(premature16.rejected, true);
+  assert.equal(premature16.reason, 'shelf_item_not_inspected');
+  assert.equal(premature16.world.dramaturgia.completedEpisodes.includes('016'), false);
+
+  w16 = inspectCellarShelfItemIn016(w16, 'frasco_medo').world;
+  assert.equal(w16.encounter016.inspectedShelfItems.length, 1);
+  w16 = advancePortal1LateMorning(w16, '016', 'c016_concluir').world;
+  assert.equal(w16.dramaturgia.completedEpisodes.includes('016'), true);
+
+  // 016 Contemplative mode also satisfies the new inspectedShelfItems >= 1 requirement
+  let w16c = enterEpisode(createInitialWorldState(), '016');
+  w16c = beginContemplativeScene(w16c, '016').world;
+  for (let i = 0; i < 30 && w16c.dramaturgia.sceneRuntime.contemplativeActive; i++) {
+    w16c = advanceContemplativeScene(w16c).world;
+  }
+  assert.equal(w16c.dramaturgia.completedEpisodes.includes('016'), true);
+  assert.ok(w16c.encounter016.inspectedShelfItems.length >= 1);
+});
+

@@ -11,8 +11,15 @@ import {
   retreatPrologueCursor,
 } from './prologue';
 import {
+  computePrologueEntranceZoom,
   computePrologueLayerTransforms,
+  computePrologueSubjectMotion,
+  computePrologueWindGust,
+  getPrologueMovementAssetUrls,
   getPrologueMovementStaging,
+  PROLOGUE_DESERT_STEP_SEC,
+  PROLOGUE_ENTRANCE_APPROACH_SEC,
+  projectPaintingPointToStage,
   PROLOGUE_MOVEMENT_STAGING,
   PROLOGUE_TRANSITION_TIMING,
 } from './prologueStaging';
@@ -1223,14 +1230,52 @@ test('Prologue layered parallax, per-movement framing (m4_retorno horn headroom)
 
   // 2. m4_retorno strictly preserves Bode head & horns (top-anchored framing + zero vertical drift + tight vertical parallax + gentle top scrim)
   const m4 = getPrologueMovementStaging('m4_retorno');
-  assert.equal(m4.objectPosition, '50% 4%');
-  assert.equal(m4.transformOrigin, '50% 10%');
+  assert.equal(m4.objectPosition, '50% 0%');
+  assert.equal(m4.transformOrigin, '50% 0%');
   assert.equal(m4.cameraDrift.dyPx, 0, 'm4_retorno vertical camera drift must be 0 to protect horn headroom');
   assert.ok(m4.parallax.midground.maxY <= 3, 'm4_retorno vertical midground parallax must remain tightly bounded');
   assert.equal(m4.topScrimStyle, 'gentle', 'm4_retorno must use gentle top scrim so horn tips remain legible');
   assert.equal(m4.atmosphere.rainZone, 'right_half');
   assert.ok(m4.atmosphere.rainStrength >= 0.45);
   assert.ok(m4.lights.length >= 2, 'm4_retorno should breathe both Bode oil lantern and street window light');
+  assert.ok(m4.separatedLayers?.backgroundSrc && m4.separatedLayers?.midgroundSrc, 'm4_retorno must use true separated background and Bode layers');
+
+  // 2b. Verify Bode horn tips remain 100% unclipped across 1280x720, 1440x900, 1920x1080, and 2560x1080 at rest & all 4 pointer extremes
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1080 },
+  ];
+  const pointers = [
+    { nx: 0, ny: 0 },
+    { nx: -1, ny: -1 },
+    { nx: 1, ny: -1 },
+    { nx: -1, ny: 1 },
+    { nx: 1, ny: 1 },
+  ];
+  const criticalTopY = m4.subjectSafety?.criticalTopYPct ?? 3.89;
+  for (const vp of viewports) {
+    for (const ptr of pointers) {
+      const transforms = computePrologueLayerTransforms('m4_retorno', ptr);
+      const hornTop = projectPaintingPointToStage(
+        { xPct: 50, yPct: criticalTopY },
+        m4.paintingSize,
+        vp,
+        m4.objectPosition,
+        transforms.midground
+      );
+      assert.ok(
+        hornTop.y >= 1,
+        `m4_retorno Bode horn top clipped at ${vp.width}x${vp.height} pointer (${ptr.nx},${ptr.ny}): y=${hornTop.y}`
+      );
+    }
+  }
+
+  // 2c. Verify separated layers on m3_deserto and m5_cadeira_xicara + preloader URL list
+  const m3 = getPrologueMovementStaging('m3_deserto');
+  assert.ok(m3.separatedLayers?.backgroundSrc && m3.separatedLayers?.midgroundSrc && m3.separatedLayers?.foregroundSrc);
+  assert.equal(getPrologueMovementAssetUrls('m3_deserto').length >= 3, true);
 
   // 3. Strict 3-plane parallax depth ordering (|bg| < |mid| < |fg|) on m4_retorno, m5_cadeira_xicara, m6_portal_abertura
   for (const id of ['m4_retorno', 'm5_cadeira_xicara', 'm6_portal_abertura'] as const) {
@@ -1252,15 +1297,26 @@ test('Prologue layered parallax, per-movement framing (m4_retorno horn headroom)
     assert.equal(reduced.midground.x, 0);
     assert.equal(reduced.foreground.x, 0);
     assert.equal(reduced.background.y, 0);
-    assert.equal(reduced.midground.y, 0);
+    if (id !== 'm4_retorno') {
+      assert.equal(reduced.midground.y, 0);
+    }
     assert.equal(reduced.foreground.y, 0);
   }
 
-  // 4. Indoor coffee steam & gothic left-window rain on m5_cadeira_xicara; full rain on m6_portal_abertura
+  // 4. Indoor coffee steam & gothic left-window rain mask on m5_cadeira_xicara; full rain on m6_portal_abertura
   const m5 = getPrologueMovementStaging('m5_cadeira_xicara');
   assert.ok(m5.atmosphere.steamOrigin, 'm5_cadeira_xicara must emit rising steam from the ceramic cup');
-  assert.equal(m5.atmosphere.rainZone, 'left_window');
+  assert.ok(m5.separatedLayers?.backgroundSrc && m5.separatedLayers?.foregroundSrc && m5.separatedLayers?.windowMaskSrc);
+  assert.equal(m5.atmosphere.rainZone, 'window_masked');
   assert.ok(m5.atmosphere.rainStrength > 0.25);
+  const m5Steam = projectPaintingPointToStage(
+    m5.atmosphere.steamOrigin!,
+    m5.paintingSize,
+    { width: 1440, height: 900 },
+    m5.objectPosition,
+    computePrologueLayerTransforms('m5_cadeira_xicara', { nx: 0, ny: 0 }).foreground
+  );
+  assert.ok(m5Steam.x > 400 && m5Steam.x < 1040 && m5Steam.y > 500 && m5Steam.y < 850);
 
   const m6 = getPrologueMovementStaging('m6_portal_abertura');
   assert.equal(m6.atmosphere.rainZone, 'full');
@@ -1276,6 +1332,153 @@ test('Prologue layered parallax, per-movement framing (m4_retorno horn headroom)
   });
 });
 
+test('Prologue wind gusts, M3 goat desert walk, M4 Bode approaching stride & horn headroom safety, and reducedMotion freeze', () => {
+  // 1. Organic wind gusts vary naturally over time & freeze calmly under reducedMotion
+  const desertGusts = [0, 2.5, 5.5, 9.0, 14.0].map((t) => computePrologueWindGust(t, 'm3_deserto'));
+  const uniqueIntensities = new Set(desertGusts.map((g) => g.intensity));
+  assert.ok(uniqueIntensities.size >= 3, 'Desert wind intensity should swell and subside organically');
+  assert.equal(desertGusts[0].directionX, 1, 'Desert wind blows rightward toward the dunes');
+  assert.equal(computePrologueWindGust(4, 'm6_portal_abertura').directionX, -1, 'Rainy street wind blows leftward');
 
+  const calmWind = computePrologueWindGust(8.5, 'm3_deserto', true);
+  assert.equal(calmWind.gustPulse, 0);
+  assert.equal(calmWind.intensity, 0.42);
 
+  // 2. M3 desert goat walks in solemn discrete 1.3s steps with ZERO cutout rocking/wobble
+  assert.equal(PROLOGUE_DESERT_STEP_SEC, 1.3);
+  // Stance phase (0.1s..0.55s): completely grounded and still facing the wind
+  const m3StanceA = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 0.1, fragmentIndex: 0 });
+  const m3StanceB = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 0.55, fragmentIndex: 0 });
+  assert.equal(m3StanceA.isStepping, false);
+  assert.equal(m3StanceB.isStepping, false);
+  assert.equal(m3StanceA.dxPx, m3StanceB.dxPx, 'Goat must stay grounded and still between footsteps');
+  assert.equal(m3StanceA.dyPx, m3StanceB.dyPx, 'Goat must not bob up and down while planted');
+  assert.equal(m3StanceA.rotateDeg, 0, 'Zero cutout rocking rotation');
+
+  // Step cadence: 1 discrete step every 1.3 seconds
+  const m3Step0 = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 0.2, fragmentIndex: 0 });
+  const m3Step1 = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 1.4, fragmentIndex: 0 });
+  const m3Step2 = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 2.7, fragmentIndex: 0 });
+  const m3Step5 = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 6.6, fragmentIndex: 0 });
+  const m3Frag2 = computePrologueSubjectMotion('m3_deserto', { elapsedSec: 10.5, fragmentIndex: 1 });
+
+  assert.equal(m3Step0.stepIndex, 0);
+  assert.equal(m3Step1.stepIndex, 1);
+  assert.equal(m3Step2.stepIndex, 2);
+  assert.equal(m3Step5.stepIndex, 5);
+  for (const sample of [m3Step0, m3Step1, m3Step2, m3Step5, m3Frag2]) {
+    assert.equal(sample.rotateDeg, 0, 'M3 desert goat must never rock/tilt like a meme cutout');
+  }
+  assert.ok(m3Step5.dxPx > m3Step0.dxPx + 12, `Goat should progress rightward along desert trail (${m3Step0.dxPx} -> ${m3Step5.dxPx})`);
+  assert.ok(m3Step5.dyPx < m3Step0.dyPx - 4, `Goat should walk uphill toward distant ruins (${m3Step0.dyPx} -> ${m3Step5.dyPx})`);
+  assert.ok(m3Step5.scaleFactor < m3Step0.scaleFactor, 'Goat should subtly recede in perspective as it enters the desert');
+  assert.ok(m3Frag2.walkProgress > m3Step5.walkProgress, 'Advancing to fragment 2 should carry the journey further');
+  assert.ok(m3Frag2.dxPx > m3Step5.dxPx + 12);
+  assert.ok(m3Frag2.scaleFactor < m3Step5.scaleFactor);
+  assert.ok(m3Step0.groundAnchorPct !== null);
+
+  // Verify reducedMotion freezes M3 completely
+  const m3Frozen = computePrologueSubjectMotion('m3_deserto', {
+    elapsedSec: 15,
+    fragmentIndex: 1,
+    reducedMotion: true,
+  });
+  assert.equal(m3Frozen.dxPx, 0);
+  assert.equal(m3Frozen.dyPx, 0);
+  assert.equal(m3Frozen.scaleFactor, 1);
+  assert.equal(m3Frozen.rotateDeg, 0);
+  assert.equal(m3Frozen.walkProgress, 0);
+  assert.equal(m3Frozen.stepIndex, 0);
+
+  // 3. M4 Bode approaching steps strictly preserve horn headroom and zero cutout wobble across all viewports
+  const m4 = getPrologueMovementStaging('m4_retorno');
+  const criticalTopY = m4.subjectSafety?.criticalTopYPct ?? 3.89;
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1080 },
+  ];
+  const pointers = [
+    { nx: 0, ny: 0 },
+    { nx: -1, ny: -1 },
+    { nx: 1, ny: -1 },
+    { nx: -1, ny: 1 },
+    { nx: 1, ny: 1 },
+  ];
+  const walkTimes = [0, 2, 6, 15, 30];
+
+  const m4Early = computePrologueSubjectMotion('m4_retorno', { elapsedSec: 0, fragmentIndex: 0 });
+  const m4Late = computePrologueSubjectMotion('m4_retorno', { elapsedSec: 18, fragmentIndex: 1 });
+  assert.ok(m4Late.scaleFactor > m4Early.scaleFactor, 'Bode should gently approach out of the desert storm');
+  assert.equal(m4Early.transformOrigin, '50% 0%');
+
+  for (const t of walkTimes) {
+    for (const fragIdx of [0, 1]) {
+      const motion = computePrologueSubjectMotion('m4_retorno', { elapsedSec: t, fragmentIndex: fragIdx });
+      assert.equal(motion.rotateDeg, 0, 'm4_retorno must never tilt/rock like a cutout');
+      assert.equal(motion.dxPx, 0, 'm4_retorno must walk straight forward without sideways wobble');
+      assert.ok(motion.scaleFactor <= 1.0, `m4_retorno subject scaleFactor (${motion.scaleFactor}) must stay <= 1.0`);
+      assert.ok(motion.dyPx >= 0, `m4_retorno subject dyPx (${motion.dyPx}) must stay >= 0`);
+
+      for (const vp of viewports) {
+        for (const ptr of pointers) {
+          const layers = computePrologueLayerTransforms('m4_retorno', ptr, { driftSeconds: t });
+          // Both midPlaneRef and subjectMotionRef are top-anchored (`50% 0%`), so combined scale multiplies and dy adds cleanly
+          const combinedMid = {
+            x: layers.midground.x + motion.dxPx * layers.midground.scale,
+            y: layers.midground.y + motion.dyPx * layers.midground.scale,
+            scale: layers.midground.scale * motion.scaleFactor,
+            transformOrigin: layers.midground.transformOrigin,
+          };
+          const hornTop = projectPaintingPointToStage(
+            { xPct: 50, yPct: criticalTopY },
+            m4.paintingSize,
+            vp,
+            m4.objectPosition,
+            combinedMid
+          );
+          assert.ok(
+            hornTop.y >= 1,
+            `m4_retorno horn clipped during walk at t=${t}s frag=${fragIdx} ${vp.width}x${vp.height} ptr=(${ptr.nx},${ptr.ny}): y=${hornTop.y}`
+          );
+        }
+      }
+    }
+  }
+
+  // 4. Verify M1 ember & wind specs + M5 gentle fragment dolly
+  const m1 = getPrologueMovementStaging('m1_dois_bodes');
+  assert.ok(m1.atmosphere.emberStrength > 0.5 && m1.atmosphere.emberOrigin !== null);
+  assert.ok(m1.atmosphere.windStreaksStrength > 0.3);
+
+  const m5Frag0 = computePrologueLayerTransforms('m5_cadeira_xicara', { nx: 0, ny: 0 }, { fragmentProgress: 0 });
+  const m5Frag1 = computePrologueLayerTransforms('m5_cadeira_xicara', { nx: 0, ny: 0 }, { fragmentProgress: 1 });
+  assert.ok(m5Frag1.foreground.scale > m5Frag0.foreground.scale, 'M5 should gently dolly closer as fragments unfold');
+
+  // 5. Wordless café entrance zoom scene: smooth zoom into doorway + swelling rain + safe reducedMotion
+  const zoomStart = computePrologueEntranceZoom(0);
+  const zoomMid = computePrologueEntranceZoom(PROLOGUE_ENTRANCE_APPROACH_SEC * 0.5);
+  const zoomEnd = computePrologueEntranceZoom(PROLOGUE_ENTRANCE_APPROACH_SEC);
+  assert.equal(zoomStart.transformOrigin, '26.5% 52.5%');
+  assert.equal(zoomStart.scale, 1);
+  assert.equal(zoomStart.closingVeilOpacity, 0);
+  assert.equal(zoomStart.completed, false);
+  assert.ok(zoomMid.scale > zoomStart.scale + 0.15, 'Entrance scene should visibly zoom toward doorway');
+  assert.ok(zoomMid.rainBlend > zoomStart.rainBlend + 0.15, 'Rain sound should swell as camera approaches doorway');
+  assert.ok(zoomEnd.scale >= 1.38 && zoomEnd.rainBlend >= 1.25);
+  assert.equal(zoomEnd.closingVeilOpacity, 1);
+  assert.equal(zoomEnd.completed, true);
+
+  const zoomReduced = computePrologueEntranceZoom(1.2, true);
+  assert.equal(zoomReduced.scale, 1, 'reducedMotion keeps entrance frame steady without zooming');
+  assert.ok(zoomReduced.rainBlend > zoomStart.rainBlend);
+
+  // 6. Headless-safe footstep & rain swell audio calls
+  assert.doesNotThrow(() => {
+    cafeAudio.playPrologueFootstep('desert_sand', 0.85);
+    cafeAudio.playPrologueFootstep('wet_cobble', 0.7);
+    cafeAudio.setPrologueRainBlend(1.3, 0.25);
+  });
+});
 

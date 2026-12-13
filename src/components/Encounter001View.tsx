@@ -1556,7 +1556,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           <div
             data-testid="scene-coffee-workshop-dock"
             onClick={(e) => e.stopPropagation()}
-            className="fixed right-4 top-14 z-[32] w-[min(92vw,356px)] max-h-[calc(100vh-13rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.9)]"
+            className="fixed right-4 top-14 z-[32] w-[min(92vw,356px)] max-h-[calc(100vh-13rem)] overflow-y-auto nigredo-scroll bg-[#14110E]/95 border border-[#B17D43]/42 rounded-[3px] shadow-[0_20px_54px_rgba(0,0,0,0.9)] backdrop-blur-md"
           >
             <TabletopCoffeeWorkshop
               world={world}

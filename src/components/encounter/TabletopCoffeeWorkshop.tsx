@@ -424,11 +424,11 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
     <aside
       data-testid="coffee-workshop-panel"
       onPointerDown={(e) => e.stopPropagation()}
-      className={`${
+      className={
         compact
-          ? 'w-[min(92vw,375px)] max-h-[76vh]'
-          : 'w-[min(92vw,390px)] max-h-[80vh]'
-      } overflow-y-auto nigredo-scroll rounded-sm bg-[#16120F]/95 border border-[#B17D43]/45 shadow-[0_20px_54px_rgba(0,0,0,0.88)] backdrop-blur-md text-[#EAE0D0]`}
+          ? 'w-full max-w-full min-w-0 bg-transparent text-[#EAE0D0]'
+          : 'w-[min(92vw,390px)] max-h-[80vh] overflow-y-auto nigredo-scroll rounded-sm bg-[#16120F]/95 border border-[#B17D43]/45 shadow-[0_20px_54px_rgba(0,0,0,0.88)] backdrop-blur-md text-[#EAE0D0]'
+      }
     >
       {/* Visual header referencing coffee_workshop_table asset */}
       <div className="relative h-24 overflow-hidden border-b border-[#B17D43]/28">
@@ -439,11 +439,11 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#16120F] via-[#16120F]/45 to-transparent" />
         <div className="absolute inset-x-3 bottom-2 flex items-end justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
               Oficina na Mesa
             </p>
-            <h3 className="font-display text-lg text-[#F4E7CF] leading-tight">
+            <h3 className="font-display text-base sm:text-lg text-[#F4E7CF] leading-tight">
               Grãos, Moedor e Serviço Real
             </h3>
           </div>
@@ -461,17 +461,17 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
         </div>
       </div>
 
-      <div className="p-3.5 space-y-3 text-xs">
+      <div className={`${compact ? 'p-3 space-y-2.5' : 'p-3.5 space-y-3'} text-xs min-w-0`}>
         {/* Live Cup Status vs Next Brew clarity */}
         <div
           data-testid="workshop-cup-status"
-          className="p-2.5 rounded-sm bg-[#1E1813] border border-[#B17D43]/30 space-y-1"
+          className="p-2.5 rounded-sm bg-[#1E1813] border border-[#B17D43]/30 space-y-1 min-w-0"
         >
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
             <span className="text-[#D8B579] font-medium">Na xícara agora</span>
-            <span className="text-[#EAE0D0]">{currentDrinkLabel}</span>
+            <span className="text-[#EAE0D0] text-right">{currentDrinkLabel}</span>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[10px] text-[#BFB098]">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-[#BFB098]">
             <span>
               Bule: {Math.round(bule.fill * 100)}% ({kettleContentLabel} · {describeHeatLevel(bule.heat).toLowerCase()})
             </span>
@@ -480,7 +480,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
             </span>
           </div>
           {onRefillKettleWater && (!kettleHasWater || bule.fill < 0.25) && (
-            <div className="pt-1 flex items-center justify-between gap-2 border-t border-[#B17D43]/18">
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#B17D43]/18">
               <span className="text-[10px] text-[#D7B889]">
                 {!kettleHasWater
                   ? 'A infusão manual requer água quente no bule.'
@@ -507,8 +507,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
         </div>
 
         {/* §8 Integrated Antique Brass & Oak Grinder Body + Aligned Rotating Crank */}
-        <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <span className="text-[10.5px] uppercase tracking-[0.12em] text-[#D8B579]">
               Moedor de latão (próximo preparo)
             </span>
@@ -524,7 +524,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
             </span>
           </div>
 
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
             {/* Antique grinder body photo with interactive brass crank mounted onto its exposed spindle */}
             <div className="relative w-[124px] h-[138px] shrink-0 rounded-sm overflow-hidden border border-[#B17D43]/42 bg-[#120D09] shadow-[0_10px_24px_rgba(0,0,0,0.8)] select-none">
               <img
@@ -859,8 +859,8 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
         </div>
 
         {/* Interactive Sugar Bowl, Silver Spoon & Kettle Pour Strip (§7 exact 2D rim openings) */}
-        <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-2.5 rounded-sm bg-[#1B1612] border border-[#B17D43]/28 space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-[11px] text-[#D8B579]">
               Açucareiro, colher e serviço
             </span>

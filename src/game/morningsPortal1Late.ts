@@ -935,12 +935,19 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
         ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',
-        choices: [
-          {
-            id: 'c015_concluir',
-            label: 'Segurar a xícara solta em silêncio',
-          },
-        ],
+        choices: enc.bodePutKnifeAway
+          ? [
+              {
+                id: 'c015_concluir',
+                label: 'Segurar a xícara solta em silêncio',
+              },
+            ]
+          : [
+              {
+                id: 'c015_aguardar_faca',
+                label: 'Aguardar o Bode limpar e guardar a faca pequena',
+              },
+            ],
         isFreeLingering: false,
       };
 
@@ -1064,7 +1071,9 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
         lines: inCellar
           ? [
               'Na luz morna surgem o frasco “Medo”, o pano manchado, a faca limpa e o guardanapo “Não”.',
-              'Nada ali ataca; os degraus de volta à mesa permanecem livres atrás de você.',
+              enc.inspectedShelfItems.length > 0
+                ? 'Nada ali ataca; os degraus de volta à mesa permanecem livres atrás de você.'
+                : 'Aproxime o olhar de um dos objetos sob a luz baixa antes de voltar à mesa.',
             ]
           : [
               'Conseguir descer sem cuspir em si mesmo.',
@@ -1072,12 +1081,22 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
             ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',
-        choices: [
-          {
-            id: 'c016_concluir',
-            label: inCellar ? 'Subir de volta à mesa com o lampião aceso' : 'Permanecer à mesa com a luz baixa',
-          },
-        ],
+        choices:
+          enc.inspectedShelfItems.length > 0
+            ? [
+                {
+                  id: 'c016_concluir',
+                  label: inCellar
+                    ? 'Subir de volta à mesa com o lampião aceso'
+                    : 'Permanecer à mesa com a luz baixa',
+                },
+              ]
+            : [
+                {
+                  id: 'c016_observar_vestigio',
+                  label: 'Observar o frasco “Medo” sobre a prateleira iluminada',
+                },
+              ],
         isFreeLingering: false,
       };
 
@@ -1539,6 +1558,44 @@ export function advanceAnimalDrinkingIn011(world: WorldState): EncounterTransiti
   if (!enc.gaveSpace || enc.animalState !== 'sniffing') {
     return { world, audioCue: 'none', changed: false };
   }
+  // Re-validate LIVE physical positions near the low doorway before lowering waterLevel!
+  const bowlRef = enc.bowlFloorPos ?? enc.bowlPos;
+  const clothRef = enc.clothFloorPos ?? enc.clothPos;
+  const bowlLiveValid =
+    enc.bowlPlacedNearDoor &&
+    (enc.bowlSurface ?? 'floor') === 'floor' &&
+    Boolean(bowlRef) &&
+    isValidDoorZone011(bowlRef!);
+  const clothLiveValid =
+    enc.clothPlacedBesideBowl &&
+    (enc.clothSurface ?? 'floor') === 'floor' &&
+    Boolean(clothRef) &&
+    isValidClothZone011(clothRef!, {
+      bowlPlacedNearDoor: bowlLiveValid,
+      bowlPos: bowlRef,
+      bowlFloorPos: bowlRef,
+    });
+  if (!bowlLiveValid || !clothLiveValid) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'O animal recua na penumbra quando a tigela ou o pano se afastam da soleira. A água permanece intacta.',
+        encounter011: {
+          ...enc,
+          stepId: 'm011_tigela_pano',
+          gaveSpace: false,
+          animalState: 'retreated',
+          bowlPlacedNearDoor: bowlLiveValid,
+          clothPlacedBesideBowl: clothLiveValid,
+        },
+      },
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'bowl_or_cloth_moved_before_drinking',
+    };
+  }
   return {
     world: {
       ...world,
@@ -1781,6 +1838,15 @@ export function chooseSugarAfterNoIn013(
       changed: false,
       rejected: true,
       reason: 'bell_not_rung_during_sugar_action',
+    };
+  }
+  if (enc.sugarDecision !== 'none') {
+    return {
+      world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'sugar_decision_already_recorded',
     };
   }
   const sweetenedLater = decision === 'used_later';
@@ -2617,7 +2683,21 @@ export function advancePortal1LateMorning(
     }
     if (choiceId === 'c015_pedir_ajuda_bode') return cutCordWithCleanKnifeIn015(world, 'bode');
     if (choiceId === 'c015_mover_xicara_livre') return moveCupFreelyAfterCutIn015(world);
+    if (choiceId === 'c015_aguardar_faca') return finishBodeKnifeCleanupIn015(world);
     if (choiceId === 'c015_concluir') {
+      if (!enc.cordCut || !enc.cupMovedFreelyAfterCut || !enc.bodePutKnifeAway) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'Aguarde o Bode terminar de limpar e guardar a faca pequena antes de encerrar a manhã.',
+          },
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'bode_knife_not_put_away',
+        };
+      }
       const updated: WorldState = {
         ...world,
         encounter015: {
@@ -2651,7 +2731,32 @@ export function advancePortal1LateMorning(
       const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;
       return moveLanternBeamIn016(world, shelfTarget.x, shelfTarget.y);
     }
+    if (choiceId === 'c016_observar_vestigio') {
+      const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;
+      const aimed = isShelfItemIlluminated016(enc, 'frasco_medo')
+        ? world
+        : moveLanternBeamIn016(world, shelfTarget.x, shelfTarget.y).world;
+      return inspectCellarShelfItemIn016(aimed, 'frasco_medo');
+    }
     if (choiceId === 'c016_concluir') {
+      if (
+        !enc.lanternLit ||
+        !enc.stepsIlluminated ||
+        !enc.shelfIlluminated ||
+        enc.inspectedShelfItems.length < 1
+      ) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'Observe ao menos um vestígio iluminado na prateleira do porão antes de voltar à mesa.',
+          },
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'shelf_item_not_inspected',
+        };
+      }
       const updated: WorldState = {
         ...world,
         portal1: {

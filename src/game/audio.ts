@@ -1593,29 +1593,104 @@ class CafeAudioEngine {
     }
   }
 
-  public setPrologueRainBlend(blend: number): void {
-    const t = Math.max(0, Math.min(1, blend));
-    this.currentEnv = t >= 0.75 ? 'street' : 'desert';
+  public setPrologueRainBlend(blend: number, tau = 0.85): void {
+    const t = Math.max(0, Math.min(1.35, blend));
+    const norm = Math.min(1, t);
+    this.currentEnv = norm >= 0.75 ? 'street' : 'desert';
     if (!this.ctx || !this.isStarted) return;
     const now = this.ctx.currentTime;
-    const tau = 0.85;
     const streetReady = this.recordedRainStreetLoaded;
     if (this.recordedRainStreetGain) {
       this.recordedRainStreetGain.gain.setTargetAtTime(streetReady ? t * 0.36 : 0, now, tau);
     }
     if (this.recordedRainWindowGain) {
       this.recordedRainWindowGain.gain.setTargetAtTime(
-        streetReady && this.recordedRainWindowLoaded ? t * 0.02 : 0,
+        streetReady && this.recordedRainWindowLoaded ? norm * 0.02 : 0,
         now,
         tau
       );
     }
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
-      this.rainFilter.frequency.setTargetAtTime(160 + t * 1290, now, tau);
-      this.rainLevelGain.gain.setTargetAtTime(streetReady ? 0 : 0.002 + t * 0.143, now, tau);
-      this.windLevelGain.gain.setTargetAtTime(0.125 - t * 0.073, now, tau);
-      this.roomToneGain.gain.setTargetAtTime(0.004 - t * 0.003, now, tau);
+      this.rainFilter.frequency.setTargetAtTime(160 + t * 1360, now, tau);
+      this.rainLevelGain.gain.setTargetAtTime(streetReady ? 0 : 0.002 + t * 0.155, now, tau);
+      this.windLevelGain.gain.setTargetAtTime(Math.max(0.032, 0.132 - norm * 0.078), now, tau);
+      this.roomToneGain.gain.setTargetAtTime(0.004 - norm * 0.003, now, tau);
     }
+  }
+
+  /**
+   * Subtle, organic footstep foley synced to the prologue's discrete walking cadence:
+   * - `desert_sand`: muffled hoof weight + brief dry granular sand shift under desert wind
+   * - `wet_cobble`: solemn damp-stone step as Bode emerges onto the rainy street
+   */
+  public playPrologueFootstep(
+    surface: 'desert_sand' | 'wet_cobble',
+    proximity = 1
+  ): void {
+    if (this.isAudioOutputBlocked()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const atten = Math.max(0.28, Math.min(1, proximity));
+    const now = ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+
+    // 1. Grounded low hoof weight thud
+    const thudOsc = ctx.createOscillator();
+    const thudFilter = ctx.createBiquadFilter();
+    const thudGain = ctx.createGain();
+    thudOsc.type = surface === 'desert_sand' ? 'triangle' : 'sine';
+    const startHz = (surface === 'desert_sand' ? 96 : 84) * jitter;
+    const endHz = (surface === 'desert_sand' ? 44 : 42) * jitter;
+    thudOsc.frequency.setValueAtTime(startHz, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(endHz, now + 0.09);
+
+    thudFilter.type = 'lowpass';
+    thudFilter.frequency.value = surface === 'desert_sand' ? 220 : 190;
+
+    const thudPeak = (surface === 'desert_sand' ? 0.055 : 0.048) * atten;
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(thudPeak, now + 0.014);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+    thudOsc.connect(thudFilter);
+    thudFilter.connect(thudGain);
+    thudGain.connect(this.sfxGain);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.125);
+
+    // 2. Filtered granular sand crunch / damp cobblestone grit
+    const durSec = surface === 'desert_sand' ? 0.24 : 0.12;
+    const sampleCount = Math.max(256, Math.floor(ctx.sampleRate * durSec));
+    const noiseBuf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.sin((i / sampleCount) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = noiseBuf;
+
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime((surface === 'desert_sand' ? 980 : 1480) * jitter, now);
+    band.frequency.exponentialRampToValueAtTime(
+      (surface === 'desert_sand' ? 620 : 880) * jitter,
+      now + durSec
+    );
+    band.Q.value = surface === 'desert_sand' ? 1.15 : 1.75;
+
+    const gritGain = ctx.createGain();
+    const gritPeak = (surface === 'desert_sand' ? 0.062 : 0.032) * atten;
+    gritGain.gain.setValueAtTime(0.0001, now);
+    gritGain.gain.linearRampToValueAtTime(gritPeak, now + (surface === 'desert_sand' ? 0.045 : 0.018));
+    gritGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+    noiseSrc.connect(band);
+    band.connect(gritGain);
+    gritGain.connect(this.sfxGain);
+    noiseSrc.start(now);
+    noiseSrc.stop(now + durSec + 0.02);
   }
 
   /**
