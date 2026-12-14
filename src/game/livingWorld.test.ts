@@ -739,6 +739,19 @@ test('computeBodeActionMotion delivers fluid weighted arcs for servir_cafe, dire
   assert.deepEqual(reduced, NEUTRAL_ACTION_MOTION);
 });
 
+test('Bode dramaticStillness dampens chest breathing amplitude and suppresses heavy sighs', () => {
+  // Sample mid-inhale of ordinary cycle (t = 2.8s) and heavy-sigh exhale slot (t = 17.0s)
+  const normalBreath = computeBodeVitalityFrame(2.8, { dramaticStillness: false });
+  const stillBreath = computeBodeVitalityFrame(2.8, { dramaticStillness: true });
+  assert.ok(
+    Math.abs(stillBreath.breathY) < Math.abs(normalBreath.breathY),
+    `Expected dramaticStillness to dampen breathY (${stillBreath.breathY} vs ${normalBreath.breathY})`
+  );
 
-
-
+  const normalSigh = computeBodeVitalityFrame(17.0, { dramaticStillness: false });
+  const stillSigh = computeBodeVitalityFrame(17.0, { dramaticStillness: true });
+  assert.equal(normalSigh.isHeavySigh, true);
+  assert.equal(stillSigh.isHeavySigh, false);
+  assert.equal(stillSigh.exhaleMistOpacity, 0);
+  assert.equal(stillSigh.sighIndex, 0);
+});

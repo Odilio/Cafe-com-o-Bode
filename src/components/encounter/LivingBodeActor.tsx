@@ -28,6 +28,8 @@ export interface UseNaturalBodeCupCycleInput {
   isDwellingInSilence?: boolean;
   isFreeLingering?: boolean;
   canSipOwnCup?: boolean;
+  /** True during tense or sacred beats where Bode holds calm dramatic stillness */
+  dramaticStillness?: boolean;
   reducedMotion: boolean;
 }
 
@@ -44,6 +46,7 @@ export function useNaturalBodeCupCycle({
   isDwellingInSilence = false,
   isFreeLingering = false,
   canSipOwnCup = true,
+  dramaticStillness = false,
   reducedMotion,
 }: UseNaturalBodeCupCycleInput): {
   cupPhase: BodeCupCyclePhase;
@@ -60,10 +63,12 @@ export function useNaturalBodeCupCycle({
   const [naturalCyclePose, setNaturalCyclePose] = useState<BodePose>('repouso');
   const cupPhaseRef = useRef<BodeCupCyclePhase>(cupPhase);
   const canSipRef = useRef<boolean>(canSipOwnCup);
+  const dramaticStillnessRef = useRef<boolean>(dramaticStillness);
   const cycleIndexRef = useRef<number>(0);
 
   cupPhaseRef.current = cupPhase;
   canSipRef.current = canSipOwnCup;
+  dramaticStillnessRef.current = dramaticStillness;
 
   // Reset calmly to resting pose only when entering a different morning episode
   useEffect(() => {
@@ -71,9 +76,18 @@ export function useNaturalBodeCupCycle({
     setNaturalCyclePose('repouso');
   }, [episodeId]);
 
+  // If dramatic stillness arrives while mid-sip, release calmly back to stillness without interrupting other restful poses
   useEffect(() => {
-    if (reducedMotion) {
-      setNaturalCyclePose('repouso');
+    if (dramaticStillness) {
+      setNaturalCyclePose((prev) => (prev === 'beber' ? 'repouso' : prev));
+    }
+  }, [dramaticStillness]);
+
+  useEffect(() => {
+    if (reducedMotion || dramaticStillness) {
+      if (reducedMotion) {
+        setNaturalCyclePose('repouso');
+      }
       return;
     }
 
@@ -89,13 +103,15 @@ export function useNaturalBodeCupCycle({
 
       cancelTimer = experienceClock.setTimeout(() => {
         if (cancelled) return;
-        const activePhase = cupPhaseRef.current;
-        const pool = getBodeCupCyclePoses(activePhase, { canSipOwnCup: canSipRef.current });
-        setNaturalCyclePose((prev) => {
-          const curIdx = pool.indexOf(prev);
-          if (curIdx === -1) return pool[0] ?? 'repouso';
-          return pool[(curIdx + 1) % pool.length] ?? 'repouso';
-        });
+        if (!dramaticStillnessRef.current) {
+          const activePhase = cupPhaseRef.current;
+          const pool = getBodeCupCyclePoses(activePhase, { canSipOwnCup: canSipRef.current });
+          setNaturalCyclePose((prev) => {
+            const curIdx = pool.indexOf(prev);
+            if (curIdx === -1) return pool[0] ?? 'repouso';
+            return pool[(curIdx + 1) % pool.length] ?? 'repouso';
+          });
+        }
         scheduleNext();
       }, delayMs);
     };
@@ -105,7 +121,7 @@ export function useNaturalBodeCupCycle({
       cancelled = true;
       cancelTimer?.();
     };
-  }, [episodeId, reducedMotion]);
+  }, [episodeId, reducedMotion, dramaticStillness]);
 
   return { cupPhase, naturalCyclePose };
 }
@@ -201,6 +217,8 @@ export interface UseBodeVitalityInput {
   pourPhaseDurationMs?: number;
   /** True during Cup 009's slower silent cast-iron kettle pour */
   isSilentPour009?: boolean;
+  /** True during tense or sacred narrative beats where Bode holds calm dramatic stillness */
+  dramaticStillness?: boolean;
 }
 
 /**
@@ -221,19 +239,22 @@ export function useBodeVitality({
   pourPhase = 'idle',
   pourPhaseDurationMs = 640,
   isSilentPour009 = false,
+  dramaticStillness = false,
 }: UseBodeVitalityInput): {
   vitality: BodeVitalityFrame;
   vitalityTransformCss: string;
   canBlinkNow: boolean;
 } {
   const canBlinkNow = !isDistantWideHall && canOverlayBodeBlink(spriteSrc);
-  const effectiveSuppressSigh = suppressHeavySigh || isDistantWideHall;
+  const effectiveSuppressSigh = suppressHeavySigh || isDistantWideHall || dramaticStillness;
 
   const [vitality, setVitality] = useState<BodeVitalityFrame>(() =>
     computeBodeVitalityFrame(0, {
       reducedMotion,
       canBlink: canBlinkNow,
       isContemplative,
+      dramaticStillness,
+      stillnessBlend: dramaticStillness ? 1 : 0,
       suppressHeavySigh: effectiveSuppressSigh,
       heavySighBlend: effectiveSuppressSigh ? 0 : 1,
       blinkBlend: canBlinkNow ? 1 : 0,
@@ -246,6 +267,7 @@ export function useBodeVitality({
   const lastSighIndexRef = useRef<number>(0);
   const heavySighBlendRef = useRef<number>(effectiveSuppressSigh ? 0 : 1);
   const blinkBlendRef = useRef<number>(canBlinkNow ? 1 : 0);
+  const stillnessBlendRef = useRef<number>(dramaticStillness ? 1 : 0);
 
   // Action choreography clocks & damped current values (freeze cleanly on pause)
   const trackedPoseRef = useRef<BodePose>(activePose);
@@ -259,6 +281,7 @@ export function useBodeVitality({
     reducedMotion,
     canBlinkNow,
     isContemplative,
+    dramaticStillness,
     suppressHeavySigh: effectiveSuppressSigh,
     isDistantWideHall,
     activePose,
@@ -272,6 +295,7 @@ export function useBodeVitality({
     reducedMotion,
     canBlinkNow,
     isContemplative,
+    dramaticStillness,
     suppressHeavySigh: effectiveSuppressSigh,
     isDistantWideHall,
     activePose,
@@ -298,7 +322,14 @@ export function useBodeVitality({
 
     const tick = (now: number) => {
       const o = optsRef.current;
-      const dt = o.paused ? 0 : Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      // Pause hygiene: emit zero React state updates while paused, keeping clock anchored for seamless resume
+      if (o.paused) {
+        lastNow = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
 
       if (o.activePose !== trackedPoseRef.current) {
@@ -310,66 +341,72 @@ export function useBodeVitality({
         pourPhaseElapsedSecRef.current = 0;
       }
 
-      if (!o.paused) {
-        elapsedSecRef.current += dt;
-        poseElapsedSecRef.current += dt;
-        pourPhaseElapsedSecRef.current += dt;
+      elapsedSecRef.current += dt;
+      poseElapsedSecRef.current += dt;
+      pourPhaseElapsedSecRef.current += dt;
 
-        heavySighBlendRef.current = stepDampedScalar(
-          heavySighBlendRef.current,
-          o.suppressHeavySigh ? 0 : 1,
-          dt,
-          0.38
-        );
-        blinkBlendRef.current = stepDampedScalar(
-          blinkBlendRef.current,
-          o.canBlinkNow ? 1 : 0,
-          dt,
-          0.2
-        );
+      heavySighBlendRef.current = stepDampedScalar(
+        heavySighBlendRef.current,
+        o.suppressHeavySigh ? 0 : 1,
+        dt,
+        0.38
+      );
+      blinkBlendRef.current = stepDampedScalar(
+        blinkBlendRef.current,
+        o.canBlinkNow ? 1 : 0,
+        dt,
+        0.2
+      );
+      stillnessBlendRef.current = stepDampedScalar(
+        stillnessBlendRef.current,
+        o.dramaticStillness ? 1 : 0,
+        dt,
+        0.48
+      );
 
-        const targetAction = o.isDistantWideHall
-          ? NEUTRAL_ACTION_MOTION
-          : computeBodeActionMotion({
-              pose: o.activePose,
-              poseElapsedSec: poseElapsedSecRef.current,
-              pourPhase: o.pourPhase,
-              pourPhaseElapsedSec: pourPhaseElapsedSecRef.current,
-              pourPhaseDurationSec: o.pourPhaseDurationSec,
-              isSilentPour009: o.isSilentPour009,
-              reducedMotion: false,
-            });
+      const targetAction = o.isDistantWideHall
+        ? NEUTRAL_ACTION_MOTION
+        : computeBodeActionMotion({
+            pose: o.activePose,
+            poseElapsedSec: poseElapsedSecRef.current,
+            pourPhase: o.pourPhase,
+            pourPhaseElapsedSec: pourPhaseElapsedSecRef.current,
+            pourPhaseDurationSec: o.pourPhaseDurationSec,
+            isSilentPour009: o.isSilentPour009,
+            reducedMotion: false,
+          });
 
-        const isActiveGesture =
-          o.pourPhase !== 'idle' ||
-          o.activePose === 'servir_cafe' ||
-          o.activePose === 'direcionar_porta' ||
-          o.activePose === 'empurrar_xicara' ||
-          o.activePose === 'beber';
-        const tau = isActiveGesture ? 0.14 : 0.24;
+      const isActiveGesture =
+        o.pourPhase !== 'idle' ||
+        o.activePose === 'servir_cafe' ||
+        o.activePose === 'direcionar_porta' ||
+        o.activePose === 'empurrar_xicara' ||
+        o.activePose === 'beber';
+      const tau = isActiveGesture ? 0.14 : 0.24;
 
-        currentActionRef.current = {
-          dx: stepDampedScalar(currentActionRef.current.dx, targetAction.dx, dt, tau),
-          dy: stepDampedScalar(currentActionRef.current.dy, targetAction.dy, dt, tau),
-          rotateDeg: stepDampedScalar(currentActionRef.current.rotateDeg, targetAction.rotateDeg, dt, tau),
-          scale: stepDampedScalar(currentActionRef.current.scale, targetAction.scale, dt, tau),
-        };
-      }
+      currentActionRef.current = {
+        dx: stepDampedScalar(currentActionRef.current.dx, targetAction.dx, dt, tau),
+        dy: stepDampedScalar(currentActionRef.current.dy, targetAction.dy, dt, tau),
+        rotateDeg: stepDampedScalar(currentActionRef.current.rotateDeg, targetAction.rotateDeg, dt, tau),
+        scale: stepDampedScalar(currentActionRef.current.scale, targetAction.scale, dt, tau),
+      };
 
       const frame = computeBodeVitalityFrame(elapsedSecRef.current, {
         reducedMotion: false,
         canBlink: o.canBlinkNow,
         blinkBlend: blinkBlendRef.current,
         isContemplative: o.isContemplative,
+        dramaticStillness: o.dramaticStillness,
+        stillnessBlend: stillnessBlendRef.current,
         suppressHeavySigh: o.suppressHeavySigh,
         heavySighBlend: heavySighBlendRef.current,
         postureSettleY: 0,
       });
 
       if (
-        !o.paused &&
         !o.isDistantWideHall &&
         !o.suppressHeavySigh &&
+        !o.dramaticStillness &&
         frame.sighIndex > lastSighIndexRef.current
       ) {
         lastSighIndexRef.current = frame.sighIndex;

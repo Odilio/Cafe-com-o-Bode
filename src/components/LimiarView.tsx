@@ -17,6 +17,7 @@ import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { isAnatomiaUnveilingUnlocked } from '../game/anatomiaInvisivel';
 import { getEpisode, resolveRuptura1Stage, RUPTURA1_OBJECTS } from '../game/dramaturgia';
+import { experienceClock } from '../game/experienceClock';
 import { canEnterRuptura1Chamber } from '../game/scenes';
 import {
   getPersistentObjectsAtLocation,
@@ -37,6 +38,9 @@ interface LimiarViewProps {
   heardVoice: boolean;
   dramaturgia: DramaturgiaState;
   onUncoverRuptura1Mirror: () => void;
+  onApproachRuptura1Object?: (objectId: string) => void;
+  onConfirmRuptura1Manifest?: () => void;
+  onClearRuptura1Object?: () => void;
   onSelectRuptura1Object: (objectId: string) => void;
   onSealRuptura1?: () => void;
   onConcludeRuptura1?: () => void;
@@ -375,6 +379,9 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   heardVoice,
   dramaturgia,
   onUncoverRuptura1Mirror,
+  onApproachRuptura1Object,
+  onConfirmRuptura1Manifest,
+  onClearRuptura1Object,
   onSelectRuptura1Object,
   onSealRuptura1,
   onConcludeRuptura1,
@@ -391,7 +398,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const coverFrame = useCoverFrame(stageRef, 16 / 9);
 
-  // Draggable dark cloth state (covered -> uncovered)
+  // Draggable dark cloth state (covered -> peeling -> uncovered)
   const [clothDrag, setClothDrag] = useState<{
     pointerId: number;
     startX: number;
@@ -399,6 +406,11 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     dx: number;
     dy: number;
   } | null>(null);
+  const [clothPeeling, setClothPeeling] = useState<boolean>(false);
+  const [postUncoverBeat, setPostUncoverBeat] = useState<boolean>(false);
+
+  // Quietly inspected vestige on the cellar stone (separated cleanly from dragging onto the mirror)
+  const [inspectedVestigeId, setInspectedVestigeId] = useState<string | null>(null);
 
   // Draggable physical vestige state (floor -> painted mirror glass)
   const [vestigeDrag, setVestigeDrag] = useState<{
@@ -438,6 +450,45 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     }
   }, [paused, ruptura1Stage]);
 
+  // Clear inspected vestige once stage moves past choosing
+  useEffect(() => {
+    if (ruptura1Stage !== 'uncovered') {
+      setInspectedVestigeId(null);
+    }
+    if (ruptura1Stage !== 'covered') {
+      setClothPeeling(false);
+    }
+  }, [ruptura1Stage]);
+
+  // Genuine `object_approached` developing phase: dark glass receives the vestige & develops reflection smoothly
+  useEffect(() => {
+    if (ruptura1Stage !== 'object_approached' || !chosenReflection) return;
+    const confirm = onConfirmRuptura1Manifest ?? (() => onSelectRuptura1Object(chosenReflection.id));
+    if (world.reducedMotion) {
+      cafeAudio.playManifestationChime();
+      confirm();
+      return;
+    }
+    return experienceClock.setTimeout(() => {
+      cafeAudio.playManifestationChime();
+      confirm();
+    }, 1150);
+  }, [
+    ruptura1Stage,
+    chosenReflection,
+    world.reducedMotion,
+    onConfirmRuptura1Manifest,
+    onSelectRuptura1Object,
+  ]);
+
+  const clothTimersRef = useRef<Array<() => void>>([]);
+  useEffect(() => {
+    return () => {
+      for (const cancel of clothTimersRef.current) cancel();
+      clothTimersRef.current = [];
+    };
+  }, []);
+
   // =========================================================================
   // RUPTURA I — O ESPELHO DO PORÃO (Full painted mirror staging on espelho_porao_r1.webp)
   // =========================================================================
@@ -448,12 +499,52 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       vestigeDrag && isInsidePaintedMirrorGlass({ x: vestigeDrag.x, y: vestigeDrag.y })
     );
     const canChooseVestige =
-      ruptura1Stage === 'uncovered' ||
-      ruptura1Stage === 'object_approached' ||
+      (ruptura1Stage === 'uncovered' && !postUncoverBeat) ||
       ruptura1Stage === 'manifested';
 
+    const inspectedVestige = inspectedVestigeId
+      ? physicalVestiges.find((v) => v.id === inspectedVestigeId) ?? null
+      : null;
+
+    const triggerClothUncover = () => {
+      if (paused || clothPeeling || ruptura1Stage !== 'covered') return;
+      cafeAudio.playMaterialTouch('cloth');
+      if (world.reducedMotion) {
+        onUncoverRuptura1Mirror();
+        return;
+      }
+      setClothPeeling(true);
+      const cancelPeel = experienceClock.setTimeout(() => {
+        onUncoverRuptura1Mirror();
+        setPostUncoverBeat(true);
+        const cancelBeat = experienceClock.setTimeout(() => {
+          setPostUncoverBeat(false);
+        }, 580);
+        clothTimersRef.current.push(cancelBeat);
+      }, 620);
+      clothTimersRef.current.push(cancelPeel);
+    };
+
+    const triggerApproachVestige = (objectId: string) => {
+      if (paused) return;
+      setInspectedVestigeId(null);
+      if (objectId === 'silencio') {
+        cafeAudio.playMaterialTouch('cloth');
+      } else if (objectId === 'faca_limpa' || objectId === 'lamparina') {
+        cafeAudio.playMaterialTouch('silver');
+      } else {
+        cafeAudio.playMaterialTouch('ceramic');
+      }
+      if (onApproachRuptura1Object) {
+        onApproachRuptura1Object(objectId);
+      } else {
+        cafeAudio.playManifestationChime();
+        onSelectRuptura1Object(objectId);
+      }
+    };
+
     const handleClothMove = (e: React.PointerEvent<HTMLElement>) => {
-      if (paused || !clothDrag || e.pointerId !== clothDrag.pointerId) return;
+      if (paused || clothPeeling || !clothDrag || e.pointerId !== clothDrag.pointerId) return;
       setClothDrag((prev) =>
         prev
           ? {
@@ -469,12 +560,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       if (!clothDrag || e.pointerId !== clothDrag.pointerId) return;
       const cur = clothDrag;
       setClothDrag(null);
-      if (cancelled || paused) return;
+      if (cancelled || paused || clothPeeling) return;
       const pullDistance = Math.hypot(cur.dx, cur.dy);
       if (pullDistance >= 54 || cur.dy >= 42 || cur.dx >= 52) {
-        cafeAudio.playMaterialTouch('cloth');
-        cafeAudio.playManifestationChime();
-        onUncoverRuptura1Mirror();
+        triggerClothUncover();
       }
     };
 
@@ -499,16 +588,23 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       setVestigeDrag(null);
       if (cancelled || paused) return;
 
-      // Drop onto the painted mirror glass OR gentle direct click/tap selects the vestige
-      if (!cur.moved || isInsidePaintedMirrorGlass({ x: cur.x, y: cur.y })) {
-        cafeAudio.playManifestationChime();
-        onSelectRuptura1Object(cur.objectId);
+      // Physically dragging onto the painted mirror glass approaches & manifests the vestige;
+      // a simple click without drag quietly observes/inspects the vestige first instead of jumping straight to manifestation.
+      if (cur.moved) {
+        if (isInsidePaintedMirrorGlass({ x: cur.x, y: cur.y })) {
+          triggerApproachVestige(cur.objectId);
+        }
+      } else {
+        cafeAudio.playMaterialTouch('ceramic');
+        setInspectedVestigeId((prev) => (prev === cur.objectId ? null : cur.objectId));
       }
     };
 
-    const clothPullRatio = clothDrag
-      ? Math.min(1, Math.hypot(clothDrag.dx, clothDrag.dy) / 140)
-      : 0;
+    const clothPullRatio = clothPeeling
+      ? 1
+      : clothDrag
+        ? Math.min(1, Math.hypot(clothDrag.dx, clothDrag.dy) / 140)
+        : 0;
 
     return (
       <section
@@ -597,9 +693,20 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               }}
             />
 
-            {/* Bespoke visual reflection inside the painted glass */}
+            {/* Bespoke visual reflection inside the painted glass — emerges softly during object_approached */}
             {mirrorUncovered && chosenReflection && (
-              <div className="h-full w-full transition-opacity duration-700">
+              <div
+                className="h-full w-full transition-all duration-1000 ease-out"
+                style={{
+                  opacity: ruptura1Stage === 'object_approached' ? 0.42 : 1,
+                  filter:
+                    ruptura1Stage === 'object_approached'
+                      ? 'blur(2.4px) brightness(0.76)'
+                      : 'blur(0px) brightness(1)',
+                  transform:
+                    ruptura1Stage === 'object_approached' ? 'scale(0.96)' : 'scale(1)',
+                }}
+              >
                 {renderMirrorGlassManifestation(
                   chosenReflection.id,
                   ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded'
@@ -624,7 +731,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               data-testid="ruptura1-mirror-cloth"
               aria-label="Pano escuro sobre o espelho do porão — arraste para baixo ou clique para descobrir o vidro"
               onPointerDown={(e) => {
-                if (paused) return;
+                if (paused || clothPeeling) return;
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setClothDrag({
@@ -637,12 +744,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               }}
               onLostPointerCapture={(e) => finishClothDrag(e, true)}
               onKeyDown={(e) => {
-                if (paused) return;
+                if (paused || clothPeeling) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  cafeAudio.playMaterialTouch('cloth');
-                  cafeAudio.playManifestationChime();
-                  onUncoverRuptura1Mirror();
+                  triggerClothUncover();
                 }
               }}
               style={{
@@ -650,10 +755,16 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 top: '6.0%',
                 width: '34.5%',
                 height: '81.0%',
-                transform: clothDrag
-                  ? `translate(${clothDrag.dx}px, ${clothDrag.dy}px) rotate(${clothDrag.dx * 0.04}deg)`
-                  : 'translate(0px, 0px)',
-                opacity: 1 - clothPullRatio * 0.45,
+                transform: clothPeeling
+                  ? 'translate(42px, 165px) rotate(6deg) scale(0.96)'
+                  : clothDrag
+                    ? `translate(${clothDrag.dx}px, ${clothDrag.dy}px) rotate(${clothDrag.dx * 0.04}deg)`
+                    : 'translate(0px, 0px)',
+                opacity: clothPeeling ? 0 : 1 - clothPullRatio * 0.45,
+                transition:
+                  clothDrag || world.reducedMotion
+                    ? 'none'
+                    : 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 580ms ease-out',
               }}
               className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
             >
@@ -663,9 +774,11 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 className="pointer-events-none h-full w-full object-contain drop-shadow-[0_18px_28px_rgba(0,0,0,0.92)] transition-transform duration-300 group-hover:translate-y-1"
                 draggable={false}
               />
-              <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-85 transition group-hover:opacity-100">
-                Puxar o pano escuro
-              </span>
+              {!clothPeeling && (
+                <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-85 transition group-hover:opacity-100">
+                  Puxar o pano escuro
+                </span>
+              )}
             </button>
           )}
 
@@ -675,9 +788,15 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               const basePos = RUPTURA1_FLOOR_POSITIONS[item.id] ?? { x: 50, y: 80 };
               const isDraggingThis = canChooseVestige && vestigeDrag?.objectId === item.id;
               const isSelected = chosenReflection?.id === item.id;
+              const isInspected = inspectedVestigeId === item.id && ruptura1Stage === 'uncovered';
+              const isApproachedToMirror =
+                isSelected &&
+                (ruptura1Stage === 'object_approached' || ruptura1Stage === 'manifested');
               const renderPos = isDraggingThis
                 ? { x: vestigeDrag.x, y: vestigeDrag.y }
-                : basePos;
+                : isApproachedToMirror
+                  ? { x: 51.8, y: 74.5 }
+                  : basePos;
 
               return (
                 <button
@@ -685,11 +804,12 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   type="button"
                   data-testid={`ruptura1-obj-${item.id}`}
                   data-interactive={canChooseVestige ? 'true' : 'false'}
+                  data-inspected={isInspected ? 'true' : 'false'}
                   disabled={!canChooseVestige}
                   aria-disabled={!canChooseVestige}
                   aria-label={
                     canChooseVestige
-                      ? `${item.label} — arrastar até o espelho ou tocar para aproximar`
+                      ? `${item.label} — clique para observar ou arraste até o espelho`
                       : `${item.label} — vestígio pousado sobre a pedra`
                   }
                   onPointerDown={(e) => {
@@ -721,23 +841,22 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                     if (paused || !canChooseVestige) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      cafeAudio.playManifestationChime();
-                      onSelectRuptura1Object(item.id);
+                      triggerApproachVestige(item.id);
                     }
                   }}
                   style={{
                     left: `${renderPos.x}%`,
                     top: `${renderPos.y}%`,
                     transform: `translate(-50%, -50%) scale(${
-                      isDraggingThis ? 1.18 : isSelected ? 1.08 : 1
+                      isDraggingThis ? 1.18 : isApproachedToMirror ? 1.1 : isSelected || isInspected ? 1.07 : 1
                     })`,
-                    zIndex: isDraggingThis ? 45 : 22,
+                    zIndex: isDraggingThis ? 45 : isApproachedToMirror ? 26 : 22,
                   }}
                   className={`group absolute flex flex-col items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/75 ${
                     canChooseVestige
                       ? 'pointer-events-auto cursor-grab active:cursor-grabbing'
                       : 'pointer-events-none cursor-default'
-                  } ${isDraggingThis ? '' : 'transition-[left,top,transform,opacity] duration-300'} ${
+                  } ${isDraggingThis ? '' : 'transition-[left,top,transform,opacity] duration-500 ease-out'} ${
                     !canChooseVestige && !isSelected ? 'opacity-78' : 'opacity-100'
                   }`}
                 >
@@ -747,8 +866,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   )}
                   <span
                     className={`relative flex items-center justify-center rounded-full p-1 transition ${
-                      isSelected
-                        ? 'ring-1 ring-[#e2b468]/70 bg-[#1a130c]/55'
+                      isSelected || isInspected
+                        ? 'ring-1 ring-[#e2b468]/75 bg-[#1a130c]/60'
                         : canChooseVestige
                           ? 'group-hover:scale-105'
                           : ''
@@ -757,7 +876,13 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                     {renderRuptura1VestigeToken(item.id, 'floor')}
                   </span>
                   {canChooseVestige && (
-                    <span className="pointer-events-none mt-0.5 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                    <span
+                      className={`pointer-events-none mt-0.5 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] shadow-md transition-opacity duration-200 ${
+                        isInspected
+                          ? 'opacity-100'
+                          : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                      }`}
+                    >
                       {item.label}
                     </span>
                   )}
@@ -864,37 +989,75 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           {ruptura1Stage === 'covered' && (
             <div className="space-y-2.5">
               <p className="text-xs sm:text-sm leading-relaxed text-[#dfd0b8]">
-                O Bode não serve café nesta câmara. Encostado à pedra, o espelho escurecido aguarda sob um pano escuro pesado.
+                {clothPeeling
+                  ? 'O pano escuro desliza devagar pela moldura antiga.'
+                  : 'O Bode não serve café nesta câmara. Encostado à pedra, o espelho escurecido aguarda sob um pano escuro pesado.'}
               </p>
-              <div className="flex items-center justify-center">
-                <button
-                  type="button"
-                  data-testid="ruptura1-uncover-btn"
-                  onClick={() => {
-                    if (paused) return;
-                    cafeAudio.playMaterialTouch('cloth');
-                    cafeAudio.playManifestationChime();
-                    onUncoverRuptura1Mirror();
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  Puxar o pano escuro
-                </button>
-              </div>
+              {!clothPeeling && (
+                <div className="flex items-center justify-center">
+                  <button
+                    type="button"
+                    data-testid="ruptura1-uncover-btn"
+                    onClick={triggerClothUncover}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Puxar o pano escuro
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {(ruptura1Stage === 'uncovered' || ruptura1Stage === 'object_approached') && (
+          {ruptura1Stage === 'uncovered' && postUncoverBeat && (
+            <div className="py-1.5">
+              <p className="font-display italic text-sm sm:text-base text-[#dfd0b8]/90">
+                O vidro escurecido permanece imóvel na pedra fria.
+              </p>
+            </div>
+          )}
+
+          {ruptura1Stage === 'uncovered' && !postUncoverBeat && (
             <div className="space-y-2.5">
               <p className="font-display italic text-base sm:text-lg text-[#f3e4c6] leading-snug">
                 “— Escolha o que ainda olha de volta.”
               </p>
-              <p className="text-xs leading-relaxed text-[#cbb899]">
-                Arraste até o vidro um dos vestígios pousados sobre a pedra — ou permaneça diante do espelho em silêncio.
-              </p>
+              {inspectedVestige ? (
+                <div
+                  data-testid="ruptura1-inspected-vestige"
+                  className="space-y-2 pt-0.5"
+                >
+                  <p className="text-xs text-[#e5d2b2] leading-relaxed">
+                    <span className="uppercase tracking-[0.16em] text-[10px] text-[#d49b4b] mr-2">
+                      {inspectedVestige.label}
+                    </span>
+                    Pousado sobre a pedra fria, ao alcance da mão.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="ruptura1-approach-inspected-btn"
+                      onClick={() => triggerApproachVestige(inspectedVestige.id)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#140c07] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                    >
+                      Aproximar do espelho
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedVestigeId(null)}
+                      className="px-3 py-1.5 text-xs text-[#c7b59a] hover:text-[#f0e1c6] bg-[#17110c]/80 border border-[#c8964e]/25 rounded-sm cursor-pointer"
+                    >
+                      Deixar na pedra
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs leading-relaxed text-[#cbb899]">
+                  Arraste até o vidro um dos vestígios pousados sobre a pedra, toque para observar — ou permaneça diante do espelho em silêncio.
+                </p>
+              )}
 
-              {ruptura1Traces.length > 0 && (
+              {!inspectedVestige && ruptura1Traces.length > 0 && (
                 <div
                   data-testid="ruptura1-recognized-traces"
                   className="flex flex-wrap items-center justify-center gap-1.5"
@@ -915,27 +1078,34 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 </div>
               )}
 
-              {canChooseVestige && silenceItem && (
+              {!inspectedVestige && canChooseVestige && silenceItem && (
                 <div className="flex items-center justify-center pt-0.5">
                   <button
                     type="button"
                     data-testid="ruptura1-obj-silencio"
-                    onClick={() => {
-                      if (paused) return;
-                      cafeAudio.playManifestationChime();
-                      onSelectRuptura1Object('silencio');
-                    }}
-                    className={`inline-flex items-center gap-2 px-3.5 py-1.5 text-xs italic rounded-sm border transition cursor-pointer ${
-                      chosenReflection?.id === 'silencio'
-                        ? 'bg-[#2a1d13]/92 border-[#e2b468]/65 text-[#f5e3be]'
-                        : 'bg-[#17110c]/82 hover:bg-[#251a11]/90 border-[#c8964e]/35 text-[#e4cfa6]'
-                    }`}
+                    onClick={() => triggerApproachVestige('silencio')}
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs italic rounded-sm border transition cursor-pointer bg-[#17110c]/82 hover:bg-[#251a11]/90 border-[#c8964e]/35 text-[#e4cfa6]"
                   >
                     <span className="shrink-0">{renderRuptura1VestigeToken('silencio', 'small')}</span>
                     <span>{silenceItem.label}</span>
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {ruptura1Stage === 'object_approached' && (
+            <div data-testid="ruptura1-approached-stage" className="space-y-1.5 py-1">
+              {chosenReflection && (
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[#d49b4b]">
+                  {chosenReflection.label}
+                </p>
+              )}
+              <p className="font-display italic text-sm sm:text-base text-[#e6d6bc]">
+                {chosenReflection?.id === 'silencio'
+                  ? 'O vidro escuro sustenta o silêncio antes de devolver a imagem.'
+                  : 'A superfície escura recebe o vestígio e forma o reflexo devagar.'}
+              </p>
             </div>
           )}
 
@@ -972,7 +1142,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   onClick={() => {
                     if (paused) return;
                     cafeAudio.playMaterialTouch('ceramic');
-                    onUncoverRuptura1Mirror();
+                    onClearRuptura1Object?.();
                   }}
                   className="px-3.5 py-2 text-xs text-[#d9c7a8] bg-[#1a120c]/85 hover:bg-[#281b12] border border-[#c8964e]/28 rounded-sm cursor-pointer"
                 >
@@ -982,11 +1152,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   <button
                     type="button"
                     data-testid="ruptura1-obj-silencio"
-                    onClick={() => {
-                      if (paused) return;
-                      cafeAudio.playManifestationChime();
-                      onSelectRuptura1Object('silencio');
-                    }}
+                    onClick={() => triggerApproachVestige('silencio')}
                     className="px-3 py-2 text-xs italic text-[#e4cfa6] bg-[#17110c]/82 hover:bg-[#251a11]/90 border border-[#c8964e]/30 rounded-sm cursor-pointer"
                   >
                     {silenceItem.label}

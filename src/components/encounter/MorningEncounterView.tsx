@@ -1281,6 +1281,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const baseActivePose = isPouringAny
     ? 'servir_cafe'
     : encState.bodePose ?? step.bodePose;
+  const dramaticStillness = useMemo(() => {
+    const sid = encState.stepId;
+    if (episodeId === '007' && (sid.includes('porta') || sid.includes('limiar') || sid.includes('escada'))) {
+      return true;
+    }
+    if (episodeId === '010' && (sid.includes('voz') || sid.includes('silencio') || sid.includes('escuta'))) {
+      return true;
+    }
+    if (episodeId === '011' && (sid.includes('animal') || sid.includes('aproxima') || sid.includes('confia'))) {
+      return true;
+    }
+    if (episodeId === '012' && (sid.includes('sal') || sid.includes('linha') || sid.includes('limite'))) {
+      return true;
+    }
+    if (episodeId === '015' && (sid.includes('corte') || sid.includes('cortar') || sid.includes('corda'))) {
+      return true;
+    }
+    if (episodeId === '016' && (sid.includes('escada') || sid.includes('porao') || sid.includes('descer'))) {
+      return true;
+    }
+    return Boolean(isLampFlickering);
+  }, [episodeId, encState.stepId, isLampFlickering]);
+
   const { naturalCyclePose } = useNaturalBodeCupCycle({
     episodeId,
     stepId: encState.stepId,
@@ -1288,6 +1311,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     isDwellingInSilence: encState.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
     canSipOwnCup: episodeId !== '014',
+    dramaticStillness,
     reducedMotion: world.reducedMotion,
   });
   const activePose: BodePose = resolveSynchronizedBodePose({
@@ -1528,6 +1552,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     paused,
     reducedMotion: world.reducedMotion,
     isContemplative: encState.isDwellingInSilence || step.isFreeLingering,
+    dramaticStillness,
     suppressHeavySigh:
       isPouringAny || activePose === 'beber' || activePose === 'servir_cafe',
     isDistantWideHall: isHallContemplation || isHallMid007 || isBodeBehindCounter007,
@@ -1536,10 +1561,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     pourPhaseDurationMs: activePourPhaseDurationMs,
     isSilentPour009: isSilentPour009Active,
   });
-  // Single authoritative cup-lift state across base pose and 3-phase acting arc (§4)
+  // Single authoritative cup-lift state using the actually rendered activePose (including natural cup-cycle sipping)
   const bodeCupLifted = useMemo(
-    () => isBodeCupLifted(baseActivePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
-    [baseActivePose, isPouringAny, bodeLivingActivity, bodeActingPhase]
+    () => isBodeCupLifted(activePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
+    [activePose, isPouringAny, bodeLivingActivity, bodeActingPhase]
   );
   const spoonSkewDeg002 = lightStudy002.spoonAngleNormalized - 180;
   const spoonReflectShiftX = lightStudy002.spoonReflectShiftPx;
@@ -2249,9 +2274,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 top: `${BODE_CUP_STAGE_POS.y - 52}px`,
                 width: '126px',
                 height: '104px',
-                opacity: bodeCupLifted ? 0.14 : 1,
+                opacity: bodeCupLifted ? 0 : 1,
                 transform: bodeCupLifted
-                  ? 'translateY(-10px) scale(0.96)'
+                  ? 'translateY(-12px) scale(0.95)'
                   : 'translateY(0) scale(1)',
               }}
             >

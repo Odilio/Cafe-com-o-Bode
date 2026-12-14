@@ -841,8 +841,8 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 <span className="text-[11px] font-serif-editorial italic text-[#D8B579]">
                   {awaitingDecision
                     ? observantChoice?.decisionPrompt ??
-                      'Escolha pessoal: decida acima como prefere seguir.'
-                    : 'Observação ativa · o Bode conduz os gestos no ritmo da mesa'}
+                      'Escolha acima como prefere seguir.'
+                    : 'O Bode conduz os gestos no ritmo da mesa.'}
                 </span>
                 <div className="flex items-center gap-2">
                   {onCancelContemplative && (

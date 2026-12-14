@@ -459,6 +459,42 @@ test('Ruptura I completes with either a Portal I vestige object or silent observ
   assert.equal(wSilentConcluded.dramaturgia.sceneRuntime.episodeOutcomes['ruptura_1'], 'observed');
 });
 
+test('Ruptura I staged approach -> developing -> manifested and clear_object flow', () => {
+  const w0 = createInitialWorldState();
+  const wEligible = {
+    ...w0,
+    dramaturgia: {
+      ...w0.dramaturgia,
+      activeEpisodeId: 'ruptura_1' as const,
+      completedEpisodes: ['017' as const],
+    },
+  };
+  const wUncovered = applyEpisodeAction(wEligible, 'ruptura_1', 'ruptura1_uncover');
+  assert.equal(wUncovered.dramaturgia.ruptura1Stage, 'uncovered');
+
+  // Approaching a vestige enters genuine object_approached developing stage
+  const wApproached = applyEpisodeAction(wUncovered, 'ruptura_1', 'ruptura1_approach', 'lamparina');
+  assert.equal(wApproached.dramaturgia.ruptura1Stage, 'object_approached');
+  assert.equal(wApproached.dramaturgia.ruptura1ChosenObject, 'lamparina');
+
+  // Confirming manifest completes the glass emergence into manifested
+  const wManifested = applyEpisodeAction(wApproached, 'ruptura_1', 'ruptura1_confirm_manifest');
+  assert.equal(wManifested.dramaturgia.ruptura1Stage, 'manifested');
+  assert.equal(wManifested.dramaturgia.ruptura1ChosenObject, 'lamparina');
+
+  // Changing object cleanly clears chosen object and returns to uncovered (without re-covering mirror)
+  const wCleared = applyEpisodeAction(wManifested, 'ruptura_1', 'ruptura1_clear_object');
+  assert.equal(wCleared.dramaturgia.ruptura1Stage, 'uncovered');
+  assert.equal(wCleared.dramaturgia.ruptura1Uncovered, true);
+  assert.equal(wCleared.dramaturgia.ruptura1ChosenObject, null);
+
+  // Once sealed, clear_object MUST be refused
+  const wSealed = applyEpisodeAction(wManifested, 'ruptura_1', 'ruptura1_seal');
+  const wBlockedClear = applyEpisodeAction(wSealed, 'ruptura_1', 'ruptura1_clear_object');
+  assert.equal(wBlockedClear.dramaturgia.ruptura1Stage, 'sealed');
+  assert.equal(wBlockedClear.dramaturgia.ruptura1ChosenObject, 'lamparina');
+});
+
 test('Xícara 036 thermometer cools coffee across measurements while drinking early completes without penalty', () => {
   let w0 = createInitialWorldState();
   // Cross the rainy threshold first (serve_first_coffee canonically requires arrivedFromRain)

@@ -739,6 +739,24 @@ test('Home scene: autonomous book page-turning physics, seated book geometry, an
   cafeAudio.playPaperRustle();
 });
 
-
-
-
+test('Home scene: domestic specificThoughts stay grounded in observed morning details without invented biography', () => {
+  const episodes = [
+    '001', '002', '003', '004', '005', '006', '007', '008', '009', '010',
+    '011', '012', '013', '014', '015', '016', '017', 'ruptura_1',
+  ] as const;
+  const disallowedBiographyPatterns = [
+    /Fui educado/i,
+    /Quantas colheres já girei na vida/i,
+    /O que está lascado em mim/i,
+    /Sempre achei que pôr limite/i,
+    /Sinto o ar ficar mais denso antes do espelho/i,
+  ];
+  for (const ep of episodes) {
+    const ref = resolveHomeEpisodeReflection(ep, 'mesa_luminaria');
+    for (const thought of ref.specificThoughts) {
+      for (const pat of disallowedBiographyPatterns) {
+        assert.equal(pat.test(thought), false, `Episode ${ep} thought matched disallowed pattern ${pat}: ${thought}`);
+      }
+    }
+  }
+});

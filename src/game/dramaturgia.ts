@@ -2307,6 +2307,9 @@ export type EpisodeActionMode =
   | 'observe'
   | 'rule'
   | 'ruptura1_uncover'
+  | 'ruptura1_approach'
+  | 'ruptura1_confirm_manifest'
+  | 'ruptura1_clear_object'
   | 'ruptura1_object'
   | 'ruptura1_seal'
   | 'ruptura1_conclude'
@@ -2412,6 +2415,66 @@ export function applyEpisodeAction(
         ...d,
         ruptura1Stage: 'uncovered',
         ruptura1Uncovered: true,
+      },
+    };
+  }
+
+  if (mode === 'ruptura1_approach' && id === 'ruptura_1' && typeof payload === 'string') {
+    if (!isRuptura1Authorized) return world;
+    const stage = resolveRuptura1Stage(d);
+    if (stage !== 'uncovered' && stage !== 'object_approached' && stage !== 'manifested') {
+      return world;
+    }
+    const found = RUPTURA1_OBJECTS.find((o) => o.id === payload);
+    if (!found) return world;
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation:
+        found.id === 'silencio'
+          ? 'Você permanece diante do vidro escuro sem erguer objeto algum. A superfície responde devagar.'
+          : `Você aproxima ${found.label.toLowerCase()} diante do vidro escurecido. A superfície aguarda em silêncio.`,
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'object_approached',
+        ruptura1Uncovered: true,
+        ruptura1ChosenObject: found.id,
+      },
+    };
+  }
+
+  if (mode === 'ruptura1_confirm_manifest' && id === 'ruptura_1') {
+    if (!isRuptura1Authorized) return world;
+    const stage = resolveRuptura1Stage(d);
+    const found = RUPTURA1_OBJECTS.find((o) => o.id === d.ruptura1ChosenObject);
+    if (stage !== 'object_approached' || !found) return world;
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation: found.reflection,
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'manifested',
+        ruptura1Uncovered: true,
+        ruptura1ChosenObject: found.id,
+      },
+    };
+  }
+
+  if (mode === 'ruptura1_clear_object' && id === 'ruptura_1') {
+    if (!isRuptura1Authorized) return world;
+    const stage = resolveRuptura1Stage(d);
+    if (stage !== 'object_approached' && stage !== 'manifested') return world;
+    return {
+      ...world,
+      limiarMirrorAwakened: true,
+      lastObservation:
+        'Você recolhe o vestígio da frente do vidro. O espelho escurecido volta a aguardar em silêncio.',
+      dramaturgia: {
+        ...d,
+        ruptura1Stage: 'uncovered',
+        ruptura1Uncovered: true,
+        ruptura1ChosenObject: null,
       },
     };
   }

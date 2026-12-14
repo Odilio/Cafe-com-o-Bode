@@ -1,0 +1,1476 @@
+# CAFÉ COM O BODE
+## Desenvolvimento da experiência, da descoberta e da travessia até a Ruptura I
+
+### Objetivo central
+
+Trabalhar sobre a versão 40 do Café com o Bode.
+
+A identidade visual está estabelecida. O Bode possui animações orgânicas, a introdução ganhou movimento e a cafeteria começa a parecer um lugar vivo.
+
+A próxima etapa deve transformar essa estrutura em uma experiência capaz de despertar e sustentar a curiosidade do jogador durante as dezessete primeiras manhãs, conduzindo-o naturalmente à Ruptura I — O Espelho do Porão — e ao Desvelamento I — O Exílio.
+
+O jogador precisa desejar compreender o que está acontecendo naquele lugar.
+
+Não desenvolver uma sequência de lições filosóficas acompanhadas de objetos interativos. Desenvolver acontecimentos cuja compreensão mais profunda será revelada posteriormente.
+
+Preservar os manuscritos, a identidade do Bode, a arquitetura, as animações existentes e as mecânicas já implementadas.
+
+---
+
+# PARTE I — A ENTRADA NO MUNDO
+
+## 1. Refinar a passagem da introdução para o jogo
+
+**Arquivos principais:**
+- `PrologueView.tsx`
+- `ArrivalView.tsx`
+- `Encounter001View.tsx`
+- `App.tsx`
+
+A introdução agora possui uma linguagem cinematográfica própria. A entrada na cafeteria não pode provocar uma quebra brusca dessa experiência.
+
+Desenvolver a seguinte continuidade:
+
+1. A introdução termina.
+2. A rua chuvosa torna-se um espaço presente.
+3. A entrada da cafeteria permanece visível.
+4. O jogador aproxima-se ou decide entrar.
+5. A acústica da chuva modifica-se quando atravessa a entrada.
+6. O interior da cafeteria é apresentado.
+7. O Bode é percebido dentro daquele espaço.
+8. O encontro acontece naturalmente.
+
+Utilizar transições de câmera, profundidade, luz e som.
+
+Evitar uma sucessão de telas intermediárias com botões de confirmação.
+
+Não apresentar imediatamente todos os controles disponíveis.
+
+A primeira entrada precisa funcionar como uma descoberta espacial.
+
+Preservar a entrada mais breve nas visitas posteriores. A apresentação cinematográfica completa deve ser reservada aos momentos em que possui relevância narrativa.
+
+## 2. Preservar o controle da leitura da introdução
+
+**Arquivo:** `PrologueView.tsx`.
+
+A nova apresentação automática é uma melhoria importante, mas retirou parte do controle do jogador sobre a leitura.
+
+Manter o modo cinematográfico automático e acrescentar controles discretos para:
+
+- Permanecer no fragmento atual.
+- Avançar.
+- Voltar ao fragmento anterior.
+- Alternar entre avanço automático e manual.
+
+A pausa da leitura não deve interromper necessariamente a chuva, a fumaça e os movimentos ambientais.
+
+Distinguir pausa narrativa de pausa integral do jogo.
+
+Não reiniciar a animação da pintura quando apenas o fragmento textual for alterado.
+
+Preservar a visibilidade completa da cabeça e dos chifres do Bode em todos os enquadramentos.
+
+## 3. Desenvolver o primeiro encontro com o Bode
+
+**Arquivo:** `Encounter001View.tsx`.
+
+O primeiro encontro estabelece a relação do jogador com toda a obra.
+
+O Bode não deve iniciar imediatamente uma exposição filosófica.
+
+Antes das primeiras palavras, permitir que sua presença seja percebida.
+
+Utilizar:
+
+- A postura sentada.
+- A respiração.
+- O movimento discreto do olhar.
+- A chuva.
+- A xícara.
+- Pequenos sons da madeira e da porcelana.
+
+Permitir ao jogador observar o ambiente.
+
+O Bode pode perceber sua chegada através de um movimento de cabeça ou mudança de atenção.
+
+Não criar uma expressão deliberadamente amigável para tornar a entidade aceitável.
+
+Não transformar o encontro em uma apresentação de personagem.
+
+A aproximação deve acontecer através da experiência.
+
+---
+
+# PARTE II — A CAFETERIA COMO LUGAR VIVO
+
+## 4. Desenvolver a vida ambiental permanente
+
+**Arquivos principais:**
+- `MorningEncounterView.tsx`
+- `Encounter001View.tsx`
+- `SalaView.tsx`
+- `BancadaView.tsx`
+
+Preservar as pinturas atuais e desenvolver movimentos ambientais sobre elas.
+
+Priorizar:
+
+- Chuva atrás das janelas.
+- Gotas escorrendo pelo vidro.
+- Reflexos discretos sobre superfícies molhadas.
+- Oscilação localizada da luz das velas.
+- Vapor natural das bebidas quentes.
+- Pequenos movimentos do gato.
+- Som ambiente da madeira.
+- Variações discretas das sombras.
+- Movimento eventual da vitrola, quando estiver presente.
+
+Esses acontecimentos devem continuar enquanto o jogador observa a cafeteria.
+
+Não depender exclusivamente da mudança de diálogo.
+
+Não animar indiscriminadamente todos os objetos.
+
+Diferenciar três categorias:
+
+1. Movimento cotidiano.
+2. Movimento provocado pelo jogador.
+3. Manifestação extraordinária.
+
+O ambiente cotidiano precisa ser suficientemente convincente para que uma manifestação impossível seja reconhecida como extraordinária.
+
+## 5. Fazer a cafeteria conservar sua história
+
+**Arquivos principais:**
+- `materialObjects.ts`
+- `narrativeObjects.ts`
+- `visitLifecycle.ts`
+- `livingWorld.ts`
+
+Utilizar a persistência existente para estabelecer continuidade entre as manhãs.
+
+Quando um objeto adquirir importância narrativa, sua existência não deve ser esquecida imediatamente após a conclusão da xícara.
+
+Trabalhar especialmente:
+
+- O frasco Medo.
+- A porta do porão.
+- A cadeira adulta vazia.
+- A xícara marcada.
+- O pano.
+- O sino.
+- A faca.
+- A lamparina.
+
+Exemplos de continuidade:
+
+O frasco reconhecido na Xícara 003 permanece em um lugar identificável quando a narrativa permitir.
+
+A porta percebida na Xícara 001 conserva sua posição arquitetônica até sua abertura na 007.
+
+A cadeira adulta introduzida anteriormente ganha outro significado na 009.
+
+A xícara marcada permanece reconhecível nas manhãs posteriores.
+
+A faca recuperada na 015 reaparece entre os vestígios da 016.
+
+Não exibir todos os objetos simultaneamente sobre a mesa.
+
+A continuidade deve surgir pela disposição coerente dos objetos, não pela acumulação de itens.
+
+Preservar as condições narrativas que determinam quando cada elemento pode aparecer.
+
+## 6. Desenvolver mudanças discretas entre as visitas
+
+Evitar que todas as manhãs comecem com exatamente a mesma disposição visual.
+
+Utilizar o estado da visita para variar, quando coerente:
+
+- A intensidade da chuva.
+- A quantidade de luz exterior.
+- A posição de pequenos objetos.
+- O comportamento inicial do Bode.
+- A presença do gato.
+- O estado das velas.
+- Os utensílios já preparados sobre a mesa.
+
+Essas variações não devem transformar a cafeteria em outro lugar.
+
+O jogador deve reconhecer a mesma arquitetura e perceber que o tempo passou.
+
+Não criar eventos aleatórios que contrariem os acontecimentos literários.
+
+## 7. Refinar a exploração da cafeteria
+
+O jogador precisa poder observar o ambiente sem que toda observação seja tratada como uma tarefa.
+
+A bancada, a janela, a estante, a porta e os objetos da mesa devem possuir respostas proporcionais à sua importância.
+
+Distinguir:
+
+- Elementos puramente ambientais.
+- Elementos observáveis.
+- Objetos manipuláveis.
+- Objetos envolvidos na manifestação da manhã.
+
+Não transformar toda a cafeteria em uma coleção de hotspots luminosos.
+
+Ao aproximar o ponteiro de um objeto manipulável, utilizar sinais discretos de interação:
+
+- Mudança sutil do cursor.
+- Alteração localizada da iluminação.
+- Pequena resposta material.
+- Identificação breve, quando necessária.
+
+Não revelar antecipadamente a consequência extraordinária de um gesto.
+
+O jogador precisa descobrir o que acontece quando participa.
+
+---
+
+# PARTE III — A PRESENÇA E A ATUAÇÃO DO BODE
+
+## 8. Desenvolver a atuação contextual
+
+**Arquivos principais:**
+- `LivingBodeActor.tsx`
+- `bodeVitality.ts`
+- `bodeActionMotion.ts`
+- `livingWorld.ts`
+
+Preservar a nova atuação orgânica.
+
+Não aumentar simplesmente a frequência das piscadas, respirações e movimentos.
+
+Desenvolver a relação entre o comportamento do Bode e os acontecimentos.
+
+Quando nada importante está acontecendo, ele pode:
+
+- Beber.
+- Observar a janela.
+- Repousar as mãos.
+- Acompanhar o movimento do vapor.
+- Permanecer em silêncio.
+
+Quando uma manifestação se aproxima, alterar seu comportamento de maneira contextual.
+
+Exemplos:
+
+Na Xícara 001, interromper momentaneamente um gesto cotidiano quando o vapor começa a assumir uma forma incomum.
+
+Na Xícara 007, voltar a atenção para a porta antes ou durante sua abertura.
+
+Na Xícara 010, permanecer imóvel quando a voz surge.
+
+Na Xícara 011, acompanhar discretamente a aproximação do animal.
+
+Na Xícara 015, recolher a faca depois que sua função foi realizada.
+
+Na Xícara 017, reorganizar os objetos mediante movimentos distintos e reconhecíveis.
+
+Não executar esses movimentos como ciclos aleatórios.
+
+Utilizar os acontecimentos narrativos existentes como autoridade.
+
+## 9. Utilizar a imobilidade como acontecimento
+
+Agora que o Bode possui movimento contínuo, sua imobilidade pode adquirir significado.
+
+Durante determinados acontecimentos, suspender temporariamente:
+
+- Mudanças autônomas de postura.
+- Manipulações cotidianas.
+- Consumo automático de café.
+- Movimentos que desviem a atenção.
+
+Preservar somente a respiração mínima necessária.
+
+A mudança de comportamento deve ser percebida sem precisar de uma explicação textual.
+
+Não congelar o ambiente inteiro.
+
+O contraste entre a chuva, o vapor e a entidade imóvel pode produzir uma presença mais forte do que uma nova animação elaborada.
+
+## 10. Corrigir a continuidade material das ações do Bode
+
+**Arquivo principal:** `MorningEncounterView.tsx`.
+
+O novo ciclo autônomo pode selecionar a pose de beber através de `naturalCyclePose`, enquanto a visibilidade da xícara sobre a mesa continua sendo calculada por outra referência.
+
+Unificar a autoridade da atuação efetivamente apresentada.
+
+Quando o Bode levantar sua xícara:
+
+- A representação sobre a mesa deve desaparecer.
+- A xícara deve acompanhar a mão.
+- O vapor deve acompanhar o recipiente.
+- O consumo deve possuir continuidade material.
+
+Quando pousar a xícara:
+
+- A representação na mão deve desaparecer.
+- A representação sobre a mesa deve retornar.
+- A posição e o conteúdo devem permanecer coerentes.
+
+Aplicar o mesmo princípio ao bule, ao pano e aos demais objetos manipulados.
+
+Evitar duplicações, desaparecimentos prematuros ou objetos atravessando as mãos.
+
+## 11. Refinar a relação entre fala e atuação
+
+As falas não devem provocar automaticamente uma troca de pose a cada clique.
+
+Utilizar movimentos relacionados ao sentido do acontecimento.
+
+Uma fala longa pode ocorrer enquanto o Bode permanece observando o jogador.
+
+Uma frase breve pode ser acompanhada por um gesto decisivo.
+
+Uma interrupção pode acontecer enquanto o Bode realiza outra atividade.
+
+Permitir que determinados acontecimentos ocorram antes da fala, e que a fala venha posteriormente.
+
+Não utilizar a animação como decoração permanente do diálogo.
+
+A atuação precisa participar da dramaturgia.
+
+---
+
+# PARTE IV — A DESCOBERTA DAS INTERAÇÕES
+
+## 12. Desenvolver uma linguagem consistente de interação
+
+**Arquivos principais:**
+- `DialogueBand.tsx`
+- `Portal1StageProps.tsx`
+- `Portal1LateStageProps.tsx`
+- `MorningEncounterView.tsx`
+
+O jogador não deve precisar interpretar uma interface diferente em cada manhã.
+
+Estabelecer comportamentos consistentes:
+
+- Aproximar-se de um objeto permite observá-lo.
+- Arrastar permite deslocá-lo.
+- Aproximar dois objetos pode estabelecer contato.
+- Afastar um objeto interrompe determinada relação.
+- Uma ação assistida permite realizar o mesmo acontecimento sem exigir precisão motora.
+
+Preservar a estrutura material existente.
+
+Não criar outro motor de interação.
+
+Melhorar os sinais pelos quais o jogador compreende o que pode fazer.
+
+Um objeto pode sugerir sua utilização através da forma, da disposição, da fala do Bode ou de uma resposta ao primeiro contato.
+
+Não revelar imediatamente uma lista completa de instruções.
+
+## 13. Criar auxílio contextual progressivo
+
+Quando o jogador não compreender uma interação, oferecer ajuda em níveis.
+
+### Primeiro nível — O próprio ambiente
+
+O objeto pode responder discretamente à aproximação ou apresentar uma propriedade reconhecível.
+
+### Segundo nível — A presença do Bode
+
+O Bode pode direcionar o olhar para o objeto relevante.
+
+Utilizar falas autorais existentes quando apropriado.
+
+### Terceiro nível — Indicação breve
+
+Apresentar uma orientação objetiva sobre o gesto possível, sem explicar seu significado filosófico.
+
+### Quarto nível — Ação assistida
+
+Permitir que o acontecimento seja realizado por uma interação acessível.
+
+A ajuda deve ser facultativa.
+
+Não disparar sugestões repetitivas por causa de alguns segundos de contemplação.
+
+Não penalizar o jogador por solicitar auxílio.
+
+O objetivo é evitar que a pessoa abandone a travessia simplesmente porque não descobriu como manipular um objeto.
+
+## 14. Permitir experimentação material
+
+Quando coerente com a cena, permitir que o jogador experimente antes de realizar o acontecimento central.
+
+Exemplos:
+
+- Girar a colher.
+- Deslocar a xícara.
+- Aproximar um pano.
+- Observar a chama.
+- Manipular o açucareiro.
+- Aproximar a lamparina.
+
+Essas operações devem possuir pequenas respostas físicas e sonoras.
+
+Nem todo gesto precisa produzir avanço narrativo.
+
+O jogador deve conseguir distinguir uma reação material comum de uma manifestação extraordinária.
+
+Evitar mensagens de erro para experimentações que não produzam o acontecimento esperado.
+
+O mundo responde segundo suas propriedades.
+
+## 15. Reduzir a sensação de leitura interrompida por comandos
+
+**Arquivo:** `DialogueBand.tsx`.
+
+Revisar as sequências em que o jogador precisa avançar diversos fragmentos apenas para chegar ao momento de interação.
+
+Agrupar passagens que pertencem ao mesmo acontecimento, sem cortar o texto autoral.
+
+Permitir que alguns gestos aconteçam enquanto o diálogo está sendo apresentado.
+
+Quando uma manifestação estiver pronta, não exigir outro botão Continuar apenas para iniciá-la.
+
+A ação material pode constituir a própria passagem narrativa.
+
+Quando uma atuação autônoma do Bode estiver acontecendo, permitir que ela termine naturalmente.
+
+Preservar a leitura instantânea, a leitura manual e as opções existentes de avanço automático.
+
+Não impor uma duração fixa para todas as cenas.
+
+---
+
+# PARTE V — DESENVOLVER AS DEZESSETE MANHÃS
+
+## 16. Estabelecer a estrutura dramática de cada xícara
+
+Utilizar os manuscritos existentes e os cinco movimentos definidos em `portal1.ts`.
+
+Cada manhã deve possuir:
+
+1. Uma chegada reconhecível.
+2. Uma situação concreta.
+3. Uma descoberta material.
+4. Uma transformação perceptível.
+5. Uma relação com a travessia anterior.
+6. Algo que ainda poderá ser compreendido posteriormente.
+
+Essa estrutura não deve ser exibida ao jogador.
+
+Não transformar os seis elementos em etapas obrigatórias de interface.
+
+Eles servem à construção da experiência.
+
+## 17. Xícara 001 — O Porão da Luz
+
+Esta manhã deve estabelecer a promessa de toda a experiência.
+
+A primeira manifestação precisa possuir qualidade visual suficiente para despertar curiosidade real.
+
+### Desenvolver o vapor
+
+Começar com vapor natural.
+
+Utilizar curvas orgânicas, pequenas turbulências, diferenças de densidade e transparência.
+
+Gradualmente, o movimento começa a sugerir a forma de degraus.
+
+A escada precisa emergir da própria matéria do vapor.
+
+Não utilizar uma figura geométrica de escada sobreposta à xícara como resultado final.
+
+Depois da manifestação, permitir que o vapor volte à sua aparência cotidiana.
+
+A experiência deve ser breve, mas memorável.
+
+### Relacionar a manifestação ao espaço
+
+Estabelecer uma relação visual entre os degraus do vapor e a região da cafeteria que posteriormente dará acesso ao porão.
+
+Não abrir prematuramente a porta.
+
+Não apresentar uma mensagem de objetivo.
+
+O jogador precisa terminar a primeira manhã compreendendo que presenciou algo incomum e desejando descobrir o que aquilo significa.
+
+## 18. Xícara 002 — A Máscara da Luz
+
+Desenvolver a colher como uma superfície óptica.
+
+Quando o jogador altera a incidência da chama, o reflexo precisa modificar-se dentro do metal.
+
+Trabalhar:
+
+- Reflexo especular.
+- Deformação da imagem pela curvatura.
+- Ofuscamento.
+- Contraste.
+- A segunda sombra da colher.
+
+A manifestação deve surgir da relação entre a luz, o metal e a posição dos objetos.
+
+Não depender apenas de mudanças de filtro ou de uma mensagem dizendo que algo foi revelado.
+
+O jogador deve conseguir perceber a diferença entre aumentar a iluminação e aumentar a capacidade de ver.
+
+## 19. Xícara 003 — O Nome no Escuro
+
+Desenvolver a presença do frasco Medo.
+
+Melhorar sua materialidade:
+
+- Vidro espesso.
+- Reflexos localizados.
+- Conteúdo interno com profundidade.
+- Condensação discreta.
+- Rótulo integrado ao recipiente.
+
+Preservar os acontecimentos do manuscrito.
+
+Depois do reconhecimento, o frasco não deve parecer apenas um item que completou sua função e será descartado.
+
+Conservar sua identidade nas aparições posteriores, especialmente na Xícara 016 e na Ruptura I.
+
+## 20. Xícara 004 — A Sombra no Outro
+
+Desenvolver o reconhecimento por meio da relação entre as superfícies previstas no manuscrito.
+
+A manifestação deve depender daquilo que o jogador consegue observar e distinguir.
+
+Trabalhar o comportamento dos reflexos e das imagens sem definir uma aparência pessoal para o protagonista.
+
+Quando a cadeira adulta ou outros objetos participarem da composição, preservar sua continuidade espacial.
+
+Não antecipar a revelação de O Exílio.
+
+A manhã precisa apresentar a experiência da projeção, e não uma explicação completa sobre sua estrutura.
+
+## 21. Xícara 005 — A Bondade como Máscara
+
+O açúcar e o pano precisam possuir comportamento material reconhecível.
+
+Quando o tecido entra em contato com a superfície, apresentar a alteração correspondente no açúcar.
+
+Trabalhar:
+
+- Resíduo.
+- Aderência.
+- Deslocamento.
+- Marcas sobre a madeira.
+
+A consequência precisa surgir durante a ação.
+
+Não substituir a manipulação por uma troca abrupta de imagens.
+
+Preservar o significado da palavra Sim e os acontecimentos autorais.
+
+A superfície deve revelar a contradição que o diálogo está apresentando.
+
+## 22. Xícara 006 — A Sombra do Iluminado
+
+Dar destaque à diferença entre a aparência exterior da porcelana e o conteúdo que ela conserva.
+
+Utilizar a luz para revelar:
+
+- A borda clara.
+- A profundidade escura do café.
+- A diferença entre superfície e interior.
+- As manifestações previstas no manuscrito.
+
+Recuperar visualmente a relação com os acontecimentos das xícaras 002 e 005.
+
+O jogador começa a perceber que claridade, pureza aparente e capacidade de ver não são necessariamente a mesma coisa.
+
+Não apresentar essa conclusão como uma definição didática.
+
+## 23. Xícara 007 — A Porta do Porão
+
+Esta manhã constitui a primeira transformação espacial importante do portal.
+
+A porta deve apresentar peso.
+
+Trabalhar:
+
+- O movimento do mecanismo existente.
+- A resistência da madeira.
+- O som das dobradiças.
+- A abertura gradual.
+- A alteração da iluminação.
+- A mudança acústica provocada pelo espaço subterrâneo.
+
+Permitir perceber que existe um ambiente além da porta, sem revelar antecipadamente a câmara do espelho.
+
+A abertura deve corresponder ao estágio permitido pela narrativa.
+
+Não antecipar a descida da Xícara 016.
+
+A cafeteria precisa parecer diferente depois que sua relação com aquele espaço mudou.
+
+## 24. Xícara 008 — O Café Amargo
+
+Desenvolver a relação entre o café, o açúcar e a decisão de experimentar o amargo.
+
+Preservar as escolhas previstas no manuscrito.
+
+Adoçar ou não adoçar não deve funcionar como resposta certa ou errada.
+
+O líquido deve responder materialmente à manipulação:
+
+- Alteração da superfície.
+- Movimento da colher.
+- Dissolução.
+- Pequena mudança visual da bebida.
+
+O significado literário surge da experiência de encontrar aquilo que normalmente se tenta corrigir antes de conhecer.
+
+Não transformar a manhã em uma prova de comportamento.
+
+## 25. Xícara 009 — A Cadeira Vazia
+
+Esta é uma das manhãs com maior potencial de mistério.
+
+A segunda xícara deve permanecer diante da cadeira adulta correspondente.
+
+Preservar o serviço silencioso e o bule de ferro já implementados.
+
+### Desenvolver a presença da ausência
+
+Utilizar a composição para fazer o jogador perceber que existe um lugar preparado para alguém.
+
+A cadeira deve possuir peso, posição e sombra de contato.
+
+A segunda xícara precisa parecer realmente servida.
+
+O vapor pode permanecer visível durante o silêncio.
+
+Não revelar uma figura invisível.
+
+Não acrescentar uma aparição sobrenatural apenas para aumentar o impacto.
+
+O acontecimento está na existência de um lugar que ainda não foi compreendido.
+
+Permitir que o jogador permaneça alguns instantes observando essa composição.
+
+## 26. Xícara 010 — A Voz Atrás da Porta
+
+A voz precisa parecer proveniente de outro espaço.
+
+Utilizar posicionamento sonoro, distância, reverberação e atenuação coerentes com a arquitetura.
+
+Preservar as palavras do manuscrito e os arquivos vocais existentes.
+
+Quando a voz surgir:
+
+- Reduzir discretamente a presença dos sons cotidianos.
+- Direcionar a atenção para a região da porta.
+- Coordenar a reação do Bode.
+- Permitir um breve silêncio posterior.
+
+Evitar reproduzir a voz como uma fala comum da interface.
+
+Não exibir prematuramente a origem da voz.
+
+Preservar alternativas textuais acessíveis que comuniquem a localização sonora.
+
+O acontecimento deve ampliar a curiosidade estabelecida na abertura da porta e na segunda xícara.
+
+## 27. Xícara 011 — O Animal Ferido
+
+Desenvolver a presença física do animal.
+
+Os olhos não devem parecer dois elementos luminosos independentes flutuando sobre a pintura.
+
+Produzir ou refinar camadas de:
+
+- Olhos.
+- Parte do focinho.
+- Fragmento do corpo.
+- Pata.
+- Respiração discreta.
+
+Manter a espécie indefinida.
+
+Não confundir o animal com o gato da cafeteria.
+
+### Desenvolver o comportamento
+
+O animal deve apresentar uma sequência reconhecível:
+
+- Presença na sombra.
+- Percepção da aproximação.
+- Reação defensiva.
+- Reconhecimento da água.
+- Aproximação quando existe espaço.
+- Consumo.
+
+A tigela e o pano precisam possuir posição material coerente.
+
+Preservar as validações existentes.
+
+O som da água, o movimento discreto do focinho e a redução visível do líquido devem estabelecer que o consumo ocorreu.
+
+Não transformar a confiança do animal em uma recompensa anunciada pela interface.
+
+## 28. Xícara 012 — A Raiva que Guardava o Limite
+
+A fronteira de sal deve possuir uma resposta visual e material.
+
+Quando a xícara encontra a linha, representar a resistência prevista no manuscrito.
+
+Não utilizar apenas um bloqueio de coordenadas.
+
+Trabalhar pequenas alterações na disposição dos grãos, na resistência do movimento e na resposta da chama.
+
+O Bode deve acompanhar o acontecimento com a atuação correspondente.
+
+A manifestação deve estabelecer uma relação entre força e fronteira.
+
+Não transformar o sal em um círculo mágico de proteção ou em um efeito luminoso genérico.
+
+## 29. Xícara 013 — O Primeiro Não
+
+Desenvolver a interrupção como acontecimento.
+
+A colher recolhe o açúcar e começa seu deslocamento.
+
+O sino interrompe o gesto.
+
+O movimento precisa conservar a posição alcançada no instante da interrupção.
+
+Não retornar abruptamente ao estado inicial.
+
+A decisão posterior deve permanecer livre.
+
+Se o jogador quiser adoçar novamente, a ação precisa continuar materialmente possível, respeitando a decisão narrativa já registrada.
+
+O significado está na possibilidade de interromper e reconsiderar uma ação.
+
+Não transformar a recusa do açúcar em uma condição moral de sucesso.
+
+## 30. Xícara 014 — A Marca na Xícara
+
+A xícara marcada deve possuir uma identidade visual estável.
+
+Ao girá-la, preservar:
+
+- Forma.
+- Asa.
+- Pires.
+- Conteúdo.
+- Textura.
+- Marca.
+
+A lasca não deve desaparecer por uma troca visual incoerente.
+
+Desenvolver a rotação ou a transição entre perspectivas para que o jogador reconheça os dois lados do mesmo objeto.
+
+O acontecimento precisa demonstrar que a porcelana pode continuar servindo sem apagar aquilo que sua história deixou nela.
+
+Conservar a xícara para as aparições posteriores.
+
+## 31. Xícara 015 — A Faca Limpa
+
+Desenvolver o contraste físico entre contenção e liberdade.
+
+A corda precisa apresentar:
+
+- Curvatura quando frouxa.
+- Tensão quando esticada.
+- Pontos de ancoragem reconhecíveis.
+- Separação das fibras no corte.
+- Dois extremos após a ruptura.
+
+A faca precisa entrar em contato com a corda.
+
+O corte deve produzir uma consequência imediatamente perceptível no movimento da xícara.
+
+Antes do corte, o deslocamento encontra resistência.
+
+Depois do corte, o mesmo gesto encontra passagem.
+
+Preservar a limpeza e o recolhimento da faca pelo Bode.
+
+Esse gesto final possui significado narrativo e não deve ser tratado como uma animação dispensável.
+
+## 32. Xícara 016 — A Luz que Desce
+
+A descida deve constituir uma mudança importante de espaço e atmosfera.
+
+Preservar a sequência já implementada:
+
+- Mesa.
+- Soleira.
+- Escadaria.
+- Reconhecimento dos vestígios.
+- Retorno.
+
+### Desenvolver a transição espacial
+
+Não trocar abruptamente a pintura da cafeteria pela pintura do porão.
+
+Representar a aproximação e a descida através de movimentos discretos de câmera, alteração acústica e continuidade da iluminação.
+
+### Desenvolver a lamparina
+
+A luz deve possuir origem reconhecível.
+
+Ao ser movimentada, precisa revelar efetivamente:
+
+- A textura da pedra.
+- Os degraus.
+- A madeira da prateleira.
+- As formas dos objetos.
+
+Não utilizar apenas um círculo claro sobre um fundo quase inteiramente preto.
+
+O espaço deve adquirir profundidade conforme é iluminado.
+
+### Desenvolver o reconhecimento
+
+Os vestígios devem ser os mesmos objetos que o jogador conheceu anteriormente:
+
+- Frasco Medo.
+- Pano manchado.
+- Faca limpa.
+- Guardanapo Não.
+
+Sua identidade precisa ser percebida sem depender exclusivamente de legendas.
+
+O jogador não precisa inspecionar todos os objetos.
+
+A descoberta deve estabelecer uma relação entre aquilo que encontrou separadamente nas manhãs anteriores.
+
+Não revelar ainda a compreensão integral de O Exílio.
+
+## 33. Xícara 017 — Antes da Ordem
+
+Esta manhã deve funcionar como preparação imediata para a ruptura.
+
+A disposição excessivamente rígida da mesa precisa ser visualmente perceptível.
+
+Desenvolver os movimentos previstos no manuscrito individualmente.
+
+O Bode pode:
+
+- Alterar a posição da xícara.
+- Mostrar sua marca.
+- Recolocar uma ferramenta.
+- Modificar a relação entre os objetos.
+- Deixar a porta em sua condição narrativa correspondente.
+
+Cada gesto deve possuir continuidade material.
+
+Não realizar todas as alterações simultaneamente através de uma mudança geral de estado.
+
+Permitir que o jogador reorganize os objetos ou os deixe como estão, conforme as possibilidades existentes.
+
+Não estabelecer uma disposição correta a ser descoberta.
+
+A experiência precisa preparar a compreensão de que a tentativa de organizar tudo também pode constituir outra forma de confinamento.
+
+Depois dessa manhã, o jogador deve perceber que a relação com o porão mudou.
+
+A ruptura deve surgir como consequência natural dessa travessia.
+
+---
+
+# PARTE VI — O RITMO ENTRE AS MANHÃS
+
+## 34. Refinar o encerramento de cada encontro
+
+**Arquivos principais:**
+- `DialogueBand.tsx`
+- `VisitIntervalView.tsx`
+- `visitLifecycle.ts`
+
+O encerramento não deve parecer uma tela de conclusão de missão.
+
+Após a manifestação e a última fala, permitir que a cena encontre repouso.
+
+O jogador pode permanecer observando o Bode, o ambiente ou o objeto que acabou de conhecer.
+
+Utilizar a despedida como transição natural.
+
+Evitar:
+
+- Anúncios repetitivos de episódio concluído.
+- Mensagens excessivas sobre o próximo passo.
+- Confirmações sucessivas.
+- Bloqueios que obriguem a permanecer depois do encerramento.
+
+A saída deve acontecer quando o jogador desejar.
+
+## 35. Desenvolver a rua como passagem
+
+A saída da cafeteria deve conservar parte da experiência anterior.
+
+A transição para a rua pode ser breve, utilizando:
+
+- O som da porta.
+- A mudança da acústica.
+- A chuva exterior.
+- O afastamento da luz da cafeteria.
+
+Evitar transformar essa passagem em uma fase separada que exige diversos comandos.
+
+A rua representa a mudança entre o espaço do encontro e o espaço cotidiano.
+
+Nas visitas posteriores, utilizar transições mais breves, preservando sua atmosfera.
+
+## 36. Refinar o recolhimento doméstico
+
+**Arquivo:** `HomeReflectionView.tsx`.
+
+Preservar os novos perfis específicos de cada manhã.
+
+Revisar `specificThoughts` para evitar atribuir ao protagonista:
+
+- Uma biografia que não foi estabelecida.
+- Experiências familiares específicas.
+- Traumas.
+- Sentimentos obrigatórios.
+- Conclusões que o jogador talvez não tenha alcançado.
+
+Substituir essas formulações por lembranças de acontecimentos concretos, imagens, frases autorais e observações do ambiente.
+
+O quarto deve permitir que o conhecimento comece a reverberar.
+
+Não deve interpretar o jogador.
+
+### Desenvolver a continuidade doméstica
+
+Utilizar as imagens existentes com pequenas variações:
+
+- Chuva na janela.
+- Movimento da cortina.
+- Luminária.
+- Som distante da rua.
+- Caderno aberto.
+- Mudança gradual entre noite e manhã.
+
+Não produzir uma nova pintura completa para cada xícara.
+
+## 37. Desenvolver o caderno como memória da travessia
+
+**Arquivo principal:** `CadernoModal.tsx`.
+
+Utilizar o caderno para permitir que o jogador reencontre acontecimentos anteriores.
+
+Distinguir claramente:
+
+### Memória autoral
+
+Passagens das manhãs, epígrafes e registros dos acontecimentos que efetivamente foram apresentados.
+
+### Anotações particulares
+
+Aquilo que o jogador escolheu escrever.
+
+Não misturar as duas categorias.
+
+Não completar automaticamente as anotações pessoais com conclusões produzidas pelo jogo.
+
+Não exigir escrita para avançar.
+
+Quando um acontecimento da manhã possuir relação importante com outro anterior, permitir que o jogador consulte voluntariamente esse registro.
+
+Não criar uma lista de colecionáveis nem um percentual de preenchimento.
+
+O caderno deve ajudar a conservar a história, especialmente quando a experiência for retomada depois de vários dias.
+
+## 38. Tornar a retomada da experiência natural
+
+Quando o jogador retornar depois de interromper sua partida, restaurar uma situação reconhecível.
+
+Preservar:
+
+- A manhã atual.
+- O espaço em que estava.
+- O estado dos objetos.
+- A etapa narrativa.
+- Os acontecimentos já realizados.
+
+Disponibilizar discretamente a possibilidade de consultar a última passagem apresentada.
+
+Não obrigar o jogador a repetir uma manifestação inteira apenas para recordar o contexto.
+
+Não apresentar um resumo que antecipe interpretações ainda não reveladas.
+
+O jogo deve acolher diferentes ritmos de participação sem depender de frequência diária.
+
+---
+
+# PARTE VII — CONSTRUIR O CLÍMAX DO PORTAL
+
+## 39. Desenvolver a chegada à Ruptura I
+
+**Arquivos principais:**
+- `LimiarView.tsx`
+- `App.tsx`
+- `dramaturgia.ts`
+
+Preservar a apresentação cinematográfica da versão 40.
+
+A Ruptura não deve começar simplesmente com a troca da cafeteria por uma tela de espelho.
+
+Construir uma passagem espacial reconhecível.
+
+Utilizar a arquitetura da soleira e da escadaria apresentada na Xícara 016.
+
+A descida deve conservar elementos familiares:
+
+- A pedra.
+- A iluminação limitada.
+- A pequena fonte luminosa.
+- A acústica subterrânea.
+
+A câmara do espelho constitui um espaço que o jogador ainda não conhecia.
+
+Apresentá-la progressivamente.
+
+Não acrescentar labirintos, fechaduras, enigmas ou tarefas intermediárias.
+
+O acesso à câmara é consequência das dezessete manhãs já atravessadas.
+
+## 40. Desenvolver a presença dos vestígios
+
+Os objetos diante do espelho devem parecer encontrados dentro da câmara.
+
+A disposição precisa possuir perspectiva, escala e iluminação coerentes.
+
+Evitar que os vestígios pareçam ícones de inventário distribuídos sobre uma pintura.
+
+Produzir sombras de contato e respostas materiais quando forem manipulados.
+
+Preservar sua identidade visual em relação às manhãs anteriores.
+
+O jogador deve reconhecer os objetos antes de compreender por que estão reunidos ali.
+
+Não apresentar inicialmente uma explicação filosófica de cada elemento.
+
+## 41. Melhorar a retirada do tecido
+
+**Arquivo:** `LimiarView.tsx`.
+
+O tecido precisa apresentar peso, textura e continuidade durante sua retirada.
+
+O deslocamento deve descobrir progressivamente o vidro.
+
+Evitar que o tecido desapareça abruptamente após atingir uma distância arbitrária de arraste.
+
+A operação deve considerar a região realmente coberta.
+
+A ação assistida precisa representar a mesma retirada.
+
+Quando o tecido for completamente removido, apresentar uma breve alteração na atmosfera da câmara.
+
+O vidro inicialmente permanece escuro.
+
+A ausência de uma resposta imediata pode constituir parte do acontecimento.
+
+## 42. Separar aproximação, manifestação e reconhecimento
+
+**Arquivo:** `dramaturgia.ts`.
+
+Atualmente, `ruptura1_object` altera diretamente o estado para `manifested`.
+
+Utilizar o estado intermediário `object_approached`, já previsto na estrutura.
+
+Organizar a sequência:
+
+1. O objeto é aproximado.
+2. O espelho começa a responder.
+3. O reflexo desenvolve-se.
+4. A manifestação encontra uma forma reconhecível.
+5. A passagem literária correspondente é apresentada.
+6. O reconhecimento fica disponível.
+
+O estado `manifested` deve indicar que o acontecimento efetivamente ocorreu, e não apenas que um objeto foi escolhido.
+
+Coordenar o componente visual e o domínio através da confirmação de encerramento da manifestação.
+
+Não utilizar uma espera vazia para aumentar artificialmente a duração.
+
+Com redução de movimentos, apresentar uma composição equivalente sem obrigar o jogador a acompanhar toda a animação.
+
+## 43. Desenvolver a materialidade do espelho
+
+O vidro não deve funcionar como uma tela na qual imagens são simplesmente colocadas.
+
+Trabalhar:
+
+- Profundidade.
+- Reflexo parcial.
+- Alterações de luminosidade.
+- Formas que emergem da escuridão.
+- Sobreposição gradual de vestígios.
+- Dissolução de uma imagem em outra.
+
+Utilizar máscaras restritas à superfície do vidro.
+
+Os reflexos devem parecer pertencentes ao espelho.
+
+Não utilizar símbolos luminosos, círculos mágicos ou marcadores gráficos genéricos para substituir acontecimentos pictóricos.
+
+O espelho constitui o clímax material do portal.
+
+Sua manifestação precisa possuir qualidade superior à de uma simples interface de seleção.
+
+## 44. Relacionar os vestígios às experiências anteriores
+
+A escolha de um objeto deve estabelecer o ponto inicial da manifestação.
+
+Utilizar os significados previstos em `RUPTURA1_OBJECTS`.
+
+Quando apropriado, desenvolver relações com outros acontecimentos conhecidos.
+
+Exemplos de encenação:
+
+A xícara marcada pode reaparecer com o café em seu interior, preservando simultaneamente sua função e sua marca.
+
+A faca pode ser relacionada à corda e à xícara que anteriormente estava presa.
+
+O frasco pode reaparecer no espaço que a lamparina começa a revelar.
+
+O pano pode apresentar sua relação com aquilo que estava encoberto.
+
+A cadeira vazia pode reaparecer diante de uma xícara servida.
+
+Essas composições devem ser coerentes com os significados autorais.
+
+Não inventar uma interpretação diferente para cada objeto.
+
+O objetivo é permitir que o jogador reconheça relações que anteriormente vivenciou de maneira separada.
+
+## 45. Dar ao silêncio uma manifestação completa
+
+A escolha de permanecer em silêncio precisa possuir a mesma importância narrativa da aproximação de um objeto.
+
+Desenvolver uma manifestação própria.
+
+O vidro permanece inicialmente escuro.
+
+Formas conhecidas das manhãs anteriores aparecem gradualmente.
+
+Os vestígios podem encontrar uma composição comum, sem exigir que o jogador os selecione individualmente.
+
+O reflexo encontra repouso.
+
+A passagem autoral correspondente é apresentada.
+
+Não transformar o silêncio em um atalho que elimina o acontecimento central.
+
+Também não obrigar o jogador a escolher um objeto para receber uma revelação mais completa.
+
+O conhecimento não deve depender de um acerto.
+
+## 46. Corrigir a aproximação dos vestígios
+
+**Arquivo:** `LimiarView.tsx`.
+
+Em `finishVestigeDrag`, um simples clique ainda pode selecionar imediatamente o objeto e iniciar a manifestação.
+
+Separar:
+
+- Observação.
+- Arraste.
+- Aproximação assistida.
+- Contato com o vidro.
+- Manifestação.
+
+Quando o jogador clicar em um objeto, permitir observá-lo ou iniciar sua aproximação assistida.
+
+O objeto precisa realizar um deslocamento reconhecível antes de provocar a resposta do espelho.
+
+A alternativa por teclado deve conservar o significado do gesto.
+
+Corrigir `ruptura1-change-object-btn`.
+
+O comando não deve chamar novamente a operação de descoberta do espelho quando o vidro já está descoberto.
+
+Permitir aproximar outro vestígio sem reiniciar toda a ruptura.
+
+Não exigir a manifestação de todos os objetos.
+
+## 47. Desenvolver o selo da ruptura
+
+O reconhecimento não deve parecer o preenchimento de uma condição de vitória.
+
+Depois que o espelho encontrar repouso, permitir a apresentação da frase-selo:
+
+Ver a sombra não muda a casa. Parar de fingir que não viu, muda.
+
+Utilizar uma transição visual discreta.
+
+A iluminação pode modificar-se lentamente.
+
+Os sons ambientais podem encontrar outro equilíbrio.
+
+Preservar os vestígios na câmara.
+
+Não eliminar os objetos quando `ruptura1Stage` passar para `sealed`.
+
+Não apresentar comemorações, contadores, troféus ou mensagens de desempenho.
+
+A ruptura deve terminar como uma experiência de reconhecimento.
+
+---
+
+# PARTE VIII — ENTREGAR O CONHECIMENTO
+
+## 48. Desenvolver a transição entre a ruptura e O Exílio
+
+**Arquivos principais:**
+- `LimiarView.tsx`
+- `AnatomiaInvisivelReader.tsx`
+- `anatomiaInvisivel.ts`
+
+O Desvelamento não deve parecer uma recompensa secundária liberada no menu.
+
+Ele constitui a conclusão intelectual das dezessete manhãs.
+
+Depois do selo, estabelecer uma passagem natural para a disponibilidade de O Exílio.
+
+A apresentação precisa indicar que existe algo a ser compreendido a partir daquilo que acabou de acontecer.
+
+Não introduzir uma nova tarefa.
+
+Não obrigar o jogador a encontrar um livro escondido.
+
+O jogador poderá receber a revelação naquele momento ou retomá-la posteriormente.
+
+Preservar a distinção entre:
+
+- A ruptura vivida.
+- O desvelamento autoral.
+- As anotações pessoais.
+
+## 49. Refinar o leitor de A Anatomia do Invisível
+
+O Exílio deve possuir um regime próprio de leitura.
+
+Preservar a voz contínua do Bode.
+
+Desenvolver uma apresentação literária confortável:
+
+- Tipografia adequada.
+- Largura de leitura controlada.
+- Espaçamento entre parágrafos.
+- Separadores existentes.
+- Ajuste de tamanho do texto.
+- Retomada da posição de leitura.
+- Narração facultativa, quando disponível.
+
+A ambientação deve ser discreta.
+
+Não manter acontecimentos visuais intensos competindo com a leitura.
+
+Não transformar cada parágrafo em uma fala clicável.
+
+Não fragmentar o conhecimento em lições numeradas, perguntas ou exercícios.
+
+O leitor deve permitir contemplação prolongada.
+
+## 50. Preservar a força da revelação
+
+O manuscrito definitivo deve ser incorporado integralmente quando fornecido.
+
+Não acrescentar explicações produzidas pela inteligência artificial antes ou depois do texto.
+
+A revelação precisa permitir ao jogador compreender retrospectivamente a travessia.
+
+Aquilo que aconteceu com a xícara amarrada, a faca, a criança, a voz, o animal, a cadeira e a luz encontra outra dimensão em O Exílio.
+
+O conhecimento não deve ser antecipado integralmente nas manhãs.
+
+As xícaras apresentam a experiência.
+
+A ruptura reúne aquilo que foi experimentado.
+
+O desvelamento revela sua estrutura.
+
+Preservar o encerramento:
+
+Uma prisão também pode ser muito bem arrumada.
+
+Não apresentar outro parágrafo explicativo depois dessa frase.
+
+---
+
+# PARTE IX — SOM, LUZ E ATMOSFERA
+
+## 51. Desenvolver a acústica dos espaços
+
+**Arquivo principal:** `audio.ts`.
+
+A cafeteria, a rua, o quarto, a soleira, o porão e a câmara do espelho devem possuir comportamentos acústicos distintos.
+
+Utilizar a infraestrutura existente.
+
+Trabalhar:
+
+- Chuva exterior direta.
+- Chuva percebida através das janelas.
+- Sons abafados atrás da porta.
+- Reverberação da escadaria.
+- Reflexão sonora da pedra.
+- Silêncio relativo do porão.
+
+A transição sonora deve acompanhar a transição espacial.
+
+Evitar utilizar a mesma ambiência em todos os ambientes com apenas uma alteração de volume.
+
+## 52. Dar identidade sonora aos objetos
+
+Priorizar sons específicos para os objetos que participam das manifestações.
+
+- Porcelana encontrando madeira.
+- Colher tocando a xícara.
+- Sal sendo deslocado.
+- Tecido sobre a mesa.
+- Corda tensionada.
+- Faca cortando fibras.
+- Sino de latão.
+- Dobradiças da porta.
+- Água na tigela.
+- Lamparina sendo acesa.
+- Tecido retirado do espelho.
+
+Os sons precisam corresponder ao contato efetivamente apresentado.
+
+Não emitir o efeito de uma manifestação antes de a operação ser aceita.
+
+Corrigir as duplicações entre os componentes e `handleEpisodeAction`.
+
+Não utilizar o mesmo som de confirmação para acontecimentos materialmente diferentes.
+
+## 53. Desenvolver a música como parte da dramaturgia
+
+Preservar a infraestrutura musical existente.
+
+A música deve participar do ritmo da experiência.
+
+Durante a contemplação cotidiana, utilizar uma presença instrumental discreta.
+
+Durante determinados acontecimentos, reduzir a música para permitir que um som material adquira importância.
+
+A voz da Xícara 010, o sino da 013, o corte da 015 e a retirada do tecido na ruptura não devem competir com a trilha.
+
+O silêncio pode constituir uma mudança dramática.
+
+Substituir os recursos sonoros provisórios por gravações e composições próprias ou adequadamente licenciadas quando disponíveis.
+
+Não produzir novas sequências de tons sintéticos apenas para ampliar a quantidade de arquivos.
+
+## 54. Estabelecer uma hierarquia luminosa
+
+A iluminação deve orientar a atenção sem transformar-se em uma indicação explícita de objetivo.
+
+Quando um objeto se torna importante, utilizar alterações localizadas de luz.
+
+Quando a porta se abre, permitir que a iluminação responda à presença de outro espaço.
+
+Quando o jogador desce, a lamparina precisa assumir maior responsabilidade visual.
+
+Quando o espelho responde, a atenção deve surgir naturalmente de sua transformação.
+
+Não fazer todos os elementos importantes brilharem simultaneamente.
+
+Preservar a identidade gótica da Nigredo e a legibilidade dos objetos.
+
+---
+
+# PARTE X — CONTROLE E CONTINUIDADE DA EXPERIÊNCIA
+
+## 55. Preservar a pausa real
+
+Utilizar `experienceClock` para coordenar acontecimentos narrativos e animações dependentes de tempo.
+
+Durante a pausa integral, preservar o estado de:
+
+- Manifestações.
+- Atuação do Bode.
+- Partículas.
+- Iluminação dinâmica.
+- Derramamento de café.
+- Transições.
+- Narração.
+
+Na retomada, continuar do ponto em que a experiência foi interrompida.
+
+Não recriar todos os acontecimentos.
+
+Em `LivingBodeActor.tsx`, evitar atualizações repetitivas de estado React durante a pausa.
+
+## 56. Preservar a liberdade do jogador
+
+Toda manifestação necessária à progressão deve possuir um caminho acessível.
+
+Não exigir:
+
+- Precisão excessiva.
+- Rapidez.
+- Respostas filosóficas corretas.
+- Revelações pessoais.
+- Escrita obrigatória.
+- Retorno diário.
+- Repetição de acontecimentos já concluídos.
+
+A pessoa deve conseguir atravessar o portal em seu próprio ritmo.
+
+A contemplação é uma forma legítima de participação.
+
+## 57. Eliminar a linguagem de sistema das cenas
+
+Revisar os textos apresentados durante os acontecimentos.
+
+Retirar frases que explicam desnecessariamente a intenção da mecânica ou antecipam como o jogador deve interpretar a experiência.
+
+Evitar formulações que tratem o personagem como um instrutor de interface.
+
+Preservar as falas autorais.
+
+Quando uma ação pode comunicar alguma coisa por sua própria consequência, não acrescentar uma explicação redundante.
+
+A narrativa precisa possuir confiança na capacidade de percepção do jogador.
+
+---
+
+# ORDEM DE IMPLEMENTAÇÃO
+
+Desenvolver as alterações na seguinte ordem:
+
+1. Continuidade da entrada e do primeiro encontro.
+2. Vida ambiental e atuação contextual do Bode.
+3. Descoberta das interações e auxílio contextual.
+4. Refinamento das manifestações das xícaras 001–003.
+5. Continuidade das experiências 004–010.
+6. Materialidade e dramaturgia das experiências 011–017.
+7. Transições, recolhimento e caderno.
+8. Encenação integral da Ruptura I.
+9. Apresentação de O Exílio.
+10. Refinamento sonoro e luminoso.
+
+Trabalhar sobre os componentes e estados existentes.
+
+Não reconstruir sistemas que já funcionam.
+
+Não iniciar o Portal II.
+
+Não reformular novamente a identidade visual do Bode ou a arquitetura principal da cafeteria.
+
+Não transformar o jogo em uma plataforma de recompensas ou em um curso de filosofia.
+
+O jogador deve experimentar antes de compreender.
+
+A cafeteria deve despertar sua curiosidade.
+
+As manhãs devem estabelecer uma história.
+
+A ruptura deve reunir aquilo que ele viveu.
+
+O desvelamento deve revelar aquilo que ele ainda não conseguia enxergar.
+
+Esse é o propósito do Café com o Bode.

@@ -2567,13 +2567,18 @@ export default function App() {
         | 'observe'
         | 'rule'
         | 'ruptura1_uncover'
+        | 'ruptura1_approach'
+        | 'ruptura1_confirm_manifest'
+        | 'ruptura1_clear_object'
         | 'ruptura1_object'
         | 'ruptura1_seal'
         | 'ruptura1_conclude'
         | 'thermometer',
       payload?: string | number
     ) => {
-      if (episodeId === '013' || episodeId === '035') {
+      if (episodeId === 'ruptura_1') {
+        // Ruptura I cues (cloth peel, vestige settle, mirror manifestation, seal) are triggered once in LimiarView
+      } else if (episodeId === '013' || episodeId === '035') {
         cafeAudio.playDoorBell();
       } else if (episodeId === '008' || episodeId === '020') {
         cafeAudio.playPour();
@@ -3622,6 +3627,15 @@ export default function App() {
                     dramaturgia={world.dramaturgia}
                     onUncoverRuptura1Mirror={() =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_uncover')
+                    }
+                    onApproachRuptura1Object={(objectId) =>
+                      handleEpisodeAction('ruptura_1', 'ruptura1_approach', objectId)
+                    }
+                    onConfirmRuptura1Manifest={() =>
+                      handleEpisodeAction('ruptura_1', 'ruptura1_confirm_manifest')
+                    }
+                    onClearRuptura1Object={() =>
+                      handleEpisodeAction('ruptura_1', 'ruptura1_clear_object')
                     }
                     onSelectRuptura1Object={(objectId) =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_object', objectId)

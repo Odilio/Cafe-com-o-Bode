@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Volume2, VolumeX } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
@@ -9,6 +9,7 @@ import {
   PROLOGUE_MOVEMENTS,
   PrologueCursor,
   PrologueMovement,
+  retreatPrologueCursor,
 } from '../game/prologue';
 import {
   computeObjectCoverRect,
@@ -610,6 +611,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const [textHoldActive, setTextHoldActive] = useState<boolean>(false);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
   const [revealedChars, setRevealedChars] = useState<number>(0);
+  const [readingPaused, setReadingPaused] = useState<boolean>(false);
+  const [autoAdvanceMode, setAutoAdvanceMode] = useState<boolean>(true);
   const [entranceObservationActive, setEntranceObservationActive] = useState<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -988,9 +991,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setRevealedChars(0);
   }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, cadence.immediate]);
 
-  // Progressive fragment reveal governed strictly by experienceClock (pause freezes remaining ms)
+  // Progressive fragment reveal governed strictly by experienceClock (pausing reading halts reveal only; world stays alive)
   useEffect(() => {
-    if (cadence.immediate || textHoldActive || revealedChars >= fullFragmentText.length) return;
+    if (
+      cadence.immediate ||
+      textHoldActive ||
+      readingPaused ||
+      revealedChars >= fullFragmentText.length
+    ) {
+      return;
+    }
     const prevChar = revealedChars > 0 ? fullFragmentText[revealedChars - 1] ?? '' : '';
     const delayMs = getCharacterRevealDelayMs(prevChar, cadence.intervalMs);
     return experienceClock.setTimeout(() => {
@@ -1001,7 +1011,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
       setRevealedChars(nextCount);
     }, delayMs);
-  }, [cadence, textHoldActive, revealedChars, fullFragmentText]);
+  }, [cadence, textHoldActive, readingPaused, revealedChars, fullFragmentText]);
 
   // Optional browser speech narration routed centrally through cafeAudio
   useEffect(() => {
@@ -1921,10 +1931,49 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     setCursor(result.cursor);
   }, [cursor, isReplay, onComplete]);
 
+  const canRetreatFragment = cursor.movementIndex > 0 || cursor.fragmentIndex > 0;
+
+  const handleManualNext = useCallback(() => {
+    if (entranceObservationRef.current) return;
+    if (textHoldActive || !fragmentFullyRevealed) {
+      cancelTextHoldRef.current?.();
+      cancelTextHoldRef.current = null;
+      setTextHoldActive(false);
+      setRevealedChars(fullFragmentText.length);
+      return;
+    }
+    advanceAutomatically();
+  }, [textHoldActive, fragmentFullyRevealed, fullFragmentText.length, advanceAutomatically]);
+
+  const handleManualPrevious = useCallback(() => {
+    if (entranceObservationRef.current) return;
+    if (!canRetreatFragment) return;
+    cancelTextHoldRef.current?.();
+    cancelTextHoldRef.current = null;
+    setTextHoldActive(false);
+    setCursor((prev) => retreatPrologueCursor(prev));
+  }, [canRetreatFragment]);
+
+  const handleToggleReadingPause = useCallback(() => {
+    setReadingPaused((prev) => !prev);
+  }, []);
+
+  const handleToggleAutoAdvance = useCallback(() => {
+    setAutoAdvanceMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setReadingPaused(false);
+      }
+      return next;
+    });
+  }, []);
+
   // Hands-free automatic narrative pacing governed strictly by experienceClock
-  // (pausing freezes the remaining contemplation hold cleanly and resumes from the exact ms)
+  // (pausing reading or switching to Manual stops auto-advance without freezing rain, wind, smoke, or gait)
   useEffect(() => {
-    if (entranceObservationActive || !fragmentFullyRevealed) return;
+    if (entranceObservationActive || !autoAdvanceMode || readingPaused || !fragmentFullyRevealed) {
+      return;
+    }
     const holdMs = computePrologueAutoHoldMs({
       movementId: movement.id,
       fragmentIndex: cursor.fragmentIndex,
@@ -1937,6 +1986,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     }, holdMs);
   }, [
     entranceObservationActive,
+    autoAdvanceMode,
+    readingPaused,
     fragmentFullyRevealed,
     movement.id,
     cursor.fragmentIndex,
@@ -1944,6 +1995,36 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     textSpeed,
     cadence.immediate,
     advanceAutomatically,
+  ]);
+
+  // Discreet keyboard reading controls during literary prologue
+  useEffect(() => {
+    if (entranceObservationActive || paused) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleManualNext();
+      } else if (e.key === 'ArrowLeft') {
+        if (canRetreatFragment) {
+          e.preventDefault();
+          handleManualPrevious();
+        }
+      } else if (e.key === ' ') {
+        if (e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        handleToggleReadingPause();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    entranceObservationActive,
+    paused,
+    canRetreatFragment,
+    handleManualNext,
+    handleManualPrevious,
+    handleToggleReadingPause,
   ]);
 
   const handleSkipClick = useCallback(() => {
@@ -1981,7 +2062,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       ref={stageRef}
       data-testid="prologue-view"
       data-prologue-phase={entranceObservationActive ? 'entrance_observation' : 'literary_prologue'}
-      data-autoplay="true"
+      data-autoplay={autoAdvanceMode ? 'true' : 'false'}
+      data-reading-paused={readingPaused ? 'true' : 'false'}
       data-movement-index={cursor.movementIndex}
       data-movement-id={entranceObservationActive ? 'entrance_observation' : movement.id}
       data-fragment-index={cursor.fragmentIndex}
@@ -2333,6 +2415,61 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                   />
                 ))}
               </div>
+            </div>
+
+            {/* Discreet optional reading controls — keeps hands-free cadence by default while allowing calm pace control */}
+            <div
+              data-testid="prologue-reading-controls"
+              className="mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px] text-[#BFB09A]/80"
+            >
+              <button
+                type="button"
+                data-testid="prologue-prev-btn"
+                onClick={handleManualPrevious}
+                disabled={!canRetreatFragment}
+                aria-label="Trecho anterior (Seta esquerda)"
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#141210]/55 hover:bg-[#1E1A16]/85 border border-[#B17D43]/22 hover:border-[#B17D43]/45 rounded-sm transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
+              >
+                <ChevronLeft className="w-3 h-3" />
+                Anterior
+              </button>
+              <button
+                type="button"
+                data-testid="prologue-pause-reading-btn"
+                onClick={handleToggleReadingPause}
+                aria-label={readingPaused ? 'Retomar leitura (Espaço)' : 'Pausar leitura (Espaço)'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 border rounded-sm transition-colors cursor-pointer ${
+                  readingPaused
+                    ? 'text-[#E7C992] bg-[#211A14]/80 border-[#C69553]/48'
+                    : 'bg-[#141210]/55 hover:bg-[#1E1A16]/85 border-[#B17D43]/22 hover:border-[#B17D43]/45'
+                }`}
+              >
+                {readingPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                {readingPaused ? 'Retomar' : 'Pausar leitura'}
+              </button>
+              <button
+                type="button"
+                data-testid="prologue-next-btn"
+                onClick={handleManualNext}
+                aria-label="Próximo trecho (Seta direita)"
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#141210]/55 hover:bg-[#1E1A16]/85 border border-[#B17D43]/22 hover:border-[#B17D43]/45 rounded-sm transition-colors cursor-pointer"
+              >
+                Avançar
+                <ChevronRight className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                data-testid="prologue-auto-toggle-btn"
+                onClick={handleToggleAutoAdvance}
+                aria-pressed={autoAdvanceMode}
+                className={`px-2.5 py-1 border rounded-sm transition-colors cursor-pointer ${
+                  autoAdvanceMode
+                    ? 'bg-[#141210]/55 hover:bg-[#1E1A16]/85 border-[#B17D43]/22 hover:border-[#B17D43]/45 text-[#C7B18F]/85'
+                    : 'bg-[#1F1A15]/80 border-[#C69553]/45 text-[#E7C992]'
+                }`}
+              >
+                {autoAdvanceMode ? 'Automático' : 'Manual'}
+              </button>
             </div>
           </section>
         </>

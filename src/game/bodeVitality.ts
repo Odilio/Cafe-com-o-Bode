@@ -33,6 +33,10 @@ export interface BodeVitalityOptions {
   heavySighBlend?: number;
   /** Continuous [0..1] blink-overlay allowance blend for smooth eyelid release on head turns */
   blinkBlend?: number;
+  /** True during tense/sacred narrative moments where Bode holds calm dramatic stillness */
+  dramaticStillness?: boolean;
+  /** Continuous [0..1] stillness blend (0 = normal breathing, 1 = quiet restrained stillness) */
+  stillnessBlend?: number;
   /** Subtle organic vertical weight-settle offset (px) during a calm posture transition */
   postureSettleY?: number;
 }
@@ -165,13 +169,16 @@ export function computeBodeVitalityFrame(
   const canBlink = options.canBlink ?? true;
   const blinkBlend = clamp01(options.blinkBlend ?? (canBlink ? 1 : 0));
   const isContemplative = Boolean(options.isContemplative);
-  const suppressHeavySigh = Boolean(options.suppressHeavySigh);
-  const heavySighBlend = clamp01(options.heavySighBlend ?? (suppressHeavySigh ? 0 : 1));
+  const dramaticStillness = Boolean(options.dramaticStillness);
+  const stillnessBlend = clamp01(options.stillnessBlend ?? (dramaticStillness ? 1 : 0));
+  const suppressHeavySigh = Boolean(options.suppressHeavySigh) || dramaticStillness;
+  const heavySighBlend =
+    clamp01(options.heavySighBlend ?? (suppressHeavySigh ? 0 : 1)) * (1 - stillnessBlend);
   const postureSettleY = Number.isFinite(options.postureSettleY) ? (options.postureSettleY as number) : 0;
 
   // Each breath cycle runs BODE_NORMAL_BREATH_SEC (6.8s).
   // Every Nth cycle (index 2, 6, 10... so first heavy sigh arrives organically ~13.6s in, then every ~27.2s)
-  // becomes a noticeably deeper, heavier breath unless suppressed by pouring/drinking.
+  // becomes a noticeably deeper, heavier breath unless suppressed by pouring/drinking or dramatic stillness.
   const cycleIndex = Math.floor(t / BODE_NORMAL_BREATH_SEC);
   const cycleU = (t - cycleIndex * BODE_NORMAL_BREATH_SEC) / BODE_NORMAL_BREATH_SEC; // 0..1
 
@@ -189,7 +196,7 @@ export function computeBodeVitalityFrame(
   const currentHeavyExhaleStarted = isHeavySlot && cycleU >= 0.44 ? 1 : 0;
   const sighIndex = suppressHeavySigh ? 0 : priorHeavySlots + currentHeavyExhaleStarted;
 
-  // Always compute calm ordinary breath baseline so blending heavy sighs in/out is 100% continuous
+  // Always compute calm ordinary breath baseline so blending heavy sighs or stillness is 100% continuous
   let calmLevel = 0;
   if (cycleU < 0.40) {
     calmLevel = easeInOutSine(cycleU / 0.40);
@@ -200,11 +207,12 @@ export function computeBodeVitalityFrame(
   } else {
     calmLevel = 0;
   }
-  const calmAmp = isContemplative ? 1.12 : 1;
+  const stillnessDamp = 1 - stillnessBlend * 0.56;
+  const calmAmp = (isContemplative ? 1.12 : 1) * stillnessDamp;
   const calmBreathY = -2.35 * calmAmp * calmLevel;
   const calmScaleY = 1 + 0.0062 * calmAmp * calmLevel;
-  const calmScaleX = 1 + 0.0022 * calmLevel;
-  const calmTiltDeg = 0.14 * calmLevel;
+  const calmScaleX = 1 + 0.0022 * stillnessDamp * calmLevel;
+  const calmTiltDeg = 0.14 * stillnessDamp * calmLevel;
 
   let breathY = calmBreathY;
   let breathScaleY = calmScaleY;

@@ -266,14 +266,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E9C98E',
     lampGlowRgb: '234, 174, 92',
     specificThoughts: [
-      'A cafeteria não tinha placa lá fora, mas eu saberia voltar até ela de olhos fechados.',
-      'Ele empurrou a xícara sem pressa — como quem conhece há muito tempo a hora exata em que alguém decide entrar.',
-      'Por um segundo o vapor desenhou degraus no ar frio. Ainda escuto o silêncio daquela porta entreaberta.',
+      'A fachada não tinha placa lá fora, mas o calor da porta entreaberta ficou nítido.',
+      'A xícara deslizou pela madeira sem pressa quando ele a empurrou para o centro da mesa.',
+      'Por um instante o vapor desenhou degraus no ar frio diante da porta do fundo.',
     ],
     windowObservation:
-      'Na vidraça escura, a chuva parece cair no mesmo compasso lento da calçada diante da porta sem nome.',
+      'Na vidraça escura, a chuva cai no mesmo compasso lento da calçada diante da porta sem nome.',
     deskEcho:
-      'A madeira da escrivaninha ainda está fria; nas pontas dos dedos sobra a lembrança do calor da primeira porcelana.',
+      'A madeira da escrivaninha ainda está fria; nas pontas dos dedos sobra a lembrança da primeira porcelana.',
   },
   '002': {
     episodeId: '002',
@@ -291,14 +291,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E6CFA0',
     lampGlowRgb: '242, 198, 124',
     specificThoughts: [
-      'Quando a luz ficou forte demais, até o meu reflexo na colher pareceu estranho — como um rosto ensaiado.',
-      'Bastava cobrir um pouco o brilho para que o traço voltasse a ser honesto.',
-      'Quantas vezes confundi claridade demais com verdade, quando só estava me cegando?',
+      'Sob o clarão branco da lâmpada, o reflexo na colher de prata perdia os contornos.',
+      'Quando o pano bordô cobriu parte da luz, o traço na prata voltou a ficar legível.',
+      'Depois de girar a colher devagar, o brilho excessivo se desviou para o lado da mesa.',
     ],
     windowObservation:
-      'O vidro devolve um reflexo suave quando não se força a lâmpada; a sombra ao redor dos olhos não assusta mais.',
+      'O vidro devolve um reflexo suave quando a luminária fica baixa; a sombra ao redor da moldura permanece quieta.',
     deskEcho:
-      'Ao tocar a cúpula morna da luminária, a memória do pano bordô dobrado sobre a luz volta intacta.',
+      'Ao tocar a cúpula morna da luminária, volta a imagem do pano bordô dobrado sobre o foco de luz.',
   },
   '003': {
     episodeId: '003',
@@ -316,14 +316,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#D8C7A8',
     lampGlowRgb: '214, 172, 114',
     specificThoughts: [
-      'Dizer o nome em voz baixa não fez o medo sumir — mas tirou dele o tamanho da sala inteira.',
-      'Aquele frasco escuro já cabia na palma da mão; grande mesmo era o esforço para fingir que ele não estava ali.',
-      'Quando a palavra saiu sem pressa, até a cafeteria pareceu respirar mais fundo.',
+      'O frasco escuro coube inteiro na palma da mão quando a rolha foi retirada.',
+      'O traço branco de giz secou depressa no quadro pequeno antes de o frasco ir para a prateleira.',
+      'Depois que a palavra ficou escrita sem pressa, o silêncio da sala mudou de densidade.',
     ],
     windowObservation:
-      'As gotas escorrem espessas pela vidraça e, por trás delas, a rua escura parece menos fechada do que ontem.',
+      'As gotas escorrem espessas pela vidraça e, por trás delas, a rua escura segue quieta.',
     deskEcho:
-      'Entre os papéis da escrivaninha, o cheiro seco de giz e papel antigo parece ter vindo comigo no casaco.',
+      'Entre os papéis da escrivaninha, resta a lembrança do pó seco de giz e do vidro escuro sobre a estante.',
   },
   '004': {
     episodeId: '004',
@@ -341,14 +341,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#DFC59C',
     lampGlowRgb: '216, 154, 92',
     specificThoughts: [
-      'O que tanto me irrita no gesto do outro quase sempre repete algo que escondi no meu próprio bolso.',
-      'O gato preto atravessou a sala sem pedir licença e deitou onde quis — como aquilo que tentamos empurrar para longe.',
-      'Talvez a segunda xícara não fosse um intruso na mesa, mas um espelho colocado um palmo adiante.',
+      'A segunda xícara ficou pousada fora do centro da mesa, com o café ainda morno na borda.',
+      'O gato preto atravessou o salão sem ruído e escolheu o canto onde a madeira fazia sombra.',
+      'De longe, os dois lados da mesma mesa pareciam refletir o mesmo gesto em ângulos diferentes.',
     ],
     windowObservation:
-      'Do outro lado da rua, uma janela acesa se apaga devagar. É fácil inventar histórias inteiras sobre quem nem vemos.',
+      'Do outro lado da rua, uma janela acesa se apaga devagar sob a chuva fina.',
     deskEcho:
-      'Sob o círculo de luz da luminária, a sombra da minha própria mão parece mais longa quando a afasto do centro.',
+      'Sob o círculo de luz da luminária, a sombra da mão se alonga quando se afasta do centro do tampo.',
   },
   '005': {
     episodeId: '005',
@@ -366,14 +366,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E5CE9E',
     lampGlowRgb: '226, 174, 104',
     specificThoughts: [
-      'Açúcar demais no fundo da xícara não adoça: só deixa a borda pegajosa.',
-      'Fui educado para sorrir antes de perguntar se ainda havia espaço dentro de mim.',
-      'Limpar o traço de giz da madeira deu mais alívio do que tentar mantê-lo perfeito.',
+      'Os cristais de açúcar acumulados no fundo da xícara deixaram a borda pesada.',
+      'Quando o pano passou sobre a madeira, o traço antigo de giz saiu de uma vez só.',
+      'O café sem acréscimo manteve o gosto seco do começo ao fim da conversa.',
     ],
     windowObservation:
-      'A chuva lava a poeira acumulada na moldura externa sem pedir gratidão a ninguém.',
+      'A chuva lava devagar a poeira acumulada na moldura externa da janela.',
     deskEcho:
-      'No silêncio da escrivaninha, dizer não em pensamento soa menos áspero do que eu imaginava.',
+      'Sobre a escrivaninha quieta, o espaço entre um gesto e outro parece mais nítido.',
   },
   '006': {
     episodeId: '006',
@@ -391,14 +391,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#D2C4AC',
     lampGlowRgb: '204, 174, 128',
     specificThoughts: [
-      'O lado brilhante da xícara só existia porque o outro permanecia escuro. Virar a porcelana não destruiu nada.',
-      'O chiado lento do disco parecia dizer que até quem se julga lúcido carrega pó nas frestas.',
-      'Segurar o calor com as duas mãos valeu mais do que tentar parecer inabalável.',
+      'Ao girar a porcelana sob a luz da janela, o lado iluminado e o lado sombreado eram a mesma peça.',
+      'O chiado lento do disco girava no fundo da sala enquanto o vapor subia devagar.',
+      'O calor da cerâmica nas duas mãos durou mais do que o brilho sobre o esmalte.',
     ],
     windowObservation:
-      'A chuva fina embaça o canto inferior do vidro; lá fora o poste ilumina a neblina e também a poça escura embaixo.',
+      'A chuva fina embaça o canto inferior do vidro; lá fora o poste ilumina a neblina e a poça escura embaixo.',
     deskEcho:
-      'A luz baixa da luminária não finge clarear o quarto inteiro — e talvez por isso conforte tanto.',
+      'A luz baixa da luminária alcança apenas a mesa e deixa os cantos do quarto na penumbra.',
   },
   '007': {
     episodeId: '007',
@@ -416,14 +416,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E4BD90',
     lampGlowRgb: '222, 146, 86',
     specificThoughts: [
-      'A chave enferrujada pesava pouco no metal, mas muito na hesitação antes de tocar a fechadura.',
-      'O som da lâmina sendo afiada atrás do balcão ficou no ouvido — não como ameaça, mas como cuidado demorado.',
-      'Saber que a porta existe muda o chão da casa, mesmo quando ainda não se desce os degraus.',
+      'A chave enferrujada girou devagar na fechadura antes de o ar frio subir da escada.',
+      'Atrás do balcão, o som regular da pedra de amolar acompanhou o silêncio do salão.',
+      'O envelope fechado ficou guardado na gaveta, fora do alcance imediato da mesa.',
     ],
     windowObservation:
-      'O vidro escuro lembra a fresta fria do porão, mas desta vez o ar que sobe não me faz recuar.',
+      'O vidro escuro lembra a fresta fria da porta do fundo, com o ar úmido do lado de fora.',
     deskEcho:
-      'Sobre a madeira, minhas mãos estão vazias — e esse alívio de não segurar o lacre o tempo todo é novo.',
+      'Sobre a madeira da escrivaninha, as mãos repousam livres enquanto a chuva segue lá fora.',
   },
   '008': {
     episodeId: '008',
@@ -441,14 +441,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E7D1A2',
     lampGlowRgb: '228, 180, 108',
     specificThoughts: [
-      'Quantas colheres já girei na vida só para não ouvir o gosto amargo antes de engolir?',
-      'Quando parei o movimento no meio, o silêncio da porcelana pareceu quase alto demais.',
-      'Um hábito só parece destino enquanto a mão se mexe mais depressa do que a atenção.',
+      'A colher bateu na borda da xícara no mesmo compasso curto até o gesto ser interrompido.',
+      'Quando a mão parou no meio da volta, o líquido escuro continuou girando sozinho por alguns segundos.',
+      'O gosto do café sem pressa ficou diferente depois que o metal pousou sobre o pires.',
     ],
     windowObservation:
       'Duas gotas descem pelo mesmo risco no vidro, até que uma encontra uma curva mínima e segue outro caminho.',
     deskEcho:
-      'Deixo a mão pousada imóvel ao lado do caderno por alguns segundos, só para sentir o repouso do gesto interrompido.',
+      'A mão pousada quieta ao lado do caderno acompanha o silêncio da mesa.',
   },
   '009': {
     episodeId: '009',
@@ -466,14 +466,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#EED2A0',
     lampGlowRgb: '238, 184, 112',
     specificThoughts: [
-      'Ele serviu a segunda xícara em silêncio absoluto, como quem respeita uma visita que ninguém precisa nomear.',
-      'A cadeira vazia estalou de leve na madeira — e pela primeira vez não quis preencher o espaço com palavras.',
-      'Há ausências que só precisam de lugar à mesa para deixar de doer como abandono.',
+      'A chaleira de ferro derramou o café na segunda xícara sem uma única palavra na sala.',
+      'A cadeira vazia diante da mesa estalou de leve sobre a tábua do assoalho.',
+      'O vapor subiu das duas porcelanas ao mesmo tempo e esfriou no mesmo ritmo.',
     ],
     windowObservation:
-      'A chuva diminuiu até virar garoa mansa. A calçada vazia lá embaixo parece guardar um lugar sem tristeza.',
+      'A chuva diminuiu até virar garoa mansa sobre a calçada vazia lá embaixo.',
     deskEcho:
-      'O círculo morno da luminária alcança também o lado livre da mesa, sem pressa de ser ocupado.',
+      'O círculo morno da luminária alcança também o lado livre da mesa.',
   },
   '010': {
     episodeId: '010',
@@ -491,14 +491,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E4C696',
     lampGlowRgb: '220, 162, 92',
     specificThoughts: [
-      'Aquelas vozes atrás da porta baixa não eram um monstro: eram o cansaço falando antes que eu o deixasse entrar.',
-      'Escutar sem bater a porta de volta exigiu mais coragem do que responder alto.',
-      'O bilhete junto ao batente ficou na cabeça — pequeno demais para o barulho que fazia antes de ser ouvido.',
+      'A voz abafada atrás da porta baixa diminuiu quando ninguém bateu de volta na madeira.',
+      'A xícara pousada junto ao batente permaneceu morna no chão frio do corredor.',
+      'O bilhete curto junto à soleira parecia pequeno diante do eco que vinha do outro lado.',
     ],
     windowObservation:
-      'O vento bate de leve na folha da janela, mas o som já não parece uma acusação vinda de fora.',
+      'O vento encosta de leve na folha da janela, misturado ao ritmo contínuo da chuva.',
     deskEcho:
-      'A madeira gasta da escrivaninha guarda pequenos riscos antigos; nenhum deles impede o papel de repousar firme.',
+      'A madeira gasta da escrivaninha guarda pequenos riscos antigos sob o papel aberto.',
   },
   '011': {
     episodeId: '011',
@@ -516,14 +516,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#D6CEB8',
     lampGlowRgb: '198, 180, 136',
     specificThoughts: [
-      'Quanto mais eu tentava me aproximar depressa, mais o que estava ali dentro recuava para o escuro.',
-      'Deixar a água limpa no chão e dar um passo para trás foi o primeiro gesto realmente gentil.',
-      'Há partes nossas que só confiam no corpo quando percebem que não serão capturadas.',
+      'Quando o passo recuou do umbral, o animal saiu da sombra devagar até a tigela.',
+      'O ruído baixo da água bebida no chão de madeira durou apenas alguns instantes.',
+      'A sala inteira ficou quieta enquanto ninguém tentava encurtar a distância.',
     ],
     windowObservation:
-      'Na rua molhada, o silêncio entre uma rajada e outra parece um bicho atento descansando sob a marquise.',
+      'Na rua molhada, o silêncio entre uma rajada e outra assenta sobre a marquise.',
     deskEcho:
-      'O quarto inteiro parece mais manso quando baixo os ombros e deixo a luminária trabalhar sozinha.',
+      'Com a luminária acesa em silêncio, o tampo da mesa parece mais largo e sereno.',
   },
   '012': {
     episodeId: '012',
@@ -541,14 +541,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#F0D59E',
     lampGlowRgb: '242, 188, 104',
     specificThoughts: [
-      'Um traço fino de sal sobre a madeira bastou para mostrar onde eu termino e onde o outro começa.',
-      'Sempre achei que pôr limite fosse levantar um muro; hoje pareceu apenas arrumar a mesa.',
-      'A xícara pousada do lado certo ficou mais leve do que quando eu a empurrava para agradar.',
+      'O traço fino de sal desenhou uma linha clara sobre o tampo escuro de carvalho.',
+      'Nenhum grão se espalhou quando a xícara foi pousada do lado escolhido da linha.',
+      'A mesa inteira pareceu mais organizada com a fronteira branca visível entre as duas bordas.',
     ],
     windowObservation:
-      'O vidro separa com clareza a água fria lá fora do ar quieto aqui dentro — sem violência alguma.',
+      'O vidro separa com nitidez a água fria lá fora do ar quieto aqui dentro.',
     deskEcho:
-      'A borda iluminada da escrivaninha parece nítida e serena; cada coisa sabe o seu lugar.',
+      'A borda iluminada da escrivaninha desenha um contorno limpo ao redor do caderno.',
   },
   '013': {
     episodeId: '013',
@@ -566,14 +566,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E9D3A6',
     lampGlowRgb: '234, 186, 116',
     specificThoughts: [
-      'O som seco do latão cortou o reflexo antes que a colher tocasse o café.',
-      'Parar um segundo antes do hábito quase pareceu um susto — depois pareceu liberdade.',
-      'Escutar um limite limpo doeu menos do que continuar fingindo que tanto fazia.',
+      'O toque seco do latão cortou o gesto no ar antes que a mão alcançasse a xícara.',
+      'O som da sineta durou menos de dois segundos, mas o silêncio depois dele ficou suspenso.',
+      'Sobre o balcão, o metal voltou a ficar imóvel sob a luz da manhã.',
     ],
     windowObservation:
-      'As gotas caem em intervalos claros, como pequenas batidas leves lembrando o ritmo real do tempo.',
+      'As gotas caem em intervalos claros no vidro, marcando um ritmo regular lá fora.',
     deskEcho:
-      'Ao aproximar a mão do latão morno da luminária, ainda ressoa na memória o toque limpo da sineta.',
+      'Perto do bronze morno da luminária, volta a memória do tinido curto da sineta.',
   },
   '014': {
     episodeId: '014',
@@ -591,14 +591,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#DDD0B8',
     lampGlowRgb: '208, 172, 126',
     specificThoughts: [
-      'A rachadura na xícara não a impedia de guardar café quente; só me obrigava a girar a borda com atenção.',
-      'Virei a porcelana tantas vezes tentando achar o lado intacto, até aceitar que os dois lados eram a mesma xícara.',
-      'O que está lascado em mim ainda segura calor.',
+      'A lasca fina na borda da porcelana aparecia e sumia conforme a xícara girava na madeira.',
+      'Mesmo com o risco escuro no esmalte, o café dentro dela manteve o mesmo calor.',
+      'Quando a peça parou de girar, os dois lados permaneceram visíveis sobre o pires.',
     ],
     windowObservation:
-      'Um fio fino de chuva atravessa o vidro de alto a baixo como uma cicatriz transparente à luz da rua.',
+      'Um fio fino de chuva atravessa o vidro de alto a baixo, refletindo a luz distante da rua.',
     deskEcho:
-      'Na luz oblíqua da luminária, nenhuma imperfeição da madeira precisa ser coberta pelos livros.',
+      'Na luz oblíqua da luminária, os veios e marcas antigas da madeira seguem à vista.',
   },
   '015': {
     episodeId: '015',
@@ -616,14 +616,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#E6D4B2',
     lampGlowRgb: '226, 182, 118',
     specificThoughts: [
-      'Enquanto eu puxava a corda para provar força, o nó só apertava mais.',
-      'Depois do corte limpo, a xícara deslizou pela madeira como se nunca tivesse estado presa.',
-      'O Bode limpou a lâmina e a guardou sem discurso — cortar o que prende também pode ser silencioso.',
+      'Enquanto a corda esticava sobre a mesa, o nó permanecia tenso contra a asa da xícara.',
+      'Depois do corte seco, as duas pontas caíram imóveis sobre o carvalho.',
+      'O Bode limpou a lâmina sem pressa e a devolveu ao bolso antes de voltar à xícara.',
     ],
     windowObservation:
-      'As gotas soltam-se da moldura superior sem hesitar e descem inteiras até desaparecer lá embaixo.',
+      'As gotas soltam-se da moldura superior e descem inteiras até desaparecer na borda de baixo.',
     deskEcho:
-      'O peso antigo nos pulsos diminuiu; a escrivaninha parece ter ganhado alguns centímetros de respiro.',
+      'O tampo da escrivaninha parece desimpedido sob a luz quieta do quarto.',
   },
   '016': {
     episodeId: '016',
@@ -641,14 +641,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#F1CA86',
     lampGlowRgb: '246, 170, 82',
     specificThoughts: [
-      'Desci os degraus esperando encontrar um inimigo, e encontrei prateleiras com coisas que eu mesmo havia deixado para trás.',
-      'O lampião só iluminava dois passos à frente — e isso bastou para chegar até o fundo.',
-      'O cheiro úmido de pedra e terra do porão não era ameaça: era chão firme.',
+      'Os degraus de pedra desciam curtos sob o halo amarelo do lampião.',
+      'A luz só alcançava dois passos adiante, revelando prateleiras, madeira úmida e silêncio.',
+      'O cheiro frio de pedra e terra lá embaixo era firme, sem nenhum sobressalto.',
     ],
     windowObservation:
-      'A escuridão atrás da vidraça já não parece um abismo; parece apenas a profundidade normal da noite.',
+      'A escuridão atrás da vidraça mostra apenas a profundidade quieta da noite chuvosa.',
     deskEcho:
-      'A chama imaginada no bronze da luminária lembra o círculo curto do lampião pousado sobre o degrau.',
+      'O círculo curto da luminária lembra o alcance exato do lampião pousado sobre o degrau.',
   },
   '017': {
     episodeId: '017',
@@ -666,14 +666,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#DFCFAF',
     lampGlowRgb: '216, 170, 108',
     specificThoughts: [
-      'A cadeira pequena junto à parede estava lá desde o começo — só hoje meus olhos souberam ficar pousados nela.',
-      'Cada objeto sobre a mesa pertencia à mesma história, mesmo quando pareciam manhãs soltas.',
-      'Sinto o ar ficar mais denso antes do espelho, como na véspera de uma chuva que limpa tudo.',
+      'A cadeira pequena permaneceu encostada à parede desde a primeira manhã, quieta sob a penumbra.',
+      'Os pequenos vestígios deixados nas prateleiras e na mesa pareciam pertencer ao mesmo desenho.',
+      'Antes de sair, o silêncio junto à porta do porão parecia mais denso do que nas manhãs anteriores.',
     ],
     windowObservation:
-      'A chuva desce densa e contínua pela vidraça, reunindo todas as manhãs anteriores num único som grave.',
+      'A chuva desce contínua pela vidraça, num único som grave e constante lá fora.',
     deskEcho:
-      'Sob a luminária, o quarto inteiro parece em vigília mansa antes do último passo deste portal.',
+      'Sob a luminária, o quarto guarda silêncio antes do retorno à cafeteria.',
   },
   ruptura_1: {
     episodeId: 'ruptura_1',
@@ -691,14 +691,14 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     dustTint: '#EFE0BE',
     lampGlowRgb: '238, 204, 146',
     specificThoughts: [
-      'O que vi no espelho não me absolveu nem me condenou — apenas devolveu meu rosto inteiro.',
-      'Respirar depois da Nigredo não é leveza fácil: é finalmente não fugir do próprio peso.',
-      'O café esfriou lá atrás, mas o calor ficou nas mãos enquanto voltei para casa.',
+      'Quando o pano escuro caiu do espelho no porão, a superfície devolveu o contorno sem pressa.',
+      'O vestígio pousado diante do vidro permaneceu ali mesmo depois de a porta se fechar atrás de mim.',
+      'O café esfriou lá em cima, mas o silêncio da casa agora parece diferente do da primeira noite.',
     ],
     windowObservation:
-      'A chuva quase cessou. No vidro escuro, meu próprio reflexo permanece calmo e inteiro diante da noite.',
+      'A chuva quase cessou. No vidro escuro, o reflexo da sala permanece nítido diante da noite.',
     deskEcho:
-      'A luz da luminária parece mais limpa agora, repousando sobre o caderno como um fecho sereno.',
+      'A luz da luminária repousa calma sobre o caderno aberto na escrivaninha.',
   },
 };
 
@@ -1347,6 +1347,33 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         ctx.arc(dx + d.r * 0.18, dy + d.r * 0.34, Math.max(0.55, d.r * 0.34), 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+
+      // 1d. Ultra-subtle curtain-edge breeze sway along the side drapes framing the rainy window
+      const curtainSwayPx = Math.sin(elapsedSec * 0.42) * 3.5 + Math.sin(elapsedSec * 0.19) * 1.8;
+      const drapeW = Math.max(24, windowPx.width * 0.14);
+      ctx.save();
+      const leftDrapeGrad = ctx.createLinearGradient(
+        windowPx.left - drapeW * 0.4,
+        windowPx.top,
+        windowPx.left + drapeW + curtainSwayPx,
+        windowPx.top
+      );
+      leftDrapeGrad.addColorStop(0, 'rgba(10, 11, 16, 0.24)');
+      leftDrapeGrad.addColorStop(0.55, 'rgba(22, 20, 24, 0.08)');
+      leftDrapeGrad.addColorStop(1, 'rgba(22, 20, 24, 0)');
+      ctx.fillStyle = leftDrapeGrad;
+      ctx.beginPath();
+      ctx.moveTo(windowPx.left - drapeW * 0.35, windowPx.top);
+      ctx.quadraticCurveTo(
+        windowPx.left + drapeW * 0.6 + curtainSwayPx,
+        windowPx.top + windowPx.height * 0.52,
+        windowPx.left + drapeW * 0.9 + curtainSwayPx * 1.4,
+        windowPx.top + windowPx.height
+      );
+      ctx.lineTo(windowPx.left - drapeW * 0.35, windowPx.top + windowPx.height);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
 
       // 2. Autonomous curved parchment book page-turning (synced precisely to the painted open book)

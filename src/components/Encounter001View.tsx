@@ -335,6 +335,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     onCompleteSteamFormation,
   ]);
 
+  const dramaticStillness001 =
+    enc.stepId === 'mov7_vapor_escada' ||
+    enc.stepId === 'mov7_olhar_porta' ||
+    enc.steamManifestationPhase === 'hesitating';
+
   // Calm, click-independent natural cup-phase cycle for O Bode (14–20s organic rhythm)
   const { naturalCyclePose } = useNaturalBodeCupCycle({
     episodeId: '001',
@@ -343,6 +348,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     isDwellingInSilence: enc.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
     canSipOwnCup: true,
+    dramaticStillness: dramaticStillness001,
     reducedMotion: world.reducedMotion,
   });
 
@@ -488,32 +494,48 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        ctx.strokeStyle = `rgba(216, 181, 121, ${stepAlpha * 0.16})`;
-        ctx.lineWidth = 14 - t * 3;
+        const puffGrad = ctx.createRadialGradient(
+          sx - treadW * 0.08,
+          sy - riserH * 0.25,
+          2,
+          sx,
+          sy - riserH * 0.25,
+          treadW * 0.92
+        );
+        puffGrad.addColorStop(0, `rgba(228, 212, 184, ${(stepAlpha * 0.2).toFixed(3)})`);
+        puffGrad.addColorStop(0.6, `rgba(216, 181, 121, ${(stepAlpha * 0.08).toFixed(3)})`);
+        puffGrad.addColorStop(1, 'rgba(216, 181, 121, 0)');
+        ctx.fillStyle = puffGrad;
         ctx.beginPath();
-        ctx.moveTo(sx - treadW * 0.54, sy + 1);
-        ctx.quadraticCurveTo(sx, sy - 1.5, sx + treadW * 0.48, sy);
+        ctx.ellipse(sx, sy - riserH * 0.28, treadW * 0.92, riserH * 0.85, -0.18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(216, 181, 121, ${(stepAlpha * 0.14).toFixed(3)})`;
+        ctx.lineWidth = 15 - t * 3.2;
+        ctx.beginPath();
+        ctx.moveTo(sx - treadW * 0.56, sy + 1.2);
+        ctx.quadraticCurveTo(sx, sy - 1.6, sx + treadW * 0.48, sy);
         ctx.quadraticCurveTo(sx + treadW * 0.52, sy - riserH * 0.55, sx + treadW * 0.44, sy - riserH);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(224, 204, 172, ${stepAlpha * 0.35})`;
-        ctx.lineWidth = 6.5 - t * 1.4;
+        ctx.strokeStyle = `rgba(224, 204, 172, ${(stepAlpha * 0.32).toFixed(3)})`;
+        ctx.lineWidth = 6.2 - t * 1.4;
         ctx.beginPath();
         ctx.moveTo(sx - treadW * 0.5, sy + 0.5);
         ctx.quadraticCurveTo(sx, sy - 1.2, sx + treadW * 0.47, sy);
         ctx.quadraticCurveTo(sx + treadW * 0.5, sy - riserH * 0.52, sx + treadW * 0.44, sy - riserH);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(235, 219, 192, ${stepAlpha * 0.68})`;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = `rgba(235, 219, 192, ${(stepAlpha * 0.56).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(sx - treadW * 0.44, sy);
-        ctx.quadraticCurveTo(sx, sy - 1, sx + treadW * 0.45, sy);
-        ctx.lineTo(sx + treadW * 0.43, sy - riserH * 0.85);
+        ctx.moveTo(sx - treadW * 0.42, sy);
+        ctx.quadraticCurveTo(sx, sy - 1.1, sx + treadW * 0.44, sy);
+        ctx.lineTo(sx + treadW * 0.42, sy - riserH * 0.82);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(224, 204, 172, ${stepAlpha * 0.24})`;
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = `rgba(224, 204, 172, ${(stepAlpha * 0.22).toFixed(3)})`;
+        ctx.lineWidth = 4.2;
         ctx.beginPath();
         ctx.moveTo(sx - treadW * 0.46, sy);
         ctx.quadraticCurveTo(
@@ -771,6 +793,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     paused,
     reducedMotion: world.reducedMotion,
     isContemplative: enc.isDwellingInSilence || step.isFreeLingering,
+    dramaticStillness: dramaticStillness001,
     suppressHeavySigh:
       isPouringAnim || effectiveBodePose === 'beber' || effectiveBodePose === 'servir_cafe',
     isDistantWideHall: showWideHallScene,
@@ -1130,15 +1153,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               );
             })}
 
-            {/* Bode's Own Modest Stoneware Cup (across the table; hidden briefly while he raises it to drink) */}
+            {/* Bode's Own Modest Stoneware Cup (across the table; disappears cleanly while he raises it to drink) */}
             <div
+              data-testid="bode-tabletop-cup"
+              data-lifted={effectiveBodePose === 'beber' ? 'true' : 'false'}
               aria-hidden="true"
-              className="pointer-events-none absolute z-[18] transition-opacity duration-500"
+              className="pointer-events-none absolute z-[18] transition-all duration-400 ease-out"
               style={{
                 left: `${BODE_CUP_STAGE_POS.x}px`,
                 top: `${BODE_CUP_STAGE_POS.y}px`,
-                transform: 'translate(-50%, -50%)',
-                opacity: effectiveBodePose === 'beber' ? 0.18 : 1,
+                transform:
+                  effectiveBodePose === 'beber'
+                    ? 'translate(-50%, -62%) scale(0.95)'
+                    : 'translate(-50%, -50%) scale(1)',
+                opacity: effectiveBodePose === 'beber' ? 0 : 1,
               }}
             >
               <div className="absolute left-1/2 bottom-1 w-24 h-6 -translate-x-1/2 rounded-full bg-black/62 blur-md" />
