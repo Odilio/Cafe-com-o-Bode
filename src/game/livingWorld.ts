@@ -915,6 +915,15 @@ export function evaluateLightReflectionStudy002(
   spoonExpressionPlate: OpticalExpressionRead002;
   spoonAngleNormalized: number;
   spoonReflectShiftPx: number;
+  /** Common cast shadow governed strictly by lamp harshness, cloth filtering, and spoon orientation */
+  commonShadowAngleDeg: number;
+  commonShadowLengthPx: number;
+  commonShadowBlurPx: number;
+  commonShadowOpacity: number;
+  /** Progressive clarity (0..1) of the anomalous fixed smile that refuses to follow light orientation */
+  anomalousElementClarity: number;
+  /** Current optical study phase for before/during/after filtering comparison */
+  comparisonPhase: 'before' | 'during' | 'after';
   opticalObservation: string;
 } {
   const enc = world.encounter002;
@@ -935,6 +944,26 @@ export function evaluateLightReflectionStudy002(
   const spoonDeflectsGlare =
     !effectiveFiltered && enc.reflectionSmileState !== 'settled_true' && glareIncidence < 0.58;
 
+  // Common cast shadow physically follows object orientation and lamp diffusion
+  const rad = (angle * Math.PI) / 180;
+  const commonShadowAngleDeg = Number((18 + Math.sin(rad) * 24).toFixed(1));
+  const diffusionFactor =
+    enc.reflectionSmileState === 'settled_true'
+      ? 0.55
+      : effectiveFiltered
+        ? 0.85
+        : rawCoverage * 0.72;
+  const commonShadowLengthPx = Number((26 - diffusionFactor * 11 + Math.abs(Math.cos(rad)) * 6).toFixed(1));
+  const commonShadowBlurPx = Number((3 + diffusionFactor * 12).toFixed(1));
+  const commonShadowOpacity = Number(Math.max(0.16, 0.58 - diffusionFactor * 0.32).toFixed(2));
+
+  const comparisonPhase: 'before' | 'during' | 'after' =
+    enc.reflectionSmileState === 'settled_true' || (enc.hadFilteredLamp && !effectiveFiltered)
+      ? 'after'
+      : effectiveFiltered || rawCoverage >= 0.25
+        ? 'during'
+        : 'before';
+
   if (enc.reflectionSmileState === 'settled_true') {
     const glareOnSpoon = Number((0.26 + glareIncidence * 0.14).toFixed(2));
     return {
@@ -949,6 +978,12 @@ export function evaluateLightReflectionStudy002(
       spoonExpressionPlate: 'settled_calm',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      commonShadowAngleDeg,
+      commonShadowLengthPx,
+      commonShadowBlurPx,
+      commonShadowOpacity,
+      anomalousElementClarity: 0.12,
+      comparisonPhase,
       opticalObservation: isCoffeeRippling
         ? 'A superfície escura ondula de leve e volta a assentar o mesmo rosto sem pose.'
         : 'Após a oscilação da lâmpada, o café e a prata devolvem um rosto calmo e sem esforço.',
@@ -957,6 +992,9 @@ export function evaluateLightReflectionStudy002(
 
   if (effectiveFiltered) {
     const glareOnSpoon = Number((0.18 + glareIncidence * 0.14).toFixed(2));
+    const anomalousElementClarity = Number(
+      Math.min(1, 0.78 + (1 - glareIncidence) * 0.22).toFixed(2)
+    );
     return {
       glareLevel: Number((0.24 + (1 - rawCoverage) * 0.14).toFixed(2)),
       glareOnCoffee: isCoffeeRippling ? 0.36 : 0.22,
@@ -969,9 +1007,15 @@ export function evaluateLightReflectionStudy002(
       spoonExpressionPlate: 'tense_smile_exposed',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      commonShadowAngleDeg,
+      commonShadowLengthPx,
+      commonShadowBlurPx,
+      commonShadowOpacity,
+      anomalousElementClarity,
+      comparisonPhase,
       opticalObservation: isCoffeeRippling
-        ? 'Na luz filtrada pelo pano bordô, a ondulação quebra a pose na superfície do café.'
-        : 'O pano bordô recolhe o excesso de luz: menos brilho, mais contorno visível no metal e no café.',
+        ? 'Na luz filtrada pelo pano bordô, a sombra comum suaviza enquanto a ondulação quebra a pose no café.'
+        : 'Sob o pano bordô, a sombra comum recua com a luz — mas o sorriso preso na prata permanece imóvel.',
     };
   }
 
@@ -980,6 +1024,9 @@ export function evaluateLightReflectionStudy002(
   const glareOnSpoon = Number(Math.max(0.24, 0.34 + glareIncidence * 0.62 - partialDamp * 0.5).toFixed(2));
   const glareOnCoffee = Number(
     Math.min(0.98, Math.max(0.38, enc.lampHarshness - partialDamp)).toFixed(2)
+  );
+  const anomalousElementClarity = Number(
+    Math.min(0.88, Math.max(0.18, rawCoverage * 0.65 + (1 - glareIncidence) * 0.48)).toFixed(2)
   );
 
   if (rawCoverage >= 0.28) {
@@ -995,8 +1042,14 @@ export function evaluateLightReflectionStudy002(
       spoonExpressionPlate: 'tense_smile_exposed',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      commonShadowAngleDeg,
+      commonShadowLengthPx,
+      commonShadowBlurPx,
+      commonShadowOpacity,
+      anomalousElementClarity,
+      comparisonPhase,
       opticalObservation:
-        'À medida que o pano bordô se aproxima da luminária, o clarão recua aos poucos e o contorno real começa a aparecer.',
+        'À medida que o pano bordô filtra a luminária, a sombra comum suaviza aos poucos enquanto o contorno preso no metal permanece.',
     };
   }
 
@@ -1013,9 +1066,15 @@ export function evaluateLightReflectionStudy002(
       spoonExpressionPlate: 'tense_smile_exposed',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      commonShadowAngleDeg,
+      commonShadowLengthPx,
+      commonShadowBlurPx,
+      commonShadowOpacity,
+      anomalousElementClarity,
+      comparisonPhase,
       opticalObservation: isCoffeeRippling
-        ? 'O café agitado dissolve o reflexo liso enquanto a colher inclinada denuncia o maxilar preso.'
-        : 'Fora do eixo direto da lâmpada, o metal perde o clarão cego e expõe o sorriso tenso.',
+        ? 'A sombra da colher acompanha o giro sobre a madeira, mas o maxilar preso insiste na curva do metal.'
+        : 'Fora do eixo direto da lâmpada, a sombra comum gira com a colher — enquanto o sorriso tenso não acompanha a luz.',
     };
   }
 
@@ -1031,9 +1090,15 @@ export function evaluateLightReflectionStudy002(
     spoonExpressionPlate: 'tense_smile_exposed',
     spoonAngleNormalized: angle,
     spoonReflectShiftPx: shiftPx,
+    commonShadowAngleDeg,
+    commonShadowLengthPx,
+    commonShadowBlurPx,
+    commonShadowOpacity,
+    anomalousElementClarity: Number(Math.max(0.15, (1 - glareIncidence) * 0.35).toFixed(2)),
+    comparisonPhase,
     opticalObservation: isCoffeeRippling
       ? 'O toque agita o café escuro, mas o clarão branco logo volta a achatar a superfície.'
-      : 'A luz branca incide direto: o café parece sereno demais enquanto a prata estica um sorriso rígido.',
+      : 'A luz branca incide direto: a sombra na madeira é dura e o clarão quase apaga o contorno na prata.',
   };
 }
 
@@ -1053,8 +1118,8 @@ export function evaluatePerspectiveStudy006(world: WorldState): {
 } {
   const enc = world.encounter006;
   const cup = world.tableObjects.xicara;
-  const contrastObserved = Boolean(enc.cupInspected || enc.cupAngle !== 20);
-  const mirrorObserved = Boolean(enc.mirrorInspected || enc.mirrorAngle !== 35);
+  const contrastObserved = Boolean(enc.cupInspected);
+  const mirrorObserved = Boolean(enc.mirrorInspected);
   const soundRelationObserved = Boolean(enc.hairlineCrackHeard || !enc.vinylScratchActive);
   const discoveredRelationsCount =
     (contrastObserved ? 1 : 0) + (mirrorObserved ? 1 : 0) + (soundRelationObserved ? 1 : 0);

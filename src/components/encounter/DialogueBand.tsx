@@ -22,6 +22,11 @@ import {
   resolveLineVoiceProfile,
   resolveTextVoiceProfile,
 } from '../../game/textSound';
+import {
+  ProgressiveAssistedActionId,
+  ProgressiveHintGuidance,
+  ProgressiveHintLevel,
+} from '../../game/progressiveHints';
 import { CameraFraming, WorldState } from '../../game/types';
 
 export interface DialogueChoiceItem {
@@ -90,6 +95,11 @@ export interface DialogueBandProps {
   onTextFullyRevealedChange?: (revealed: boolean) => void;
   // Notify parent whenever the active reading unit changes (Etapa 4.1 Bode acting sync)
   onActiveUnitChange?: (unit: DialogueReadingUnit | null) => void;
+  // Discreet, strictly opt-in 3-level progressive hint support
+  progressiveHint?: ProgressiveHintGuidance | null;
+  hintLevel?: ProgressiveHintLevel;
+  onStepHintLevel?: () => void;
+  onTriggerAssistedHint?: (actionId: ProgressiveAssistedActionId) => void;
 }
 
 function resolveUnitProfile(
@@ -170,6 +180,10 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   backdropAdvanceNonce = 0,
   onTextFullyRevealedChange,
   onActiveUnitChange,
+  progressiveHint = null,
+  hintLevel = 0,
+  onStepHintLevel,
+  onTriggerAssistedHint,
 }) => {
   const stepUnits = useMemo(
     () =>
@@ -686,6 +700,20 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 Histórico
               </button>
             )}
+            {progressiveHint && onStepHintLevel && (
+              <button
+                type="button"
+                data-testid="progressive-hint-toggle-btn"
+                onClick={onStepHintLevel}
+                className={`px-1.5 py-0.5 transition-colors cursor-pointer ${
+                  hintLevel > 0
+                    ? 'text-[#D8B579] underline underline-offset-4 decoration-[#B17D43]/60'
+                    : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
+                }`}
+              >
+                {hintLevel === 0 ? 'Auxílio' : `Auxílio ${hintLevel}/3`}
+              </button>
+            )}
             {allowDwellingSilence && (
               <button
                 type="button"
@@ -800,6 +828,75 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
               Continuar
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* Discreet Progressive Hint Band — strictly opt-in, never auto-opens */}
+        {progressiveHint && hintLevel >= 1 && (
+          <div
+            data-testid="progressive-hint-strip"
+            data-hint-level={hintLevel}
+            onClick={(e) => e.stopPropagation()}
+            className="mt-2 pt-2 border-t border-[#B17D43]/18 flex flex-col gap-1.5"
+          >
+            {hintLevel === 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#CBB89D]">
+                <span className="font-serif-editorial italic">
+                  Sinal discreto na cena: {progressiveHint.level1FocusLabel}.
+                </span>
+                {onStepHintLevel && (
+                  <button
+                    type="button"
+                    data-testid="progressive-hint-next-btn"
+                    onClick={onStepHintLevel}
+                    className="text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
+                  >
+                    Ver direção (2/3)
+                  </button>
+                )}
+              </div>
+            )}
+            {hintLevel >= 2 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p
+                  data-testid="progressive-hint-cue"
+                  className="font-serif-editorial italic text-[12px] text-[#DFCCA9] leading-snug"
+                >
+                  {progressiveHint.level2Cue}
+                </p>
+                {hintLevel === 2 && onStepHintLevel && (
+                  <button
+                    type="button"
+                    data-testid="progressive-hint-next-btn"
+                    onClick={onStepHintLevel}
+                    className="text-[11px] text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline shrink-0 cursor-pointer"
+                  >
+                    Gesto assistido (3/3)
+                  </button>
+                )}
+              </div>
+            )}
+            {hintLevel === 3 && onTriggerAssistedHint && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="progressive-hint-assist-btn"
+                  onClick={() => onTriggerAssistedHint(progressiveHint.level3ActionId)}
+                  className="px-2.5 py-1 text-[11.5px] text-[#F4E6CC] bg-[#201913] hover:bg-[#2E2218] border border-[#C69553]/42 rounded-sm transition-colors cursor-pointer"
+                >
+                  {progressiveHint.level3Label}
+                </button>
+                {onStepHintLevel && (
+                  <button
+                    type="button"
+                    onClick={onStepHintLevel}
+                    className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+                  >
+                    Ocultar
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 

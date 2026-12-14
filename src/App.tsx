@@ -51,6 +51,7 @@ import {
   getEncounter002Step,
   getEncounter003Step,
   getEncounter014Step,
+  observeElementIn003,
   openJarIn003,
   pullCorkIn003,
   refillCoffeeInActiveMorning,
@@ -77,6 +78,7 @@ import {
   moveBlackLidIn007,
   moveSecondCupIn004,
   noticeSmallNapkinIn005,
+  observeCellarDoorFromTableIn007,
   orientMirrorIn006,
   refillCoffeeInPortal1Morning,
   rotateContrastCupIn006,
@@ -192,6 +194,7 @@ const UltimoGoleModal = lazyWithRetry(() =>
 );
 import {
   advanceAnimalDrinkingIn011,
+  advanceBoundaryCausalityStageIn012,
   advancePortal1LateMorning,
   askEverydayTopicInPortal1LateMorning,
   cutCordWithCleanKnifeIn015,
@@ -213,14 +216,18 @@ import {
   refillCoffeeInPortal1LateMorning,
   ringBrassBellIn013,
   rotateMarkedCupIn017,
+  SALT_BOUNDARY_X_012,
   setCellarDescentViewIn016,
   setPortal1LateMorningFraming,
+  SHELF_ITEM_POSITIONS_016,
   sipCoffeeInPortal1LateMorning,
   startSugarActionIn013,
+  stepBackAndGiveSpaceIn011,
   testCupCordTensionIn015,
   toggleDoorPerspectiveIn011,
   traceSaltSegmentIn012,
 } from './game/morningsPortal1Late';
+import type { ProgressiveAssistedActionId } from './game/progressiveHints';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
 import {
   getAnatomiaUnveiling,
@@ -1971,9 +1978,118 @@ export default function App() {
 
   const handleMoveCupToSaltBoundary012 = useCallback((targetX?: number) => {
     setWorld((prev) => {
-      const res = moveCupToSaltBoundaryIn012(prev, targetX);
+      const res = moveCupToSaltBoundaryIn012(prev, targetX, { staged: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
+    });
+  }, []);
+
+  const handleAdvanceBoundaryStage012 = useCallback(() => {
+    setWorld((prev) => {
+      const res = advanceBoundaryCausalityStageIn012(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleObserveElement003 = useCallback((element: 'chalkboard' | 'jar' | 'cup') => {
+    setWorld((prev) => {
+      const res = observeElementIn003(prev, element);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleObserveCellarDoorFromTable007 = useCallback(() => {
+    setWorld((prev) => {
+      const res = observeCellarDoorFromTableIn007(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
+
+  const handleTriggerAssistedHint = useCallback((actionId: ProgressiveAssistedActionId) => {
+    setWorld((prev) => {
+      let res: { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null = null;
+      switch (actionId) {
+        case 'assist_002_rotate_spoon':
+          res = rotateSpoonIn002(prev, 68);
+          break;
+        case 'assist_002_filter_lamp':
+          res = setClothCoverageIn002(prev, 1, { allowStepAdvance: true });
+          break;
+        case 'assist_003_erase_board':
+          res = advanceEncounter003(prev, 'apagar_quadro_003');
+          break;
+        case 'assist_003_pull_cork':
+          res = pullCorkIn003(prev, { allowStepAdvance: true });
+          break;
+        case 'assist_003_touch_crack':
+          res = touchCrackIn003(prev);
+          break;
+        case 'assist_004_inspect_second_cup':
+          res = inspectSecondCupIn004(prev);
+          break;
+        case 'assist_004_align_cups':
+          res = moveSecondCupIn004(prev, prev.tableObjects.xicara.x + 110, prev.tableObjects.xicara.y);
+          break;
+        case 'assist_006_rotate_cup':
+          res = rotateContrastCupIn006(prev, 95);
+          break;
+        case 'assist_006_orient_mirror':
+          res = orientMirrorIn006(prev, 42);
+          break;
+        case 'assist_006_hold_cup':
+          res = holdWarmCupIn006(prev);
+          break;
+        case 'assist_007_remove_lid':
+          res = toggleBlackLidIn007(prev);
+          break;
+        case 'assist_007_approach_door':
+          res = stepSpatialStageIn007(prev, 'cellar_threshold');
+          break;
+        case 'assist_007_test_latch':
+          res = useKeyOnCellarDoorIn007(prev);
+          break;
+        case 'assist_011_place_bowl_cloth': {
+          const step1 = placeWaterBowlIn011(prev, { x: 66, y: 78 });
+          res = placeCleanClothIn011(step1.world, { x: 54, y: 80 });
+          break;
+        }
+        case 'assist_011_give_space':
+          res = stepBackAndGiveSpaceIn011(prev);
+          break;
+        case 'assist_012_move_cup_to_salt':
+          res = moveCupToSaltBoundaryIn012(prev, SALT_BOUNDARY_X_012, { staged: true });
+          break;
+        case 'assist_015_test_tension':
+          res = testCupCordTensionIn015(prev, { x: 18, y: 72 });
+          break;
+        case 'assist_015_cut_cord':
+          res = cutCordWithCleanKnifeIn015(prev, 'player', undefined, { accessibleShortcut: true });
+          break;
+        case 'assist_015_move_cup_free':
+          res = moveCupFreelyAfterCutIn015(prev, { x: 24, y: 68 });
+          break;
+        case 'assist_016_light_lantern':
+          res = lightLanternIn016(prev);
+          break;
+        case 'assist_016_illuminate_steps':
+          res = moveLanternBeamIn016(prev, 56, 66);
+          break;
+        case 'assist_016_illuminate_shelf': {
+          const target = SHELF_ITEM_POSITIONS_016.frasco_medo;
+          const lit = moveLanternBeamIn016(prev, target.x, target.y);
+          res = inspectCellarShelfItemIn016(lit.world, 'frasco_medo');
+          break;
+        }
+        default:
+          return prev;
+      }
+      if (res && res.audioCue !== 'none') {
+        playEncounterAudioCue(res.audioCue);
+      }
+      return res ? res.world : prev;
     });
   }, []);
 
@@ -3529,6 +3645,10 @@ export default function App() {
                 onMoveTableObject017={handleMoveTableObject017}
                 onRotateMarkedCup017={handleRotateMarkedCup017}
                 onInspectSmallChair017={handleInspectSmallChair017}
+                onObserveElement003={handleObserveElement003}
+                onObserveCellarDoorFromTable007={handleObserveCellarDoorFromTable007}
+                onAdvanceBoundaryStage012={handleAdvanceBoundaryStage012}
+                onTriggerAssistedHint={handleTriggerAssistedHint}
               />
               </Suspense>
             ) : (
@@ -3638,7 +3758,7 @@ export default function App() {
                       handleEpisodeAction('ruptura_1', 'ruptura1_clear_object')
                     }
                     onSelectRuptura1Object={(objectId) =>
-                      handleEpisodeAction('ruptura_1', 'ruptura1_object', objectId)
+                      handleEpisodeAction('ruptura_1', 'ruptura1_approach', objectId)
                     }
                     onSealRuptura1={() => handleEpisodeAction('ruptura_1', 'ruptura1_seal')}
                     onConcludeRuptura1={() => handleEpisodeAction('ruptura_1', 'ruptura1_conclude')}

@@ -2,15 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  computeCordGeometry015,
   CORD_ANCHOR_015,
   CORD_MAX_LENGTH_015,
+  evaluateAnimalPresence011,
+  evaluateCellarObjectReveal016,
   getStepsRegionForView016,
   getStepTargetForView016,
-  isShelfItemIlluminated016,
   Portal1LateMorningId,
   SALT_BOUNDARY_X_012,
   SHELF_ITEM_POSITIONS_016,
 } from '../../game/morningsPortal1Late';
+import { ProgressiveHintTarget } from '../../game/progressiveHints';
 import {
   CellarShelfItemId016,
   Encounter016DescentView,
@@ -48,6 +51,8 @@ interface Portal1LateStagePropsProps {
   onMoveTableObject017?: (obj: Portal1ObjectId017, x: number, y: number) => void;
   onRotateMarkedCup017?: () => void;
   onInspectSmallChair017?: () => void;
+  activeHintTarget?: ProgressiveHintTarget | null;
+  onAdvanceBoundaryStage012?: () => void;
 }
 
 const OBJECT_017_ACCESSIBLE_LABELS: Record<Portal1ObjectId017, string> = {
@@ -119,6 +124,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   onMoveTableObject017,
   onRotateMarkedCup017,
   onInspectSmallChair017,
+  activeHintTarget = null,
+  onAdvanceBoundaryStage012,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const table017Ref = useRef<HTMLDivElement | null>(null);
@@ -229,6 +236,27 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onAdvanceAnimalDrinking011,
   ]);
 
+  // Cup 012: Sequential boundary causality progression (resistance -> oscillation -> stabilized) via experienceClock
+  useEffect(() => {
+    if (paused || episodeId !== '012' || !onAdvanceBoundaryStage012) return;
+    const stage = world.encounter012.boundaryStage;
+    if (stage !== 'resistance' && stage !== 'oscillation') return;
+    const delayMs = world.reducedMotion
+      ? 120
+      : stage === 'resistance'
+        ? 650
+        : 800;
+    return experienceClock.setTimeout(() => {
+      onAdvanceBoundaryStage012();
+    }, delayMs);
+  }, [
+    paused,
+    episodeId,
+    world.encounter012.boundaryStage,
+    world.reducedMotion,
+    onAdvanceBoundaryStage012,
+  ]);
+
   // Cup 015: Animate Bode cleaning the knife before putting it away (never skip cleaning stage)
   useEffect(() => {
     if (paused || episodeId !== '015' || !onFinishBodeKnifeCleanup015) return;
@@ -276,8 +304,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           ? clothFloorPos
           : clothTablePos;
 
+    const presence011 = evaluateAnimalPresence011(world);
     const waterLevel = Math.max(0.45, Math.min(1, enc.waterLevel ?? 1));
-    const eyesVisible = enc.animalState !== 'hidden' && enc.animalState !== 'retreated';
+    const eyesVisible = presence011.stage !== 'defensive_retreat' && enc.animalState !== 'hidden';
 
     const read011Pointer = (clientX: number, clientY: number) => {
       if (doorView && containerRef.current) {
@@ -484,20 +513,23 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               {/* Eyes & partial emerging paw strictly inside the actual dark ajar doorway gap */}
               <div
                 data-testid="cup011-animal-presence"
+                data-presence-stage={presence011.stage}
                 style={{
                   left: '80.5%',
                   top: '65.5%',
                   width: '8.5%',
                   height: '18%',
-                  opacity: eyesVisible ? 0.94 : 0.06,
+                  opacity: eyesVisible ? 0.94 : 0.08,
                   transform:
-                    enc.animalState === 'drinking'
-                      ? 'translate(-58%, -44%) scale(1.05)'
-                      : enc.animalState === 'sniffing'
-                        ? 'translate(-54%, -47%) scale(1.02)'
-                        : enc.animalState === 'retreated'
-                          ? 'translate(-44%, -54%) scale(0.9)'
-                          : 'translate(-50%, -50%)',
+                    presence011.stage === 'consumption'
+                      ? 'translate(-60%, -43%) scale(1.06)'
+                      : presence011.stage === 'approaching'
+                        ? 'translate(-56%, -46%) scale(1.03)'
+                        : presence011.stage === 'perceiving_water'
+                          ? 'translate(-52%, -49%) scale(1.01)'
+                          : presence011.stage === 'defensive_retreat'
+                            ? 'translate(-43%, -54%) scale(0.88)'
+                            : 'translate(-50%, -50%)',
                 }}
                 className="pointer-events-none absolute transition-all duration-700"
               >
@@ -751,11 +783,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 }}
               />
               <span className="pointer-events-none absolute bottom-2.5 left-3 right-3 text-left font-serif text-[11px] italic text-amber-100/80">
-                {enc.animalState === 'drinking'
+                {presence011.stage === 'consumption'
                   ? 'A água ondula junto à fresta'
-                  : enc.animalState === 'retreated'
-                    ? 'Recuou para a sombra'
-                    : 'Olhar a fresta baixa'}
+                  : presence011.stage === 'approaching'
+                    ? 'O animal se aproxima da água'
+                    : presence011.stage === 'defensive_retreat'
+                      ? 'Recuou para a sombra'
+                      : presence011.stage === 'perceiving_water'
+                        ? 'Olhos atentos à tigela na soleira'
+                        : 'Olhar a fresta baixa'}
               </span>
             </button>
 
@@ -954,6 +990,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         <button
           type="button"
           data-testid="cup012-stop-cup-btn"
+          data-boundary-stage={enc.boundaryStage ?? (enc.cupStoppedAtBoundary ? 'stabilized' : 'idle')}
           aria-label={
             enc.cupStoppedAtBoundary
               ? 'Xícara detida rente à fronteira de sal'
@@ -986,7 +1023,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             top: '68%',
             transform: `translate(-50%, -50%) scale(${dragCup012 ? 1.05 : 1})`,
           }}
-          className="pointer-events-auto absolute h-[106px] w-[106px] cursor-grab transition-[left,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+          className={`pointer-events-auto absolute h-[106px] w-[106px] cursor-grab transition-[left,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+            activeHintTarget === 'cup_and_salt_012' ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]' : ''
+          }`}
         >
           <span className="pointer-events-none absolute inset-x-3 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]" />
           <img
@@ -1217,8 +1256,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           ? { x: 49, y: 42 }
           : enc.knifePos ?? { x: 63, y: 63 };
     const knifeVisible = enc.bodeKnifeStage !== 'put_away' && !enc.bodePutKnifeAway;
-    const cordMidX = (cupX + CORD_ANCHOR_015.x) / 2;
-    const cordMidY = (cupY + CORD_ANCHOR_015.y) / 2 + ((enc.cordStretchIntensity ?? 0) > 0.5 ? 0 : 4);
+    const cordGeo015 = computeCordGeometry015({ cupX, cupY, cordCut: enc.cordCut });
+    const cordMidX = cordGeo015.controlPoint.x;
+    const cordMidY = cordGeo015.controlPoint.y;
+    const showCutHintCue015 = !enc.cordCut && activeHintTarget === 'cord_cut_zone_015';
 
     const handle015Move = (e: React.PointerEvent<HTMLDivElement>) => {
       if (paused || !drag015 || e.pointerId !== drag015.pointerId) return;
@@ -1288,23 +1329,36 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           draggable={false}
         />
 
-        {/* Dynamic SVG hemp cord linking cup handle to the adult chair leg */}
+        {/* Dynamic SVG hemp cord linking cup handle to visible chair-leg anchor (curvature straightens with extension) */}
         <svg
+          data-testid="cup015-cord-svg"
+          data-tension-ratio={cordGeo015.extensionRatio.toFixed(2)}
+          data-sag={(cordGeo015.controlPoint.y - cordGeo015.midpoint.y).toFixed(2)}
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           className="pointer-events-none absolute inset-0 h-full w-full"
         >
+          {/* Visible hemp anchor wrap knotted around the adult chair leg */}
+          <ellipse
+            cx={CORD_ANCHOR_015.x}
+            cy={CORD_ANCHOR_015.y}
+            rx="1.45"
+            ry="1.1"
+            fill="#5e462d"
+            stroke="#c59f6e"
+            strokeWidth="0.38"
+          />
           {enc.cordCut ? (
             <>
               <path
-                d={`M ${cupX + 3} ${cupY} Q ${(cupX + cordMidX) / 2} ${cupY + 7} ${cordMidX - 4} ${cupY + 10}`}
+                d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${(cordGeo015.start.x + cordGeo015.midpoint.x) / 2} ${cupY + 7} ${cordGeo015.midpoint.x - 4} ${cupY + 10}`}
                 stroke="#a58259"
                 strokeWidth="0.65"
                 fill="none"
                 strokeLinecap="round"
               />
               <path
-                d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${(CORD_ANCHOR_015.x + cordMidX) / 2} ${CORD_ANCHOR_015.y + 8} ${cordMidX + 6} ${CORD_ANCHOR_015.y + 13}`}
+                d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${(CORD_ANCHOR_015.x + cordGeo015.midpoint.x) / 2} ${CORD_ANCHOR_015.y + 8} ${cordGeo015.midpoint.x + 6} ${CORD_ANCHOR_015.y + 13}`}
                 stroke="#917049"
                 strokeWidth="0.65"
                 fill="none"
@@ -1314,20 +1368,33 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           ) : (
             <>
               <path
-                d={`M ${cupX + 3} ${cupY} Q ${cordMidX} ${cordMidY} ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y}`}
+                d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${cordMidX} ${cordMidY} ${cordGeo015.end.x} ${cordGeo015.end.y}`}
                 stroke="#3d2c1b"
                 strokeWidth="1.05"
                 fill="none"
                 opacity="0.6"
               />
               <path
-                d={`M ${cupX + 3} ${cupY} Q ${cordMidX} ${cordMidY} ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y}`}
-                stroke="#be9766"
+                d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${cordMidX} ${cordMidY} ${cordGeo015.end.x} ${cordGeo015.end.y}`}
+                stroke={cordGeo015.extensionRatio > 0.85 ? '#d4ad7a' : '#be9766'}
                 strokeWidth="0.62"
                 strokeDasharray="1.2 0.45"
                 fill="none"
                 strokeLinecap="round"
               />
+              {/* Cut-point indicator is STRICTLY hidden unless explicitly requested via progressive hint */}
+              {showCutHintCue015 && (
+                <circle
+                  data-testid="cup015-hint-cut-zone"
+                  cx={cordGeo015.midpoint.x}
+                  cy={cordGeo015.midpoint.y}
+                  r="2.6"
+                  fill="rgba(216,181,121,0.16)"
+                  stroke="rgba(216,181,121,0.75)"
+                  strokeWidth="0.35"
+                  strokeDasharray="0.9 0.7"
+                />
+              )}
             </>
           )}
         </svg>
@@ -1372,7 +1439,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             top: `${cupY}%`,
             transform: `translate(-50%, -50%) scale(${drag015?.kind === 'cup' ? 1.05 : 1})`,
           }}
-          className="pointer-events-auto absolute h-[108px] w-[108px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+          className={`pointer-events-auto absolute h-[108px] w-[108px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+            activeHintTarget === 'cup_tether_015' || activeHintTarget === 'cup_free_015'
+              ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
+              : ''
+          }`}
         >
           <span className="pointer-events-none absolute inset-x-3 bottom-1 h-4 rounded-full bg-black/75 blur-[6px]" />
           <img
@@ -1611,14 +1682,26 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             <div data-testid="cup016-cellar-shelf" className="pointer-events-none absolute inset-0">
               {SHELF_016_META.map((item) => {
                 const pos = SHELF_ITEM_POSITIONS_016[item.id];
-                const lit = isShelfItemIlluminated016(enc, item.id);
+                const reveal = evaluateCellarObjectReveal016(enc, item.id);
                 const seen = enc.inspectedShelfItems.includes(item.id);
+                const revealIdentifiable = reveal.inBeamRange || reveal.recognized;
+                const revealStage = reveal.recognized
+                  ? 'recognized'
+                  : reveal.inBeamRange
+                    ? 'clear'
+                    : reveal.revealClarity > 0.25
+                      ? 'glimpsed'
+                      : 'shadow';
+                const blurPx = Math.max(0, (1 - reveal.revealClarity) * 1.4);
+                const brightness = 0.42 + reveal.revealClarity * 0.62;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     data-testid={`cup016-shelf-${item.id}`}
-                    aria-label={item.label}
+                    data-reveal-stage={revealStage}
+                    data-reveal-clarity={reveal.revealClarity.toFixed(2)}
+                    aria-label={revealIdentifiable ? item.label : 'Objeto na prateleira úmida do porão'}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (paused) return;
@@ -1628,9 +1711,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       left: `${pos.x}%`,
                       top: `${pos.y}%`,
                       transform: 'translate(-50%, -68%)',
-                      opacity: lit ? 0.96 : 0.14,
+                      opacity: Number((0.16 + reveal.revealClarity * 0.82).toFixed(2)),
+                      filter: `brightness(${brightness.toFixed(2)}) blur(${blurPx.toFixed(2)}px)`,
                     }}
-                    className="pointer-events-auto absolute flex h-[56px] w-[62px] cursor-pointer items-end justify-center pb-0.5 transition-opacity duration-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
+                    className={`pointer-events-auto absolute flex h-[56px] w-[62px] cursor-pointer items-end justify-center pb-0.5 transition-[opacity,filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 ${
+                      activeHintTarget === 'cellar_shelf_016' ? 'ring-1 ring-[#D8B579]/55 rounded-sm' : ''
+                    }`}
                   >
                     <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/85 blur-[3px]" />
                     {item.id === 'frasco_medo' && (
@@ -1662,7 +1748,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                         <span className="font-serif text-[10px] italic text-[#231b15]">Não</span>
                       </div>
                     )}
-                    {seen && lit && (
+                    {seen && revealIdentifiable && (
                       <span className="pointer-events-none absolute -bottom-4 whitespace-nowrap rounded bg-[#140e09]/88 px-1.5 py-0.5 text-[9px] text-amber-100/90">
                         {item.label}
                       </span>

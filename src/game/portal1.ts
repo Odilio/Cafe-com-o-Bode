@@ -129,18 +129,18 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     numberLabel: '003',
     title: 'O Nome no Escuro',
     movementId: 'reconhecimento',
-    perspective: 'bancada',
+    perspective: 'mesa',
     capacity: 'Identificar e registrar',
     literaryExcerpt:
-      'Dar nome não é dominar o desconhecido: é permitir que ele se sente à mesa sem precisar se esconder.',
+      'O que fica sem nome ocupa a sala inteira. Quando ganha nome real, cabe num vidro pequeno.',
     situation:
-      'Na Bancada, os frascos escuros guardam grãos e aromas ainda sem rótulo esperando reconhecimento.',
+      'Na lousa escura, seis palavras são escritas em giz e apagadas sob o feltro; sobre a mesa aguardam um frasco escuro com rolha sem rótulo e a xícara com uma fissura fina.',
     gesturePrompt:
-      'Na Bancada, escolha um grão e uma nota aromática, atribua um nome próprio à sua criação e prepare o café.',
+      'Observe o quadro negro, retire a rolha do frasco escuro e acompanhe a resposta da lousa e da fissura na xícara até reconhecer a palavra “Medo” e ver o frasco rotulado à mão.',
     transformation:
-      'O nome escolhido fica inscrito na memória da cafeteria e passa a ser reconhecido pelo Bode e pelos visitantes.',
-    vestigeTitle: 'Batismo do Aroma',
-    vestigeNote: 'Os frascos silenciosos ganharam nome próprio no encontro entre olfato e memória.',
+      'Ao pronunciar “Medo” sem máscara, a fissura cessa de vazar, o frasco recebe rótulo escrito à mão e a porta ao fundo distingue-se melhor.',
+    vestigeTitle: 'O Rótulo “Medo”',
+    vestigeNote: 'Reconhecer a palavra que voltou sozinha devolveu ao frasco seu tamanho real na prateleira.',
   },
   {
     id: '004',
@@ -150,15 +150,15 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     perspective: 'mesa',
     capacity: 'Distinguir imagens e procedências',
     literaryExcerpt:
-      'O que vemos no reflexo alheio muitas vezes pertence à nossa própria mão segurando o pires.',
+      'O que dói no outro não prova que você é igual a ele — mas aponta onde o vidro já estava riscado antes de ele entrar.',
     situation:
-      'Quando a xícara se aproxima do espelho de latão, duas superfícies refletoras passam a responder uma à outra.',
+      'Duas xícaras escuras repousam sobre o carvalho ao lado de uma cadeira adulta vazia, enquanto um gato preto fareja três gotas de café num pires baixo.',
     gesturePrompt:
-      'Na Mesa Viva, aproxime a Xícara Rachada do Espelho de Latão para comparar os dois reflexos.',
+      'Observe o reflexo da segunda xícara atravessar o desprezo e a inveja até o traço próprio e aproxime as duas xícaras lado a lado para comparar seus reflexos.',
     transformation:
-      'As duas superfícies se espelham sem se confundir: o reflexo mostra tanto a rachadura real quanto a profundidade calma.',
-    vestigeTitle: 'Duplo Reflexo',
-    vestigeNote: 'Comparar duas superfícies refletoras permitiu distinguir a imagem da sua procedência.',
+      'Lado a lado sobre a madeira, os rostos alheios dissolvem-se num mesmo traço familiar devolvido pelas duas superfícies escuras.',
+    vestigeTitle: 'Duas Xícaras, Mesmo Traço',
+    vestigeNote: 'Comparar as duas xícaras mostrou o traço conhecido sob o que antes parecia apenas alheio.',
   },
   {
     id: '005',
@@ -168,16 +168,16 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     perspective: 'mesa',
     capacity: 'Limpar, cobrir e distinguir',
     literaryExcerpt:
-      'Açúcar derramado em excesso tenta convencer a mesa de que nada dói — mas encobre o que está gravado na madeira.',
+      'Bondade que nasce do medo de desagradar não adoça ninguém; só deixa a conta grudada no fundo da xícara.',
     situation:
-      'Uma camada fina de açúcar derramado cobre parte da madeira na Mesa Viva, ocultando uma antiga inscrição.',
+      'Açúcar derramado gruda sobre o carvalho junto a um guardanapo fino, enquanto o quadro negro exibe “Sim.” e, em letra menor, “mesmo quando queria dizer não.”',
     gesturePrompt:
-      'Arraste o Pano Bordô sobre o açúcar derramado na Mesa Viva (ou selecione o Pano e limpe a superfície).',
-    actionLabel: 'Limpar o açúcar com o Pano',
+      'Experimente o guardanapo sobre o açúcar pegajoso, apague primeiro a linha menor e depois o “Sim.” no quadro negro e escolha livremente entre beber puro ou adoçar o café.',
+    actionLabel: 'Limpar o açúcar com o guardanapo',
     transformation:
-      'Com o excesso doce varrido para o lado, uma frase entalhada reaparece: "Doçura demais encobre a sede real."',
-    vestigeTitle: 'Madeira Descoberta',
-    vestigeNote: 'Limpar o açúcar derramado revelou a inscrição simples que estava sob o disfarce.',
+      'Doçura demais encobria a sede real — com o quadro limpo, o açucareiro retorna sem culpa e o café pode ser bebido puro ou adoçado.',
+    vestigeTitle: 'Guardanapo Rasgado',
+    vestigeNote: 'Apagar a desculpa sob o “Sim.” devolveu ao açúcar o lugar simples de tempero, não de esconderijo.',
   },
   {
     id: '006',
@@ -187,15 +187,15 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     perspective: 'mesa',
     capacity: 'Observar interior e exterior',
     literaryExcerpt:
-      'Uma porcelana clara pode guardar o líquido mais escuro; o espelho mais polido guarda manchas no vapor.',
+      'Disciplina não é mutilar o fogo. É construir uma lareira.',
     situation:
-      'A xícara clara retém café negro no interior enquanto o espelho próximo embaça sob o calor, revelando marcas invisíveis a seco.',
+      'Ao fundo, um disco de vinil risca o último sulco sem avançar. Sobre a mesa aguardam uma xícara branca por fora e escura por dentro e o espelho de latão manchado.',
     gesturePrompt:
-      'Na Mesa Viva, mantenha a xícara quente próxima ao Espelho de Latão até o vapor revelar a inscrição oculta no vidro.',
+      'Gire a porcelana bicolor e oriente o espelho manchado para observar exterior, interior e a tensão da mandíbula antes de envolver a xícara com as duas mãos.',
     transformation:
-      'A condensação desfaz a ilusão de pureza lisa: no vidro manchado surgem os traços em cobre da inscrição.',
+      'Uma trinca fina atravessa o esmalte sem quebrar a peça, o disco riscado silencia e o calor verdadeiro alcança as palmas.',
     vestigeTitle: 'Interior e Superfície',
-    vestigeNote: 'O vapor sobre o vidro mostrou que claridade exterior e profundidade escura coexistem.',
+    vestigeNote: 'Observar a porcelana por dentro e por fora desfez a pose de perfeição e abriu espaço ao calor real.',
   },
   {
     id: '007',
@@ -448,13 +448,29 @@ export function isCupGestureSatisfiedByWorld(
         snap.mirrorLit
       );
     case '003':
-      return world.savedDrinks.length > 0;
+      return (
+        world.encounter003.medoSpokenByProtagonist ||
+        world.dramaturgia.medoLabeled ||
+        world.savedDrinks.length > 0
+      );
     case '004':
-      return distanceBetween(objs.xicara, objs.espelho) < 210;
+      return (
+        world.encounter004.cupsCompared ||
+        world.dramaturgia.sceneRuntime.scene004CupsCompared ||
+        distanceBetween(objs.xicara, objs.espelho) < 210
+      );
     case '005':
-      return p.sugarCleaned;
+      return (
+        world.encounter005.chalkStage === 'erased' ||
+        world.encounter005.sweetenerChoice !== 'none' ||
+        p.sugarCleaned
+      );
     case '006':
-      return snap.manifestations.inscricao_vapor.active;
+      return (
+        world.encounter006.hairlineCrackHeard ||
+        (world.encounter006.cupInspected && world.encounter006.mirrorInspected) ||
+        snap.manifestations.inscricao_vapor.active
+      );
     case '007':
       return p.cellarKeyTurned || world.limiarMirrorAwakened;
     case '008':

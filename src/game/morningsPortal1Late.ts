@@ -121,6 +121,50 @@ export function isKnifeOnCordZone015(
   return dist <= 13 && distToCup >= 6 && distToAnchor >= 6;
 }
 
+export interface CordGeometry015 {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  controlPoint: { x: number; y: number };
+  midpoint: { x: number; y: number };
+  length: number;
+  /** 0 = fully slack, 1 = pulled taut at anchor limit */
+  extensionRatio: number;
+  isTaut: boolean;
+}
+
+/**
+ * Computes continuous rope curvature between cup handle and chair-leg anchor in Cup 015.
+ * Slack rope hangs with natural catenary sag; extending the cup straightens the curve progressively.
+ */
+export function computeCordGeometry015(
+  enc: Pick<Encounter015State, 'cupX' | 'cupY' | 'cordCut'>
+): CordGeometry015 {
+  const start = { x: enc.cupX ?? 38, y: enc.cupY ?? 58 };
+  const end = { x: CORD_ANCHOR_015.x, y: CORD_ANCHOR_015.y };
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  const extensionRatio = enc.cordCut
+    ? 0
+    : Math.max(0, Math.min(1, (length - 16) / (CORD_MAX_LENGTH_015 - 16)));
+  const sag = enc.cordCut ? 18 : Number(((1 - extensionRatio) * 14).toFixed(2));
+  const midpoint = {
+    x: Number(((start.x + end.x) / 2).toFixed(1)),
+    y: Number(((start.y + end.y) / 2).toFixed(1)),
+  };
+  const controlPoint = {
+    x: midpoint.x,
+    y: Number((midpoint.y + sag).toFixed(1)),
+  };
+  return {
+    start,
+    end,
+    controlPoint,
+    midpoint,
+    length: Number(length.toFixed(1)),
+    extensionRatio: Number(extensionRatio.toFixed(2)),
+    isTaut: !enc.cordCut && length >= CORD_MAX_LENGTH_015 - 2,
+  };
+}
+
 export interface RectRegion2D {
   xMin: number;
   xMax: number;
@@ -184,6 +228,34 @@ export function isShelfItemIlluminated016(
   const pos = SHELF_ITEM_POSITIONS_016[itemId];
   const dist = Math.hypot(enc.lanternX - pos.x, enc.lanternY - pos.y);
   return dist <= 22 || (enc.shelfIlluminated && isPointInRegion2D(enc.lanternX, enc.lanternY, SHELF_REGION_016));
+}
+
+/**
+ * Progressive optical identity reveal for Cup 016 cellar objects (echoing Cup 002's light exploration).
+ * Bringing the lantern close smoothly clarifies each familiar Portal I object from the cellar gloom.
+ */
+export function evaluateCellarObjectReveal016(
+  enc: Pick<Encounter016State, 'lanternLit' | 'descentView' | 'lanternX' | 'lanternY' | 'inspectedShelfItems'>,
+  itemId: CellarShelfItemId016
+): {
+  revealClarity: number;
+  inBeamRange: boolean;
+  recognized: boolean;
+} {
+  const recognized = enc.inspectedShelfItems.includes(itemId);
+  if (!enc.lanternLit || (enc.descentView ?? 'table') !== 'cellar_steps') {
+    return { revealClarity: 0.08, inBeamRange: false, recognized };
+  }
+  const pos = SHELF_ITEM_POSITIONS_016[itemId];
+  const dist = Math.hypot(enc.lanternX - pos.x, enc.lanternY - pos.y);
+  // Smooth falloff from distance 8 (100% clarity) to distance 34 (silhouette only)
+  const raw = 1 - Math.max(0, Math.min(1, (dist - 8) / 26));
+  const revealClarity = Number(Math.max(recognized ? 0.48 : 0.14, raw).toFixed(2));
+  return {
+    revealClarity,
+    inBeamRange: dist <= 22,
+    recognized,
+  };
 }
 
 // ============================================================================
@@ -1467,6 +1539,48 @@ export function placeCleanClothIn011(
   };
 }
 
+export type AnimalPresenceStage011 =
+  | 'observing'
+  | 'perceiving_water'
+  | 'defensive_retreat'
+  | 'approaching'
+  | 'consumption';
+
+/**
+ * Maps live player proximity and bowl/cloth state in Cup 011 to the five organic animal behaviors:
+ * perceiving water, defensive retreat, quiet observation, cautious approach, and consumption.
+ */
+export function evaluateAnimalPresence011(world: WorldState): {
+  stage: AnimalPresenceStage011;
+  playerProximity: 'near_door' | 'mid_room' | 'at_table';
+  waterRippleActive: boolean;
+} {
+  const enc = world.encounter011;
+  const playerProximity: 'near_door' | 'mid_room' | 'at_table' =
+    enc.playerProximity ??
+    (enc.gaveSpace
+      ? 'at_table'
+      : enc.animalState === 'retreated'
+        ? 'near_door'
+        : enc.doorPerspectiveActive
+          ? 'mid_room'
+          : 'at_table');
+
+  if (enc.animalState === 'drinking') {
+    return { stage: 'consumption', playerProximity: 'at_table', waterRippleActive: true };
+  }
+  if (enc.animalState === 'sniffing' && enc.gaveSpace) {
+    return { stage: 'approaching', playerProximity: 'at_table', waterRippleActive: false };
+  }
+  if (enc.animalState === 'retreated') {
+    return { stage: 'defensive_retreat', playerProximity: 'near_door', waterRippleActive: false };
+  }
+  if (enc.bowlPlacedNearDoor && enc.clothPlacedBesideBowl) {
+    return { stage: 'perceiving_water', playerProximity, waterRippleActive: false };
+  }
+  return { stage: 'observing', playerProximity, waterRippleActive: false };
+}
+
 export function approachAnimalAbruptlyIn011(world: WorldState): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '011') {
     return { world, audioCue: 'none', changed: false };
@@ -1482,6 +1596,7 @@ export function approachAnimalAbruptlyIn011(world: WorldState): EncounterTransit
         ...enc,
         abruptApproachCount: enc.abruptApproachCount + 1,
         animalState: 'retreated',
+        playerProximity: 'near_door',
         bodePose: 'direcionar_porta',
       },
     },
@@ -1534,11 +1649,12 @@ export function stepBackAndGiveSpaceIn011(world: WorldState): EncounterTransitio
     world: {
       ...world,
       lastObservation:
-        'Você recua e senta-se com o café. O animal aproxima o focinho da borda úmida da tigela.',
+        'Você recua e senta-se com o café. Sentindo o salão desocupado, o animal aproxima o focinho da borda úmida da tigela.',
       encounter011: {
         ...enc,
         stepId: 'm011_animal_bebe',
         gaveSpace: true,
+        playerProximity: 'at_table',
         doorPerspectiveActive: true,
         animalState: 'sniffing',
         waterLevel: enc.waterLevel ?? 1,
@@ -1639,13 +1755,15 @@ export function traceSaltSegmentIn012(world: WorldState): EncounterTransitionRes
 
 export function moveCupToSaltBoundaryIn012(
   world: WorldState,
-  targetX?: number
+  targetX?: number,
+  options?: { staged?: boolean }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '012') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter012;
-  const alreadyStabilized = enc.cupStoppedAtBoundary && enc.flameStabilized;
+  const alreadyStabilized =
+    (enc.cupStoppedAtBoundary && enc.flameStabilized) || enc.boundaryStage === 'stabilized';
 
   if (typeof targetX === 'number') {
     const clampedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, Math.round(targetX)));
@@ -1666,7 +1784,12 @@ export function moveCupToSaltBoundaryIn012(
         changed: false,
       };
     }
+    // If progressive staging is already in motion, never re-trigger resistance
+    if (enc.boundaryStage === 'resistance' || enc.boundaryStage === 'oscillation') {
+      return { world, audioCue: 'none', changed: false };
+    }
     if (targetX < SALT_BOUNDARY_X_012 - 8) {
+      const movedPos = clampedX !== (enc.cupPositionX ?? 28);
       return {
         world: {
           ...world,
@@ -1676,7 +1799,31 @@ export function moveCupToSaltBoundaryIn012(
           },
         },
         audioCue: 'none',
-        changed: false,
+        changed: movedPos,
+      };
+    }
+    if (options?.staged) {
+      // Stage 1: cup encounters resistance at the salt line (coffee oscillation & flame stability follow sequentially)
+      return {
+        world: {
+          ...world,
+          portal1: {
+            ...world.portal1,
+            saltRingDrawn: true,
+          },
+          lastObservation:
+            'A base da xícara encontra resistência rente ao fio branco de sal e detém o avanço.',
+          encounter012: {
+            ...enc,
+            cupPositionX: SALT_BOUNDARY_X_012 - 3,
+            cupStoppedAtBoundary: true,
+            boundaryStage: 'resistance',
+            matchesLitByBode: true,
+            bodePose: 'olhar_xicara',
+          },
+        },
+        audioCue: 'ceramic',
+        changed: true,
       };
     }
     return {
@@ -1698,6 +1845,7 @@ export function moveCupToSaltBoundaryIn012(
           flameStabilized: true,
           matchesLitByBode: true,
           voiceSpokeCalmly: true,
+          boundaryStage: 'stabilized',
           bodePose: 'escuta',
         },
       },
@@ -1708,6 +1856,33 @@ export function moveCupToSaltBoundaryIn012(
 
   if (alreadyStabilized) {
     return { world, audioCue: 'none', changed: false };
+  }
+
+  if (options?.staged) {
+    if (enc.boundaryStage === 'resistance' || enc.boundaryStage === 'oscillation') {
+      return { world, audioCue: 'none', changed: false };
+    }
+    return {
+      world: {
+        ...world,
+        portal1: {
+          ...world.portal1,
+          saltRingDrawn: true,
+        },
+        lastObservation:
+          'A base da xícara encontra resistência rente ao fio branco de sal e detém o avanço.',
+        encounter012: {
+          ...enc,
+          cupPositionX: SALT_BOUNDARY_X_012 - 3,
+          cupStoppedAtBoundary: true,
+          boundaryStage: 'resistance',
+          matchesLitByBode: true,
+          bodePose: 'olhar_xicara',
+        },
+      },
+      audioCue: 'ceramic',
+      changed: true,
+    };
   }
 
   return {
@@ -1729,12 +1904,62 @@ export function moveCupToSaltBoundaryIn012(
         flameStabilized: true,
         matchesLitByBode: true,
         voiceSpokeCalmly: true,
+        boundaryStage: 'stabilized',
         bodePose: 'escuta',
       },
     },
     audioCue: 'ceramic',
     changed: true,
   };
+}
+
+/**
+ * Advances Cup 012's sequential boundary causality one step at a time:
+ * resistance -> oscillation (coffee surface ripples) -> stabilized (flame rises straight & voice shifts calmly).
+ * Strictly idempotent once 'stabilized'.
+ */
+export function advanceBoundaryCausalityStageIn012(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '012') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter012;
+  if (enc.boundaryStage === 'resistance') {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'Com a porcelana retida no sal, a superfície escura do café oscila em ondas curtas.',
+        encounter012: {
+          ...enc,
+          cupOscillationNonce: (enc.cupOscillationNonce ?? 0) + 1,
+          boundaryStage: 'oscillation',
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+  if (enc.boundaryStage === 'oscillation') {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'A chama da vela enfim sobe reta e serena; atrás da passagem aberta, a voz abaixa o tom.',
+        encounter012: {
+          ...enc,
+          stepId:
+            enc.stepId === 'm012_silencio_livre' ? 'm012_silencio_livre' : 'm012_xicara_fronteira',
+          flameStabilized: true,
+          voiceSpokeCalmly: true,
+          boundaryStage: 'stabilized',
+          bodePose: 'escuta',
+        },
+      },
+      audioCue: 'lamp_flicker',
+      changed: true,
+    };
+  }
+  return { world, audioCue: 'none', changed: false };
 }
 
 export function startSugarActionIn013(
@@ -1915,9 +2140,14 @@ export function testCupCordTensionIn015(
     const taut = rawDist >= CORD_MAX_LENGTH_015 - 2;
     const intensity = Math.max(0, Math.min(1, (rawDist - 22) / (CORD_MAX_LENGTH_015 - 22)));
     if (!taut) {
+      const movedSubLimit = clampedX !== (enc.cupX ?? 38) || clampedY !== (enc.cupY ?? 58);
       return {
         world: {
           ...world,
+          lastObservation:
+            movedSubLimit && intensity > 0.35
+              ? 'A corda ainda cede um pouco, mas o arco das fibras começa a perder folga em direção à cadeira.'
+              : world.lastObservation,
           encounter015: {
             ...enc,
             cupX: clampedX,
@@ -1926,7 +2156,7 @@ export function testCupCordTensionIn015(
           },
         },
         audioCue: 'none',
-        changed: false,
+        changed: movedSubLimit,
       };
     }
     return {

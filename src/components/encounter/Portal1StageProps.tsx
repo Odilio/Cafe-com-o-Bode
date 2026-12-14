@@ -13,7 +13,16 @@ import {
   CUP005_CHALK_SEGMENTS_PER_LINE,
 } from '../../game/manipulationGrammar';
 import { getPersistedChair009Position } from '../../game/materialObjects';
-import { Portal1MorningId } from '../../game/morningsPortal1';
+import {
+  evaluateCup007SpatialState,
+  Portal1MorningId,
+} from '../../game/morningsPortal1';
+import { ProgressiveHintTarget } from '../../game/progressiveHints';
+import {
+  evaluateCup004Correspondence,
+  resolveContrastCupPerspective006,
+  resolveMirrorPerspective006,
+} from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
 import {
   CUP_009_STAGE_GEOMETRY,
@@ -61,6 +70,8 @@ interface Portal1StagePropsProps {
   isSilentPourAnimating009?: boolean;
   silentPourPhase009?: PourSequencePhase;
   silentPourGeometry009?: PourServingGeometry | null;
+  activeHintTarget?: ProgressiveHintTarget | null;
+  onObserveCellarDoorFromTable007?: () => void;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -178,6 +189,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   isSilentPourAnimating009 = false,
   silentPourPhase009,
   silentPourGeometry009 = null,
+  activeHintTarget = null,
+  onObserveCellarDoorFromTable007,
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
@@ -298,14 +311,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             ? ASSETS.reflexo004TracoProprio
             : null;
 
+    const correspondence004 = evaluateCup004Correspondence(world);
+    const showCorrespondence004 =
+      correspondence004.canRevealFamiliarTrace && correspondence004.correspondenceStrength > 0.15;
     const reflectionPhaseLabel =
       enc004.reflectionPhase === 1
         ? 'Reflexo: rosto estranho (desprezo)'
         : enc004.reflectionPhase === 2
           ? 'Reflexo: rosto estranho (inveja)'
           : enc004.reflectionPhase === 3
-            ? 'Reflexo: o próprio traço no escuro'
+            ? showCorrespondence004
+              ? 'Reflexo: o mesmo traço nas duas xícaras'
+              : 'Reflexo: o próprio traço no escuro'
             : 'Segunda xícara';
+    const hintSecondCup004 =
+      activeHintTarget === 'second_cup_004' || activeHintTarget === 'cup_pair_004';
 
     return (
       <>
@@ -386,7 +406,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           title="Observar ou aproximar a segunda xícara diante da cadeira vazia"
           className={`group absolute w-[152px] h-[124px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
             isDraggingSecondCup004 ? 'cursor-grabbing' : 'cursor-grab'
-          }`}
+          } ${hintSecondCup004 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.38)]' : ''}`}
           style={{
             left: `${secondStageLeft}px`,
             top: `${secondStageTop}px`,
@@ -459,15 +479,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Subtle visual mirror link between the two cups when comparing own trace */}
-        {enc004.reflectionPhase >= 3 && (
+        {/* Visual reflection correspondence between the two cups ONLY when phase >= 3 AND material proximity allows */}
+        {showCorrespondence004 && (
           <div
             data-testid="cup-comparison-hint-004"
+            data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
             aria-hidden="true"
-            className="pointer-events-none absolute left-[896px] top-[540px] w-[96px] h-[2px] z-[20] opacity-40"
+            className="pointer-events-none absolute left-[896px] top-[540px] w-[104px] h-[2px] z-[20] transition-opacity duration-700"
             style={{
+              opacity: Math.max(0.28, correspondence004.correspondenceStrength * 0.72),
               background:
-                'linear-gradient(90deg, rgba(216,181,121,0.65) 0%, rgba(216,181,121,0.12) 50%, rgba(216,181,121,0.65) 100%)',
+                'linear-gradient(90deg, rgba(216,181,121,0.75) 0%, rgba(216,181,121,0.18) 50%, rgba(216,181,121,0.75) 100%)',
             }}
           />
         )}
@@ -913,6 +935,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const cupRad = (enc006.cupAngle * Math.PI) / 180;
     const cupRimShiftX = Number((Math.sin(cupRad) * 9).toFixed(1));
     const cupHandleFlipped = Math.cos(cupRad) < 0;
+    const cupPerspective006 = resolveContrastCupPerspective006(enc006.cupAngle);
+    const mirrorPerspective006 = resolveMirrorPerspective006(
+      enc006.mirrorAngle,
+      enc006.mirrorExpression
+    );
+    const interiorExposure006 =
+      cupPerspective006 === 'interior_dark' ? 18.5 : cupPerspective006 === 'rim_contrast' ? 15.2 : 12.2;
+    const hintCup006 =
+      activeHintTarget === 'contrast_cup_006' || activeHintTarget === 'cup_hands_006';
+    const hintMirror006 = activeHintTarget === 'mirror_006';
 
     return (
       <>
@@ -982,6 +1014,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-testid="smudged-mirror-006"
           data-art-slot="espelhoManchado006"
           data-expression={enc006.mirrorExpression}
+          data-mirror-perspective={mirrorPerspective006}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           onPointerDown={(e) => {
             e.currentTarget.dataset.dragX = String(e.clientX);
@@ -1027,7 +1060,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             onOrientMirror006(24);
           }}
           title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
-          className="group absolute left-[758px] top-[472px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22]"
+          className={`group absolute left-[758px] top-[472px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+            hintMirror006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
+          }`}
         >
           <div
             className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
@@ -1057,7 +1092,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     ).src
                   }
                   x={32 + mirrorSmudgeShiftX * 0.22}
-                  y="18"
+                  y={mirrorPerspective006 === 'tense_jaw' ? 10 : 20}
                   width="80"
                   height="84"
                   preserveAspectRatio="xMidYMid slice"
@@ -1065,19 +1100,29 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     filter:
                       enc006.mirrorExpression === 'softened_honest'
                         ? 'sepia(0.18) brightness(0.92) contrast(1.04)'
-                        : study006.mirrorObserved
-                          ? 'brightness(1.06) contrast(1.14) saturate(0.84)'
-                          : 'brightness(1.18) contrast(1.22) saturate(0.74)',
+                        : mirrorPerspective006 === 'tense_jaw'
+                          ? 'brightness(1.04) contrast(1.18) saturate(0.82)'
+                          : 'brightness(1.16) contrast(1.12) saturate(0.76)',
                   }}
                 />
+                {/* Complementary jaw tension shadow revealed specifically when mirror angle opens the lower face */}
+                {enc006.mirrorExpression !== 'softened_honest' && mirrorPerspective006 === 'tense_jaw' && (
+                  <path
+                    d="M52 78 Q72 86 92 78"
+                    fill="none"
+                    stroke="rgba(34,26,20,0.48)"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                )}
                 {/* Frosted smudge band shifts subtly with mirror angle */}
                 <ellipse
                   cx={62 + mirrorSmudgeShiftX}
-                  cy="54"
+                  cy={mirrorPerspective006 === 'tense_jaw' ? 44 : 62}
                   rx="26"
                   ry="11"
                   fill={`rgba(210,214,220,${mirrorSmudgeOpacity})`}
-                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} 54)`}
+                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' ? 44 : 62})`}
                 />
               </g>
             </svg>
@@ -1085,9 +1130,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
             {enc006.mirrorExpression === 'softened_honest'
               ? 'Espelho: rosto mais solto'
-              : study006.mirrorObserved
+              : mirrorPerspective006 === 'tense_jaw'
                 ? 'Espelho: mandíbula tensa sob a calma'
-                : 'Inclinar espelho manchado'}
+                : 'Espelho: testa serena · incline para ver mais'}
           </span>
         </button>
 
@@ -1095,13 +1140,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         <div
           data-testid="contrast-cup-006"
           data-art-slot="xicaraContraste006"
+          data-cup-perspective={cupPerspective006}
           data-cracked={enc006.hairlineCrackHeard ? 'true' : 'false'}
           data-heat={warmthRatio.toFixed(2)}
           data-perspective-contrast={study006.contrastObserved ? 'true' : 'false'}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           data-discovered-relations={study006.discoveredRelationsCount}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
-          className="absolute left-[995px] top-[488px] w-[166px] h-[136px] z-[22]"
+          className={`absolute left-[995px] top-[488px] w-[166px] h-[136px] z-[22] rounded-sm ${
+            hintCup006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
+          }`}
         >
           <button
             type="button"
@@ -1232,20 +1280,28 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   strokeWidth="3.2"
                   strokeLinecap="round"
                 />
-                {/* Deep dark interior & coffee meniscus */}
-                <ellipse cx="83" cy="46" rx="41" ry="13" fill="url(#porcelainInterior006)" stroke="#D5CBB7" strokeWidth="2.2" />
+                {/* Deep dark interior & coffee meniscus — opens wider as the player rotates past the white exterior */}
                 <ellipse
                   cx="83"
-                  cy="49"
+                  cy="46"
+                  rx="41"
+                  ry={interiorExposure006}
+                  fill="url(#porcelainInterior006)"
+                  stroke="#D5CBB7"
+                  strokeWidth={cupPerspective006 === 'rim_contrast' ? '2.8' : '2.2'}
+                />
+                <ellipse
+                  cx="83"
+                  cy={48 + (interiorExposure006 - 12.2) * 0.25}
                   rx="33"
-                  ry="8.5"
+                  ry={Math.max(8, interiorExposure006 - 4.2)}
                   fill={cup.fill > 0.08 ? '#23130B' : '#14100E'}
                 />
                 {cup.fill > 0.08 && (
                   <path
                     d="M64 47 Q83 43 102 47"
                     fill="none"
-                    stroke="rgba(216,174,118,0.22)"
+                    stroke="rgba(216,174,118,0.24)"
                     strokeWidth="1.1"
                     strokeLinecap="round"
                   />
@@ -1310,6 +1366,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   // =========================================================================
   if (episodeId === '007') {
     const enc007 = world.encounter007;
+    const spatial007 = evaluateCup007SpatialState(world);
     const lidPlate = resolveArtSlot('tampaPreta007');
     const keyPlate = resolveArtSlot('chaveEnferrujada007');
     const knifePlate = resolveArtSlot('facaAfiada007');
@@ -1375,7 +1432,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }}
               >
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                  Testar o trinco
+                  {spatial007.latchContactState !== 'idle'
+                    ? 'Ferro pesado · trinco firme'
+                    : 'Encostar a chave no trinco'}
                 </span>
               </button>
             );
@@ -1584,7 +1643,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               }
               className={`group absolute touch-none select-none focus-visible:outline-2 rounded-sm z-[24] ${
                 isDraggingLid007 ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
+              } ${activeHintTarget === 'black_lid_007' ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.4)]' : ''}`}
               style={{
                 left: `${lidLeftPx}px`,
                 top: `${lidTopPx}px`,
@@ -1665,6 +1724,54 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </button>
         )}
 
+        {/* Leaning vapor-stairs wisps drifting from uncovered cup toward the back cellar door (echoes Cup 001) */}
+        {spatial007.steamLeanStrength > 0 && (
+          <svg
+            data-testid="cup007-leaning-steam"
+            data-lean-strength={spatial007.steamLeanStrength.toFixed(2)}
+            viewBox="0 0 560 360"
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[840px] top-[248px] w-[420px] h-[290px] z-[19] opacity-85"
+          >
+            <path
+              d="M72 288 C110 248, 134 242, 166 212 C198 184, 224 176, 260 144 C294 114, 326 106, 376 74"
+              fill="none"
+              stroke="rgba(222, 206, 180, 0.24)"
+              strokeWidth="12"
+              strokeLinecap="round"
+            />
+            <path
+              d="M84 282 C122 246, 146 244, 178 214 C210 186, 236 182, 270 150 C304 120, 332 114, 384 82"
+              fill="none"
+              stroke="rgba(240, 224, 198, 0.34)"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+              strokeDasharray="18 14"
+            />
+            <path
+              d="M62 292 C98 258, 124 252, 152 226 C182 198, 208 192, 240 162"
+              fill="none"
+              stroke="rgba(216, 198, 170, 0.2)"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+
+        {/* Observe the back cellar door directly from the table once steam leans toward it */}
+        {spatial007.canObserveDoorFromTable && !enc007.doorRecognized && onObserveCellarDoorFromTable007 && (
+          <button
+            type="button"
+            data-testid="observe-door-from-table-007"
+            onClick={onObserveCellarDoorFromTable007}
+            className={`absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/84 hover:bg-[#232630] border border-[#B17D43]/34 rounded-sm cursor-pointer z-[20] ${
+              activeHintTarget === 'cellar_door_007' ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_20px_rgba(216,181,121,0.38)]' : ''
+            }`}
+          >
+            Observar a porta nos fundos
+          </button>
+        )}
+
         {/* Connected walk toward cellar door once recognized (table -> hall_mid -> cellar_threshold) */}
         {enc007.doorRecognized && (
           <button
@@ -1673,7 +1780,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             onClick={() =>
               onStepSpatialStage007 ? onStepSpatialStage007('hall_mid') : onToggleSpatialZone007()
             }
-            className="absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm cursor-pointer z-[20]"
+            className={`absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm cursor-pointer z-[20] ${
+              activeHintTarget === 'cellar_door_007' ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_20px_rgba(216,181,121,0.38)]' : ''
+            }`}
           >
             Caminhar até a porta do porão
           </button>

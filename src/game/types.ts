@@ -655,6 +655,8 @@ export interface Encounter002State {
   activeEverydayReply: string | null;
   /** Continuous cloth coverage over overhead white lamp (0 = on table, 1 = fully draping lamp) */
   clothCoverage?: number;
+  /** Tracks which optical comparison phases the player has observed ('before' | 'during' | 'after') */
+  observedOpticalPhases?: Array<'before' | 'during' | 'after'>;
   /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
   contextualLeadLine?: string | null;
 }
@@ -712,6 +714,10 @@ export interface Encounter003State {
   activeEverydayReply: string | null;
   /** Direct tabletop jar rotation angle (deg) for tactile inspection in Cup 003 */
   jarAngle?: number;
+  /** Separate independent observations of the three investigative elements (board, jar, cup) */
+  boardObservedIndependently?: boolean;
+  jarObservedIndependently?: boolean;
+  cupObservedIndependently?: boolean;
   /** Direct Bode reply to the player's previous dialogue question, woven inline at the start of the next beat */
   contextualLeadLine?: string | null;
 }
@@ -784,6 +790,8 @@ export interface Encounter011State {
   clothTablePos?: { x: number; y: number };
   bowlFloorPos?: { x: number; y: number };
   clothFloorPos?: { x: number; y: number };
+  /** Spatial proximity of the player relative to the low doorway */
+  playerProximity?: 'near_door' | 'mid_room' | 'at_table';
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -815,6 +823,8 @@ export interface Encounter012State {
   cupOscillationNonce?: number;
   /** Optional free salt sprinkle count after manifestation (never mandatory) */
   optionalSaltSprinkles?: number;
+  /** Progressive causal staging of the salt boundary: none -> resistance -> oscillation -> stabilized */
+  boundaryStage?: 'none' | 'resistance' | 'oscillation' | 'stabilized';
   sipsTaken: number;
   sipAnimationNonce: number;
   conversationFinished: boolean;
@@ -1075,6 +1085,10 @@ export interface Encounter006State {
   conversationFinished: boolean;
   exploredEverydayTopics: string[];
   activeEverydayReply: string | null;
+  /** Complementary porcelain perspectives genuinely observed by rotating the cup in 006 */
+  observedCupPerspectives?: Array<'exterior_white' | 'rim_contrast' | 'interior_dark'>;
+  /** True once the mirror angle actually revealed the tense jaw beneath the serene forehead */
+  mirrorJawObserved?: boolean;
   contextualLeadLine?: string | null;
 }
 

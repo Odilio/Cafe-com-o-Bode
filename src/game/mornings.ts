@@ -517,6 +517,11 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
           ? 'Ao inclinar a colher fora do eixo direto da lâmpada, o clarão cego recua da prata e expõe o sorriso tenso.'
           : 'A colher de prata apanha de frente o facho branco: o metal polido insiste num sorriso rígido demais para o rosto no café.';
 
+  const prevPhases = enc.observedOpticalPhases ?? [];
+  const nextPhases = prevPhases.includes(optical.comparisonPhase)
+    ? prevPhases
+    : [...prevPhases, optical.comparisonPhase];
+
   const next: WorldState = {
     ...world,
     lastObservation: obs,
@@ -547,6 +552,7 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
       spoonObserved: true,
       earlySpoonTouched: enc.earlySpoonTouched || isEarly,
       spoonRotationCount: enc.spoonRotationCount + 1,
+      observedOpticalPhases: nextPhases,
       bodePose: isEarly ? enc.bodePose : 'olhar_xicara',
       // Never skip m002_chegada or m002_luz_excessiva on early table interaction!
       stepId: enc.stepId,
@@ -634,6 +640,12 @@ export function toggleClothFilterIn002(
       clothReturnedToTable: !nextOnLamp && enc.clothOnLamp ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || isEarly,
       reflectionSmileState: nextSmileState,
+      observedOpticalPhases: Array.from(
+        new Set<'before' | 'during' | 'after'>([
+          ...(enc.observedOpticalPhases ?? ['before']),
+          nextOnLamp ? 'during' : 'after',
+        ])
+      ),
       bodeAdjustedCloth: enc.bodeAdjustedCloth || byBode,
       bodePose: byBode ? 'manipular_objeto' : isEarly ? enc.bodePose : 'inclinacao_cabeca',
       stepId: nextStepId,
@@ -736,6 +748,16 @@ export function setClothCoverageIn002(
       clothReturnedToTable: loweredBack ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || (isEarly && clamped >= 0.16),
       reflectionSmileState: isEarly ? enc.reflectionSmileState : nextSmileState,
+      observedOpticalPhases: Array.from(
+        new Set([
+          ...(enc.observedOpticalPhases ?? []),
+          effectiveOnLamp || clamped >= 0.35
+            ? 'during'
+            : enc.hadFilteredLamp || loweredBack
+              ? 'after'
+              : 'before',
+        ])
+      ),
       bodePose: reachedFilter
         ? 'inclinacao_cabeca'
         : loweredBack && nextStepId === 'm002_pano_retirado'
@@ -1677,6 +1699,139 @@ export function pullCorkIn003(
   options?: { allowStepAdvance?: boolean }
 ): EncounterTransitionResult {
   return openJarIn003(world, 'medo_escuro', Boolean(options?.allowStepAdvance));
+}
+
+export interface ThreeElementVisualState003 {
+  chalkDustOpacity: number;
+  corkState: 'sealed' | 'removed' | 'resealed';
+  coldMistIntensity: number;
+  medoChalkIntensity: number;
+  cupCrackState: 'dry_intact' | 'dry_crackled_empty' | 'leaking_thread' | 'leak_ceased';
+  jarLabelVisible: boolean;
+}
+
+/**
+ * Pure visual telemetry for Cup 003's three-element investigation (chalkboard, dark jar, cracking cup).
+ * Drives direct visual consequences on each object rather than relying on prose alone.
+ */
+export function evaluateThreeElementState003(world: WorldState): ThreeElementVisualState003 {
+  const enc = world.encounter003;
+  const medoOpened = enc.openedJars.includes('medo_escuro');
+  const corkState: 'sealed' | 'removed' | 'resealed' = enc.labelWrittenByBode
+    ? 'resealed'
+    : medoOpened
+      ? 'removed'
+      : 'sealed';
+
+  const chalkDustOpacity =
+    enc.chalkBoardStage === 'erased'
+      ? 0.72
+      : enc.chalkBoardStage === 'reappeared'
+        ? 0.44
+        : enc.chalkBoardStage === 'written'
+          ? 0.14
+          : 0;
+
+  const coldMistIntensity =
+    corkState === 'removed' ? (enc.medoSpokenByProtagonist ? 0.28 : 0.86) : 0;
+
+  const medoChalkIntensity =
+    enc.chalkBoardStage === 'reappeared' || enc.medoReappeared
+      ? enc.medoSpokenByProtagonist
+        ? 0.92
+        : 0.78
+      : 0;
+
+  const cupCrackState: ThreeElementVisualState003['cupCrackState'] = enc.cupLeaking
+    ? 'leaking_thread'
+    : enc.medoSpokenByProtagonist && (enc.leakDropCreated || enc.leakAmountLost > 0)
+      ? 'leak_ceased'
+      : enc.resistanceSpoken && !enc.leakDropCreated
+        ? 'dry_crackled_empty'
+        : 'dry_intact';
+
+  return {
+    chalkDustOpacity,
+    corkState,
+    coldMistIntensity,
+    medoChalkIntensity,
+    cupCrackState,
+    jarLabelVisible: Boolean(enc.labelWrittenByBode),
+  };
+}
+
+/**
+ * Allows the player to inspect any of the three physical elements in Cup 003 independently
+ * (chalkboard, dark jar, porcelain cup) and perceive its current material state without
+ * forcing menu repetition or turning "Medo" recognition into a personal evaluation.
+ */
+export function observeElementIn003(
+  world: WorldState,
+  element: 'chalkboard' | 'jar' | 'cup'
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '003' || world.encounter003.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter003;
+  const visual = evaluateThreeElementState003(world);
+
+  if (element === 'cup') {
+    const res = touchCrackIn003(world);
+    return {
+      ...res,
+      world: {
+        ...res.world,
+        encounter003: {
+          ...res.world.encounter003,
+          cupObservedIndependently: true,
+        },
+      },
+    };
+  }
+
+  if (element === 'chalkboard') {
+    const obs =
+      enc.chalkBoardStage === 'written'
+        ? 'No quadro escuro, as seis palavras em giz branco aguardam lado a lado sob o feltro.'
+        : enc.chalkBoardStage === 'erased'
+          ? 'A poeira clara de giz ainda paira sobre a lousa escura onde as seis palavras foram apagadas.'
+          : enc.chalkBoardStage === 'reappeared'
+            ? enc.medoSpokenByProtagonist
+              ? 'Entre a poeira clara das seis palavras apagadas, “Medo” repousa nítida e sem alarme na lousa.'
+              : 'Na lousa escura, os grãos de giz recompõem sozinhos a única palavra que voltou: “Medo”.'
+            : 'A lousa escura repousa limpa ao fundo da cafeteria.';
+    return {
+      world: {
+        ...world,
+        lastObservation: obs,
+        encounter003: {
+          ...enc,
+          boardObservedIndependently: true,
+        },
+      },
+      audioCue: 'chalk',
+      changed: true,
+    };
+  }
+
+  // element === 'jar'
+  const obs = visual.jarLabelVisible
+    ? 'O vidro escuro está fechado com a etiqueta escrita à mão “Medo”, no tamanho exato do frasco.'
+    : visual.corkState === 'removed'
+      ? 'A rolha de cortiça repousa ao lado do frasco escuro; uma névoa fria e discreta desprende-se do gargalo.'
+      : 'O frasco escuro sem rótulo está frio ao toque e vedado por uma rolha firme de cortiça.';
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      encounter003: {
+        ...enc,
+        jarObservedIndependently: true,
+      },
+    },
+    audioCue: 'glass',
+    changed: true,
+  };
 }
 
 /**

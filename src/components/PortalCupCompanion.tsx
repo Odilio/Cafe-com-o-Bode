@@ -26,7 +26,7 @@ interface PortalCupCompanionProps {
       | 'observe'
       | 'rule'
       | 'ruptura1_uncover'
-      | 'ruptura1_object'
+      | 'ruptura1_approach'
       | 'ruptura1_seal'
       | 'ruptura1_conclude'
       | 'thermometer',
@@ -244,7 +244,7 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => onEpisodeAction('ruptura_1', 'ruptura1_object', item.id)}
+                      onClick={() => onEpisodeAction('ruptura_1', 'ruptura1_approach', item.id)}
                       className="px-2 py-1.5 text-[11px] text-left text-[#efe2cb] bg-[#24170f] hover:bg-[#352216] border border-[#c8964e]/25 rounded-sm cursor-pointer transition-colors"
                     >
                       {item.label}

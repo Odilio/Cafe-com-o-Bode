@@ -26,6 +26,10 @@ import {
   rectFromCenter,
 } from './manipulationGrammar';
 import { updateNarrativeObject } from './narrativeObjects';
+import {
+  resolveContrastCupPerspective006,
+  resolveMirrorPerspective006,
+} from './progressiveHintsHelpers';
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
   BodePose,
@@ -3854,6 +3858,8 @@ export function advanceCatTrajectory004(world: WorldState): EncounterTransitionR
  * Moves Cup 004's second cup independently on the oak tabletop using shared contact geometry (§6).
  * Never mutates `tableObjects.xicara`. Bringing both cups into close comparison marks `cupsCompared: true`.
  */
+export const CUP004_MIN_SEPARATION_DIST = 54;
+
 export function moveSecondCupIn004(
   world: WorldState,
   logicalX: number,
@@ -3864,33 +3870,56 @@ export function moveSecondCupIn004(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter004;
-  const nextX = Math.max(220, Math.min(820, Math.round(logicalX)));
-  const nextY = Math.max(270, Math.min(545, Math.round(logicalY)));
+  let nextX = Math.max(220, Math.min(820, Math.round(logicalX)));
+  let nextY = Math.max(270, Math.min(545, Math.round(logicalY)));
   const prev = enc.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
   if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3) {
     return { world, audioCue: 'none', changed: false };
   }
 
+  // Prevent improper visual overlap between the two porcelain cups while preserving side-by-side comparison
   const playerCup = world.tableObjects.xicara;
+  const rawDx = nextX - playerCup.x;
+  const rawDy = nextY - playerCup.y;
+  const rawDist = Math.hypot(rawDx, rawDy);
+  if (rawDist < CUP004_MIN_SEPARATION_DIST) {
+    const ux = rawDist > 0.001 ? rawDx / rawDist : 1;
+    const uy = rawDist > 0.001 ? rawDy / rawDist : 0;
+    nextX = Math.max(220, Math.min(820, Math.round(playerCup.x + ux * CUP004_MIN_SEPARATION_DIST)));
+    nextY = Math.max(270, Math.min(545, Math.round(playerCup.y + uy * CUP004_MIN_SEPARATION_DIST)));
+  }
+
   const distBetweenCups = Math.hypot(nextX - playerCup.x, nextY - playerCup.y);
+  // Strictly never anticipate the familiar trace during disdain (phase 1) or envy (phase 2)
   const canCompareNow =
     enc.reflectionPhase >= 3 ||
     enc.stepId === 'm004_reflexo_traco' ||
     enc.stepId === 'm004_comparacao' ||
     enc.stepId === 'm004_silencio_livre';
-  const comparedNow =
-    canCompareNow && !enc.cupsCompared && distBetweenCups <= CUP004_COMPARE_CONTACT_DIST;
+  const inComparisonRange = distBetweenCups <= CUP004_COMPARE_CONTACT_DIST;
+  const comparedNow = canCompareNow && !enc.cupsCompared && inComparisonRange;
   const shouldAdvance =
     Boolean(options?.allowStepAdvance) &&
     comparedNow &&
     enc.stepId === 'm004_reflexo_traco';
 
+  const obs = comparedNow
+    ? 'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.'
+    : !canCompareNow && inComparisonRange
+      ? 'As duas porcelanas repousam lado a lado sem se tocar, mas o reflexo na segunda ainda sustenta um rosto alheio.'
+      : 'Você desloca a segunda xícara sobre o carvalho, observando o ângulo da luz na superfície escura.';
+
   return {
     world: {
       ...world,
-      lastObservation: comparedNow
-        ? 'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.'
-        : 'Você desloca a segunda xícara sobre o carvalho, observando o ângulo da luz na superfície escura.',
+      lastObservation: obs,
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene004CupsCompared: world.dramaturgia.sceneRuntime.scene004CupsCompared || comparedNow,
+        },
+      },
       encounter004: {
         ...enc,
         secondCupPos: { x: nextX, y: nextY },
@@ -4289,12 +4318,34 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter006;
+  const prevPerspective = resolveContrastCupPerspective006(enc.cupAngle);
   const nextAngle = normalizeAngle(enc.cupAngle + deltaDeg);
+  const nextPerspective = resolveContrastCupPerspective006(nextAngle);
+  const seenBase =
+    enc.observedCupPerspectives && enc.observedCupPerspectives.length > 0
+      ? enc.observedCupPerspectives
+      : [prevPerspective];
+  const nextObserved = seenBase.includes(nextPerspective)
+    ? seenBase
+    : [...seenBase, nextPerspective];
+  // Do NOT mark full contrast inspection from a tiny arbitrary nudge staying solely on the white exterior
+  const contrastReallyObserved =
+    enc.cupInspected ||
+    nextPerspective === 'rim_contrast' ||
+    nextPerspective === 'interior_dark' ||
+    nextObserved.length >= 2;
+
+  const obs =
+    nextPerspective === 'interior_dark'
+      ? 'Inclinada sob o olhar, a boca da xícara abre o interior escuro e antigo contrastando com o esmalte branco.'
+      : nextPerspective === 'rim_contrast'
+        ? 'Na meia-volta, o contorno branco por fora e a parede escura por dentro aparecem lado a lado na mesma porcelana.'
+        : 'Por fora, o esmalte branco gira liso e impecável — quase escondendo o que guarda no fundo.';
+
   return {
     world: {
       ...world,
-      lastObservation:
-        'A porcelana gira entre os dedos: branca impecável por fora, densa e escura no interior.',
+      lastObservation: obs,
       tableObjects: {
         ...world.tableObjects,
         xicara: { ...world.tableObjects.xicara, angle: nextAngle },
@@ -4303,13 +4354,15 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
         ...world.dramaturgia,
         sceneRuntime: {
           ...world.dramaturgia.sceneRuntime,
-          scene006ContrastCupRotated: true,
+          scene006ContrastCupRotated:
+            world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || contrastReallyObserved,
         },
       },
       encounter006: {
         ...enc,
-        cupInspected: true,
+        cupInspected: contrastReallyObserved,
         cupAngle: nextAngle,
+        observedCupPerspectives: nextObserved,
       },
     },
     audioCue: 'ceramic',
@@ -4323,13 +4376,22 @@ export function orientMirrorIn006(world: WorldState, deltaDeg = 26): EncounterTr
   }
   const enc = world.encounter006;
   const nextAngle = normalizeAngle(enc.mirrorAngle + deltaDeg);
+  const mirrorView = resolveMirrorPerspective006(nextAngle, enc.mirrorExpression);
+  // Only mark full mirror inspection when the mirror angle actually reveals the complementary jaw tension (or settled honesty)
+  const mirrorReallyObserved =
+    enc.mirrorInspected || mirrorView === 'tense_jaw' || mirrorView === 'softened_whole';
+
+  const obs =
+    mirrorView === 'softened_whole'
+      ? 'No espelho manchado, a mandíbula finalmente soltou a guarda.'
+      : mirrorView === 'tense_jaw'
+        ? 'No ângulo inclinado do espelho manchado, a testa parece serena mas a mandíbula denuncia a tensão mantida à força.'
+        : 'De frente no espelho manchado, a testa parece composta — o reflexo ainda guarda a linha da mandíbula fora do eixo.';
+
   return {
     world: {
       ...world,
-      lastObservation:
-        enc.mirrorExpression === 'softened_honest'
-          ? 'No espelho manchado, a mandíbula finalmente soltou a guarda.'
-          : 'No espelho manchado, a testa parece serena mas a mandíbula denuncia a tensão mantida à força.',
+      lastObservation: obs,
       tableObjects: {
         ...world.tableObjects,
         espelho: { ...world.tableObjects.espelho, angle: nextAngle },
@@ -4338,12 +4400,14 @@ export function orientMirrorIn006(world: WorldState, deltaDeg = 26): EncounterTr
         ...world.dramaturgia,
         sceneRuntime: {
           ...world.dramaturgia.sceneRuntime,
-          scene006MirrorSmudgeAligned: true,
+          scene006MirrorSmudgeAligned:
+            world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || mirrorReallyObserved,
         },
       },
       encounter006: {
         ...enc,
-        mirrorInspected: true,
+        mirrorInspected: mirrorReallyObserved,
+        mirrorJawObserved: Boolean(enc.mirrorJawObserved) || mirrorView === 'tense_jaw' || mirrorView === 'softened_whole',
         mirrorAngle: nextAngle,
       },
     },
@@ -4600,9 +4664,67 @@ export function useKeyOnCellarDoorIn007(world: WorldState): EncounterTransitionR
       encounter007: {
         ...enc,
         keyTouched: true,
+        latchTested: enc.latchTested || enc.spatialStage === 'cellar_threshold',
       },
     },
     audioCue: 'silver',
+    changed: true,
+  };
+}
+
+export interface Cup007SpatialTelemetry {
+  steamLeanStrength: number;
+  canObserveDoorFromTable: boolean;
+  keyWeightPerceived: boolean;
+  latchContactState: 'idle' | 'contact' | 'resisted_without_opening';
+}
+
+/**
+ * Pure spatial telemetry for Cup 007:
+ * - On lid removal, steam leans gradually toward the back cellar door echoing Cup 001's vapor-stairs motif
+ * - At threshold, models rusty key weight, latch contact, and resistance without ever opening/descending on Morning 007
+ */
+export function evaluateCup007SpatialState(world: WorldState): Cup007SpatialTelemetry {
+  const enc = world.encounter007;
+  const lidOff = !enc.blackLidOnCup;
+  const steamLeanStrength = !lidOff
+    ? 0
+    : enc.stepId === 'm007_tampa_preta'
+      ? 0.92
+      : enc.stepId === 'm007_chave_enferrujada'
+        ? 0.72
+        : 0.45;
+  const latchContactState: Cup007SpatialTelemetry['latchContactState'] = enc.latchTested
+    ? 'resisted_without_opening'
+    : enc.spatialStage === 'cellar_threshold' && enc.keyTouched
+      ? 'contact'
+      : 'idle';
+  return {
+    steamLeanStrength,
+    canObserveDoorFromTable: (enc.spatialStage ?? 'table') === 'table' && lidOff,
+    keyWeightPerceived: enc.keyPresented && enc.keyTouched,
+    latchContactState,
+  };
+}
+
+export function observeCellarDoorFromTableIn007(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '007' || world.encounter007.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter007;
+  const obs = !enc.blackLidOnCup
+    ? 'Da mesa, o olhar acompanha o fio de vapor escuro inclinando-se como degraus suspensos até a madeira da porta nos fundos.'
+    : 'Nos fundos da cafeteria, a porta de tábuas escuras permanece fechada enquanto a tampa preta segura o vapor da xícara.';
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      encounter007: {
+        ...enc,
+        doorRecognized: enc.doorRecognized || !enc.blackLidOnCup,
+      },
+    },
+    audioCue: 'wood_creak',
     changed: true,
   };
 }

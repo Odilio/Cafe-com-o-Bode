@@ -23,11 +23,17 @@ import {
 import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  evaluateThreeElementState003,
   getEncounter002Step,
   getEncounter003Step,
   getEncounter014Step,
   isIntactRimOriented,
 } from '../../game/mornings';
+import {
+  ProgressiveAssistedActionId,
+  ProgressiveHintLevel,
+  resolveProgressiveHintForWorld,
+} from '../../game/progressiveHints';
 import {
   getPortal1MorningStep,
   isPortal1MorningId,
@@ -249,6 +255,10 @@ interface MorningEncounterViewProps {
   onMoveTableObject017?: (obj: Portal1ObjectId017, x: number, y: number) => void;
   onRotateMarkedCup017?: () => void;
   onInspectSmallChair017?: () => void;
+  onObserveElement003?: (element: 'chalkboard' | 'jar' | 'cup') => void;
+  onObserveCellarDoorFromTable007?: () => void;
+  onAdvanceBoundaryStage012?: () => void;
+  onTriggerAssistedHint?: (actionId: ProgressiveAssistedActionId) => void;
 }
 
 export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
@@ -354,6 +364,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onMoveTableObject017,
   onRotateMarkedCup017,
   onInspectSmallChair017,
+  onObserveElement003,
+  onObserveCellarDoorFromTable007,
+  onAdvanceBoundaryStage012,
+  onTriggerAssistedHint,
 }) => {
   const isPortal1 = isPortal1MorningId(episodeId);
   const isPortal1Late = isPortal1LateMorningId(episodeId);
@@ -408,6 +422,26 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [isDraggingCork003, setIsDraggingCork003] = useState(false);
   const [isDraggingJar003, setIsDraggingJar003] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
+  const [hintLevel, setHintLevel] = useState<ProgressiveHintLevel>(0);
+
+  const progressiveHint = useMemo(() => {
+    const isHallView =
+      episodeId !== '014' &&
+      !(episodeId === '007' && (world.encounter007.spatialStage ?? 'table') !== 'table') &&
+      encState.framing === 'plano_amplo';
+    if (step.isFreeLingering || encState.isDwellingInSilence || isHallView) return null;
+    return resolveProgressiveHintForWorld(world);
+  }, [world, episodeId, step.isFreeLingering, encState.isDwellingInSilence, encState.framing]);
+  const progressiveHintContextKey = progressiveHint?.contextKey ?? '';
+  const activeHintTarget = hintLevel >= 1 ? progressiveHint?.level1Target ?? null : null;
+  const threeElement003 = useMemo(
+    () => (episodeId === '003' ? evaluateThreeElementState003(world) : null),
+    [episodeId, world]
+  );
+
+  useEffect(() => {
+    setHintLevel(0);
+  }, [episodeId, progressiveHintContextKey]);
   const [isWorkshopManipulating, setIsWorkshopManipulating] = useState(false);
   const [isLateStageManipulating, setIsLateStageManipulating] = useState(false);
   const [autonomousCatBehavior, setAutonomousCatBehavior] = useState<AutonomousCatBehaviorId | null>(null);
@@ -1737,13 +1771,25 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           {/* 003: Live Slate Chalkboard & Interactive Unlabeled Apothecary Jars (seated view only) */}
           {episodeId === '003' && !isHallContemplation && (
             <>
-              {/* Chalkboard overlay mapped precisely to the blank slate frame in cenario_manha_003.webp */}
-              <div
+              {/* Chalkboard overlay mapped precisely to the blank slate frame in cenario_manha_003.webp — independently observable */}
+              <button
+                type="button"
                 data-testid="chalkboard-003"
                 data-chalk-phase={chalkPhase003}
+                data-chalk-dust={(threeElement003?.chalkDustOpacity ?? 0) > 0 ? 'true' : 'false'}
                 data-erased={enc003.chalkWordsErased ? 'true' : 'false'}
                 data-medo-reappeared={enc003.medoReappeared ? 'true' : 'false'}
-                className="absolute left-[1098px] top-[312px] w-[138px] h-[206px] flex flex-col items-center justify-center px-2.5 text-center pointer-events-none overflow-hidden"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onObserveElement003?.('chalkboard');
+                }}
+                aria-label="Observar a lousa escura na parede"
+                title="Observar a lousa escura"
+                className={`absolute left-[1098px] top-[312px] w-[138px] h-[206px] flex flex-col items-center justify-center px-2.5 text-center overflow-hidden cursor-pointer bg-transparent focus-visible:outline-2 rounded-sm ${
+                  activeHintTarget === 'chalkboard_003'
+                    ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
+                    : ''
+                }`}
               >
                 {chalkPhase003 === 'written' && (
                   <div
@@ -1808,7 +1854,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     </span>
                   </div>
                 )}
-              </div>
+              </button>
 
               {/* Interactive Jar Hotspots aligned over the apothecary shelf in cenario_manha_003.webp */}
               <div
@@ -2379,6 +2425,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }}
                 className={`group absolute w-[154px] h-[94px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
                   isDraggingCloth002 ? 'cursor-grabbing' : 'cursor-grab'
+                } ${
+                  activeHintTarget === 'lamp_cloth_002' || activeHintTarget === 'spoon_and_cloth_002'
+                    ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]'
+                    : ''
                 }`}
                 title={
                   enc002.clothOnLamp
@@ -2522,9 +2572,28 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }}
                 className={`group absolute left-[1185px] top-[590px] w-[142px] h-[88px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
                   isDraggingSpoon002 ? 'cursor-grabbing' : 'cursor-grab'
+                } ${
+                  activeHintTarget === 'spoon_and_cloth_002'
+                    ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]'
+                    : ''
                 }`}
                 title="Arrastar ou clicar para inclinar a colher de prata sob a luz (setas ← →)"
               >
+                {/* Common cast shadow responding dynamically to spoon orientation & cloth light filtration */}
+                <span
+                  data-testid="spoon-common-shadow-002"
+                  data-comparison-phase={lightStudy002.comparisonPhase}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#090706]"
+                  style={{
+                    width: `${Math.round(88 + lightStudy002.commonShadowLengthPx * 2.2)}px`,
+                    height: '22px',
+                    opacity: lightStudy002.commonShadowOpacity,
+                    filter: `blur(${lightStudy002.commonShadowBlurPx.toFixed(1)}px)`,
+                    transform: `translate(-50%, -50%) rotate(${lightStudy002.commonShadowAngleDeg.toFixed(1)}deg)`,
+                    transition: isDraggingSpoon002 ? 'none' : 'transform 280ms ease-out, filter 320ms ease-out, opacity 320ms ease-out',
+                  }}
+                />
                 <div
                   className={`relative w-full h-full ${
                     isDraggingSpoon002
@@ -2687,6 +2756,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }
                 if (drag && !drag.moved) {
                   // Clicking the glass body examines / gently rotates the jar — ONLY the cork uncorks (§4)!
+                  onObserveElement003?.('jar');
                   onRotateJar003?.(18);
                 }
                 jarDragRef.current = null;
@@ -2718,7 +2788,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               }
               className={`group absolute left-[765px] top-[462px] w-[108px] h-[152px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
                 isDraggingJar003 ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
+              } ${activeHintTarget === 'jar_cork_003' ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''}`}
             >
               {/* Soft oak tabletop shadow */}
               <span
@@ -2920,6 +2990,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               isSilentPourAnimating009={isSilentPourAnimating009}
               silentPourPhase009={silentPourPhase009}
               silentPourGeometry009={silentPourGeometry009}
+              activeHintTarget={activeHintTarget}
+              onObserveCellarDoorFromTable007={onObserveCellarDoorFromTable007}
             />
           )}
 
@@ -2950,6 +3022,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onMoveTableObject017={onMoveTableObject017}
               onRotateMarkedCup017={onRotateMarkedCup017}
               onInspectSmallChair017={onInspectSmallChair017}
+              activeHintTarget={activeHintTarget}
+              onAdvanceBoundaryStage012={onAdvanceBoundaryStage012}
             />
           )}
 
@@ -4056,6 +4130,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onAdvanceContemplative={onAdvanceContemplative}
         onCancelContemplative={onCancelContemplative}
         onTextFullyRevealedChange={setTextFullyRevealed}
+        progressiveHint={progressiveHint}
+        hintLevel={hintLevel}
+        onStepHintLevel={() =>
+          setHintLevel((prev) => (prev < 3 ? ((prev + 1) as ProgressiveHintLevel) : 0))
+        }
+        onTriggerAssistedHint={(actionId) => {
+          onTriggerAssistedHint?.(actionId);
+          setHintLevel(0);
+        }}
       />
       )}
     </section>
