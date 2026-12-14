@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Clock, Image as ImageIcon, Pause, Sunrise } from 'lucide-react';
+import { BookOpen, Image as ImageIcon, Pause, Sunrise } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { getEpisode } from '../game/dramaturgia';
@@ -74,6 +74,53 @@ interface HomeReflectionViewProps {
   onReturnNextMorning: () => void;
 }
 
+export interface HomeBookGeometry {
+  spineTop: { x: number; y: number };
+  spineBottom: { x: number; y: number };
+  leftOuterTop: { x: number; y: number };
+  leftOuterBottom: { x: number; y: number };
+  rightOuterTop: { x: number; y: number };
+  rightOuterBottom: { x: number; y: number };
+  archLiftRatio: number;
+  parchmentLight: string;
+  parchmentMid: string;
+  parchmentShadow: string;
+}
+
+export interface BookPageTurnFrame {
+  active: boolean;
+  /** Eased [0..1] sweep from right page (0) to left page (1) */
+  sweep: number;
+  /** Parabolic arch lift factor [0..1] peaking as the leaf crosses the spine */
+  arch: number;
+  /** Smooth entry/exit opacity envelope [0..1] so the leaf blends seamlessly into the painting */
+  envelope: number;
+  /** Under-leaf cast shadow opacity [0..0.42] */
+  shadowAlpha: number;
+}
+
+/**
+ * Pure deterministic evaluator for the protagonist's slow, unhurried book page turn at home.
+ */
+export function computeHomeBookPageTurnFrame(progress: number): BookPageTurnFrame {
+  if (!Number.isFinite(progress) || progress <= 0 || progress >= 1) {
+    return { active: false, sweep: 0, arch: 0, envelope: 0, shadowAlpha: 0 };
+  }
+  const p = Math.max(0, Math.min(1, progress));
+  const sweep = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  const arch = Math.sin(Math.PI * sweep);
+  const fadeIn = Math.min(1, p / 0.11);
+  const fadeOut = Math.min(1, (1 - p) / 0.13);
+  const envelope = Math.min(fadeIn, fadeOut);
+  return {
+    active: true,
+    sweep: Number(sweep.toFixed(4)),
+    arch: Number(arch.toFixed(4)),
+    envelope: Number(envelope.toFixed(4)),
+    shadowAlpha: Number((0.36 * arch * envelope).toFixed(4)),
+  };
+}
+
 interface HomeScenePlate {
   id: HomeReflectionMoment;
   src: string;
@@ -82,12 +129,20 @@ interface HomeScenePlate {
   lightFilter: string;
   rainDensity: number;
   rainColor: string;
+  /** Crisp RGB triplet for layered window rain & wet glass droplets (alpha controlled per-layer) */
+  rainRgb: string;
   /** Exact normalized [0..1] window glass pane bounds in the 16:9 painting */
   windowRect: NormalizedImageRect;
   /** Exact normalized [0..1] illuminated indoor region for gentle drifting dust motes */
   dustRect: NormalizedImageRect;
   /** Exact normalized [0..1] open notebook silhouette in the 16:9 painting */
   notebookRect: NormalizedImageRect;
+  /** Exact perspective geometry of the open book for autonomous page-turning (when protagonist is present) */
+  bookGeometry: HomeBookGeometry | null;
+  /** Exact normalized [0..1] brass lamp silhouette in the 16:9 painting */
+  lampRect: NormalizedImageRect;
+  /** Exact normalized [0..1] warm bulb center for subtle lamp breathing glow */
+  lampGlowCenter: { x: number; y: number };
 }
 
 export const HOME_PLATES: readonly HomeScenePlate[] = [
@@ -98,11 +153,26 @@ export const HOME_PLATES: readonly HomeScenePlate[] = [
     atmosphereLine:
       'A luminária recorta a escrivaninha em silêncio. Lá fora, a chuva escorre devagar pela vidraça.',
     lightFilter: 'brightness(0.95) saturate(0.98) contrast(1.02)',
-    rainDensity: 44,
-    rainColor: 'rgba(182, 204, 224, 0.22)',
+    rainDensity: 72,
+    rainColor: 'rgba(196, 218, 240, 0.52)',
+    rainRgb: '204, 224, 244',
     windowRect: { x: 0.578, y: 0.088, width: 0.144, height: 0.468 },
     dustRect: { x: 0.34, y: 0.36, width: 0.22, height: 0.38 },
     notebookRect: { x: 0.408, y: 0.678, width: 0.197, height: 0.134 },
+    bookGeometry: {
+      spineTop: { x: 0.487, y: 0.695 },
+      spineBottom: { x: 0.463, y: 0.766 },
+      leftOuterTop: { x: 0.415, y: 0.713 },
+      leftOuterBottom: { x: 0.438, y: 0.772 },
+      rightOuterTop: { x: 0.576, y: 0.722 },
+      rightOuterBottom: { x: 0.537, y: 0.793 },
+      archLiftRatio: 0.042,
+      parchmentLight: '#F3DFB6',
+      parchmentMid: '#D8BC88',
+      parchmentShadow: '#8B6D44',
+    },
+    lampRect: { x: 0.365, y: 0.388, width: 0.115, height: 0.305 },
+    lampGlowCenter: { x: 0.422, y: 0.482 },
   },
   {
     id: 'janela_noite',
@@ -111,11 +181,26 @@ export const HOME_PLATES: readonly HomeScenePlate[] = [
     atmosphereLine:
       'A noite avança quieta além do vidro úmido. O quarto conserva apenas o ritmo lento das gotas e da respiração.',
     lightFilter: 'brightness(0.92) saturate(0.95) contrast(1.04)',
-    rainDensity: 60,
-    rainColor: 'rgba(166, 194, 220, 0.24)',
+    rainDensity: 96,
+    rainColor: 'rgba(186, 212, 238, 0.56)',
+    rainRgb: '196, 220, 244',
     windowRect: { x: 0.104, y: 0.0, width: 0.278, height: 0.585 },
     dustRect: { x: 0.54, y: 0.22, width: 0.22, height: 0.4 },
     notebookRect: { x: 0.592, y: 0.452, width: 0.123, height: 0.15 },
+    bookGeometry: {
+      spineTop: { x: 0.664, y: 0.495 },
+      spineBottom: { x: 0.629, y: 0.583 },
+      leftOuterTop: { x: 0.619, y: 0.460 },
+      leftOuterBottom: { x: 0.598, y: 0.526 },
+      rightOuterTop: { x: 0.708, y: 0.493 },
+      rightOuterBottom: { x: 0.680, y: 0.576 },
+      archLiftRatio: 0.038,
+      parchmentLight: '#E8D9BE',
+      parchmentMid: '#C7B494',
+      parchmentShadow: '#736450',
+    },
+    lampRect: { x: 0.618, y: 0.212, width: 0.1, height: 0.275 },
+    lampGlowCenter: { x: 0.668, y: 0.315 },
   },
   {
     id: 'madrugada_mesa',
@@ -124,11 +209,15 @@ export const HOME_PLATES: readonly HomeScenePlate[] = [
     atmosphereLine:
       'A primeira luz fria da madrugada pousa sobre os livros e o caderno. O dia começa sem pressa.',
     lightFilter: 'brightness(0.98) saturate(0.94) contrast(1.02)',
-    rainDensity: 26,
-    rainColor: 'rgba(214, 212, 200, 0.16)',
+    rainDensity: 44,
+    rainColor: 'rgba(222, 220, 208, 0.36)',
+    rainRgb: '226, 224, 212',
     windowRect: { x: 0.072, y: 0.0, width: 0.313, height: 0.605 },
     dustRect: { x: 0.24, y: 0.25, width: 0.48, height: 0.5 },
     notebookRect: { x: 0.415, y: 0.555, width: 0.273, height: 0.215 },
+    bookGeometry: null,
+    lampRect: { x: 0.49, y: 0.255, width: 0.088, height: 0.295 },
+    lampGlowCenter: { x: 0.534, y: 0.368 },
   },
 ];
 
@@ -150,6 +239,14 @@ export interface HomeEpisodeReflectionProfile {
   rainSlant: number;
   /** Warmth/coolness tint for illuminated indoor dust motes */
   dustTint: string;
+  /** RGB triplet driving the breathing brass lamp aura for this cup */
+  lampGlowRgb: string;
+  /** Intimate first-person thoughts unique to this cup (quiet variation without adding structure) */
+  specificThoughts: readonly [string, string, string];
+  /** Quiet observation when looking closely at the rainy windowpane after this cup */
+  windowObservation: string;
+  /** Quiet tactile memory lingering near the brass lamp and wooden desk after this cup */
+  deskEcho: string;
 }
 
 export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeReflectionProfile>> = {
@@ -167,6 +264,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.05,
     rainSlant: 0.08,
     dustTint: '#E9C98E',
+    lampGlowRgb: '234, 174, 92',
+    specificThoughts: [
+      'A cafeteria não tinha placa lá fora, mas eu saberia voltar até ela de olhos fechados.',
+      'Ele empurrou a xícara sem pressa — como quem conhece há muito tempo a hora exata em que alguém decide entrar.',
+      'Por um segundo o vapor desenhou degraus no ar frio. Ainda escuto o silêncio daquela porta entreaberta.',
+    ],
+    windowObservation:
+      'Na vidraça escura, a chuva parece cair no mesmo compasso lento da calçada diante da porta sem nome.',
+    deskEcho:
+      'A madeira da escrivaninha ainda está fria; nas pontas dos dedos sobra a lembrança do calor da primeira porcelana.',
   },
   '002': {
     episodeId: '002',
@@ -182,6 +289,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.92,
     rainSlant: 0.06,
     dustTint: '#E6CFA0',
+    lampGlowRgb: '242, 198, 124',
+    specificThoughts: [
+      'Quando a luz ficou forte demais, até o meu reflexo na colher pareceu estranho — como um rosto ensaiado.',
+      'Bastava cobrir um pouco o brilho para que o traço voltasse a ser honesto.',
+      'Quantas vezes confundi claridade demais com verdade, quando só estava me cegando?',
+    ],
+    windowObservation:
+      'O vidro devolve um reflexo suave quando não se força a lâmpada; a sombra ao redor dos olhos não assusta mais.',
+    deskEcho:
+      'Ao tocar a cúpula morna da luminária, a memória do pano bordô dobrado sobre a luz volta intacta.',
   },
   '003': {
     episodeId: '003',
@@ -197,6 +314,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.2,
     rainSlant: 0.11,
     dustTint: '#D8C7A8',
+    lampGlowRgb: '214, 172, 114',
+    specificThoughts: [
+      'Dizer o nome em voz baixa não fez o medo sumir — mas tirou dele o tamanho da sala inteira.',
+      'Aquele frasco escuro já cabia na palma da mão; grande mesmo era o esforço para fingir que ele não estava ali.',
+      'Quando a palavra saiu sem pressa, até a cafeteria pareceu respirar mais fundo.',
+    ],
+    windowObservation:
+      'As gotas escorrem espessas pela vidraça e, por trás delas, a rua escura parece menos fechada do que ontem.',
+    deskEcho:
+      'Entre os papéis da escrivaninha, o cheiro seco de giz e papel antigo parece ter vindo comigo no casaco.',
   },
   '004': {
     episodeId: '004',
@@ -212,6 +339,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.85,
     rainSlant: 0.07,
     dustTint: '#DFC59C',
+    lampGlowRgb: '216, 154, 92',
+    specificThoughts: [
+      'O que tanto me irrita no gesto do outro quase sempre repete algo que escondi no meu próprio bolso.',
+      'O gato preto atravessou a sala sem pedir licença e deitou onde quis — como aquilo que tentamos empurrar para longe.',
+      'Talvez a segunda xícara não fosse um intruso na mesa, mas um espelho colocado um palmo adiante.',
+    ],
+    windowObservation:
+      'Do outro lado da rua, uma janela acesa se apaga devagar. É fácil inventar histórias inteiras sobre quem nem vemos.',
+    deskEcho:
+      'Sob o círculo de luz da luminária, a sombra da minha própria mão parece mais longa quando a afasto do centro.',
   },
   '005': {
     episodeId: '005',
@@ -227,6 +364,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.0,
     rainSlant: 0.09,
     dustTint: '#E5CE9E',
+    lampGlowRgb: '226, 174, 104',
+    specificThoughts: [
+      'Açúcar demais no fundo da xícara não adoça: só deixa a borda pegajosa.',
+      'Fui educado para sorrir antes de perguntar se ainda havia espaço dentro de mim.',
+      'Limpar o traço de giz da madeira deu mais alívio do que tentar mantê-lo perfeito.',
+    ],
+    windowObservation:
+      'A chuva lava a poeira acumulada na moldura externa sem pedir gratidão a ninguém.',
+    deskEcho:
+      'No silêncio da escrivaninha, dizer não em pensamento soa menos áspero do que eu imaginava.',
   },
   '006': {
     episodeId: '006',
@@ -242,6 +389,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.28,
     rainSlant: 0.12,
     dustTint: '#D2C4AC',
+    lampGlowRgb: '204, 174, 128',
+    specificThoughts: [
+      'O lado brilhante da xícara só existia porque o outro permanecia escuro. Virar a porcelana não destruiu nada.',
+      'O chiado lento do disco parecia dizer que até quem se julga lúcido carrega pó nas frestas.',
+      'Segurar o calor com as duas mãos valeu mais do que tentar parecer inabalável.',
+    ],
+    windowObservation:
+      'A chuva fina embaça o canto inferior do vidro; lá fora o poste ilumina a neblina e também a poça escura embaixo.',
+    deskEcho:
+      'A luz baixa da luminária não finge clarear o quarto inteiro — e talvez por isso conforte tanto.',
   },
   '007': {
     episodeId: '007',
@@ -257,6 +414,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.9,
     rainSlant: 0.06,
     dustTint: '#E4BD90',
+    lampGlowRgb: '222, 146, 86',
+    specificThoughts: [
+      'A chave enferrujada pesava pouco no metal, mas muito na hesitação antes de tocar a fechadura.',
+      'O som da lâmina sendo afiada atrás do balcão ficou no ouvido — não como ameaça, mas como cuidado demorado.',
+      'Saber que a porta existe muda o chão da casa, mesmo quando ainda não se desce os degraus.',
+    ],
+    windowObservation:
+      'O vidro escuro lembra a fresta fria do porão, mas desta vez o ar que sobe não me faz recuar.',
+    deskEcho:
+      'Sobre a madeira, minhas mãos estão vazias — e esse alívio de não segurar o lacre o tempo todo é novo.',
   },
   '008': {
     episodeId: '008',
@@ -272,6 +439,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.1,
     rainSlant: 0.08,
     dustTint: '#E7D1A2',
+    lampGlowRgb: '228, 180, 108',
+    specificThoughts: [
+      'Quantas colheres já girei na vida só para não ouvir o gosto amargo antes de engolir?',
+      'Quando parei o movimento no meio, o silêncio da porcelana pareceu quase alto demais.',
+      'Um hábito só parece destino enquanto a mão se mexe mais depressa do que a atenção.',
+    ],
+    windowObservation:
+      'Duas gotas descem pelo mesmo risco no vidro, até que uma encontra uma curva mínima e segue outro caminho.',
+    deskEcho:
+      'Deixo a mão pousada imóvel ao lado do caderno por alguns segundos, só para sentir o repouso do gesto interrompido.',
   },
   '009': {
     episodeId: '009',
@@ -287,6 +464,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.78,
     rainSlant: 0.05,
     dustTint: '#EED2A0',
+    lampGlowRgb: '238, 184, 112',
+    specificThoughts: [
+      'Ele serviu a segunda xícara em silêncio absoluto, como quem respeita uma visita que ninguém precisa nomear.',
+      'A cadeira vazia estalou de leve na madeira — e pela primeira vez não quis preencher o espaço com palavras.',
+      'Há ausências que só precisam de lugar à mesa para deixar de doer como abandono.',
+    ],
+    windowObservation:
+      'A chuva diminuiu até virar garoa mansa. A calçada vazia lá embaixo parece guardar um lugar sem tristeza.',
+    deskEcho:
+      'O círculo morno da luminária alcança também o lado livre da mesa, sem pressa de ser ocupado.',
   },
   '010': {
     episodeId: '010',
@@ -302,6 +489,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.12,
     rainSlant: 0.1,
     dustTint: '#E4C696',
+    lampGlowRgb: '220, 162, 92',
+    specificThoughts: [
+      'Aquelas vozes atrás da porta baixa não eram um monstro: eram o cansaço falando antes que eu o deixasse entrar.',
+      'Escutar sem bater a porta de volta exigiu mais coragem do que responder alto.',
+      'O bilhete junto ao batente ficou na cabeça — pequeno demais para o barulho que fazia antes de ser ouvido.',
+    ],
+    windowObservation:
+      'O vento bate de leve na folha da janela, mas o som já não parece uma acusação vinda de fora.',
+    deskEcho:
+      'A madeira gasta da escrivaninha guarda pequenos riscos antigos; nenhum deles impede o papel de repousar firme.',
   },
   '011': {
     episodeId: '011',
@@ -317,6 +514,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.24,
     rainSlant: 0.11,
     dustTint: '#D6CEB8',
+    lampGlowRgb: '198, 180, 136',
+    specificThoughts: [
+      'Quanto mais eu tentava me aproximar depressa, mais o que estava ali dentro recuava para o escuro.',
+      'Deixar a água limpa no chão e dar um passo para trás foi o primeiro gesto realmente gentil.',
+      'Há partes nossas que só confiam no corpo quando percebem que não serão capturadas.',
+    ],
+    windowObservation:
+      'Na rua molhada, o silêncio entre uma rajada e outra parece um bicho atento descansando sob a marquise.',
+    deskEcho:
+      'O quarto inteiro parece mais manso quando baixo os ombros e deixo a luminária trabalhar sozinha.',
   },
   '012': {
     episodeId: '012',
@@ -332,6 +539,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.72,
     rainSlant: 0.05,
     dustTint: '#F0D59E',
+    lampGlowRgb: '242, 188, 104',
+    specificThoughts: [
+      'Um traço fino de sal sobre a madeira bastou para mostrar onde eu termino e onde o outro começa.',
+      'Sempre achei que pôr limite fosse levantar um muro; hoje pareceu apenas arrumar a mesa.',
+      'A xícara pousada do lado certo ficou mais leve do que quando eu a empurrava para agradar.',
+    ],
+    windowObservation:
+      'O vidro separa com clareza a água fria lá fora do ar quieto aqui dentro — sem violência alguma.',
+    deskEcho:
+      'A borda iluminada da escrivaninha parece nítida e serena; cada coisa sabe o seu lugar.',
   },
   '013': {
     episodeId: '013',
@@ -347,6 +564,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.88,
     rainSlant: 0.07,
     dustTint: '#E9D3A6',
+    lampGlowRgb: '234, 186, 116',
+    specificThoughts: [
+      'O som seco do latão cortou o reflexo antes que a colher tocasse o café.',
+      'Parar um segundo antes do hábito quase pareceu um susto — depois pareceu liberdade.',
+      'Escutar um limite limpo doeu menos do que continuar fingindo que tanto fazia.',
+    ],
+    windowObservation:
+      'As gotas caem em intervalos claros, como pequenas batidas leves lembrando o ritmo real do tempo.',
+    deskEcho:
+      'Ao aproximar a mão do latão morno da luminária, ainda ressoa na memória o toque limpo da sineta.',
   },
   '014': {
     episodeId: '014',
@@ -362,6 +589,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.15,
     rainSlant: 0.1,
     dustTint: '#DDD0B8',
+    lampGlowRgb: '208, 172, 126',
+    specificThoughts: [
+      'A rachadura na xícara não a impedia de guardar café quente; só me obrigava a girar a borda com atenção.',
+      'Virei a porcelana tantas vezes tentando achar o lado intacto, até aceitar que os dois lados eram a mesma xícara.',
+      'O que está lascado em mim ainda segura calor.',
+    ],
+    windowObservation:
+      'Um fio fino de chuva atravessa o vidro de alto a baixo como uma cicatriz transparente à luz da rua.',
+    deskEcho:
+      'Na luz oblíqua da luminária, nenhuma imperfeição da madeira precisa ser coberta pelos livros.',
   },
   '015': {
     episodeId: '015',
@@ -377,6 +614,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.82,
     rainSlant: 0.06,
     dustTint: '#E6D4B2',
+    lampGlowRgb: '226, 182, 118',
+    specificThoughts: [
+      'Enquanto eu puxava a corda para provar força, o nó só apertava mais.',
+      'Depois do corte limpo, a xícara deslizou pela madeira como se nunca tivesse estado presa.',
+      'O Bode limpou a lâmina e a guardou sem discurso — cortar o que prende também pode ser silencioso.',
+    ],
+    windowObservation:
+      'As gotas soltam-se da moldura superior sem hesitar e descem inteiras até desaparecer lá embaixo.',
+    deskEcho:
+      'O peso antigo nos pulsos diminuiu; a escrivaninha parece ter ganhado alguns centímetros de respiro.',
   },
   '016': {
     episodeId: '016',
@@ -392,6 +639,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.08,
     rainSlant: 0.09,
     dustTint: '#F1CA86',
+    lampGlowRgb: '246, 170, 82',
+    specificThoughts: [
+      'Desci os degraus esperando encontrar um inimigo, e encontrei prateleiras com coisas que eu mesmo havia deixado para trás.',
+      'O lampião só iluminava dois passos à frente — e isso bastou para chegar até o fundo.',
+      'O cheiro úmido de pedra e terra do porão não era ameaça: era chão firme.',
+    ],
+    windowObservation:
+      'A escuridão atrás da vidraça já não parece um abismo; parece apenas a profundidade normal da noite.',
+    deskEcho:
+      'A chama imaginada no bronze da luminária lembra o círculo curto do lampião pousado sobre o degrau.',
   },
   '017': {
     episodeId: '017',
@@ -407,6 +664,16 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 1.3,
     rainSlant: 0.12,
     dustTint: '#DFCFAF',
+    lampGlowRgb: '216, 170, 108',
+    specificThoughts: [
+      'A cadeira pequena junto à parede estava lá desde o começo — só hoje meus olhos souberam ficar pousados nela.',
+      'Cada objeto sobre a mesa pertencia à mesma história, mesmo quando pareciam manhãs soltas.',
+      'Sinto o ar ficar mais denso antes do espelho, como na véspera de uma chuva que limpa tudo.',
+    ],
+    windowObservation:
+      'A chuva desce densa e contínua pela vidraça, reunindo todas as manhãs anteriores num único som grave.',
+    deskEcho:
+      'Sob a luminária, o quarto inteiro parece em vigília mansa antes do último passo deste portal.',
   },
   ruptura_1: {
     episodeId: 'ruptura_1',
@@ -422,8 +689,24 @@ export const HOME_EPISODE_REFLECTIONS: Partial<Record<EpisodeId, HomeEpisodeRefl
     rainScale: 0.7,
     rainSlant: 0.05,
     dustTint: '#EFE0BE',
+    lampGlowRgb: '238, 204, 146',
+    specificThoughts: [
+      'O que vi no espelho não me absolveu nem me condenou — apenas devolveu meu rosto inteiro.',
+      'Respirar depois da Nigredo não é leveza fácil: é finalmente não fugir do próprio peso.',
+      'O café esfriou lá atrás, mas o calor ficou nas mãos enquanto voltei para casa.',
+    ],
+    windowObservation:
+      'A chuva quase cessou. No vidro escuro, meu próprio reflexo permanece calmo e inteiro diante da noite.',
+    deskEcho:
+      'A luz da luminária parece mais limpa agora, repousando sobre o caderno como um fecho sereno.',
   },
 };
+
+const FALLBACK_SPECIFIC_THOUGHTS: readonly [string, string, string] = [
+  'A chuva continua lá fora no mesmo passo paciente com que esfriou a xícara.',
+  'O silêncio de casa conserva ainda o cheiro discreto de café passado devagar.',
+  'Não há pressa em decifrar tudo esta noite; o que importa fica.',
+];
 
 export function resolveHomeEpisodeReflection(
   episodeId: EpisodeId,
@@ -435,6 +718,10 @@ export function resolveHomeEpisodeReflection(
   rainScale: number;
   rainSlant: number;
   dustTint: string;
+  lampGlowRgb: string;
+  specificThoughts: readonly [string, string, string];
+  windowObservation: string;
+  deskEcho: string;
 } {
   const plate = HOME_PLATES.find((p) => p.id === moment) ?? HOME_PLATES[0];
   const profile = HOME_EPISODE_REFLECTIONS[episodeId];
@@ -451,6 +738,10 @@ export function resolveHomeEpisodeReflection(
           : moment === 'madrugada_mesa'
             ? '#EAE0CE'
             : '#E9C98E',
+      lampGlowRgb: '232, 176, 98',
+      specificThoughts: FALLBACK_SPECIFIC_THOUGHTS,
+      windowObservation: 'As gotas desenham caminhos lentos na vidraça enquanto o quarto descansa.',
+      deskEcho: 'A luz baixa da luminária aquece devagar o tampo de madeira.',
     };
   }
   const passage =
@@ -466,6 +757,10 @@ export function resolveHomeEpisodeReflection(
     rainScale: profile.rainScale,
     rainSlant: profile.rainSlant,
     dustTint: moment === 'madrugada_mesa' ? '#EAE0CE' : profile.dustTint,
+    lampGlowRgb: profile.lampGlowRgb,
+    specificThoughts: profile.specificThoughts,
+    windowObservation: profile.windowObservation,
+    deskEcho: profile.deskEcho,
   };
 }
 
@@ -482,7 +777,13 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
 }) => {
   const [isDawnTransitioning, setIsDawnTransitioning] = useState<boolean>(false);
   const [unavailableMessage, setUnavailableMessage] = useState<string | null>(null);
-  const [lingerWhisper, setLingerWhisper] = useState<string | null>(null);
+  const [windowCycleIdx, setWindowCycleIdx] = useState<number>(0);
+  const [lampSoftened, setLampSoftened] = useState<boolean>(false);
+  const [activeThought, setActiveThought] = useState<{
+    text: string;
+    source: 'initial' | 'window' | 'lamp';
+  } | null>(null);
+  const [pageTurnCount, setPageTurnCount] = useState<number>(0);
   const [shareCardOpen, setShareCardOpen] = useState<boolean>(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -493,9 +794,17 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   const containerRef = useRef<HTMLElement | null>(null);
   const ambientCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
+  const lampSoftenedRef = useRef<boolean>(lampSoftened);
   const dawnLockRef = useRef<boolean>(false);
   const cancelDawnTimerRef = useRef<(() => void) | null>(null);
   const imageAspectRef = useRef<number>(16 / 9);
+  /** Active curved parchment page-turn state driven smoothly at 60fps in the canvas RAF loop */
+  const pageTurnAnimRef = useRef<{
+    active: boolean;
+    elapsedSec: number;
+    durationSec: number;
+    soundPlayed: boolean;
+  }>({ active: false, elapsedSec: 0, durationSec: 1.45, soundPlayed: false });
 
   const persistedMoment = resolveHomeReflectionMoment(world.visit);
   const displayedMoment: HomeReflectionMoment = isDawnTransitioning
@@ -516,6 +825,42 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     () => resolveHomeEpisodeReflection(world.visit.episodeId, displayedMoment),
     [world.visit.episodeId, displayedMoment]
   );
+
+  // Reset cup-specific domestic quiet thoughts cleanly whenever the completed cup changes
+  useEffect(() => {
+    setWindowCycleIdx(0);
+    setLampSoftened(false);
+    setActiveThought({
+      text: episodeReflection.specificThoughts[0],
+      source: 'initial',
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world.visit.episodeId]);
+
+  // If the player simply stays in the room without rushing to a new morning, the night deepens naturally
+  useEffect(() => {
+    if (paused || isDawnTransitioning || persistedMoment !== 'mesa_luminaria') return;
+    const cancel = experienceClock.setTimeout(() => {
+      if (pausedRef.current || dawnLockRef.current) return;
+      onLingerInHome();
+      setActiveThought((prev) =>
+        prev?.source === 'initial'
+          ? {
+              text: episodeReflection.specificThoughts[1] ?? episodeReflection.windowObservation,
+              source: 'initial',
+            }
+          : prev
+      );
+    }, 24000);
+    return () => cancel();
+  }, [
+    paused,
+    isDawnTransitioning,
+    persistedMoment,
+    onLingerInHome,
+    episodeReflection.specificThoughts,
+    episodeReflection.windowObservation,
+  ]);
 
   const playerNoteForEpisode = useMemo(() => {
     const writing = world.personalNotebook.writings.find(
@@ -541,12 +886,91 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   }, [paused]);
 
   useEffect(() => {
+    lampSoftenedRef.current = lampSoftened;
+  }, [lampSoftened]);
+
+  useEffect(() => {
     imageAspectRef.current = imageAspect;
   }, [imageAspect]);
 
   useEffect(() => {
-    cafeAudio.setAcousticEnvironment('home');
+    cafeAudio.startAmbience('home');
+    // If browser autoplay policy had suspended Web Audio before arrival, ensure first gentle interaction unlocks rain
+    const unlockOnGesture = () => {
+      cafeAudio.startAmbience('home');
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { once: true, passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
+    };
   }, []);
+
+  // Autonomous quiet book page-turning while the protagonist is reading/writing at home
+  useEffect(() => {
+    pageTurnAnimRef.current = {
+      active: false,
+      elapsedSec: 0,
+      durationSec: 1.45,
+      soundPlayed: false,
+    };
+    if (paused || isDawnTransitioning || !activePlate.bookGeometry) return;
+
+    let cancelled = false;
+    let cancelPending: (() => void) | null = null;
+    let turnIndex = 0;
+
+    const scheduleNextPageTurn = (delayMs: number) => {
+      cancelPending = experienceClock.setTimeout(() => {
+        if (cancelled || pausedRef.current || dawnLockRef.current) return;
+        turnIndex += 1;
+        setPageTurnCount((c) => c + 1);
+
+        if (world.reducedMotion) {
+          cafeAudio.playPaperRustle();
+        } else {
+          pageTurnAnimRef.current = {
+            active: true,
+            elapsedSec: 0,
+            durationSec: 1.45,
+            soundPlayed: false,
+          };
+        }
+
+        // Gently shift quiet reflective thought on alternate page turns without interrupting lamp/window touches
+        if (turnIndex % 2 === 0) {
+          const thoughtIdx = (turnIndex / 2) % episodeReflection.specificThoughts.length;
+          setActiveThought((prev) =>
+            prev?.source === 'initial'
+              ? {
+                  text: episodeReflection.specificThoughts[thoughtIdx],
+                  source: 'initial',
+                }
+              : prev
+          );
+        }
+
+        const nextWaitMs = 12500 + ((turnIndex * 2300) % 4500);
+        scheduleNextPageTurn(nextWaitMs);
+      }, delayMs);
+    };
+
+    // First quiet page turn arrives after ~7.5 seconds of calm dwelling at the desk/window
+    scheduleNextPageTurn(7500);
+
+    return () => {
+      cancelled = true;
+      cancelPending?.();
+    };
+  }, [
+    paused,
+    isDawnTransitioning,
+    activePlate.id,
+    activePlate.bookGeometry,
+    world.reducedMotion,
+    episodeReflection.specificThoughts,
+  ]);
 
   // Cancel any pending dawn timer cleanly on unmount
   useEffect(() => {
@@ -557,7 +981,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     };
   }, []);
 
-  // Track viewport/container dimensions for exact `object-cover` notebook hotspot alignment
+  // Track viewport/container dimensions for exact `object-cover` diegetic hotspot alignment
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -588,8 +1012,30 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     [activePlate.notebookRect, containerSize.width, containerSize.height, imageAspect]
   );
 
-  // Subtle domestic window-bounded rain & illuminated lamp dust motes
-  // Modulated gently by the completed morning's atmosphere, honoring paused & reducedMotion
+  const projectedWindowRect = useMemo(
+    () =>
+      projectCoverImageRect(
+        activePlate.windowRect,
+        containerSize.width,
+        containerSize.height,
+        imageAspect
+      ),
+    [activePlate.windowRect, containerSize.width, containerSize.height, imageAspect]
+  );
+
+  const projectedLampRect = useMemo(
+    () =>
+      projectCoverImageRect(
+        activePlate.lampRect,
+        containerSize.width,
+        containerSize.height,
+        imageAspect
+      ),
+    [activePlate.lampRect, containerSize.width, containerSize.height, imageAspect]
+  );
+
+  // Clearly visible window-bounded rain sheets, glass droplets & rivulets, breathing brass lamp warmth,
+  // indoor dust motes, and autonomous curved parchment book page-turning (honoring paused & reducedMotion)
   useEffect(() => {
     const canvas = ambientCanvasRef.current;
     if (!canvas) return;
@@ -599,13 +1045,39 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     let rafId = 0;
     let elapsed = 0;
 
-    const streakCount = Math.max(14, Math.round(activePlate.rainDensity * episodeReflection.rainScale));
-    const streaks = Array.from({ length: streakCount }, () => ({
-      u: Math.random(),
+    const totalStreaks = Math.max(28, Math.round(activePlate.rainDensity * episodeReflection.rainScale));
+    const streaks = Array.from({ length: totalStreaks }, (_, idx) => {
+      const near = idx % 5 < 2;
+      return {
+        u: Math.random(),
+        v: Math.random(),
+        near,
+        len: near ? 20 + Math.random() * 20 : 12 + Math.random() * 14,
+        speed: near ? 1.05 + Math.random() * 0.65 : 0.65 + Math.random() * 0.48,
+        alpha: near ? 0.36 + Math.random() * 0.32 : 0.18 + Math.random() * 0.2,
+        width: near ? 1.25 + Math.random() * 0.55 : 0.85,
+      };
+    });
+
+    // Wet raindrops clinging & trickling down the window glass with intermittent gravity surges
+    const droplets = Array.from({ length: 18 }, () => ({
+      u: 0.06 + Math.random() * 0.88,
       v: Math.random(),
-      len: 10 + Math.random() * 18,
-      speed: 0.28 + Math.random() * 0.34,
-      alpha: 0.14 + Math.random() * 0.22,
+      r: 1.3 + Math.random() * 1.65,
+      baseSpeed: 0.018 + Math.random() * 0.032,
+      wobblePhase: Math.random() * Math.PI * 2,
+      surgePhase: Math.random() * Math.PI * 2,
+      alpha: 0.38 + Math.random() * 0.3,
+      trailLen: 12 + Math.random() * 22,
+    }));
+
+    // Subtle raindrop impact glints landing briefly on the dark window glass
+    const splashes = Array.from({ length: 10 }, () => ({
+      u: 0.06 + Math.random() * 0.88,
+      v: 0.06 + Math.random() * 0.88,
+      age: Math.random() * 2.4,
+      period: 1.2 + Math.random() * 2.2,
+      maxR: 1.8 + Math.random() * 1.8,
     }));
 
     const motes = Array.from({ length: 16 }, () => ({
@@ -616,6 +1088,148 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       vv: -0.008 - Math.random() * 0.014,
       phase: Math.random() * Math.PI * 2,
     }));
+
+    const projectPoint = (pt: { x: number; y: number }, cw: number, ch: number) => {
+      const r = projectCoverImageRect(
+        { x: pt.x, y: pt.y, width: 0, height: 0 },
+        cw,
+        ch,
+        imageAspectRef.current
+      );
+      return { x: r.left, y: r.top };
+    };
+
+    const drawBookPageTurn = (cw: number, ch: number, dt: number) => {
+      const geom = activePlate.bookGeometry;
+      const anim = pageTurnAnimRef.current;
+      if (!geom || !anim.active) return;
+
+      if (dt > 0) {
+        anim.elapsedSec += dt;
+        const progress = anim.elapsedSec / anim.durationSec;
+        if (!anim.soundPlayed && progress >= 0.14) {
+          anim.soundPlayed = true;
+          cafeAudio.playPaperRustle();
+        }
+        if (progress >= 1) {
+          anim.active = false;
+          anim.elapsedSec = 0;
+          return;
+        }
+      }
+
+      const progress = anim.elapsedSec / anim.durationSec;
+      const frame = computeHomeBookPageTurnFrame(progress);
+      if (!frame.active || frame.envelope <= 0.001) return;
+
+      const sTop = projectPoint(geom.spineTop, cw, ch);
+      const sBot = projectPoint(geom.spineBottom, cw, ch);
+      const lTop = projectPoint(geom.leftOuterTop, cw, ch);
+      const lBot = projectPoint(geom.leftOuterBottom, cw, ch);
+      const rTop = projectPoint(geom.rightOuterTop, cw, ch);
+      const rBot = projectPoint(geom.rightOuterBottom, cw, ch);
+
+      const archLiftPx = Math.max(18, ch * geom.archLiftRatio);
+      const tTop = frame.sweep;
+      // Bottom corner trails slightly behind top corner for natural flexible paper curl
+      const tBot = Math.max(0, Math.min(1, frame.sweep - 0.055 * frame.arch));
+
+      const turnTop = {
+        x: rTop.x + (lTop.x - rTop.x) * tTop,
+        y: rTop.y + (lTop.y - rTop.y) * tTop - archLiftPx * frame.arch,
+      };
+      const turnBot = {
+        x: rBot.x + (lBot.x - rBot.x) * tBot,
+        y: rBot.y + (lBot.y - rBot.y) * tBot - archLiftPx * 0.82 * frame.arch,
+      };
+
+      // Curved upper and lower control points for organic bowed parchment leaf
+      const ctrlTop = {
+        x: (sTop.x + turnTop.x) * 0.5 + (1 - 2 * tTop) * archLiftPx * 0.14,
+        y: (sTop.y + turnTop.y) * 0.5 - archLiftPx * 0.46 * frame.arch,
+      };
+      const ctrlBot = {
+        x: (sBot.x + turnBot.x) * 0.5 + (1 - 2 * tBot) * archLiftPx * 0.12,
+        y: (sBot.y + turnBot.y) * 0.5 - archLiftPx * 0.36 * frame.arch,
+      };
+
+      ctx.save();
+
+      // 1. Soft moving drop-shadow cast beneath the lifting leaf onto the underlying open pages
+      const shadowOuterTop = {
+        x: rTop.x + (lTop.x - rTop.x) * Math.min(1, tTop + 0.04),
+        y: rTop.y + (lTop.y - rTop.y) * Math.min(1, tTop + 0.04) + 2,
+      };
+      const shadowOuterBot = {
+        x: rBot.x + (lBot.x - rBot.x) * Math.min(1, tBot + 0.04),
+        y: rBot.y + (lBot.y - rBot.y) * Math.min(1, tBot + 0.04) + 2.5,
+      };
+      ctx.globalAlpha = frame.shadowAlpha;
+      ctx.fillStyle = '#191109';
+      ctx.beginPath();
+      ctx.moveTo(sTop.x, sTop.y);
+      ctx.lineTo(shadowOuterTop.x, shadowOuterTop.y);
+      ctx.lineTo(shadowOuterBot.x, shadowOuterBot.y);
+      ctx.lineTo(sBot.x, sBot.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Curved turning parchment leaf shaded by the room's warm brass lamp
+      const leafGrad = ctx.createLinearGradient(
+        sTop.x,
+        sTop.y,
+        (turnTop.x + turnBot.x) * 0.5,
+        (turnTop.y + turnBot.y) * 0.5
+      );
+      leafGrad.addColorStop(0, geom.parchmentShadow);
+      leafGrad.addColorStop(0.32, geom.parchmentMid);
+      leafGrad.addColorStop(0.68, geom.parchmentLight);
+      leafGrad.addColorStop(1, geom.parchmentMid);
+
+      ctx.globalAlpha = 0.9 * frame.envelope;
+      ctx.fillStyle = leafGrad;
+      ctx.beginPath();
+      ctx.moveTo(sTop.x, sTop.y);
+      ctx.quadraticCurveTo(ctrlTop.x, ctrlTop.y, turnTop.x, turnTop.y);
+      ctx.lineTo(turnBot.x, turnBot.y);
+      ctx.quadraticCurveTo(ctrlBot.x, ctrlBot.y, sBot.x, sBot.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. Faint handwritten sepia manuscript lines curving with the turning sheet
+      ctx.globalAlpha = 0.24 * frame.envelope;
+      ctx.strokeStyle = '#533C25';
+      ctx.lineWidth = 0.85;
+      for (let lineIdx = 1; lineIdx <= 4; lineIdx++) {
+        const frac = lineIdx / 5;
+        const p0x = sTop.x + (sBot.x - sTop.x) * frac;
+        const p0y = sTop.y + (sBot.y - sTop.y) * frac;
+        const pcx = ctrlTop.x + (ctrlBot.x - ctrlTop.x) * frac;
+        const pcy = ctrlTop.y + (ctrlBot.y - ctrlTop.y) * frac;
+        const p1x = turnTop.x + (turnBot.x - turnTop.x) * frac;
+        const p1y = turnTop.y + (turnBot.y - turnTop.y) * frac;
+        // Inset slightly from spine and outer margin so lines look written on the page
+        const sx = p0x + (pcx - p0x) * 0.24;
+        const sy = p0y + (pcy - p0y) * 0.24;
+        const ex = p1x + (pcx - p1x) * 0.22;
+        const ey = p1y + (pcy - p1y) * 0.22;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(pcx, pcy, ex, ey);
+        ctx.stroke();
+      }
+
+      // 4. Warm sunlit edge rim along the outer curling lip of the page
+      ctx.globalAlpha = 0.62 * frame.arch * frame.envelope;
+      ctx.strokeStyle = '#FFF0CE';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(turnTop.x, turnTop.y);
+      ctx.lineTo(turnBot.x, turnBot.y);
+      ctx.stroke();
+
+      ctx.restore();
+    };
 
     const drawFrame = (dt: number, elapsedSec: number) => {
       const cw = canvas.width;
@@ -634,33 +1248,140 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         ch,
         imageAspectRef.current
       );
+      const lampCenterPx = projectCoverImageRect(
+        {
+          x: activePlate.lampGlowCenter.x,
+          y: activePlate.lampGlowCenter.y,
+          width: 0.22,
+          height: 0.22,
+        },
+        cw,
+        ch,
+        imageAspectRef.current
+      );
 
-      // 1. Rain streaks clipped strictly to the composition's window glass pane
+      // 1. Multi-layer exterior falling rain & creeping glass droplets clipped strictly to the window pane
       ctx.save();
       ctx.beginPath();
       ctx.rect(windowPx.left, windowPx.top, windowPx.width, windowPx.height);
       ctx.clip();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = activePlate.rainColor;
+      ctx.globalCompositeOperation = 'screen';
+      ctx.lineCap = 'round';
+
+      // 1a. Exterior diagonal falling rain sheets (near + far depth tiers)
       for (const s of streaks) {
         if (dt > 0) {
           s.v += s.speed * dt;
-          if (s.v > 1.05) {
-            s.v = -0.05;
+          s.u -= s.speed * episodeReflection.rainSlant * 0.28 * dt;
+          if (s.v > 1.08) {
+            s.v = -0.08;
             s.u = Math.random();
           }
+          if (s.u < -0.05) s.u += 1.1;
         }
         const px = windowPx.left + s.u * windowPx.width;
         const py = windowPx.top + s.v * windowPx.height;
-        ctx.globalAlpha = s.alpha;
+        ctx.lineWidth = s.width;
+        ctx.strokeStyle = `rgba(${activePlate.rainRgb}, ${s.alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px - s.len * episodeReflection.rainSlant, py + s.len);
+        ctx.lineTo(px - s.len * (episodeReflection.rainSlant + 0.08), py + s.len);
         ctx.stroke();
+      }
+
+      // 1b. Transient raindrop impacts landing on the glass pane
+      for (const sp of splashes) {
+        if (dt > 0) {
+          sp.age += dt;
+          if (sp.age >= sp.period) {
+            sp.age = 0;
+            sp.u = 0.06 + Math.random() * 0.88;
+            sp.v = 0.06 + Math.random() * 0.88;
+          }
+        }
+        if (sp.age < 0.42) {
+          const p = sp.age / 0.42;
+          const sx = windowPx.left + sp.u * windowPx.width;
+          const sy = windowPx.top + sp.v * windowPx.height;
+          const r = 0.6 + sp.maxR * Math.sin(p * Math.PI * 0.5);
+          const a = (1 - p) * 0.46;
+          ctx.strokeStyle = `rgba(232, 242, 255, ${a.toFixed(3)})`;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // 1c. Glass-clinging raindrops & meandering wet rivulets running down the glass
+      for (const d of droplets) {
+        if (dt > 0) {
+          const surge = Math.pow(0.5 + 0.5 * Math.sin(elapsedSec * 1.15 + d.surgePhase), 2.2);
+          d.v += d.baseSpeed * (0.28 + 1.45 * surge) * dt;
+          if (d.v > 1.05) {
+            d.v = -0.03;
+            d.u = 0.06 + Math.random() * 0.88;
+          }
+        }
+        const wobble = Math.sin(elapsedSec * 0.85 + d.wobblePhase) * 1.8;
+        const dx = windowPx.left + d.u * windowPx.width + wobble;
+        const dy = windowPx.top + d.v * windowPx.height;
+
+        // Thin meandering wet streak behind the sliding droplet
+        ctx.lineWidth = Math.max(0.75, d.r * 0.5);
+        ctx.strokeStyle = `rgba(${activePlate.rainRgb}, ${(d.alpha * 0.42).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(dx - wobble * 0.35, dy - d.trailLen);
+        ctx.quadraticCurveTo(dx + wobble * 0.25, dy - d.trailLen * 0.45, dx, dy);
+        ctx.stroke();
+
+        // Translucent bead body
+        ctx.fillStyle = `rgba(${activePlate.rainRgb}, ${d.alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(dx, dy, d.r * 0.88, d.r * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp lower-rim specular glint catching outdoor/lamp light
+        ctx.fillStyle = `rgba(245, 250, 255, ${(d.alpha * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(dx + d.r * 0.18, dy + d.r * 0.34, Math.max(0.55, d.r * 0.34), 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
 
-      // 2. Soft indoor dust motes drifting strictly inside illuminated lamp/morning areas
+      // 2. Autonomous curved parchment book page-turning (synced precisely to the painted open book)
+      drawBookPageTurn(cw, ch, dt);
+
+      // 3. Subtle breathing warm brass lamp halo modulated per cup & lamp softness toggle
+      const lampRadius = Math.max(90, lampCenterPx.width * 0.95);
+      const lampPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 0.72);
+      const lampIntensity =
+        (activePlate.id === 'madrugada_mesa' ? 0.075 : 0.145) *
+        (lampSoftenedRef.current ? 0.52 : 1.0) *
+        (0.86 + 0.14 * lampPulse);
+      const grad = ctx.createRadialGradient(
+        lampCenterPx.left,
+        lampCenterPx.top,
+        lampRadius * 0.06,
+        lampCenterPx.left,
+        lampCenterPx.top,
+        lampRadius
+      );
+      grad.addColorStop(0, `rgba(${episodeReflection.lampGlowRgb}, ${lampIntensity.toFixed(3)})`);
+      grad.addColorStop(
+        0.48,
+        `rgba(${episodeReflection.lampGlowRgb}, ${(lampIntensity * 0.36).toFixed(3)})`
+      );
+      grad.addColorStop(1, `rgba(${episodeReflection.lampGlowRgb}, 0)`);
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(lampCenterPx.left, lampCenterPx.top, lampRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 4. Soft indoor dust motes drifting strictly inside illuminated lamp/morning areas
       ctx.save();
       ctx.beginPath();
       ctx.rect(dustPx.left, dustPx.top, dustPx.width, dustPx.height);
@@ -676,7 +1397,9 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           if (m.u < 0.02) m.u = 0.98;
           if (m.u > 0.98) m.u = 0.02;
         }
-        const shimmer = 0.08 + 0.06 * Math.sin(elapsedSec * 0.85 + m.phase);
+        const shimmer =
+          (lampSoftenedRef.current ? 0.055 : 0.085) +
+          0.06 * Math.sin(elapsedSec * 0.85 + m.phase);
         ctx.globalAlpha = shimmer;
         ctx.fillStyle = episodeReflection.dustTint;
         ctx.beginPath();
@@ -726,28 +1449,52 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
     activePlate.id,
     activePlate.rainDensity,
     activePlate.rainColor,
+    activePlate.rainRgb,
     activePlate.windowRect,
     activePlate.dustRect,
+    activePlate.bookGeometry,
+    activePlate.lampGlowCenter,
     episodeReflection.rainScale,
     episodeReflection.rainSlant,
     episodeReflection.dustTint,
+    episodeReflection.lampGlowRgb,
     world.reducedMotion,
     imageAspect,
   ]);
 
-  const handleLinger = useCallback(() => {
+  const handleInspectWindow = useCallback(() => {
     if (paused || dawnLockRef.current || isDawnTransitioning) return;
-    cafeAudio.playPaperRustle();
+    cafeAudio.playMaterialTouch('brass_glass');
     setUnavailableMessage(null);
     if (persistedMoment === 'mesa_luminaria') {
-      setLingerWhisper(null);
       onLingerInHome();
-    } else {
-      setLingerWhisper(
-        'A noite permanece quieta junto à janela. Não há pressa para que a manhã comece.'
-      );
     }
-  }, [paused, isDawnTransitioning, persistedMoment, onLingerInHome]);
+    const pool = [episodeReflection.windowObservation, ...episodeReflection.specificThoughts];
+    const nextText = pool[windowCycleIdx % pool.length];
+    setWindowCycleIdx((idx) => idx + 1);
+    setActiveThought({ text: nextText, source: 'window' });
+  }, [
+    paused,
+    isDawnTransitioning,
+    persistedMoment,
+    onLingerInHome,
+    episodeReflection,
+    windowCycleIdx,
+  ]);
+
+  const handleTouchLamp = useCallback(() => {
+    if (paused || dawnLockRef.current || isDawnTransitioning) return;
+    cafeAudio.playLampSwitch();
+    setUnavailableMessage(null);
+    setLampSoftened((prev) => {
+      const nextSoft = !prev;
+      setActiveThought({
+        text: nextSoft ? episodeReflection.deskEcho : episodeReflection.specificThoughts[1],
+        source: 'lamp',
+      });
+      return nextSoft;
+    });
+  }, [paused, isDawnTransitioning, episodeReflection]);
 
   const handleOpenNotes = useCallback(() => {
     if (paused || dawnLockRef.current || isDawnTransitioning) return;
@@ -769,7 +1516,6 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
 
     dawnLockRef.current = true;
     setUnavailableMessage(null);
-    setLingerWhisper(null);
     setIsDawnTransitioning(true);
     cafeAudio.playPaperRustle();
 
@@ -788,6 +1534,8 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       data-home-plate={activePlate.id}
       data-home-persisted-moment={persistedMoment}
       data-home-dawn-transition={isDawnTransitioning ? 'true' : 'false'}
+      data-home-lamp-softened={lampSoftened ? 'true' : 'false'}
+      data-book-page-turn-count={pageTurnCount}
       data-completed-episode={world.visit.episodeId}
       data-pending-next={world.visit.pendingNextEpisodeId ?? 'none'}
       aria-label="O Recolhimento — Em casa"
@@ -796,9 +1544,10 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       {/* Crossfading 16:9 Full-Screen Painterly Domestic Compositions */}
       {HOME_PLATES.map((plate) => {
         const isCurrent = plate.id === activePlate.id;
-        const combinedFilter = episodeReflection.lightModifier
-          ? `${plate.lightFilter} ${episodeReflection.lightModifier}`
-          : plate.lightFilter;
+        const lampFilterAdj = lampSoftened ? 'brightness(0.89) contrast(1.04)' : '';
+        const combinedFilter = [plate.lightFilter, episodeReflection.lightModifier, lampFilterAdj]
+          .filter(Boolean)
+          .join(' ');
         return (
           <img
             key={plate.id}
@@ -814,7 +1563,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
               }
             }}
             className={`absolute inset-0 h-full w-full object-cover object-center ${
-              world.reducedMotion ? '' : 'transition-opacity duration-1000 ease-in-out'
+              world.reducedMotion ? '' : 'transition-all duration-1000 ease-in-out'
             } ${isCurrent ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
             style={{
               filter: combinedFilter,
@@ -832,22 +1581,84 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
         />
       )}
 
-      {/* Subtle Window-Bounded Rain & Illuminated Lamp Dust Layer */}
+      {/* Measured Bottom Atmospheric Scrim (sits below animated rain/page-turn canvas and below footer text) */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none z-[9]"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(12, 14, 19, 0.94) 0%, rgba(12, 14, 19, 0.56) 32%, rgba(12, 14, 19, 0.12) 66%, rgba(12, 14, 19, 0.24) 100%)',
+        }}
+      />
+
+      {/* Window-Bounded Falling Rain, Glass Rivulets, Autonomous Book Page-Turn, Lamp Glow, & Dust Motes */}
       <canvas
         ref={ambientCanvasRef}
-        className="absolute inset-0 h-full w-full pointer-events-none z-10"
+        className="absolute inset-0 h-full w-full pointer-events-none z-[11]"
         aria-hidden="true"
       />
 
-      {/* Measured Bottom Atmospheric Scrim (preserves full painterly canvas above) */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none z-10"
+      {/* Diegetic Rainy Windowpane Region — Quiet Cup-Specific Observation */}
+      <button
+        type="button"
+        data-testid="home-window-hotspot"
+        aria-label="Observar a chuva na vidraça"
+        title="Olhar a vidraça"
+        disabled={controlsBlocked}
+        tabIndex={controlsBlocked ? -1 : 0}
+        aria-hidden={controlsBlocked}
+        onClick={handleInspectWindow}
+        className={`group absolute z-[18] rounded-sm bg-transparent border-0 transition-all duration-300 focus:outline-none ${
+          controlsBlocked
+            ? 'pointer-events-none'
+            : 'cursor-pointer hover:bg-[#BFD4EA]/6 focus-visible:ring-1 focus-visible:ring-[#BFD4EA]/40'
+        }`}
         style={{
-          background:
-            'linear-gradient(to top, rgba(12, 14, 19, 0.95) 0%, rgba(12, 14, 19, 0.62) 34%, rgba(12, 14, 19, 0.14) 68%, rgba(12, 14, 19, 0.26) 100%)',
+          left: `${projectedWindowRect.left}px`,
+          top: `${projectedWindowRect.top}px`,
+          width: `${projectedWindowRect.width}px`,
+          height: `${projectedWindowRect.height}px`,
         }}
-      />
+      >
+        <span className="sr-only">Observar a chuva na vidraça</span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-2 py-0.5 text-[11px] tracking-[0.12em] uppercase text-[#DCE7F2] bg-[#14161D]/82 border border-[#9EB6CE]/25 rounded-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 whitespace-nowrap"
+        >
+          Olhar a vidraça
+        </span>
+      </button>
+
+      {/* Diegetic Brass Lamp Region — Gentle Warmth Shift & Tactile Desk Echo */}
+      <button
+        type="button"
+        data-testid="home-lamp-hotspot"
+        aria-label={lampSoftened ? 'Reavivar a luz da luminária' : 'Suavizar a luz da luminária'}
+        title={lampSoftened ? 'Reavivar luminária' : 'Suavizar luminária'}
+        disabled={controlsBlocked}
+        tabIndex={controlsBlocked ? -1 : 0}
+        aria-hidden={controlsBlocked}
+        onClick={handleTouchLamp}
+        className={`group absolute z-[19] rounded-sm bg-transparent border-0 transition-all duration-300 focus:outline-none ${
+          controlsBlocked
+            ? 'pointer-events-none'
+            : 'cursor-pointer hover:bg-[#E7C992]/8 hover:shadow-[0_0_24px_rgba(231,201,146,0.16)] focus-visible:ring-1 focus-visible:ring-[#E7C992]/45'
+        }`}
+        style={{
+          left: `${projectedLampRect.left}px`,
+          top: `${projectedLampRect.top}px`,
+          width: `${projectedLampRect.width}px`,
+          height: `${projectedLampRect.height}px`,
+        }}
+      >
+        <span className="sr-only">Tocar a luminária sobre a mesa</span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 text-[11px] tracking-[0.12em] uppercase text-[#EFE3CE] bg-[#14161D]/84 border border-[#B17D43]/28 rounded-sm opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 whitespace-nowrap"
+        >
+          {lampSoftened ? 'Reavivar luz' : 'Luminária'}
+        </span>
+      </button>
 
       {/* Diegetic Interactive Notebook Region Aligned Precisely to Object-Cover Painting */}
       <button
@@ -929,13 +1740,14 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
             {episodeReflection.passage}
           </p>
 
-          {lingerWhisper && !unavailableMessage && !isDawnTransitioning && (
+          {activeThought && !unavailableMessage && !isDawnTransitioning && (
             <p
-              data-testid="home-linger-whisper"
-              role="status"
-              className="text-xs sm:text-sm italic text-[#CFC0A8] max-w-xl"
+              key={activeThought.text}
+              data-testid="home-specific-thought"
+              data-thought-source={activeThought.source}
+              className="text-xs sm:text-sm italic text-[#CFC0A8]/90 border-l border-[#B17D43]/32 pl-3 max-w-xl"
             >
-              {lingerWhisper}
+              “{activeThought.text}”
             </p>
           )}
 
@@ -986,35 +1798,21 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           aria-label="Ações do recolhimento"
           className="mt-4 pt-3.5 border-t border-[#B17D43]/16 flex flex-wrap items-center justify-center sm:justify-between gap-3"
         >
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
-            <button
-              type="button"
-              data-testid="home-linger-btn"
-              disabled={controlsBlocked}
-              tabIndex={controlsBlocked ? -1 : 0}
-              onClick={handleLinger}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm text-[#D6C7B0] hover:text-[#F4EAD8] bg-[#161921]/78 hover:bg-[#212530]/88 border border-[#B17D43]/24 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
-            >
-              <Clock className="w-4 h-4 text-[#C4A676]" />
-              Permanecer mais um pouco
-            </button>
-
-            <button
-              type="button"
-              data-testid="home-share-card-btn"
-              disabled={controlsBlocked}
-              tabIndex={controlsBlocked ? -1 : 0}
-              onClick={() => {
-                if (controlsBlocked) return;
-                cafeAudio.playPaperRustle();
-                setShareCardOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-2 py-2 text-[11px] tracking-[0.1em] uppercase text-[#BFA988]/80 hover:text-[#E7C992] transition-colors cursor-pointer disabled:opacity-45"
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              Cartão desta xícara
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="home-share-card-btn"
+            disabled={controlsBlocked}
+            tabIndex={controlsBlocked ? -1 : 0}
+            onClick={() => {
+              if (controlsBlocked) return;
+              cafeAudio.playPaperRustle();
+              setShareCardOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2 py-2 text-[11px] tracking-[0.1em] uppercase text-[#BFA988]/80 hover:text-[#E7C992] transition-colors cursor-pointer disabled:opacity-45"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            Cartão desta xícara
+          </button>
 
           <button
             type="button"

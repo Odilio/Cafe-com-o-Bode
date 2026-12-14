@@ -39,6 +39,7 @@ import {
   returnToSameVisitFromFarewell,
 } from './visitLifecycle';
 import {
+  computeHomeBookPageTurnFrame,
   HOME_PLATES,
   projectCoverImageRect,
   resolveHomeEpisodeReflection,
@@ -658,6 +659,9 @@ test('Finalização Portal I: HomeReflectionView differentiates domestic passage
 
   const eveningPassages = new Set<string>();
   const nightPassages = new Set<string>();
+  const firstThoughts = new Set<string>();
+  const windowObservations = new Set<string>();
+  const deskEchoes = new Set<string>();
   for (const ep of episodes) {
     const evening = resolveHomeEpisodeReflection(ep, 'mesa_luminaria');
     const night = resolveHomeEpisodeReflection(ep, 'janela_noite');
@@ -666,11 +670,75 @@ test('Finalização Portal I: HomeReflectionView differentiates domestic passage
     assert.ok(night.passage.length > 20, `${ep} night passage missing`);
     assert.ok(dawn.passage.length > 20, `${ep} dawn passage missing`);
     assert.notEqual(evening.passage, night.passage);
+    assert.equal(evening.specificThoughts.length, 3, `${ep} must provide 3 cup-specific thoughts`);
+    assert.equal(
+      new Set(evening.specificThoughts).size,
+      3,
+      `${ep} specificThoughts must be 3 distinct reflections`
+    );
+    assert.ok(evening.windowObservation.length > 20, `${ep} windowObservation missing`);
+    assert.ok(evening.deskEcho.length > 20, `${ep} deskEcho missing`);
+    assert.match(evening.lampGlowRgb, /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/);
     eveningPassages.add(evening.passage);
     nightPassages.add(night.passage);
+    firstThoughts.add(evening.specificThoughts[0]);
+    windowObservations.add(evening.windowObservation);
+    deskEchoes.add(evening.deskEcho);
   }
   assert.equal(eveningPassages.size, episodes.length, 'Every Portal I morning must have a distinct domestic passage');
   assert.equal(nightPassages.size, episodes.length, 'Every Portal I morning must have a distinct night passage');
+  assert.equal(firstThoughts.size, episodes.length, 'Every Portal I morning must have a distinct cup-specific thought');
+  assert.equal(windowObservations.size, episodes.length, 'Every Portal I morning must have a distinct window observation');
+  assert.equal(deskEchoes.size, episodes.length, 'Every Portal I morning must have a distinct desk echo');
+
+  // Verify lamp and window hotspots project inside desktop viewports on all 3 plates
+  for (const plate of HOME_PLATES) {
+    const lampBox = projectCoverImageRect(plate.lampRect, 1440, 900, 16 / 9);
+    const windowBox = projectCoverImageRect(plate.windowRect, 1440, 900, 16 / 9);
+    assert.ok(lampBox.width > 50 && lampBox.height > 80, `${plate.id} lamp hotspot too small`);
+    assert.ok(windowBox.width > 80 && windowBox.height > 120, `${plate.id} window hotspot too small`);
+  }
 });
+
+test('Home scene: autonomous book page-turning physics, seated book geometry, and window rain specs', () => {
+  // Out-of-bounds progress returns inactive frame
+  assert.equal(computeHomeBookPageTurnFrame(0).active, false);
+  assert.equal(computeHomeBookPageTurnFrame(1).active, false);
+  assert.equal(computeHomeBookPageTurnFrame(-0.2).active, false);
+
+  // Mid-turn peaks arch & under-page cast shadow cleanly
+  const start = computeHomeBookPageTurnFrame(0.05);
+  const mid = computeHomeBookPageTurnFrame(0.5);
+  const late = computeHomeBookPageTurnFrame(0.95);
+
+  assert.equal(start.active, true);
+  assert.ok(start.envelope > 0 && start.envelope < 0.6, `Expected soft fade-in envelope, got ${start.envelope}`);
+  assert.equal(mid.sweep, 0.5);
+  assert.equal(mid.arch, 1);
+  assert.equal(mid.envelope, 1);
+  assert.ok(mid.shadowAlpha > 0.3, `Expected visible under-leaf cast shadow at peak, got ${mid.shadowAlpha}`);
+  assert.ok(late.sweep > 0.98 && late.envelope < 0.5, `Expected smooth settle fade-out, got ${late.envelope}`);
+
+  // Seated domestic plates carry calibrated book geometry and crisp RGB rain layers
+  const deskPlate = HOME_PLATES.find((p) => p.id === 'mesa_luminaria')!;
+  const windowPlate = HOME_PLATES.find((p) => p.id === 'janela_noite')!;
+  const dawnPlate = HOME_PLATES.find((p) => p.id === 'madrugada_mesa')!;
+
+  assert.ok(deskPlate.bookGeometry !== null, 'mesa_luminaria must define book geometry for page turning');
+  assert.ok(windowPlate.bookGeometry !== null, 'janela_noite must define book geometry for page turning');
+  assert.equal(dawnPlate.bookGeometry, null, 'madrugada_mesa has no seated reader turning pages');
+
+  for (const plate of HOME_PLATES) {
+    assert.match(plate.rainRgb, /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/);
+    assert.ok(plate.rainDensity >= 40, `${plate.id} rainDensity should be clearly visible`);
+  }
+
+  // Headless home rain audio & page turn foley remain safe
+  cafeAudio.setAcousticEnvironment('home');
+  assert.equal(cafeAudio.getAcousticEnvironment(), 'home');
+  cafeAudio.playPaperRustle();
+});
+
+
 
 

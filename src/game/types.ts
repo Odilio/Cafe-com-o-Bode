@@ -510,7 +510,9 @@ export type BodePose =
   | 'empurrar_xicara'
   | 'beber'
   | 'direcionar_porta'
-  | 'manipular_objeto';
+  | 'manipular_objeto'
+  | 'respiracao_pesada'
+  | 'maos_juntas';
 
 export type AcousticEnvironment = 'desert' | 'street' | 'interior' | 'table' | 'cellar' | 'home';
 

@@ -6,26 +6,26 @@ import { experienceClock } from '../game/experienceClock';
 import {
   advancePrologueCursor,
   getPrologueMovement,
-  isFinalPrologueMovement,
   PROLOGUE_MOVEMENTS,
   PrologueCursor,
   PrologueMovement,
-  retreatPrologueCursor,
 } from '../game/prologue';
 import {
   computeObjectCoverRect,
+  computePrologueAutoHoldMs,
   computePrologueEntranceZoom,
   computePrologueLayerTransforms,
   computePrologueSubjectMotion,
   computePrologueWindGust,
   getPrologueMovementAssetUrls,
-  getPrologueMovementStaging,
   PROLOGUE_TRANSITION_TIMING,
   projectPaintingPointToStage,
+  PrologueFragmentPlateOverride,
   PrologueLayerTransforms,
   PrologueMovementStaging,
   ProloguePlaneName,
   PrologueSubjectMotion,
+  resolvePrologueEffectiveStaging,
 } from '../game/prologueStaging';
 import { getCharacterRevealDelayMs, getTextRevealCadence } from '../game/textSound';
 import { TextSpeedMode } from '../game/types';
@@ -47,6 +47,7 @@ interface PrologueViewProps {
 interface MovementLayerContentProps {
   movement: PrologueMovement;
   staging: PrologueMovementStaging;
+  fragmentPlate?: PrologueFragmentPlateOverride | null;
   initialTransforms: PrologueLayerTransforms;
   initialSubjectMotion: PrologueSubjectMotion;
   stageSize: { width: number; height: number };
@@ -90,6 +91,7 @@ function preloadImageUrls(urls: string[]): void {
 const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
   movement,
   staging,
+  fragmentPlate = null,
   initialTransforms,
   initialSubjectMotion,
   stageSize,
@@ -398,12 +400,22 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
     );
   }
 
-  // Movements I & II: Preserved approved paintings enhanced with living sky clouds, warm fire/candle breath & drift
-  const imgSrc = movement.plateAssetSrc ?? ASSETS.prologoDeserto;
+  // Single-plate movements (M1, M2) and per-fragment storyboard companion plates:
+  // rendered with tailored object-position, sky cloud drift, breathing fire/candle/lantern lights & slow drift
+  const imgSrc = fragmentPlate?.plateSrc ?? movement.plateAssetSrc ?? ASSETS.prologoDeserto;
+  const imgAlt = fragmentPlate?.imageAlt ?? movement.imageAlt;
+  const cloudTone = fragmentPlate
+    ? fragmentPlate.skyCloudTone && fragmentPlate.skyCloudTone !== 'none'
+      ? fragmentPlate.skyCloudTone
+      : null
+    : movement.visualKind === 'sacred_two_goats'
+      ? 'dusk'
+      : null;
 
   return (
     <div
       data-testid={isActive ? plateSlotTestId : undefined}
+      data-visual-plate={isActive ? (fragmentPlate ? fragmentPlate.id : 'movement_default') : undefined}
       role={
         movement.visualKind === 'sacred_two_goats' || movement.visualKind === 'hands_burden'
           ? 'img'
@@ -411,7 +423,7 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
       }
       aria-label={
         movement.visualKind === 'sacred_two_goats' || movement.visualKind === 'hands_burden'
-          ? movement.imageAlt
+          ? imgAlt
           : undefined
       }
       className="relative h-full w-full bg-[#0E0B09]"
@@ -427,19 +439,21 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
       >
         <img
           src={imgSrc}
-          alt={movement.imageAlt}
+          alt={imgAlt}
           referrerPolicy="no-referrer"
           data-object-position={staging.objectPosition}
           className="h-full w-full object-cover"
           style={{ objectPosition: staging.objectPosition }}
         />
-        {movement.visualKind === 'sacred_two_goats' && renderSkyClouds('dusk')}
+        {cloudTone && renderSkyClouds(cloudTone)}
         {renderPlaneLights('midground')}
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 80% 78% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(8, 7, 7, 0.62) 100%)',
+              staging.topScrimStyle === 'gentle'
+                ? 'radial-gradient(ellipse 84% 86% at 50% 42%, rgba(0, 0, 0, 0) 58%, rgba(8, 7, 7, 0.52) 100%)'
+                : 'radial-gradient(ellipse 80% 78% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(8, 7, 7, 0.62) 100%)',
           }}
         />
       </div>
@@ -583,7 +597,15 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     movementIndex: 0,
     fragmentIndex: 0,
   });
-  const [outgoingMovement, setOutgoingMovement] = useState<PrologueMovement | null>(null);
+  const [outgoingSnapshot, setOutgoingSnapshot] = useState<{
+    movement: PrologueMovement;
+    fragmentIndex: number;
+    visualKey: string;
+    crossfadeMs: number;
+  } | null>(null);
+  const [activeCrossfadeMs, setActiveCrossfadeMs] = useState<number>(
+    PROLOGUE_TRANSITION_TIMING.crossfadeMs
+  );
   const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
   const [textHoldActive, setTextHoldActive] = useState<boolean>(false);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(false);
@@ -634,19 +656,33 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const currentFragProgRef = useRef<number>(0);
   const fragmentIndexRef = useRef<number>(cursor.fragmentIndex);
 
+  const movement = getPrologueMovement(cursor.movementIndex);
+  const resolvedVisual = useMemo(
+    () => resolvePrologueEffectiveStaging(movement.id, cursor.fragmentIndex),
+    [movement.id, cursor.fragmentIndex]
+  );
+  const staging = resolvedVisual.staging;
+  const activeFragmentPlate = resolvedVisual.fragmentPlate;
+  const visualKey = resolvedVisual.visualKey;
+
+  const outgoingResolved = useMemo(
+    () =>
+      outgoingSnapshot
+        ? resolvePrologueEffectiveStaging(outgoingSnapshot.movement.id, outgoingSnapshot.fragmentIndex)
+        : null,
+    [outgoingSnapshot]
+  );
+
   // Live reactive refs so animation & transition effects never reset unnecessarily
   const pausedRef = useRef<boolean>(paused);
   const reducedMotionRef = useRef<boolean>(reducedMotion);
-  const prevMovementIndexRef = useRef<number>(cursor.movementIndex);
+  const prevVisualRef = useRef<{ movementIndex: number; fragmentIndex: number; visualKey: string }>({
+    movementIndex: cursor.movementIndex,
+    fragmentIndex: cursor.fragmentIndex,
+    visualKey,
+  });
   const cancelFadeRef = useRef<(() => void) | null>(null);
   const cancelTextHoldRef = useRef<(() => void) | null>(null);
-
-  const movement = getPrologueMovement(cursor.movementIndex);
-  const staging = useMemo(() => getPrologueMovementStaging(movement.id), [movement.id]);
-  const outgoingStaging = useMemo(
-    () => (outgoingMovement ? getPrologueMovementStaging(outgoingMovement.id) : null),
-    [outgoingMovement]
-  );
   const stagingRef = useRef<PrologueMovementStaging>(staging);
   const stageSizeRef = useRef<{ width: number; height: number }>(stageSize);
 
@@ -680,6 +716,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
   useEffect(() => {
     stagingRef.current = staging;
+    if (lightRefs.current.length > staging.lights.length) {
+      lightRefs.current.length = staging.lights.length;
+    }
   }, [staging]);
 
   useEffect(() => {
@@ -747,8 +786,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         reducedMotion,
         driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
         fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
+        stagingOverride: staging,
       }),
-    [movement.id, reducedMotion]
+    [movement.id, staging, reducedMotion]
   );
 
   const initialSubjectMotion = useMemo(
@@ -756,44 +796,42 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       computePrologueSubjectMotion(movement.id, {
         elapsedSec: reducedMotion ? 0 : movementElapsedSecRef.current,
         fragmentIndex: cursor.fragmentIndex,
-        reducedMotion,
+        reducedMotion: reducedMotion || Boolean(activeFragmentPlate),
       }),
-    [movement.id, reducedMotion]
+    [movement.id, cursor.fragmentIndex, activeFragmentPlate, reducedMotion]
   );
 
   const outgoingTransforms = useMemo(
     () =>
-      outgoingMovement
+      outgoingSnapshot && outgoingResolved
         ? computePrologueLayerTransforms(
-            outgoingMovement.id,
+            outgoingSnapshot.movement.id,
             reducedMotion ? { nx: 0, ny: 0 } : currentPointerRef.current,
             {
               reducedMotion,
               driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
               fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
+              stagingOverride: outgoingResolved.staging,
             }
           )
         : null,
-    [outgoingMovement, reducedMotion]
+    [outgoingSnapshot, outgoingResolved, reducedMotion]
   );
 
   const outgoingSubjectMotion = useMemo(
     () =>
-      outgoingMovement
-        ? computePrologueSubjectMotion(outgoingMovement.id, {
+      outgoingSnapshot && outgoingResolved
+        ? computePrologueSubjectMotion(outgoingSnapshot.movement.id, {
             elapsedSec: reducedMotion ? 0 : movementElapsedSecRef.current,
-            fragmentIndex: fragmentIndexRef.current,
-            reducedMotion,
+            fragmentIndex: outgoingSnapshot.fragmentIndex,
+            reducedMotion: reducedMotion || Boolean(outgoingResolved.fragmentPlate),
           })
         : null,
-    [outgoingMovement, reducedMotion]
+    [outgoingSnapshot, outgoingResolved, reducedMotion]
   );
 
   const fragmentFullyRevealed =
     cadence.immediate || (!textHoldActive && revealedChars >= fullFragmentText.length);
-  const isLastFragmentOfMovement = cursor.fragmentIndex >= movement.fragments.length - 1;
-  const isFinalStep = isFinalPrologueMovement(cursor.movementIndex) && isLastFragmentOfMovement;
-  const canGoBack = cursor.movementIndex > 0 || cursor.fragmentIndex > 0;
 
   // Sync acoustic crossfade (desert wind -> morning rain) and arrival musical mood across the 6 movements
   useEffect(() => {
@@ -812,25 +850,43 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     };
   }, []);
 
-  // Ritual transition between movements: depends ONLY on cursor.movementIndex so changing textSpeed
-  // or reducedMotion mid-transition can NEVER cancel callbacks and strand isTransitioning/outgoingMovement!
+  // Ritual transition across BOTH movements AND intra-movement companion storyboard frames.
+  // Depends strictly on cursor visual indices so changing textSpeed or reducedMotion mid-transition
+  // can NEVER cancel callbacks and strand isTransitioning/outgoingSnapshot!
   useEffect(() => {
-    const prevIdx = prevMovementIndexRef.current;
-    if (prevIdx === cursor.movementIndex) return;
-    const prevMov = getPrologueMovement(prevIdx);
-    const nextMov = getPrologueMovement(cursor.movementIndex);
-    prevMovementIndexRef.current = cursor.movementIndex;
+    const prev = prevVisualRef.current;
+    const movementChanged = prev.movementIndex !== cursor.movementIndex;
+    const visualChanged = prev.visualKey !== visualKey;
+    if (!movementChanged && !visualChanged) return;
 
-    // Reset per-movement walking journey clock, footstep counter & hoof dust cleanly on movement change (never on pause!)
-    movementElapsedSecRef.current = 0;
-    lastStepIndexRef.current = 0;
-    currentFragProgRef.current = 0;
-    hoofSpawnCooldownRef.current = 0;
-    if (particlesRef.current) {
-      for (const puff of particlesRef.current.hoofDust) {
-        puff.active = false;
-        puff.age = 1;
+    const prevMov = getPrologueMovement(prev.movementIndex);
+    const nextMov = getPrologueMovement(cursor.movementIndex);
+    const prevFragmentIndex = prev.fragmentIndex;
+    const prevVisualKey = prev.visualKey;
+    prevVisualRef.current = {
+      movementIndex: cursor.movementIndex,
+      fragmentIndex: cursor.fragmentIndex,
+      visualKey,
+    };
+
+    if (movementChanged) {
+      // Reset per-movement walking journey clock, footstep counter & hoof dust cleanly on movement change (never on pause!)
+      movementElapsedSecRef.current = 0;
+      lastStepIndexRef.current = 0;
+      currentFragProgRef.current = 0;
+      hoofSpawnCooldownRef.current = 0;
+      if (particlesRef.current) {
+        for (const puff of particlesRef.current.hoofDust) {
+          puff.active = false;
+          puff.age = 1;
+        }
       }
+
+      cafeAudio.playPrologueMovementTransition(
+        prevMov.acousticEnv,
+        nextMov.acousticEnv,
+        nextMov.rainBlend
+      );
     }
 
     cancelFadeRef.current?.();
@@ -838,29 +894,36 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     cancelFadeRef.current = null;
     cancelTextHoldRef.current = null;
 
-    cafeAudio.playPrologueMovementTransition(
-      prevMov.acousticEnv,
-      nextMov.acousticEnv,
-      nextMov.rainBlend
-    );
-
     if (reducedMotionRef.current) {
-      setOutgoingMovement(null);
+      setOutgoingSnapshot(null);
       setIsTransitioning(false);
       setTextHoldActive(false);
       return;
     }
 
-    setOutgoingMovement(prevMov);
+    const durationMs = movementChanged
+      ? PROLOGUE_TRANSITION_TIMING.crossfadeMs
+      : PROLOGUE_TRANSITION_TIMING.fragmentCrossfadeMs;
+
+    setActiveCrossfadeMs(durationMs);
+    setOutgoingSnapshot({
+      movement: prevMov,
+      fragmentIndex: prevFragmentIndex,
+      visualKey: prevVisualKey,
+      crossfadeMs: durationMs,
+    });
     setIsTransitioning(true);
-    const shouldHoldText = !cadenceImmediateRef.current;
+
+    // Preserve the full ritual text pause on movement transitions; intra-movement fragment
+    // crossfades keep reading fluid while the companion painting smoothly dissolves in.
+    const shouldHoldText = movementChanged && !cadenceImmediateRef.current;
     setTextHoldActive(shouldHoldText);
 
     cancelFadeRef.current = experienceClock.setTimeout(() => {
       cancelFadeRef.current = null;
       setIsTransitioning(false);
-      setOutgoingMovement(null);
-    }, PROLOGUE_TRANSITION_TIMING.crossfadeMs);
+      setOutgoingSnapshot(null);
+    }, durationMs);
 
     if (shouldHoldText) {
       cancelTextHoldRef.current = experienceClock.setTimeout(() => {
@@ -868,7 +931,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         setTextHoldActive(false);
       }, PROLOGUE_TRANSITION_TIMING.textRevealPauseMs);
     }
-  }, [cursor.movementIndex]);
+  }, [cursor.movementIndex, cursor.fragmentIndex, visualKey]);
 
   // Safety recovery: if reducedMotion turns ON mid-transition or while pointer was offset,
   // immediately clear outgoing transition state, cancel residual pointer offsets, and stabilize all layers.
@@ -878,7 +941,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     cancelTextHoldRef.current?.();
     cancelFadeRef.current = null;
     cancelTextHoldRef.current = null;
-    setOutgoingMovement(null);
+    setOutgoingSnapshot(null);
     setIsTransitioning(false);
     setTextHoldActive(false);
     targetPointerRef.current = { nx: 0, ny: 0 };
@@ -888,6 +951,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       reducedMotion: true,
       driftSeconds: 0,
       fragmentProgress: 0,
+      stagingOverride: stagingRef.current,
     });
     const neutralSubject = computePrologueSubjectMotion(stagingRef.current.movementId, {
       elapsedSec: 0,
@@ -1213,15 +1277,18 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         reducedMotion: isReduced,
         driftSeconds: isReduced ? 0 : elapsedSec,
         fragmentProgress: isReduced ? 0 : currentFragProgRef.current,
+        stagingOverride: currentStaging,
       });
+      const hasSeparatedSubject = Boolean(currentStaging.separatedLayers?.midgroundSrc);
       const subjectMotion = computePrologueSubjectMotion(currentStaging.movementId, {
         elapsedSec: isReduced ? 0 : movementElapsedSec,
         fragmentIndex: fragmentIndexRef.current,
-        reducedMotion: isReduced,
+        reducedMotion: isReduced || !hasSeparatedSubject,
       });
 
       // Trigger subtle, authentic footstep sound strictly once per discrete planted step (1.3s on M3, 1.65s on M4)
-      if (!isReduced && dt > 0 && subjectMotion.stepIndex > lastStepIndexRef.current) {
+      // strictly when the separated walking subject plane is on screen (never on companion still plates)
+      if (!isReduced && hasSeparatedSubject && dt > 0 && subjectMotion.stepIndex > lastStepIndexRef.current) {
         lastStepIndexRef.current = subjectMotion.stepIndex;
         if (currentStaging.movementId === 'm3_deserto') {
           const proximity = 0.95 - subjectMotion.walkProgress * 0.42;
@@ -1830,27 +1897,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     };
   }, [staging, reducedMotion]);
 
-  const revealFragmentImmediately = useCallback(() => {
-    cancelTextHoldRef.current?.();
-    cancelTextHoldRef.current = null;
-    setTextHoldActive(false);
-    setRevealedChars(fullFragmentText.length);
-  }, [fullFragmentText.length]);
-
-  const finishEntranceObservation = useCallback(() => {
-    if (entranceCompletedRef.current) return;
-    entranceCompletedRef.current = true;
-    cafeAudio.stopNarration();
-    onComplete();
-  }, [onComplete]);
-
-  const handleNext = useCallback(() => {
-    if (entranceObservationActive) {
-      if (entranceElapsedSecRef.current >= 0.7) {
-        finishEntranceObservation();
-      }
-      return;
-    }
+  const advanceAutomatically = useCallback(() => {
+    if (entranceObservationRef.current) return;
     const result = advancePrologueCursor(cursor);
     if (result.completed) {
       cafeAudio.stopNarration();
@@ -1863,7 +1911,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       entranceCompletedRef.current = false;
       entranceLastAudioRainRef.current = -1;
       entranceObservationRef.current = true;
-      setOutgoingMovement(null);
+      setOutgoingSnapshot(null);
       setIsTransitioning(false);
       setEntranceObservationActive(true);
       cafeAudio.startAmbience('street');
@@ -1871,68 +1919,37 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       return;
     }
     setCursor(result.cursor);
-  }, [cursor, entranceObservationActive, finishEntranceObservation, isReplay, onComplete]);
+  }, [cursor, isReplay, onComplete]);
 
-  // Unified advance command shared by both the primary "Continuar" button and keyboard shortcuts (§5)
-  const handleAdvanceCommand = useCallback(() => {
-    if (entranceObservationActive) {
-      if (entranceElapsedSecRef.current >= 0.7) {
-        finishEntranceObservation();
-      }
-      return;
-    }
-    if (!cadence.immediate && !fragmentFullyRevealed) {
-      revealFragmentImmediately();
-      return;
-    }
-    handleNext();
+  // Hands-free automatic narrative pacing governed strictly by experienceClock
+  // (pausing freezes the remaining contemplation hold cleanly and resumes from the exact ms)
+  useEffect(() => {
+    if (entranceObservationActive || !fragmentFullyRevealed) return;
+    const holdMs = computePrologueAutoHoldMs({
+      movementId: movement.id,
+      fragmentIndex: cursor.fragmentIndex,
+      textLength: fullFragmentText.length,
+      textSpeed,
+      immediate: cadence.immediate,
+    });
+    return experienceClock.setTimeout(() => {
+      advanceAutomatically();
+    }, holdMs);
   }, [
     entranceObservationActive,
-    finishEntranceObservation,
-    cadence.immediate,
     fragmentFullyRevealed,
-    revealFragmentImmediately,
-    handleNext,
+    movement.id,
+    cursor.fragmentIndex,
+    fullFragmentText.length,
+    textSpeed,
+    cadence.immediate,
+    advanceAutomatically,
   ]);
-
-  const handlePrev = useCallback(() => {
-    if (entranceObservationActive) return;
-    if (!canGoBack) return;
-    setCursor((prev) => retreatPrologueCursor(prev));
-  }, [canGoBack, entranceObservationActive]);
 
   const handleSkipClick = useCallback(() => {
     cafeAudio.stopNarration();
     onSkip();
   }, [onSkip]);
-
-  // Player-controlled keyboard pacing — guards interactive focused controls so Space/Enter
-  // on mute, narration, skip, pause, or prev buttons never also fires text advance simultaneously.
-  useEffect(() => {
-    if (paused) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const onInteractiveControl = Boolean(
-        target?.closest('button, a, input, select, textarea, [role="button"]')
-      );
-
-      if (e.key === 'Enter' || e.key === ' ') {
-        if (onInteractiveControl) return;
-        e.preventDefault();
-        handleAdvanceCommand();
-      } else if (e.key === 'ArrowRight') {
-        if (target?.closest('input, textarea, select')) return;
-        e.preventDefault();
-        handleAdvanceCommand();
-      } else if (e.key === 'ArrowLeft') {
-        if (target?.closest('input, textarea, select')) return;
-        e.preventDefault();
-        handlePrev();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, handleAdvanceCommand, handlePrev]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (reducedMotion || paused) return;
@@ -1955,15 +1972,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }, [cadence.immediate, textHoldActive, fullFragmentText, revealedChars]);
 
   const speechAvailable = typeof window !== 'undefined' && 'speechSynthesis' in window;
-  const primaryButtonLabel = isFinalStep
-    ? isReplay
-      ? 'Concluir revisão do prólogo'
-      : movement.continueLabel
-    : isLastFragmentOfMovement
-      ? movement.continueLabel
-      : 'Continuar';
-
-  const crossfadeDuration = `${PROLOGUE_TRANSITION_TIMING.crossfadeMs}ms`;
+  const crossfadeDuration = `${activeCrossfadeMs}ms`;
+  const outgoingCrossfadeDuration = `${outgoingSnapshot?.crossfadeMs ?? activeCrossfadeMs}ms`;
   const animationPlayState = paused ? 'paused' : 'running';
 
   return (
@@ -1971,10 +1981,18 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       ref={stageRef}
       data-testid="prologue-view"
       data-prologue-phase={entranceObservationActive ? 'entrance_observation' : 'literary_prologue'}
+      data-autoplay="true"
       data-movement-index={cursor.movementIndex}
       data-movement-id={entranceObservationActive ? 'entrance_observation' : movement.id}
       data-fragment-index={cursor.fragmentIndex}
       data-fragment-count={movement.fragments.length}
+      data-visual-plate={
+        entranceObservationActive
+          ? 'entrance_observation'
+          : activeFragmentPlate
+            ? activeFragmentPlate.id
+            : 'movement_default'
+      }
       data-transition-state={isTransitioning ? 'transitioning' : 'settled'}
       data-paused={paused ? 'true' : 'false'}
       data-uses-small-chair="false"
@@ -1985,18 +2003,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       }
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      onClick={
-        entranceObservationActive
-          ? () => {
-              if (entranceElapsedSecRef.current >= 0.7) {
-                finishEntranceObservation();
-              }
-            }
-          : undefined
-      }
-      className={`relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between ${
-        entranceObservationActive ? 'cursor-pointer' : ''
-      }`}
+      className="relative h-screen w-screen overflow-hidden bg-[#0E0B09] text-[#E6D6BC] select-none flex flex-col justify-between"
     >
       {/* Visual Stage: Wordless Café Entrance Zoom OR Layered Literary Prologue */}
       {entranceObservationActive ? (
@@ -2078,33 +2085,38 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         </div>
       ) : (
         <div className="absolute inset-0 overflow-hidden">
-          {outgoingMovement && outgoingStaging && outgoingTransforms && outgoingSubjectMotion && !reducedMotion && (
-            <div
-              key={`out-${outgoingMovement.id}`}
-              aria-hidden="true"
-              className="prologue-fade-out pointer-events-none absolute inset-0 overflow-hidden"
-              style={{
-                animationName: 'prologueFadeOut',
-                animationDuration: crossfadeDuration,
-                animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                animationFillMode: 'forwards',
-                animationPlayState,
-                zIndex: 1,
-              }}
-            >
-              <MovementScenePlanes
-                movement={outgoingMovement}
-                staging={outgoingStaging}
-                initialTransforms={outgoingTransforms}
-                initialSubjectMotion={outgoingSubjectMotion}
-                stageSize={stageSize}
-                isActive={false}
-              />
-            </div>
-          )}
+          {outgoingSnapshot &&
+            outgoingResolved &&
+            outgoingTransforms &&
+            outgoingSubjectMotion &&
+            !reducedMotion && (
+              <div
+                key={`out-${outgoingSnapshot.visualKey}`}
+                aria-hidden="true"
+                className="prologue-fade-out pointer-events-none absolute inset-0 overflow-hidden"
+                style={{
+                  animationName: 'prologueFadeOut',
+                  animationDuration: outgoingCrossfadeDuration,
+                  animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  animationFillMode: 'forwards',
+                  animationPlayState,
+                  zIndex: 1,
+                }}
+              >
+                <MovementScenePlanes
+                  movement={outgoingSnapshot.movement}
+                  staging={outgoingResolved.staging}
+                  fragmentPlate={outgoingResolved.fragmentPlate}
+                  initialTransforms={outgoingTransforms}
+                  initialSubjectMotion={outgoingSubjectMotion}
+                  stageSize={stageSize}
+                  isActive={false}
+                />
+              </div>
+            )}
 
           <div
-            key={`in-${movement.id}`}
+            key={`in-${visualKey}`}
             className="prologue-fade-in absolute inset-0 overflow-hidden"
             style={{
               animationName: isTransitioning && !reducedMotion ? 'prologueFadeIn' : 'none',
@@ -2118,6 +2130,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             <MovementScenePlanes
               movement={movement}
               staging={staging}
+              fragmentPlate={activeFragmentPlate}
               initialTransforms={initialTransforms}
               initialSubjectMotion={initialSubjectMotion}
               stageSize={stageSize}
@@ -2163,22 +2176,32 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         />
       </div>
 
-      {/* Subtle corner pause icon during wordless entrance (no text clutter) */}
-      {entranceObservationActive && onOpenPause && (
+      {/* Subtle corner skip & pause controls during wordless entrance observation */}
+      {entranceObservationActive && (
         <div
-          className="fixed top-5 right-6 z-20"
+          className="fixed top-5 right-6 z-20 flex items-center gap-2.5"
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            data-testid="open-pause-btn"
-            onClick={onOpenPause}
-            aria-label="Menu de pausa (Esc)"
-            title="Pausa (Esc)"
-            className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/40 hover:text-[#D8B579] bg-[#141210]/35 hover:bg-[#171513]/75 border border-[#B17D43]/15 hover:border-[#B17D43]/35 rounded-sm transition-all duration-300 cursor-pointer"
+            data-testid="prologue-skip-btn"
+            onClick={handleSkipClick}
+            className="px-3 py-1.5 text-xs text-[#C7B18F]/70 hover:text-[#F4EAD6] bg-[#141210]/40 hover:bg-[#171513]/80 border border-[#B17D43]/20 hover:border-[#B17D43]/40 rounded-sm transition-all duration-300 cursor-pointer whitespace-nowrap"
           >
-            <Pause className="w-4 h-4" />
+            {isReplay ? 'Fechar prólogo' : 'Pular introdução'}
           </button>
+          {onOpenPause && (
+            <button
+              type="button"
+              data-testid="open-pause-btn"
+              onClick={onOpenPause}
+              aria-label="Menu de pausa (Esc)"
+              title="Pausa (Esc)"
+              className="flex items-center justify-center w-9 h-9 text-[#E0CCAC]/40 hover:text-[#D8B579] bg-[#141210]/35 hover:bg-[#171513]/75 border border-[#B17D43]/15 hover:border-[#B17D43]/35 rounded-sm transition-all duration-300 cursor-pointer"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
 
@@ -2258,9 +2281,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             </div>
           </header>
 
-          {/* Bottom literary text + player-controlled fragmented pacing */}
+          {/* Bottom literary text — unfolds automatically without clicks or buttons */}
           <section
-            className="relative z-20 max-w-2xl mx-auto w-[92%] pb-8 sm:pb-12 text-center"
+            className="relative z-20 max-w-2xl mx-auto w-[92%] pb-10 sm:pb-14 text-center"
             style={{
               opacity: textHoldActive && !cadence.immediate ? 0.35 : 1,
               transform: textHoldActive && !cadence.immediate ? 'translateY(4px)' : 'translateY(0)',
@@ -2275,10 +2298,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
             <div
               data-testid="prologue-fragment-text"
-              onClick={() => {
-                if (!fragmentFullyRevealed) revealFragmentImmediately();
-              }}
-              className="min-h-[4.5rem] space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] cursor-pointer"
+              className="min-h-[4.5rem] space-y-2 text-[15px] sm:text-[17px] leading-relaxed text-[#E3D5BF] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
             >
               {visibleFragmentLines.map((line, i) => (
                 <p key={`${movement.id}-${cursor.fragmentIndex}-${i}`}>{line}</p>
@@ -2286,7 +2306,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             </div>
 
             {/* Quiet progress hairlines (movements + subtle fragment dots when multi-fragment) */}
-            <div className="mt-5 flex flex-col items-center gap-2" aria-hidden="true">
+            <div className="mt-6 flex flex-col items-center gap-2" aria-hidden="true">
               {movement.fragments.length > 1 && (
                 <div className="flex items-center gap-1.5">
                   {movement.fragments.map((_, fi) => (
@@ -2313,27 +2333,6 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                   />
                 ))}
               </div>
-            </div>
-
-            <div className="mt-5 flex items-center justify-center gap-3">
-              {canGoBack && (
-                <button
-                  type="button"
-                  data-testid="prologue-prev-btn"
-                  onClick={handlePrev}
-                  className="px-4 py-2.5 text-xs sm:text-sm text-[#D8C9B2] hover:text-[#F4EAD6] bg-[#181513]/80 border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Anterior
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="prologue-next-btn"
-                onClick={handleAdvanceCommand}
-                className="px-6 py-2.5 text-xs sm:text-sm font-medium tracking-wide text-[#14110F] bg-[#D8B579] hover:bg-[#E7C992] active:bg-[#C09A5E] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {primaryButtonLabel}
-              </button>
             </div>
           </section>
         </>

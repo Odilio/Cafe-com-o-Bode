@@ -319,6 +319,8 @@ const LIVING_IDLE_CYCLE: readonly BodePose[] = [
   'olhar_janela',
   'beber',
   'olhar_xicara',
+  'maos_juntas',
+  'respiracao_pesada',
   'repouso',
 ];
 

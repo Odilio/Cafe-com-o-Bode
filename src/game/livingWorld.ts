@@ -29,7 +29,9 @@ export type BodeLivingActivityId =
   | 'observar_xicara'
   | 'olhar_cadeira_009'
   | 'escutar_porta_010'
-  | 'escuta_quieta';
+  | 'escuta_quieta'
+  | 'maos_recolhidas'
+  | 'respirar_fundo';
 
 export interface BodeLivingActivitySpec {
   id: BodeLivingActivityId;
@@ -109,6 +111,24 @@ export const BODE_LIVING_ACTIVITIES: Record<BodeLivingActivityId, BodeLivingActi
     softAudio: 'none',
     syncsBodeCup: false,
   },
+  maos_recolhidas: {
+    id: 'maos_recolhidas',
+    pose: 'maos_juntas',
+    subtleShiftX: 0,
+    subtleTiltDeg: -0.35,
+    quietCue: 'O Bode entrelaça as mãos escuras sobre a madeira, em calma paciente.',
+    softAudio: 'none',
+    syncsBodeCup: false,
+  },
+  respirar_fundo: {
+    id: 'respirar_fundo',
+    pose: 'respiracao_pesada',
+    subtleShiftX: 0,
+    subtleTiltDeg: 0.3,
+    quietCue: 'O Bode fecha os olhos por um instante e solta um ar mais demorado.',
+    softAudio: 'none',
+    syncsBodeCup: false,
+  },
 };
 
 const PROTECTED_DRAMATIC_POSES: readonly BodePose[] = [
@@ -122,15 +142,15 @@ export function getBodeActivitySequenceForEpisode(
   episodeId: EpisodeId
 ): readonly BodeLivingActivityId[] {
   if (episodeId === '009') {
-    return ['repouso_atento', 'olhar_cadeira_009', 'olhar_chuva', 'escuta_quieta'];
+    return ['repouso_atento', 'olhar_cadeira_009', 'respirar_fundo', 'olhar_chuva', 'maos_recolhidas', 'escuta_quieta'];
   }
   if (episodeId === '010') {
-    return ['escutar_porta_010', 'escuta_quieta', 'observar_xicara', 'olhar_chuva'];
+    return ['escutar_porta_010', 'escuta_quieta', 'respirar_fundo', 'observar_xicara', 'maos_recolhidas', 'olhar_chuva'];
   }
   if (episodeId === '004') {
-    return ['repouso_atento', 'observar_xicara', 'olhar_chuva', 'beber_cafe'];
+    return ['repouso_atento', 'observar_xicara', 'maos_recolhidas', 'olhar_chuva', 'beber_cafe', 'respirar_fundo'];
   }
-  return ['repouso_atento', 'olhar_chuva', 'beber_cafe', 'observar_xicara'];
+  return ['repouso_atento', 'olhar_chuva', 'beber_cafe', 'maos_recolhidas', 'observar_xicara', 'respirar_fundo'];
 }
 
 export interface UnifiedBodeActingInput {
@@ -263,112 +283,136 @@ export interface BodeReadingUnitCue {
   isSensoryContext: boolean;
 }
 
-export interface SynchronizedBodePoseInput {
+export type BodeCupCyclePhase = 'abertura' | 'mesa' | 'aprofundamento' | 'permanencia';
+
+export interface BodeCupCyclePhaseInput {
   episodeId: EpisodeId;
   stepId: string;
-  basePose: BodePose;
-  activeUnit?: BodeReadingUnitCue | null;
-  hasProtectedManifestation?: boolean;
-  servicePoseOverride?: BodePose | null;
-  isPouring?: boolean;
-  autonomousPose?: BodePose | null;
+  coffeeServed?: boolean;
   isDwellingInSilence?: boolean;
   isFreeLingering?: boolean;
 }
 
 /**
- * Infers a subtle acting pose for O Bode tied to the active reading unit without
- * ever inventing dramatic gestures out of thin air.
+ * Maps the current stage of the morning/cup into a natural atmospheric rhythm for O Bode.
+ * Instead of reacting abruptly to every click, Bode's calm organic posture cycle evolves
+ * gracefully as the morning unfolds from arrival -> table -> deepening -> lingering.
  */
-function inferPoseFromReadingUnit(
-  episodeId: EpisodeId,
-  basePose: BodePose,
-  unit: BodeReadingUnitCue
-): BodePose | null {
-  const lower = unit.text.toLowerCase();
-
-  if (unit.speakerRole === 'protagonist') {
-    if (lower.includes('?')) return 'inclinacao_cabeca';
-    return 'escuta';
-  }
-
-  if (unit.speakerRole === 'door_voice') {
-    return 'escuta';
-  }
-
-  if (unit.speakerRole === 'narrator') {
-    if (lower.includes('porta') && (lower.includes('fundo') || lower.includes('entreaberta'))) {
-      return 'direcionar_porta';
-    }
-    if (lower.includes('chuva') || lower.includes('vidro') || lower.includes('janela')) {
-      return 'olhar_janela';
-    }
-    if (
-      lower.includes('vapor') ||
-      lower.includes('colher') ||
-      lower.includes('xícara') ||
-      lower.includes('reflexo')
-    ) {
-      return 'olhar_xicara';
-    }
-    return null;
-  }
-
-  // Speaker is O Bode
-  if (lower.includes('ali atrás') || lower.includes('porta') && episodeId === '001') {
-    return 'direcionar_porta';
+export function resolveBodeCupCyclePhase(input: BodeCupCyclePhaseInput): BodeCupCyclePhase {
+  const step = (input.stepId || '').toLowerCase();
+  if (
+    input.isDwellingInSilence ||
+    input.isFreeLingering ||
+    step.includes('silencio') ||
+    step.includes('despedida') ||
+    step.includes('encerramento') ||
+    step.includes('permanencia') ||
+    step.includes('final')
+  ) {
+    return 'permanencia';
   }
   if (
-    lower.includes('chuva') ||
-    lower.includes('manhã') ||
-    lower.includes('vidro') ||
-    lower.includes('lá fora')
+    step.includes('escada') ||
+    step.includes('vapor') ||
+    step.includes('porta') ||
+    step.includes('nome') ||
+    step.includes('medo') ||
+    step.includes('manifesta') ||
+    step.includes('reflexo') ||
+    step.includes('sombra') ||
+    step.includes('faca') ||
+    step.includes('corte') ||
+    step.includes('limite') ||
+    step.includes('marca') ||
+    step.includes('ruptura') ||
+    step.includes('descer') ||
+    step.includes('mov6') ||
+    step.includes('mov7') ||
+    step.includes('mov8')
   ) {
-    return 'olhar_janela';
+    return 'aprofundamento';
   }
   if (
-    lower.includes('rótulo') ||
-    lower.includes('catálogo') ||
-    lower.includes('palavra bonita') ||
-    lower.includes('temer antes de conhecer') ||
-    lower.includes('máscara também brilha')
+    step.includes('limiar') ||
+    step.includes('chegada') ||
+    step.includes('abertura') ||
+    step.includes('entrada') ||
+    step.includes('mov1') ||
+    step.includes('mov2') ||
+    step.includes('mov3') ||
+    (input.episodeId === '001' && input.coffeeServed === false)
   ) {
-    return 'sorriso_discreto';
+    return 'abertura';
   }
-  if (
-    lower.includes('xícara') ||
-    lower.includes('café') ||
-    lower.includes('colher') ||
-    lower.includes('prata') ||
-    lower.includes('reflexo') ||
-    lower.includes('vapor')
-  ) {
-    return 'olhar_xicara';
-  }
-  if (
-    lower.includes('pano') ||
-    lower.includes('bule') ||
-    lower.includes('lâmpada') ||
-    (episodeId === '002' && lower.includes('luz'))
-  ) {
-    return episodeId === '002' ? 'manipular_objeto' : 'inclinacao_cabeca';
-  }
-  if (lower.includes('?')) {
-    return 'inclinacao_cabeca';
-  }
-  return basePose;
+  return 'mesa';
 }
 
 /**
- * Resolves O Bode's active pose following the strict 5-level acting hierarchy:
- * 1. Protected narrative manifestation (e.g., steam staircase, door reveal, protected dramatic pose)
- * 2. Active material service (delivering/drinking offered cup or pouring coffee)
- * 3. Gesture synchronized to the active dialogue reading unit
- * 4. Autonomous living activity (silence / free lingering / idle cycle)
- * 5. Rest / base pose
+ * Returns the calm, unhurried pose cycle suited to the current part of the cup.
+ * Poses flow organically on Bode's own natural tempo rather than firing on player clicks.
+ */
+export function getBodeCupCyclePoses(
+  phase: BodeCupCyclePhase,
+  options: { canSipOwnCup?: boolean } = {}
+): readonly BodePose[] {
+  const canSip = options.canSipOwnCup ?? true;
+  switch (phase) {
+    case 'abertura':
+      return ['repouso', 'escuta', 'maos_juntas', 'olhar_janela'];
+    case 'mesa':
+      return canSip
+        ? ['repouso', 'maos_juntas', 'olhar_xicara', 'beber', 'sorriso_discreto']
+        : ['repouso', 'maos_juntas', 'olhar_xicara', 'sorriso_discreto'];
+    case 'aprofundamento':
+      return ['escuta', 'maos_juntas', 'respiracao_pesada', 'olhar_xicara'];
+    case 'permanencia':
+      return canSip
+        ? ['repouso', 'olhar_janela', 'beber', 'respiracao_pesada', 'maos_juntas']
+        : ['repouso', 'olhar_janela', 'respiracao_pesada', 'maos_juntas'];
+  }
+}
+
+/**
+ * Unhurried, non-mechanical cadence (14–20s) for Bode's natural seated posture cycle.
+ */
+export function getBodeCupCycleIntervalMs(cycleIndex: number, phase: BodeCupCyclePhase): number {
+  const patterns: Record<BodeCupCyclePhase, readonly number[]> = {
+    abertura: [14800, 17400, 15900, 18600],
+    mesa: [13900, 16800, 15200, 17900],
+    aprofundamento: [16400, 19600, 17800, 20800],
+    permanencia: [15400, 18800, 16900, 20100],
+  };
+  const arr = patterns[phase];
+  return arr[Math.abs(cycleIndex) % arr.length];
+}
+
+export interface SynchronizedBodePoseInput {
+  episodeId: EpisodeId;
+  stepId: string;
+  basePose: BodePose;
+  /** Retained for backward compatibility; routine reading clicks no longer force abrupt pose cuts */
+  activeUnit?: BodeReadingUnitCue | null;
+  hasProtectedManifestation?: boolean;
+  servicePoseOverride?: BodePose | null;
+  isPouring?: boolean;
+  autonomousPose?: BodePose | null;
+  /** Calm pose from Bode's own natural cup-phase cycle (independent of clicks) */
+  naturalCyclePose?: BodePose | null;
+  isDwellingInSilence?: boolean;
+  isFreeLingering?: boolean;
+}
+
+/**
+ * Resolves O Bode's active pose prioritizing stillness and organic being over click reactions:
+ * 1. Protected narrative manifestation (steam staircase, door reveal, 009 silent pour)
+ * 2. Physically necessary dramatic actions (serving coffee, pushing cup, pointing to door, handling object)
+ * 3. Active coffee service / pouring
+ * 4. Autonomous living activity (e.g. calm 3-phase sip)
+ * 5. Natural cup-phase living cycle (evolves gently with the part of the cup, NOT per click)
+ * 6. Base / rest pose
  */
 export function resolveSynchronizedBodePose(input: SynchronizedBodePoseInput): BodePose {
-  // 1. Protected narrative manifestation or protected dramatic beat
+  // 1. Protected narrative manifestation or necessary physical/dramatic pose
   if (input.hasProtectedManifestation) {
     return input.basePose;
   }
@@ -380,7 +424,7 @@ export function resolveSynchronizedBodePose(input: SynchronizedBodePoseInput): B
     return input.basePose;
   }
 
-  // 2. Active material service
+  // 2. Active material coffee service or pouring
   if (input.servicePoseOverride) {
     return input.servicePoseOverride;
   }
@@ -388,15 +432,14 @@ export function resolveSynchronizedBodePose(input: SynchronizedBodePoseInput): B
     return 'servir_cafe';
   }
 
-  // 3. Gesture tied to active reading unit (during active conversation)
-  if (!input.isDwellingInSilence && !input.isFreeLingering && input.activeUnit) {
-    const unitPose = inferPoseFromReadingUnit(input.episodeId, input.basePose, input.activeUnit);
-    if (unitPose) return unitPose;
-  }
-
-  // 4. Autonomous living activity
+  // 3. Autonomous living activity (3-phase calm action)
   if (input.autonomousPose) {
     return input.autonomousPose;
+  }
+
+  // 4. Natural cup-phase living cycle (calm, unhurried, click-independent)
+  if (input.naturalCyclePose) {
+    return input.naturalCyclePose;
   }
 
   // 5. Base / rest

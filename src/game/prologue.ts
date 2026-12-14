@@ -63,6 +63,8 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
       ],
       [
         'Houve um tempo em que dois bodes eram colocados diante do sagrado.',
+      ],
+      [
         'A sorte destinava um ao altar.',
         'O outro ficava vivo.',
       ],
@@ -82,6 +84,8 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
     fragments: [
       [
         'Sobre ele, mãos humanas depositavam faltas, culpas, impurezas, vergonhas e tudo aquilo de que a comunidade precisava se purificar.',
+      ],
+      [
         'Depois, esse bode era enviado ao deserto.',
         'Não por ser o mais culpado.',
       ],

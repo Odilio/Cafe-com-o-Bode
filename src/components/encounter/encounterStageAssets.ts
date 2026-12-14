@@ -37,14 +37,14 @@ export type PourSequencePhase = 'idle' | 'approaching' | 'pouring' | 'retreating
 
 export const POUR_SEQUENCE_TIMINGS_MS = {
   standard: {
-    approaching: 480,
-    pouring: 920,
-    retreating: 440,
+    approaching: 640,
+    pouring: 1080,
+    retreating: 640,
   },
   silent009: {
-    approaching: 540,
-    pouring: 1520,
-    retreating: 520,
+    approaching: 680,
+    pouring: 1580,
+    retreating: 680,
   },
 } as const;
 
@@ -363,27 +363,27 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   escuta: {
     src: resolveBodePoseAsset('escuta', undefined, 'seated'),
-    transformStyle: 'translate3d(0px, 2px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'escutando com atenção serena do outro lado da mesa',
   },
   olhar_xicara: {
     src: resolveBodePoseAsset('olhar_xicara', undefined, 'seated'),
-    transformStyle: 'translate3d(2px, 4px, 0) scale(1) rotate(0.5deg)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'baixando o olhar com calma para a mesa de carvalho',
   },
   olhar_janela: {
     src: resolveBodePoseAsset('olhar_janela', undefined, 'seated'),
-    transformStyle: 'translate3d(-3px, 1px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'olhando calmamente pela janela alta sob a chuva da manhã',
   },
   sorriso_discreto: {
     src: resolveBodePoseAsset('sorriso_discreto', undefined, 'seated'),
-    transformStyle: 'translate3d(0px, 1px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'com um sorriso discreto e sem pressa',
   },
   inclinacao_cabeca: {
     src: resolveBodePoseAsset('inclinacao_cabeca', undefined, 'seated'),
-    transformStyle: 'translate3d(-1px, 2px, 0) scale(1) rotate(-0.9deg)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'inclinando levemente a cabeça sobre a mesa',
   },
   servir_cafe: {
@@ -393,23 +393,33 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
   empurrar_xicara: {
     src: resolveBodePoseAsset('empurrar_xicara', undefined, 'seated'),
-    transformStyle: 'translate3d(4px, 2px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'empurrando suavemente a xícara em sua direção sobre o carvalho',
   },
   beber: {
     src: resolveBodePoseAsset('beber', undefined, 'seated'),
-    transformStyle: 'translate3d(-2px, 0px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'segurando a própria xícara de café com calma',
   },
   direcionar_porta: {
     src: resolveBodePoseAsset('direcionar_porta', undefined, 'seated'),
-    transformStyle: 'translate3d(3px, 0px, 0) scale(1)',
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'voltando o olhar em direção à porta entreaberta ao fundo',
   },
   manipular_objeto: {
     src: resolveBodePoseAsset('manipular_objeto', undefined, 'seated'),
     transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
     altPose: 'segurando o pano com calma junto à mesa',
+  },
+  respiracao_pesada: {
+    src: resolveBodePoseAsset('respiracao_pesada', undefined, 'seated'),
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
+    altPose: 'de olhos fechados por um instante, soltando uma respiração mais funda e lenta',
+  },
+  maos_juntas: {
+    src: resolveBodePoseAsset('maos_juntas', undefined, 'seated'),
+    transformStyle: 'translate3d(0px, 0px, 0) scale(1)',
+    altPose: 'com as mãos escuras entrelaçadas com calma sobre a borda da mesa',
   },
 };
 

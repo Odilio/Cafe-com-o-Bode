@@ -9,7 +9,7 @@ import {
 } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
-import { EVERYDAY_TOPICS_001, getEncounter001Step } from '../game/encounter001';
+import { getEncounter001Step } from '../game/encounter001';
 import {
   BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
@@ -36,6 +36,13 @@ import {
 import { NotebookPropArt } from './PersonalObjectArt';
 import { DialogueBand } from './encounter/DialogueBand';
 import { FreeKettleServiceProp } from './encounter/FreeKettleServiceProp';
+import {
+  AnimatedPourStream,
+  LivingBodeBody,
+  LivingBodeForeground,
+  useBodeVitality,
+  useNaturalBodeCupCycle,
+} from './encounter/LivingBodeActor';
 import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import {
   BODE_CUP_STAGE_POS,
@@ -130,7 +137,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   onSetDownKettle,
   onToggleCandle,
   onInspectDoor,
-  onAskEverydayTopic,
   onOpenCaderno,
   onOpenPersonalStorage,
   onOpenUltimoGole,
@@ -182,7 +188,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const isPouringAnim = pourPhase !== 'idle';
   const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
-  const [everydayMenuOpen, setEverydayMenuOpen] = useState<boolean>(false);
   const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
   const [backdropAdvanceNonce, setBackdropAdvanceNonce] = useState<number>(0);
   const [activeReadingUnit, setActiveReadingUnit] = useState<BodeReadingUnitCue | null>(null);
@@ -330,16 +335,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     onCompleteSteamFormation,
   ]);
 
-  // Living Café Idle Cycle: while dwelling in silence or lingering, O Bode calmly sips, glances at rain, and rests
-  // Governed by experienceClock (§8: do NOT include `paused` in deps so pause freezes remaining ms without resetting).
-  useEffect(() => {
-    const shouldLiveIdle = enc.isDwellingInSilence || step.isFreeLingering;
-    if (!shouldLiveIdle || world.bodeCoffeeService?.active) return;
-
-    return experienceClock.setInterval(() => {
-      onCycleBodeIdle();
-    }, 6500);
-  }, [enc.isDwellingInSilence, step.isFreeLingering, world.bodeCoffeeService?.active, onCycleBodeIdle]);
+  // Calm, click-independent natural cup-phase cycle for O Bode (14–20s organic rhythm)
+  const { naturalCyclePose } = useNaturalBodeCupCycle({
+    episodeId: '001',
+    stepId: enc.stepId,
+    coffeeServed: enc.coffeeServedInEncounter,
+    isDwellingInSilence: enc.isDwellingInSilence,
+    isFreeLingering: step.isFreeLingering,
+    canSipOwnCup: true,
+    reducedMotion: world.reducedMotion,
+  });
 
   // Animated cold morning rain streaking strictly over the left arched café window inside 1600x900 stage
   useEffect(() => {
@@ -699,8 +704,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     hasProtectedManifestation,
     servicePoseOverride,
     isPouring: isPouringAnim,
-    autonomousPose:
-      enc.isDwellingInSilence || step.isFreeLingering ? enc.bodeIdleBehavior : null,
+    naturalCyclePose,
     isDwellingInSilence: enc.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
   });
@@ -748,8 +752,32 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const bodeTransitionCss = world.reducedMotion
     ? 'none'
     : isPouringAnim
-      ? 'transform 430ms cubic-bezier(0.22, 1, 0.36, 1), filter 400ms ease-out, opacity 350ms ease-out'
-      : 'transform 620ms ease-out, filter 450ms ease-out, opacity 350ms ease-out';
+      ? 'transform 540ms cubic-bezier(0.22, 1, 0.36, 1), filter 460ms ease-out'
+      : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms ease-out';
+  const pourPhaseDurationMs =
+    pourPhase === 'approaching'
+      ? POUR_SEQUENCE_TIMINGS_MS.standard.approaching
+      : pourPhase === 'pouring'
+        ? POUR_SEQUENCE_TIMINGS_MS.standard.pouring
+        : pourPhase === 'retreating'
+          ? POUR_SEQUENCE_TIMINGS_MS.standard.retreating
+          : POUR_SEQUENCE_TIMINGS_MS.standard.approaching;
+  const {
+    vitality: bodeVitality,
+    vitalityTransformCss: bodeVitalityTransformCss,
+    canBlinkNow: bodeCanBlink,
+  } = useBodeVitality({
+    spriteSrc: bodeSpriteSrc,
+    paused,
+    reducedMotion: world.reducedMotion,
+    isContemplative: enc.isDwellingInSilence || step.isFreeLingering,
+    suppressHeavySigh:
+      isPouringAnim || effectiveBodePose === 'beber' || effectiveBodePose === 'servir_cafe',
+    isDistantWideHall: showWideHallScene,
+    activePose: effectiveBodePose,
+    pourPhase,
+    pourPhaseDurationMs,
+  });
   const focusTarget: NarrativeFocusTarget = isDoorFocus ? 'door' : 'default';
   const cameraTransform = getSharedCameraTransform(enc.framing, 0, focusTarget);
   const showContextualFramingReturn =
@@ -779,10 +807,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       onClick={(e) => {
         if (cupMenuOpen) {
           setCupMenuOpen(false);
-          return;
-        }
-        if (everydayMenuOpen) {
-          setEverydayMenuOpen(false);
           return;
         }
         // Etapa 1: Click on non-interactive backdrop advances reading beats when no manipulation/overlay is open
@@ -885,50 +909,38 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </button>
         )}
 
-        {/* LAYER 2: O Bode — Standing behind central oak counter in wide sala_principal, then clickable seated host across the oak table */}
+        {/* LAYER 2: O Bode — Standing behind central oak counter in wide sala_principal, then seated host across the oak table */}
         <div
           key={showWideHallScene ? 'bode-wide-hall' : 'bode-seated-table'}
           data-testid="bode-stage-actor-001"
-          role={!showWideHallScene ? 'button' : undefined}
-          tabIndex={!showWideHallScene ? 0 : undefined}
+          role={!showWideHallScene && enc.isDwellingInSilence ? 'button' : undefined}
+          tabIndex={!showWideHallScene && enc.isDwellingInSilence ? 0 : undefined}
           aria-label={
-            !showWideHallScene
-              ? enc.isDwellingInSilence
-                ? 'Retomar a conversa com o Bode'
-                : 'Conversar com o Bode'
+            !showWideHallScene && enc.isDwellingInSilence
+              ? 'Retomar a conversa com o Bode'
               : undefined
           }
           title={
-            !showWideHallScene
-              ? enc.isDwellingInSilence
-                ? 'Clique no Bode para retomar a conversa'
-                : 'Clique no Bode para conversar'
+            !showWideHallScene && enc.isDwellingInSilence
+              ? 'Clique no Bode para retomar a conversa'
               : undefined
           }
           onClick={(e) => {
-            if (showWideHallScene || paused) return;
+            if (showWideHallScene || paused || !enc.isDwellingInSilence) return;
             e.stopPropagation();
-            if (enc.isDwellingInSilence) {
-              onExitSilence();
-              return;
-            }
-            if (onAskEverydayTopic) {
-              setEverydayMenuOpen((v) => !v);
-            }
+            onExitSilence();
           }}
           onKeyDown={(e) => {
-            if (showWideHallScene || paused) return;
+            if (showWideHallScene || paused || !enc.isDwellingInSilence) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              if (enc.isDwellingInSilence) {
-                onExitSilence();
-              } else if (onAskEverydayTopic) {
-                setEverydayMenuOpen((v) => !v);
-              }
+              onExitSilence();
             }
           }}
           className={`group absolute z-[10] flex items-end justify-center focus:outline-none ${
-            showWideHallScene ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
+            showWideHallScene || !enc.isDwellingInSilence
+              ? 'pointer-events-none'
+              : 'pointer-events-auto cursor-pointer'
           }`}
           style={{
             left: showWideHallScene
@@ -953,31 +965,27 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 : '568px',
           }}
         >
-          <div
-            className={`h-full w-auto flex items-end justify-center ${
-              !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
+          <LivingBodeBody
+            spriteSrc={bodeSpriteSrc}
+            alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
+            vitality={bodeVitality}
+            vitalityTransformCss={bodeVitalityTransformCss}
+            canBlinkNow={bodeCanBlink}
+            poseTransformCss={bodeTransformCss}
+            poseTransitionCss={bodeTransitionCss}
+            imgClassName={`drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
+              !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
             }`}
-          >
-            <img
-              src={bodeSpriteSrc}
-              alt={`O Bode, anfitrião da cafeteria, ${activePose.altPose}`}
-              referrerPolicy="no-referrer"
-              className={`h-full w-auto object-contain drop-shadow-[0_18px_34px_rgba(0,0,0,0.82)] ${
-                !showWideHallScene ? 'group-hover:brightness-[1.06]' : ''
-              }`}
-              style={{
-                transform: bodeTransformCss,
-                filter: showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined,
-                maskImage: showWideHallScene
-                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                  : undefined,
-                WebkitMaskImage: showWideHallScene
-                  ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                  : undefined,
-                transition: bodeTransitionCss,
-              }}
-            />
-          </div>
+            filterCss={showWideHallScene ? 'brightness(0.84) contrast(1.04)' : undefined}
+            maskCss={
+              showWideHallScene
+                ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                : undefined
+            }
+            reducedMotion={world.reducedMotion}
+            isDistantWideHall={showWideHallScene}
+            isUrgentAction={isPouringAnim}
+          />
         </div>
 
         {/* Soft ambient occlusion & frontal oak tabletop ONLY when seated at the shared table (NEVER on mov2_limiar or wide salon contemplation!) */}
@@ -1027,22 +1035,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   height: `${SEATED_BODE_STAGE_RECT.height}px`,
                 }}
               >
-                <div
-                  className={`h-full w-auto flex items-end justify-center ${
-                    !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
-                  }`}
-                >
-                  <img
-                    src={bodeFrontLayerSrc}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="h-full w-auto object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
-                    style={{
-                      transform: bodeTransformCss,
-                      transition: bodeTransitionCss,
-                    }}
-                  />
-                </div>
+                <LivingBodeForeground
+                  frontLayerSrc={bodeFrontLayerSrc}
+                  vitalityTransformCss={bodeVitalityTransformCss}
+                  poseTransformCss={bodeTransformCss}
+                  poseTransitionCss={bodeTransitionCss}
+                  imgClassName="drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
+                  reducedMotion={world.reducedMotion}
+                  isUrgentAction={isPouringAnim}
+                />
               </div>
             )}
           </>
@@ -1151,53 +1152,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </>
         )}
 
-        {/* Dynamic gravity-driven coffee pour stream — rendered strictly during 'pouring' AFTER Bode & cup align */}
-        {pourPhaseState.showLiquidStream && pourGeometry && (() => {
-          const { arc } = pourGeometry;
-          return (
-            <div
-              data-testid="encounter-pour-stream"
-              data-pour-phase={pourPhase}
-              aria-hidden="true"
-              className="pointer-events-none absolute z-[24] animate-pour-stream"
-              style={{
-                left: `${arc.left}px`,
-                top: `${arc.top}px`,
-                width: `${arc.width}px`,
-                height: `${arc.height}px`,
-              }}
-            >
-              <svg
-                viewBox={`0 0 ${arc.width} ${arc.height}`}
-                className="w-full h-full overflow-visible"
-                fill="none"
-              >
-                <path
-                  d={arc.pathD}
-                  stroke="#281207"
-                  strokeWidth="6.5"
-                  strokeLinecap="round"
-                  opacity="0.94"
-                />
-                <path
-                  d={arc.highlightPathD}
-                  stroke="#b87f47"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  opacity="0.72"
-                />
-                <ellipse
-                  cx={arc.endX}
-                  cy={arc.endY}
-                  rx="7"
-                  ry="2.4"
-                  fill="#8f5d32"
-                  opacity="0.52"
-                />
-              </svg>
-            </div>
-          );
-        })()}
+        {/* Dynamic gravity-driven coffee pour stream — animated 60fps entry, flow shimmer, ripples, and spout pinch-off */}
+        {pourPhaseState.showLiquidStream && pourGeometry && (
+          <AnimatedPourStream
+            arc={pourGeometry.arc}
+            pourPhase={pourPhase}
+            durationMs={POUR_SEQUENCE_TIMINGS_MS.standard.pouring}
+            paused={paused}
+            reducedMotion={world.reducedMotion}
+            testId="encounter-pour-stream"
+          />
+        )}
 
         {/* Optional free copper kettle service after Bode serves first coffee (§11) */}
         {!showWideHallScene &&
@@ -1693,12 +1658,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         onActiveUnitChange={setActiveReadingUnit}
         cardTestId="encounter-dialogue-area"
         choiceTestIdPrefix="encounter-choice-"
-        activeEverydayReply={enc.activeEverydayReply}
-        everydayTopics={EVERYDAY_TOPICS_001}
-        everydayMenuOpen={everydayMenuOpen}
-        onToggleEverydayMenu={() => setEverydayMenuOpen((v) => !v)}
-        onCloseEverydayMenu={() => setEverydayMenuOpen(false)}
-        onAskEverydayTopic={onAskEverydayTopic}
         onAdvanceChoice={onAdvance}
         onEnterSilence={onEnterSilence}
         onExitSilence={onExitSilence}

@@ -45,18 +45,33 @@ export const ASSETS = {
   bodeSentadoManipulandoFrente: '/assets/runtime/bode/bode_sentado_manipulando_frente.webp',
   bodeSentadoManipulandoLivre: '/assets/runtime/bode/bode_sentado_manipulando_livre.webp',
   bodeSentadoManipulandoLivreFrente: '/assets/runtime/bode/bode_sentado_manipulando_livre_frente.webp',
+  bodeSentadoOlhosFechados: '/assets/runtime/bode/bode_sentado_olhos_fechados.webp',
+  bodeSentadoOlhosFechadosFrente: '/assets/runtime/bode/bode_sentado_olhos_fechados_frente.webp',
+  bodeSentadoOlhosPiscando: '/assets/runtime/bode/bode_sentado_olhos_piscando.webp',
+  bodeSentadoOlharXicara: '/assets/runtime/bode/bode_sentado_olhar_xicara.webp',
+  bodeSentadoOlharXicaraFrente: '/assets/runtime/bode/bode_sentado_olhar_xicara_frente.webp',
+  bodeSentadoEscuta: '/assets/runtime/bode/bode_sentado_escuta.webp',
+  bodeSentadoEscutaFrente: '/assets/runtime/bode/bode_sentado_escuta_frente.webp',
+  bodeSentadoMaosJuntas: '/assets/runtime/bode/bode_sentado_maos_juntas.webp',
+  bodeSentadoMaosJuntasFrente: '/assets/runtime/bode/bode_sentado_maos_juntas_frente.webp',
 
   // Supporting characters & Prologue artwork / separated depth layers
   protagonista: '/assets/runtime/personagens/protagonista.webp',
   prologoDoisBodes: '/assets/runtime/prologo/prologue_sacred_two_goats_1796452572626.jpg' as string | null,
+  prologoM1CascosUmbral: '/assets/runtime/prologo/prologo_m1_cascos_umbral.webp',
+  prologoM1SorteAltar: '/assets/runtime/prologo/prologo_m1_sorte_altar.webp',
   prologoMaosFaltas: '/assets/runtime/prologo/prologue_hands_burden_1796452573402.jpg' as string | null,
+  prologoM2ExpulsaoPortao: '/assets/runtime/prologo/prologo_m2_expulsao_portao.webp',
   prologoDeserto: '/assets/runtime/prologo/prologue_exile_desert_1796478526440.jpg',
   prologoDesertoFundo: '/assets/runtime/prologo/prologo_deserto_fundo.webp',
   prologoDesertoBode: '/assets/runtime/prologo/prologo_deserto_bode.webp',
   prologoDesertoPrimeiroPlano: '/assets/runtime/prologo/prologo_deserto_primeiro_plano.webp',
+  prologoM3OlhosRetorno: '/assets/runtime/prologo/prologo_m3_olhos_retorno.webp',
   prologoRetorno: '/assets/runtime/prologo/prologue_bode_return_1796452576925.jpg' as string | null,
   prologoRetornoFundo: '/assets/runtime/prologo/prologo_retorno_fundo.webp',
   prologoRetornoBode: '/assets/runtime/prologo/prologo_retorno_bode.webp',
+  prologoM4LimiarPorta: '/assets/runtime/prologo/prologo_m4_limiar_porta.webp',
+  prologoM5ServindoCafe: '/assets/runtime/prologo/prologo_m5_servindo_cafe.webp',
   prologoMesaCadeiraAdulta: '/assets/runtime/prologo/prologue_adult_chair_table_1796452576380.jpg' as string | null,
   prologoMesaFundo: '/assets/runtime/prologo/prologo_mesa_fundo.webp',
   prologoMesaFrente: '/assets/runtime/prologo/prologo_mesa_frente.webp',
@@ -226,8 +241,17 @@ export function resolveBodePoseAsset(
   if (posture === 'seated') {
     switch (pose) {
       case 'sorriso_discreto':
-      case 'inclinacao_cabeca':
         return get('bodeSentadoSorriso');
+      case 'escuta':
+      case 'inclinacao_cabeca':
+        return get('bodeSentadoEscuta');
+      case 'olhar_xicara':
+        return get('bodeSentadoOlharXicara');
+      case 'maos_juntas':
+      case 'empurrar_xicara':
+        return get('bodeSentadoMaosJuntas');
+      case 'respiracao_pesada':
+        return get('bodeSentadoOlhosFechados');
       case 'servir_cafe':
         return get('bodeSentadoServindo');
       case 'beber':
@@ -238,10 +262,7 @@ export function resolveBodePoseAsset(
         return get('bodeSentadoPorta');
       case 'manipular_objeto':
         return get('bodeSentadoManipulando');
-      case 'olhar_xicara':
-      case 'empurrar_xicara':
       case 'repouso':
-      case 'escuta':
       default:
         return get('bodeSentadoRepouso');
     }
@@ -335,11 +356,32 @@ export function resolveBodeForegroundLayer(
   if (spriteSrc === get('bodeSentadoPorta')) return get('bodeSentadoPortaFrente');
   if (spriteSrc === get('bodeSentadoManipulando')) return get('bodeSentadoManipulandoFrente');
   if (spriteSrc === get('bodeSentadoManipulandoLivre')) return get('bodeSentadoManipulandoLivreFrente');
+  if (spriteSrc === get('bodeSentadoOlhosFechados')) return get('bodeSentadoOlhosFechadosFrente');
+  if (spriteSrc === get('bodeSentadoOlharXicara')) return get('bodeSentadoOlharXicaraFrente');
+  if (spriteSrc === get('bodeSentadoEscuta')) return get('bodeSentadoEscutaFrente');
+  if (spriteSrc === get('bodeSentadoMaosJuntas')) return get('bodeSentadoMaosJuntasFrente');
   return null;
 }
 
 export function isSeatedBodeSprite(spriteSrc: string): boolean {
   return spriteSrc.includes('/bode_sentado_');
+}
+
+/**
+ * Returns true when the seated Bode sprite shares the exact frontal head alignment
+ * of `bode_sentado_olhos_piscando.webp` so natural eye blinks and heavy-sigh eyelid
+ * lowering align seamlessly without shifting horns, beard, or hands.
+ */
+export function canOverlayBodeBlink(spriteSrc: string): boolean {
+  return (
+    spriteSrc === ASSETS.bodeSentadoRepouso ||
+    spriteSrc === ASSETS.bodeSentadoSorriso ||
+    spriteSrc === ASSETS.bodeSentadoOlharXicara ||
+    spriteSrc === ASSETS.bodeSentadoEscuta ||
+    spriteSrc === ASSETS.bodeSentadoMaosJuntas ||
+    spriteSrc === ASSETS.bodeSentadoBeber ||
+    spriteSrc === ASSETS.bodeSentadoManipulandoLivre
+  );
 }
 
 /**
@@ -428,6 +470,10 @@ export const BODE_ART_INTEGRATION_SLOTS: readonly ArtAssetKey[] = [
   'bodeSentadoPorta',
   'bodeSentadoManipulando',
   'bodeSentadoManipulandoLivre',
+  'bodeSentadoOlhosFechados',
+  'bodeSentadoOlharXicara',
+  'bodeSentadoEscuta',
+  'bodeSentadoMaosJuntas',
   'bodeTituloCanonico',
   'bodeAlegorico',
 ];
@@ -752,6 +798,15 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoPortaFrente,
       ASSETS.bodeSentadoManipulandoLivre,
       ASSETS.bodeSentadoManipulandoLivreFrente,
+      ASSETS.bodeSentadoOlhosFechados,
+      ASSETS.bodeSentadoOlhosFechadosFrente,
+      ASSETS.bodeSentadoOlhosPiscando,
+      ASSETS.bodeSentadoOlharXicara,
+      ASSETS.bodeSentadoOlharXicaraFrente,
+      ASSETS.bodeSentadoEscuta,
+      ASSETS.bodeSentadoEscutaFrente,
+      ASSETS.bodeSentadoMaosJuntas,
+      ASSETS.bodeSentadoMaosJuntasFrente,
       ASSETS.xicara
     );
   }

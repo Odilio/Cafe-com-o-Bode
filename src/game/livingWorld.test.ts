@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  ASSETS,
+  canOverlayBodeBlink,
+  resolveBodeForegroundLayer,
+  resolveBodePoseAsset,
+} from './assets';
+import { cafeAudio } from './audio';
+import { computeBodeActionMotion, NEUTRAL_ACTION_MOTION } from './bodeActionMotion';
+import {
+  computeBodeVitalityFrame,
+  computePostureSettleOffsetY,
+  stepDampedScalar,
+} from './bodeVitality';
 import { createInitialWorldState } from './storage';
 import {
   BODE_ACTING_TIMING,
@@ -11,14 +24,18 @@ import {
   evaluateTabletopMaterialGesture,
   getBodeActingPhaseTransform,
   getBodeActivitySequenceForEpisode,
+  getBodeCupCycleIntervalMs,
+  getBodeCupCyclePoses,
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
   isBodeCupLifted,
   isVesselCoveredForDrinking,
   nudgeCupOnOakTable,
+  resolveBodeCupCyclePhase,
   resolveMusicalMoodForEncounter,
   resolveSupportedObjectPosition,
+  resolveSynchronizedBodePose,
   selectNextAutonomousBodeActivity,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
@@ -417,7 +434,7 @@ test('§3 Bode acting advances organically across distinct activities after prio
   let lastCompleted: (typeof BODE_LIVING_ACTIVITIES)[keyof typeof BODE_LIVING_ACTIVITIES]['id'] | null =
     null;
 
-  for (let cycle = 0; cycle < 4; cycle++) {
+  for (let cycle = 0; cycle < 6; cycle++) {
     // Simulate completed previous activity: currentActivityId is null, lastActivityId remembers what finished
     const picked = selectUnifiedBodeActing({
       episodeId: '002',
@@ -438,10 +455,17 @@ test('§3 Bode acting advances organically across distinct activities after prio
 
   assert.equal(
     new Set(seen).size,
-    4,
-    `Bode must cycle across all 4 distinct episode activities instead of repeating sequence[1]; got ${seen.join(' -> ')}`
+    6,
+    `Bode must cycle across all 6 distinct episode activities instead of repeating sequence[1]; got ${seen.join(' -> ')}`
   );
-  assert.deepEqual(seen, ['olhar_chuva', 'beber_cafe', 'observar_xicara', 'repouso_atento']);
+  assert.deepEqual(seen, [
+    'olhar_chuva',
+    'beber_cafe',
+    'maos_recolhidas',
+    'observar_xicara',
+    'respirar_fundo',
+    'repouso_atento',
+  ]);
 });
 
 test('§9 Shared Mesa Viva material grammar governs covered vessels and attached vs detached object coordinates', () => {
@@ -469,5 +493,252 @@ test('§9 Shared Mesa Viva material grammar governs covered vessels and attached
     'Detached object must remain at its independent oak coordinates when its former support moves'
   );
 });
+
+test('Bode living vitality: new seated poses + foreground pairs, organic heavy sighs, blinks, and reducedMotion safety', () => {
+  // 1. All 4 newly added seated poses map to dedicated seated sprites + aligned _frente layers
+  const newPoseChecks: Array<['olhar_xicara' | 'escuta' | 'maos_juntas' | 'respiracao_pesada', string, string]> = [
+    ['olhar_xicara', ASSETS.bodeSentadoOlharXicara, ASSETS.bodeSentadoOlharXicaraFrente],
+    ['escuta', ASSETS.bodeSentadoEscuta, ASSETS.bodeSentadoEscutaFrente],
+    ['maos_juntas', ASSETS.bodeSentadoMaosJuntas, ASSETS.bodeSentadoMaosJuntasFrente],
+    ['respiracao_pesada', ASSETS.bodeSentadoOlhosFechados, ASSETS.bodeSentadoOlhosFechadosFrente],
+  ];
+  for (const [pose, expectedBody, expectedFront] of newPoseChecks) {
+    const resolved = resolveBodePoseAsset(pose, undefined, 'seated');
+    assert.equal(resolved, expectedBody, `Seated pose ${pose} must map to its dedicated sprite`);
+    assert.equal(
+      resolveBodeForegroundLayer(resolved, 'seated'),
+      expectedFront,
+      `Seated pose ${pose} must pair with its aligned _frente table-crossing hand layer`
+    );
+  }
+
+  // Blink overlay applies on frontal seated poses, never on already-closed eyes or turned head profiles
+  assert.equal(canOverlayBodeBlink(ASSETS.bodeSentadoRepouso), true);
+  assert.equal(canOverlayBodeBlink(ASSETS.bodeSentadoEscuta), true);
+  assert.equal(canOverlayBodeBlink(ASSETS.bodeSentadoMaosJuntas), true);
+  assert.equal(canOverlayBodeBlink(ASSETS.bodeSentadoOlhosFechados), false);
+  assert.equal(canOverlayBodeBlink(ASSETS.bodeSentadoJanela), false);
+
+  // 2. Deterministic vitality clock produces normal breaths, periodic heavy sigh with exhale mist, and eye blinks
+  let maxMist = 0;
+  let maxBlink = 0;
+  let maxSighIndex = 0;
+  let sawHeavyExhale = false;
+  for (let t = 0; t <= 40; t += 0.05) {
+    const f = computeBodeVitalityFrame(t, { canBlink: true, isContemplative: true });
+    if (f.exhaleMistOpacity > maxMist) maxMist = f.exhaleMistOpacity;
+    if (f.blinkOpacity > maxBlink) maxBlink = f.blinkOpacity;
+    if (f.sighIndex > maxSighIndex) maxSighIndex = f.sighIndex;
+    if (f.isHeavySigh && f.sighPhase === 'exhale') sawHeavyExhale = true;
+  }
+  assert.ok(sawHeavyExhale, 'Vitality timeline must include periodic heavy sighs ("ar mais pesado")');
+  assert.ok(maxMist > 0.35, `Expected visible heavy-exhale mist opacity > 0.35, got ${maxMist}`);
+  assert.ok(maxBlink > 0.85, `Expected full eyelid closure during natural blink, got ${maxBlink}`);
+  assert.ok(maxSighIndex >= 1, 'Heavy sigh edge counter must increment for hushed exhale audio');
+
+  // 3. Reduced motion keeps Bode strictly motionless with zero blink/mist
+  const still = computeBodeVitalityFrame(24.5, { reducedMotion: true, canBlink: true });
+  assert.equal(still.breathY, 0);
+  assert.equal(still.breathScaleX, 1);
+  assert.equal(still.breathScaleY, 1);
+  assert.equal(still.blinkOpacity, 0);
+  assert.equal(still.exhaleMistOpacity, 0);
+
+  // 4. Procedural heavy breath audio stays completely safe in headless environment
+  assert.doesNotThrow(() => cafeAudio.playBodeHeavyBreath(0.85));
+});
+
+test('Bode click-reactive smoothing: damped weights eliminate 1-frame snaps and everyday words do not whip head turns', () => {
+  // Exponential damping moves smoothly toward target with zero overshoot
+  let w = 0;
+  for (let i = 0; i < 20; i++) {
+    const next = stepDampedScalar(w, 1, 0.032, 0.26);
+    assert.ok(next >= w && next <= 1, `Damped weight must be monotonic in [0..1], got ${next}`);
+    w = next;
+  }
+  assert.ok(w > 0.85 && w < 1, `Expected smooth convergence after ~0.64s, got ${w}`);
+  assert.equal(stepDampedScalar(0.4, 1, 0, 0.26), 0.4, 'Zero dt preserves exact state on pause');
+
+  // Posture settle cushion rises gently then returns strictly to 0
+  assert.equal(computePostureSettleOffsetY(0), 0);
+  const midSettle = computePostureSettleOffsetY(0.24);
+  assert.ok(midSettle > 1.0 && midSettle <= 1.8, `Expected gentle settle dip, got ${midSettle}`);
+  assert.equal(computePostureSettleOffsetY(0.8), 0);
+  assert.equal(computePostureSettleOffsetY(0.24, true), 0, 'Reduced motion suppresses settle');
+
+  // Blending heavySighBlend smoothly interpolates breathY without a discontinuous jump
+  const calmFrame = computeBodeVitalityFrame(16.0, { heavySighBlend: 0, suppressHeavySigh: false });
+  const halfFrame = computeBodeVitalityFrame(16.0, { heavySighBlend: 0.5, suppressHeavySigh: false });
+  const fullFrame = computeBodeVitalityFrame(16.0, { heavySighBlend: 1, suppressHeavySigh: false });
+  const expectedMidY = (calmFrame.breathY + fullFrame.breathY) / 2;
+  assert.ok(
+    Math.abs(halfFrame.breathY - expectedMidY) < 0.08,
+    `Expected continuous sigh blend midpoint ~${expectedMidY}, got ${halfFrame.breathY}`
+  );
+
+  // Clicking through dialogue lines does NOT force pose cuts; Bode remains calmly in his natural cycle pose
+  const duringRoutineClick = resolveSynchronizedBodePose({
+    episodeId: '001',
+    stepId: 'mov4_presenca',
+    basePose: 'repouso',
+    naturalCyclePose: 'maos_juntas',
+    activeUnit: {
+      speakerRole: 'bode',
+      text: 'A chuva continua batendo nos vidros altos enquanto o café esfria.',
+      isSensoryContext: false,
+    },
+  });
+  assert.equal(duringRoutineClick, 'maos_juntas');
+
+  // Genuine physical necessities (pouring coffee, protected manifestations) still override immediately
+  const duringPour = resolveSynchronizedBodePose({
+    episodeId: '001',
+    stepId: 'mov4_presenca',
+    basePose: 'repouso',
+    naturalCyclePose: 'maos_juntas',
+    isPouring: true,
+  });
+  assert.equal(duringPour, 'servir_cafe');
+
+  // Natural cup-phase resolver adapts Bode's calm posture pool to the part of the morning
+  assert.equal(
+    resolveBodeCupCyclePhase({ episodeId: '001', stepId: 'mov2_limiar', coffeeServed: false }),
+    'abertura'
+  );
+  assert.equal(
+    resolveBodeCupCyclePhase({ episodeId: '001', stepId: 'mov5_pergunta_humana_1', coffeeServed: true }),
+    'mesa'
+  );
+  assert.equal(
+    resolveBodeCupCyclePhase({ episodeId: '001', stepId: 'mov7_vapor_escada', coffeeServed: true }),
+    'aprofundamento'
+  );
+  assert.equal(
+    resolveBodeCupCyclePhase({
+      episodeId: '001',
+      stepId: 'mov5_pergunta_humana_1',
+      coffeeServed: true,
+      isDwellingInSilence: true,
+    }),
+    'permanencia'
+  );
+
+  assert.ok(getBodeCupCyclePoses('mesa', { canSipOwnCup: true }).includes('beber'));
+  assert.ok(!getBodeCupCyclePoses('mesa', { canSipOwnCup: false }).includes('beber'));
+  assert.ok(getBodeCupCycleIntervalMs(0, 'mesa') >= 13000, 'Natural cycle cadence must be calm and unhurried');
+});
+
+test('computeBodeActionMotion delivers fluid weighted arcs for servir_cafe, direcionar_porta, empurrar_xicara, beber, and honors reducedMotion', () => {
+  // 1. SERVIR CAFÉ: approaching lifts kettle & counter-tilts -> pouring tips forward & lifts spout cleanly -> retreating glides home
+  const approachMid = computeBodeActionMotion({
+    pose: 'servir_cafe',
+    poseElapsedSec: 0.32,
+    pourPhase: 'approaching',
+    pourPhaseElapsedSec: 0.32,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.ok(approachMid.dy < -3, `Expected kettle lift during approaching, got dy=${approachMid.dy}`);
+  assert.ok(
+    approachMid.rotateDeg < -0.2,
+    `Expected anticipation counter-tilt before tipping kettle, got rotateDeg=${approachMid.rotateDeg}`
+  );
+
+  const pourMid = computeBodeActionMotion({
+    pose: 'servir_cafe',
+    poseElapsedSec: 1.1,
+    pourPhase: 'pouring',
+    pourPhaseElapsedSec: 0.54,
+    pourPhaseDurationSec: 1.08,
+  });
+  assert.ok(pourMid.rotateDeg > 1.5, `Expected forward kettle pour tilt, got rotateDeg=${pourMid.rotateDeg}`);
+  assert.ok(pourMid.dx > 6, `Expected forward pour reach, got dx=${pourMid.dx}`);
+
+  const pourCutoff = computeBodeActionMotion({
+    pose: 'servir_cafe',
+    poseElapsedSec: 1.7,
+    pourPhase: 'pouring',
+    pourPhaseElapsedSec: 1.06,
+    pourPhaseDurationSec: 1.08,
+  });
+  assert.ok(
+    pourCutoff.rotateDeg < pourMid.rotateDeg,
+    `Expected spout lift cut-off to ease tilt near end of pour (${pourCutoff.rotateDeg} < ${pourMid.rotateDeg})`
+  );
+
+  const retreatEnd = computeBodeActionMotion({
+    pose: 'servir_cafe',
+    poseElapsedSec: 2.36,
+    pourPhase: 'retreating',
+    pourPhaseElapsedSec: 0.64,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.equal(retreatEnd.dx, 0);
+  assert.equal(retreatEnd.dy, 0);
+  assert.equal(retreatEnd.rotateDeg, 0);
+  assert.equal(retreatEnd.scale, 1);
+
+  // 2. DIRECIONAR PORTA: subtle inward gathering anticipation -> rightward turn + indication nod -> poised hold
+  const doorGather = computeBodeActionMotion({
+    pose: 'direcionar_porta',
+    poseElapsedSec: 0.2,
+    pourPhase: 'idle',
+    pourPhaseElapsedSec: 0,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.ok(doorGather.dx < -1, `Expected subtle inward gathering before turning, got dx=${doorGather.dx}`);
+  assert.ok(doorGather.rotateDeg < -0.1, `Expected anticipation tilt before turning, got ${doorGather.rotateDeg}`);
+
+  const doorTurnPeak = computeBodeActionMotion({
+    pose: 'direcionar_porta',
+    poseElapsedSec: 1.12,
+    pourPhase: 'idle',
+    pourPhaseElapsedSec: 0,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.ok(doorTurnPeak.dx > 8, `Expected graceful rightward turn toward cellar door, got dx=${doorTurnPeak.dx}`);
+  assert.ok(doorTurnPeak.rotateDeg > 1.0, `Expected rightward shoulder turn, got rotateDeg=${doorTurnPeak.rotateDeg}`);
+
+  const doorHold = computeBodeActionMotion({
+    pose: 'direcionar_porta',
+    poseElapsedSec: 2.6,
+    pourPhase: 'idle',
+    pourPhaseElapsedSec: 0,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.equal(doorHold.dx, 11);
+  assert.equal(doorHold.rotateDeg, 1.18);
+
+  // 3. EMPURRAR XÍCARA & BEBER smooth arcs
+  const pushPeak = computeBodeActionMotion({
+    pose: 'empurrar_xicara',
+    poseElapsedSec: 0.72,
+    pourPhase: 'idle',
+    pourPhaseElapsedSec: 0,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.ok(pushPeak.dx > 8 && pushPeak.dy > 3);
+
+  const sipHold = computeBodeActionMotion({
+    pose: 'beber',
+    poseElapsedSec: 1.6,
+    pourPhase: 'idle',
+    pourPhaseElapsedSec: 0,
+    pourPhaseDurationSec: 0.64,
+  });
+  assert.ok(sipHold.dy < -2 && sipHold.rotateDeg < 0);
+
+  // 4. Reduced motion returns strict neutral
+  const reduced = computeBodeActionMotion({
+    pose: 'servir_cafe',
+    poseElapsedSec: 0.5,
+    pourPhase: 'pouring',
+    pourPhaseElapsedSec: 0.5,
+    pourPhaseDurationSec: 1.08,
+    reducedMotion: true,
+  });
+  assert.deepEqual(reduced, NEUTRAL_ACTION_MOTION);
+});
+
+
 
 

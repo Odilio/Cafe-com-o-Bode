@@ -23,9 +23,6 @@ import {
 import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
-  EVERYDAY_TOPICS_002,
-  EVERYDAY_TOPICS_003,
-  EVERYDAY_TOPICS_014,
   getEncounter002Step,
   getEncounter003Step,
   getEncounter014Step,
@@ -34,14 +31,12 @@ import {
 import {
   getPortal1MorningStep,
   isPortal1MorningId,
-  PORTAL1_MORNING_EVERYDAY_TOPICS,
   Portal1MorningId,
   resolveCup006VinylAudioAction,
 } from '../../game/morningsPortal1';
 import {
   getPortal1LateMorningStep,
   isPortal1LateMorningId,
-  PORTAL1_LATE_MORNING_EVERYDAY_TOPICS,
   Portal1LateMorningId,
 } from '../../game/morningsPortal1Late';
 import {
@@ -127,6 +122,13 @@ import {
   TABLE_HEIGHT_PX,
 } from './encounterStageAssets';
 import { FreeKettleServiceProp } from './FreeKettleServiceProp';
+import {
+  AnimatedPourStream,
+  LivingBodeBody,
+  LivingBodeForeground,
+  useBodeVitality,
+  useNaturalBodeCupCycle,
+} from './LivingBodeActor';
 import { Portal1LateStageProps } from './Portal1LateStageProps';
 import { Portal1StageProps } from './Portal1StageProps';
 import { TabletopCoffeeWorkshop } from './TabletopCoffeeWorkshop';
@@ -306,7 +308,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onAutonomousSilentPour009,
   onToggleDoorBehindChairFocus010,
   onNudgeCupOnTable,
-  onAskEverydayTopic,
   onOpenCaderno,
   onOpenPersonalStorage,
   onOpenUltimoGole,
@@ -376,16 +377,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           ? world.encounter003
           : world.encounter014;
 
-  const everydayTopics = isPortal1MorningId(episodeId)
-    ? PORTAL1_MORNING_EVERYDAY_TOPICS[episodeId]
-    : isPortal1LateMorningId(episodeId)
-      ? PORTAL1_LATE_MORNING_EVERYDAY_TOPICS[episodeId]
-      : episodeId === '002'
-        ? EVERYDAY_TOPICS_002
-        : episodeId === '003'
-          ? EVERYDAY_TOPICS_003
-          : EVERYDAY_TOPICS_014;
-
   const cup = world.tableObjects.xicara;
   const candle = world.tableObjects.vela;
   const tableSim = useMemo(
@@ -398,7 +389,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
   });
   const [textFullyRevealed, setTextFullyRevealed] = useState(false);
-  const [everydayMenuOpen, setEverydayMenuOpen] = useState(false);
   const [showOpticalAid002, setShowOpticalAid002] = useState(false);
   const [coffeeRippleNonce, setCoffeeRippleNonce] = useState(0);
   const [isCoffeeRippling, setIsCoffeeRippling] = useState(false);
@@ -780,12 +770,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     setCoffeeRippleNonce((n) => n + 1);
   };
 
-  // Clear fleeting living-world state cleanly on morning/beat changes
+  // Clear fleeting living-world state cleanly only when entering a new morning (not on routine clicks)
   useEffect(() => {
     setBodeLivingActivity(null);
-  }, [episodeId, step.stepId]);
-
-  useEffect(() => {
     lastCompletedActivityIdRef.current = null;
     setMaterialWhisper(null);
   }, [episodeId]);
@@ -1294,6 +1281,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const baseActivePose = isPouringAny
     ? 'servir_cafe'
     : encState.bodePose ?? step.bodePose;
+  const { naturalCyclePose } = useNaturalBodeCupCycle({
+    episodeId,
+    stepId: encState.stepId,
+    coffeeServed: true,
+    isDwellingInSilence: encState.isDwellingInSilence,
+    isFreeLingering: step.isFreeLingering,
+    canSipOwnCup: episodeId !== '014',
+    reducedMotion: world.reducedMotion,
+  });
   const activePose: BodePose = resolveSynchronizedBodePose({
     episodeId,
     stepId: encState.stepId,
@@ -1303,6 +1299,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     servicePoseOverride,
     isPouring: isPouringAny,
     autonomousPose: !isPouringAny && bodeLivingActivity ? bodeLivingActivity.pose : null,
+    naturalCyclePose,
     isDwellingInSilence: encState.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
   });
@@ -1502,11 +1499,43 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       : bodeLivingActivity && !isHallContemplation && !isHallMid007
         ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
         : poseMeta.transformStyle;
-  const bodeTransitionClass = world.reducedMotion
-    ? 'transition-none'
+  const bodeTransitionCss = world.reducedMotion
+    ? 'none'
     : isPouringAny
-      ? 'transition-all duration-[440ms] ease-out'
-      : 'transition-all duration-700 ease-out';
+      ? 'transform 540ms cubic-bezier(0.22, 1, 0.36, 1), filter 460ms ease-out'
+      : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms ease-out';
+  const isSilentPour009Active = episodeId === '009' && isSilentPourAnimating009;
+  const activePourPhaseForVitality: PourSequencePhase = isSilentPour009Active
+    ? silentPourPhase009
+    : pourPhase;
+  const activePourTimings = isSilentPour009Active
+    ? POUR_SEQUENCE_TIMINGS_MS.silent009
+    : POUR_SEQUENCE_TIMINGS_MS.standard;
+  const activePourPhaseDurationMs =
+    activePourPhaseForVitality === 'approaching'
+      ? activePourTimings.approaching
+      : activePourPhaseForVitality === 'pouring'
+        ? activePourTimings.pouring
+        : activePourPhaseForVitality === 'retreating'
+          ? activePourTimings.retreating
+          : activePourTimings.approaching;
+  const {
+    vitality: bodeVitality,
+    vitalityTransformCss: bodeVitalityTransformCss,
+    canBlinkNow: bodeCanBlink,
+  } = useBodeVitality({
+    spriteSrc: bodeSpriteSrc,
+    paused,
+    reducedMotion: world.reducedMotion,
+    isContemplative: encState.isDwellingInSilence || step.isFreeLingering,
+    suppressHeavySigh:
+      isPouringAny || activePose === 'beber' || activePose === 'servir_cafe',
+    isDistantWideHall: isHallContemplation || isHallMid007 || isBodeBehindCounter007,
+    activePose,
+    pourPhase: activePourPhaseForVitality,
+    pourPhaseDurationMs: activePourPhaseDurationMs,
+    isSilentPour009: isSilentPour009Active,
+  });
   // Single authoritative cup-lift state across base pose and 3-phase acting arc (§4)
   const bodeCupLifted = useMemo(
     () => isBodeCupLifted(baseActivePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
@@ -1567,10 +1596,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-chalk-stage={episodeId === '003' ? enc003.chalkBoardStage : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
       onClick={(e) => {
-        if (everydayMenuOpen) {
-          setEverydayMenuOpen(false);
-          return;
-        }
         const target = e.target as HTMLElement | null;
         if (
           !paused &&
@@ -1887,47 +1912,33 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
               data-coffee-service-phase={bodeCoffeeService?.phase ?? 'idle'}
               data-behind-counter={isBodeBehindCounter007 && !isHallContemplation && !isHallMid007 ? 'true' : 'false'}
-              role={!isHallContemplation && !isHallMid007 ? 'button' : undefined}
-              tabIndex={!isHallContemplation && !isHallMid007 ? 0 : undefined}
+              role={!isHallContemplation && !isHallMid007 && encState.isDwellingInSilence ? 'button' : undefined}
+              tabIndex={!isHallContemplation && !isHallMid007 && encState.isDwellingInSilence ? 0 : undefined}
               aria-label={
-                !isHallContemplation && !isHallMid007
-                  ? encState.isDwellingInSilence
-                    ? 'Retomar a conversa com o Bode'
-                    : 'Conversar com o Bode'
+                !isHallContemplation && !isHallMid007 && encState.isDwellingInSilence
+                  ? 'Retomar a conversa com o Bode'
                   : undefined
               }
               title={
-                !isHallContemplation && !isHallMid007
-                  ? encState.isDwellingInSilence
-                    ? 'Clique no Bode para retomar a conversa'
-                    : 'Clique no Bode para conversar'
+                !isHallContemplation && !isHallMid007 && encState.isDwellingInSilence
+                  ? 'Clique no Bode para retomar a conversa'
                   : undefined
               }
               onClick={(e) => {
-                if (isHallContemplation || isHallMid007 || paused) return;
+                if (isHallContemplation || isHallMid007 || paused || !encState.isDwellingInSilence) return;
                 e.stopPropagation();
-                if (encState.isDwellingInSilence) {
-                  onExitSilence();
-                  return;
-                }
-                if (everydayTopics.length > 0) {
-                  setEverydayMenuOpen((v) => !v);
-                }
+                onExitSilence();
               }}
               onKeyDown={(e) => {
-                if (isHallContemplation || isHallMid007 || paused) return;
+                if (isHallContemplation || isHallMid007 || paused || !encState.isDwellingInSilence) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  if (encState.isDwellingInSilence) {
-                    onExitSilence();
-                  } else if (everydayTopics.length > 0) {
-                    setEverydayMenuOpen((v) => !v);
-                  }
+                  onExitSilence();
                 }
               }}
               key={isHallContemplation || isHallMid007 ? 'morning-bode-wide' : 'morning-bode-seated'}
               className={`group absolute flex items-end justify-center z-[12] focus:outline-none ${
-                isHallContemplation || isHallMid007
+                isHallContemplation || isHallMid007 || !encState.isDwellingInSilence
                   ? 'pointer-events-none'
                   : 'pointer-events-auto cursor-pointer'
               }`}
@@ -1966,35 +1977,35 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         : '564px',
               }}
             >
-              <div
-                className={`h-full w-auto flex items-end justify-center ${
-                  !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
-                }`}
-              >
-                <img
-                  src={bodeSpriteSrc}
-                  alt={`O Bode ${poseMeta.altPose}`}
-                  className={`max-h-full w-auto object-contain ${bodeTransitionClass} ${
-                    !isHallContemplation && !isHallMid007 ? 'group-hover:brightness-[1.06]' : ''
-                  }`}
-                  style={{
-                    transform: bodeUnifiedTransform,
-                    filter: isHallContemplation || isHallMid007
-                      ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
-                      : isBodeBehindCounter007
-                        ? 'brightness(0.86) contrast(1.04) drop-shadow(0 14px 22px rgba(0,0,0,0.85))'
-                        : episodeId === '002' && !enc002.clothOnLamp
-                          ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
-                          : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))',
-                    maskImage: isHallContemplation || isHallMid007
-                      ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                      : undefined,
-                    WebkitMaskImage: isHallContemplation || isHallMid007
-                      ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
-                      : undefined,
-                  }}
-                />
-              </div>
+              <LivingBodeBody
+                spriteSrc={bodeSpriteSrc}
+                alt={`O Bode ${poseMeta.altPose}`}
+                vitality={bodeVitality}
+                vitalityTransformCss={bodeVitalityTransformCss}
+                canBlinkNow={bodeCanBlink}
+                poseTransformCss={bodeUnifiedTransform}
+                poseTransitionCss={bodeTransitionCss}
+                imgClassName={
+                  !isHallContemplation && !isHallMid007 ? 'group-hover:brightness-[1.06]' : ''
+                }
+                filterCss={
+                  isHallContemplation || isHallMid007
+                    ? 'brightness(0.84) contrast(1.04) drop-shadow(0 18px 28px rgba(0,0,0,0.82))'
+                    : isBodeBehindCounter007
+                      ? 'brightness(0.86) contrast(1.04) drop-shadow(0 14px 22px rgba(0,0,0,0.85))'
+                      : episodeId === '002' && !enc002.clothOnLamp
+                        ? 'brightness(1.08) contrast(1.06) drop-shadow(0 18px 28px rgba(0,0,0,0.85))'
+                        : 'brightness(0.95) drop-shadow(0 18px 28px rgba(0,0,0,0.88))'
+                }
+                maskCss={
+                  isHallContemplation || isHallMid007
+                    ? 'linear-gradient(to bottom, black 0%, black 70%, transparent 94%)'
+                    : undefined
+                }
+                reducedMotion={world.reducedMotion}
+                isDistantWideHall={isHallContemplation || isHallMid007 || isBodeBehindCounter007}
+                isUrgentAction={isPouringAny}
+              />
             </div>
           )}
 
@@ -2133,25 +2144,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     height: `${SEATED_BODE_STAGE_RECT.height}px`,
                   }}
                 >
-                  <div
-                    className={`h-full w-auto flex items-end justify-center ${
-                      !world.reducedMotion && !paused ? 'bode-subtle-breath' : ''
-                    }`}
-                  >
-                    <img
-                      src={bodeFrontLayerSrc}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className={`max-h-full w-auto object-contain ${bodeTransitionClass}`}
-                      style={{
-                        transform: bodeUnifiedTransform,
-                        filter:
-                          episodeId === '002' && !enc002.clothOnLamp
-                            ? 'brightness(1.08) contrast(1.06) drop-shadow(0 4px 6px rgba(0,0,0,0.46))'
-                            : 'brightness(0.95) drop-shadow(0 4px 6px rgba(0,0,0,0.48))',
-                      }}
-                    />
-                  </div>
+                  <LivingBodeForeground
+                    frontLayerSrc={bodeFrontLayerSrc}
+                    vitalityTransformCss={bodeVitalityTransformCss}
+                    poseTransformCss={bodeUnifiedTransform}
+                    poseTransitionCss={bodeTransitionCss}
+                    filterCss={
+                      episodeId === '002' && !enc002.clothOnLamp
+                        ? 'brightness(1.08) contrast(1.06) drop-shadow(0 4px 6px rgba(0,0,0,0.46))'
+                        : 'brightness(0.95) drop-shadow(0 4px 6px rgba(0,0,0,0.48))'
+                    }
+                    reducedMotion={world.reducedMotion}
+                    isUrgentAction={isPouringAny}
+                  />
                 </div>
               )}
 
@@ -2259,53 +2264,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </div>
           )}
 
-          {/* Dynamic gravity-driven pour stream — rendered strictly during 'pouring' AFTER Bode & cup align */}
-          {!isSilentPourAnimating009 && playerPourPhaseState.showLiquidStream && playerPourGeometry && (() => {
-            const { arc } = playerPourGeometry;
-            return (
-              <div
-                data-testid={`morning-pour-stream-${episodeId}`}
-                data-pour-phase={pourPhase}
-                aria-hidden="true"
-                className="pointer-events-none absolute z-[24] animate-pour-stream"
-                style={{
-                  left: `${arc.left}px`,
-                  top: `${arc.top}px`,
-                  width: `${arc.width}px`,
-                  height: `${arc.height}px`,
-                }}
-              >
-                <svg
-                  viewBox={`0 0 ${arc.width} ${arc.height}`}
-                  className="w-full h-full overflow-visible"
-                  fill="none"
-                >
-                  <path
-                    d={arc.pathD}
-                    stroke="#281207"
-                    strokeWidth="6.5"
-                    strokeLinecap="round"
-                    opacity="0.94"
-                  />
-                  <path
-                    d={arc.highlightPathD}
-                    stroke="#b87f47"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    opacity="0.72"
-                  />
-                  <ellipse
-                    cx={arc.endX}
-                    cy={arc.endY}
-                    rx="7"
-                    ry="2.4"
-                    fill="#8f5d32"
-                    opacity="0.52"
-                  />
-                </svg>
-              </div>
-            );
-          })()}
+          {/* Dynamic gravity-driven pour stream — animated 60fps entry, flow shimmer, ripples, and spout pinch-off */}
+          {!isSilentPourAnimating009 && playerPourPhaseState.showLiquidStream && playerPourGeometry && (
+            <AnimatedPourStream
+              arc={playerPourGeometry.arc}
+              pourPhase={pourPhase}
+              durationMs={POUR_SEQUENCE_TIMINGS_MS.standard.pouring}
+              paused={paused}
+              reducedMotion={world.reducedMotion}
+              testId={`morning-pour-stream-${episodeId}`}
+            />
+          )}
 
           {/* 002 INTERACTIVE TABLETOP OBJECTS: Polished Silver Spoon + Burgundy Cloth + Contextual Reflection Study */}
           {episodeId === '002' && !isHallContemplation && (
@@ -2893,6 +2862,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             <Portal1StageProps
               world={world}
               episodeId={episodeId as Portal1MorningId}
+              paused={paused}
               stageScale={stageScale}
               isHallContemplation={isHallContemplation}
               isSippingAnim={isSippingAnim}
@@ -4034,12 +4004,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onActiveUnitChange={setActiveReadingUnit}
         cardTestId="morning-dialogue-card"
         choiceTestIdPrefix="choice-"
-        activeEverydayReply={encState.activeEverydayReply}
-        everydayTopics={everydayTopics}
-        everydayMenuOpen={everydayMenuOpen}
-        onToggleEverydayMenu={() => setEverydayMenuOpen((v) => !v)}
-        onCloseEverydayMenu={() => setEverydayMenuOpen(false)}
-        onAskEverydayTopic={onAskEverydayTopic}
         onAdvanceChoice={onAdvance}
         onEnterSilence={onEnterSilence}
         onExitSilence={onExitSilence}

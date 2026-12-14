@@ -1,4 +1,5 @@
 import { ASSETS } from './assets';
+import { TextSpeedMode } from './types';
 
 /**
  * Pure staging, separated-layer composition, painting-to-stage coordinate projection,
@@ -239,14 +240,91 @@ export interface ProjectedStagePoint {
   pixelScale: number;
 }
 
+export interface PrologueFragmentPlateOverride {
+  /** Stable identifier for this companion storyboard plate */
+  id: string;
+  /** Runtime painting asset path */
+  plateSrc: string;
+  /** Accessible scene description tailored to this exact ritual stage */
+  imageAlt: string;
+  /** Natural pixel dimensions of the companion painting */
+  paintingSize: { width: number; height: number };
+  /** Tailored CSS object-position preserving critical composition subjects */
+  objectPosition: string;
+  /** Tailored CSS transform-origin aligned with focal / top-safe point */
+  transformOrigin: string;
+  /** Optional top scrim restraint (e.g. 'gentle' when Bode's horns sit near the top) */
+  topScrimStyle?: 'standard' | 'gentle';
+  /** Optional subject safety bounds when top headroom is critical */
+  subjectSafety?: PrologueSubjectSafetyTuning;
+  /** Optional slow sky cloud bank tint behind/over the painting */
+  skyCloudTone?: 'dusk' | 'desert' | 'storm' | 'none';
+  /** Breathing light sources measured from this specific companion painting */
+  lights: readonly BreathingLightSpec[];
+  /** Atmospheric adjustments matching this stage of the ritual */
+  atmospherePatch?: Partial<PrologueAtmosphereSpec>;
+}
+
+export interface ResolvedPrologueFragmentStaging {
+  staging: PrologueMovementStaging;
+  fragmentPlate: PrologueFragmentPlateOverride | null;
+  visualKey: string;
+}
+
 export const PROLOGUE_TRANSITION_TIMING = {
   /** Overlapping visual fade & subtle depth shift between movements */
   crossfadeMs: 740,
+  /** Overlapping quiet crossfade between companion storyboard frames inside the same movement */
+  fragmentCrossfadeMs: 640,
   /** Brief contemplative ritual pause before new movement text begins revealing */
   textRevealPauseMs: 440,
   /** Subtle downward settle travel (strictly non-negative so top-critical subjects never clip) */
   shiftPx: 6,
 } as const;
+
+/**
+ * Computes the contemplative hold duration (in ms) after a prologue fragment finishes
+ * revealing before automatically advancing to the next storyboard beat.
+ *
+ * - Honors `textSpeed` (`slow`, `normal`, `fast`, `instant`) and `immediate` reveal
+ *   (when instant text or reduced motion displays the whole block at once, grants full
+ *   comfortable reading time so the viewer is never rushed).
+ * - Grants extra breathing room on living scenic beats (M3 desert walking footsteps,
+ *   M4 desert-to-rain approach, and M6 Portal I title card) so the visual cinema lands.
+ */
+export function computePrologueAutoHoldMs(options: {
+  movementId: string;
+  fragmentIndex: number;
+  textLength: number;
+  textSpeed?: TextSpeedMode;
+  immediate?: boolean;
+}): number {
+  const len = Math.max(0, options.textLength);
+  const speed: TextSpeedMode = options.textSpeed ?? 'normal';
+  const isImmediate = Boolean(options.immediate) || speed === 'instant';
+
+  // Scenic breathing bonus on key living-motion plates & the Portal I title card
+  let scenicBonusMs = 0;
+  if (options.movementId === 'm3_deserto' && options.fragmentIndex === 0) {
+    scenicBonusMs = 1500; // let 3+ deliberate 1.3s desert footsteps breathe
+  } else if (options.movementId === 'm4_retorno' && options.fragmentIndex === 0) {
+    scenicBonusMs = 1100; // let the Bode's approaching stride & lantern sway register
+  } else if (options.movementId === 'm5_cadeira_xicara' && options.fragmentIndex === 1) {
+    scenicBonusMs = 900; // let the served steaming cup & gothic window rain settle
+  } else if (options.movementId === 'm6_portal_abertura') {
+    scenicBonusMs = 1700; // solemn gravitas for the Portal I title card before entering rain zoom
+  }
+
+  if (isImmediate) {
+    // Full reading duration when the entire block appeared instantaneously
+    const readingMs = Math.round(2700 + len * 36);
+    return Math.min(8800, Math.max(3600, readingMs + scenicBonusMs));
+  }
+
+  const speedMultiplier = speed === 'slow' ? 1.26 : speed === 'fast' ? 0.78 : 1.0;
+  const postRevealBase = Math.round((2350 + len * 14) * speedMultiplier);
+  return Math.min(6800, Math.max(2400, postRevealBase + scenicBonusMs));
+}
 
 export const PROLOGUE_MOVEMENT_STAGING: Record<string, PrologueMovementStaging> = {
   m1_dois_bodes: {
@@ -586,12 +664,404 @@ export const PROLOGUE_MOVEMENT_STAGING: Record<string, PrologueMovementStaging> 
 
 const FALLBACK_STAGING: PrologueMovementStaging = PROLOGUE_MOVEMENT_STAGING.m1_dois_bodes;
 
+/**
+ * Curated per-fragment companion storyboard plates synchronized with the literary blocks
+ * of the Prologue so each stage of the ancient ritual, the exile, the return, and the
+ * pouring of the first cup unfolds visually while preserving every approved hero painting
+ * and separated depth scene (`m3_deserto`, `m4_retorno`, `m5_cadeira_xicara`) on its anchor beat.
+ */
+export const PROLOGUE_FRAGMENT_PLATES: Readonly<
+  Record<string, Readonly<Partial<Record<number, PrologueFragmentPlateOverride>>>>
+> = {
+  m1_dois_bodes: {
+    0: {
+      id: 'm1_f0_cascos_umbral',
+      plateSrc: ASSETS.prologoM1CascosUmbral,
+      imageAlt:
+        'Bode negro solitário emergindo da fumaça de incenso diante de um umbral de pedra antiga, com cascos firmes sobre as lajes rachadas',
+      paintingSize: { width: 1376, height: 768 },
+      objectPosition: '50% 30%',
+      transformOrigin: '50% 30%',
+      topScrimStyle: 'standard',
+      skyCloudTone: 'dusk',
+      lights: [
+        {
+          // Recessed bronze brazier fire inside the stone threshold
+          xPct: 37.8,
+          yPct: 60.2,
+          plane: 'midground',
+          radiusXPct: 24,
+          radiusYPct: 28,
+          coreColor: 'rgba(244, 158, 68, 0.30)',
+          midColor: 'rgba(184, 96, 36, 0.11)',
+          minOpacity: 0.54,
+          maxOpacity: 1,
+          periodSec: 3.4,
+        },
+        {
+          // Stormy twilight sky break above the dark horns
+          xPct: 54.0,
+          yPct: 22.0,
+          plane: 'midground',
+          radiusXPct: 30,
+          radiusYPct: 22,
+          coreColor: 'rgba(156, 182, 206, 0.14)',
+          midColor: 'rgba(84, 108, 132, 0.04)',
+          minOpacity: 0.52,
+          maxOpacity: 0.92,
+          periodSec: 7.0,
+        },
+      ],
+      atmospherePatch: {
+        dustStrength: 0.46,
+        groundSandStrength: 0.14,
+        windStreaksStrength: 0.36,
+        cloudDriftStrength: 0.44,
+        emberStrength: 0.82,
+        emberOrigin: { xPct: 37.8, yPct: 59.0, widthPct: 4.4, plane: 'midground' },
+        smokeStrength: 0.68,
+        smokeOrigin: { xPct: 37.8, yPct: 56.8, widthPct: 8.2, plane: 'midground' },
+        mistStrength: 0.24,
+      },
+    },
+    2: {
+      id: 'm1_f2_sorte_altar',
+      plateSrc: ASSETS.prologoM1SorteAltar,
+      imageAlt:
+        'Mãos antigas lançando pedras de sorte diante do braseiro aceso enquanto os dois bodes permanecem separados junto ao altar',
+      paintingSize: { width: 1376, height: 768 },
+      objectPosition: '50% 36%',
+      transformOrigin: '50% 36%',
+      topScrimStyle: 'standard',
+      skyCloudTone: 'dusk',
+      lights: [
+        {
+          // Altar brazier flame on the left cliff ledge
+          xPct: 31.4,
+          yPct: 51.0,
+          plane: 'midground',
+          radiusXPct: 24,
+          radiusYPct: 28,
+          coreColor: 'rgba(246, 160, 68, 0.32)',
+          midColor: 'rgba(188, 96, 36, 0.11)',
+          minOpacity: 0.52,
+          maxOpacity: 1,
+          periodSec: 3.2,
+        },
+        {
+          // Warm firelight catching the carved stone lots in the hands
+          xPct: 64.0,
+          yPct: 60.0,
+          plane: 'midground',
+          radiusXPct: 22,
+          radiusYPct: 24,
+          coreColor: 'rgba(232, 162, 86, 0.18)',
+          midColor: 'rgba(164, 98, 42, 0.05)',
+          minOpacity: 0.56,
+          maxOpacity: 0.96,
+          periodSec: 4.5,
+        },
+      ],
+      atmospherePatch: {
+        dustStrength: 0.52,
+        groundSandStrength: 0.18,
+        windStreaksStrength: 0.44,
+        cloudDriftStrength: 0.52,
+        emberStrength: 0.90,
+        emberOrigin: { xPct: 31.4, yPct: 49.5, widthPct: 4.6, plane: 'midground' },
+        smokeStrength: 0.64,
+        smokeOrigin: { xPct: 60.5, yPct: 54.0, widthPct: 8.5, plane: 'midground' },
+      },
+    },
+  },
+  m2_maos_faltas: {
+    1: {
+      id: 'm2_f1_expulsao_portao',
+      plateSrc: ASSETS.prologoM2ExpulsaoPortao,
+      imageAlt:
+        'O bode negro atravessando sozinho o portão de pedra da cidade rumo ao deserto ocre sob o olhar silencioso de vultos com tochas',
+      paintingSize: { width: 1376, height: 768 },
+      objectPosition: '50% 36%',
+      transformOrigin: '50% 36%',
+      topScrimStyle: 'standard',
+      skyCloudTone: 'storm',
+      lights: [
+        {
+          // Warm torchlight held by distant silhouettes inside the stone archway
+          xPct: 24.0,
+          yPct: 44.0,
+          plane: 'midground',
+          radiusXPct: 18,
+          radiusYPct: 26,
+          coreColor: 'rgba(246, 174, 78, 0.28)',
+          midColor: 'rgba(182, 102, 40, 0.10)',
+          minOpacity: 0.50,
+          maxOpacity: 1,
+          periodSec: 3.3,
+        },
+        {
+          // Pale ochre break on the distant desert horizon
+          xPct: 70.5,
+          yPct: 46.5,
+          plane: 'midground',
+          radiusXPct: 28,
+          radiusYPct: 16,
+          coreColor: 'rgba(224, 172, 106, 0.15)',
+          midColor: 'rgba(154, 104, 54, 0.05)',
+          minOpacity: 0.55,
+          maxOpacity: 0.94,
+          periodSec: 6.4,
+        },
+      ],
+      atmospherePatch: {
+        dustStrength: 0.72,
+        groundSandStrength: 0.46,
+        windStreaksStrength: 0.52,
+        cloudDriftStrength: 0.56,
+        emberStrength: 0.34,
+        emberOrigin: { xPct: 24.8, yPct: 43.2, widthPct: 8.2, plane: 'midground' },
+        smokeStrength: 0.30,
+        smokeOrigin: { xPct: 22.8, yPct: 41.0, widthPct: 9.0, plane: 'midground' },
+        mistStrength: 0.24,
+      },
+    },
+  },
+  m3_deserto: {
+    1: {
+      id: 'm3_f1_olhos_retorno',
+      plateSrc: ASSETS.prologoM3OlhosRetorno,
+      imageAlt:
+        'O bode negro detido no vento do deserto voltando o rosto antigo e calmo, com areia dourada presa ao pelo escuro e os cascos gastos sobre a pedra',
+      paintingSize: { width: 1376, height: 768 },
+      objectPosition: '50% 24%',
+      transformOrigin: '50% 24%',
+      topScrimStyle: 'gentle',
+      skyCloudTone: 'desert',
+      lights: [
+        {
+          // Low burning ochre sunset along the left desert horizon
+          xPct: 20.0,
+          yPct: 38.5,
+          plane: 'midground',
+          radiusXPct: 36,
+          radiusYPct: 26,
+          coreColor: 'rgba(236, 168, 86, 0.22)',
+          midColor: 'rgba(176, 102, 46, 0.08)',
+          minOpacity: 0.58,
+          maxOpacity: 1,
+          periodSec: 6.2,
+        },
+        {
+          // Subtle warm rim catchlight on the goat's ancient amber gaze
+          xPct: 52.0,
+          yPct: 34.5,
+          plane: 'midground',
+          radiusXPct: 14,
+          radiusYPct: 14,
+          coreColor: 'rgba(242, 184, 96, 0.14)',
+          midColor: 'rgba(182, 118, 48, 0.04)',
+          minOpacity: 0.52,
+          maxOpacity: 0.90,
+          periodSec: 5.0,
+        },
+      ],
+      atmospherePatch: {
+        dustStrength: 0.88,
+        groundSandStrength: 0.84,
+        windStreaksStrength: 0.78,
+        cloudDriftStrength: 0.68,
+        mistStrength: 0.26,
+      },
+    },
+  },
+  m4_retorno: {
+    1: {
+      id: 'm4_f1_limiar_porta',
+      plateSrc: ASSETS.prologoM4LimiarPorta,
+      imageAlt:
+        'O Bode de casaco escuro com a lamparina acesa já na rua gótica de paralelepípedos molhados sob a chuva, diante da porta iluminada da cafeteria',
+      paintingSize: { width: 1376, height: 768 },
+      // Top-anchored framing + subjectSafety guarantee horn tips stay 100% unclipped across all aspect ratios
+      objectPosition: '50% 0%',
+      transformOrigin: '50% 0%',
+      topScrimStyle: 'gentle',
+      subjectSafety: {
+        criticalTopYPct: 5.2,
+        criticalBottomYPct: 96.2,
+        restScale: 0.99,
+        restOffsetYPx: 4,
+      },
+      skyCloudTone: 'storm',
+      lights: [
+        {
+          // Bode's warm glowing brass oil lantern in the rain
+          xPct: 63.8,
+          yPct: 64.5,
+          plane: 'midground',
+          radiusXPct: 18,
+          radiusYPct: 24,
+          coreColor: 'rgba(252, 188, 90, 0.34)',
+          midColor: 'rgba(202, 126, 44, 0.13)',
+          minOpacity: 0.58,
+          maxOpacity: 1,
+          periodSec: 3.4,
+        },
+        {
+          // Warm amber leaded-glass café doorway on the right
+          xPct: 95.0,
+          yPct: 34.5,
+          plane: 'midground',
+          radiusXPct: 16,
+          radiusYPct: 28,
+          coreColor: 'rgba(242, 170, 78, 0.28)',
+          midColor: 'rgba(184, 110, 40, 0.09)',
+          minOpacity: 0.62,
+          maxOpacity: 1,
+          periodSec: 5.4,
+        },
+        {
+          // Distant warm rain-streaked windows across the cobblestone street on the left
+          xPct: 12.0,
+          yPct: 48.0,
+          plane: 'midground',
+          radiusXPct: 18,
+          radiusYPct: 24,
+          coreColor: 'rgba(232, 160, 76, 0.18)',
+          midColor: 'rgba(164, 98, 38, 0.06)',
+          minOpacity: 0.55,
+          maxOpacity: 0.92,
+          periodSec: 6.8,
+        },
+      ],
+      atmospherePatch: {
+        // Desert sand has yielded completely to the pouring gothic street rain
+        dustStrength: 0.08,
+        groundSandStrength: 0,
+        windStreaksStrength: 0.44,
+        cloudDriftStrength: 0.48,
+        rainStrength: 0.92,
+        rainZone: 'full',
+        mistStrength: 0.46,
+        streetReflectionStrength: 0.62,
+      },
+    },
+  },
+  m5_cadeira_xicara: {
+    0: {
+      id: 'm5_f0_servindo_cafe',
+      plateSrc: ASSETS.prologoM5ServindoCafe,
+      imageAlt:
+        'O Bode ao lado da mesa de carvalho servindo silenciosamente o café fumegante do bule de cobre na xícara diante da cadeira adulta vazia',
+      paintingSize: { width: 1376, height: 768 },
+      objectPosition: '50% 18%',
+      transformOrigin: '50% 18%',
+      topScrimStyle: 'gentle',
+      skyCloudTone: 'none',
+      lights: [
+        {
+          // Hanging brass pendant lamp above the counter
+          xPct: 37.0,
+          yPct: 36.1,
+          plane: 'midground',
+          radiusXPct: 24,
+          radiusYPct: 28,
+          coreColor: 'rgba(248, 182, 88, 0.30)',
+          midColor: 'rgba(188, 116, 46, 0.10)',
+          minOpacity: 0.60,
+          maxOpacity: 1,
+          periodSec: 4.6,
+        },
+        {
+          // Warm candle flames glowing along the stone arch on the right behind the Bode
+          xPct: 78.6,
+          yPct: 34.0,
+          plane: 'midground',
+          radiusXPct: 14,
+          radiusYPct: 20,
+          coreColor: 'rgba(250, 192, 98, 0.28)',
+          midColor: 'rgba(196, 122, 46, 0.09)',
+          minOpacity: 0.54,
+          maxOpacity: 1,
+          periodSec: 3.1,
+        },
+        {
+          // Cool rainy gothic arched windows on the left
+          xPct: 12.2,
+          yPct: 42.0,
+          plane: 'midground',
+          radiusXPct: 20,
+          radiusYPct: 44,
+          coreColor: 'rgba(168, 198, 224, 0.17)',
+          midColor: 'rgba(116, 148, 176, 0.05)',
+          minOpacity: 0.52,
+          maxOpacity: 0.96,
+          periodSec: 6.4,
+        },
+      ],
+      atmospherePatch: {
+        dustStrength: 0.36,
+        rainStrength: 0,
+        rainZone: 'none',
+        mistStrength: 0.16,
+        // Live steam rises directly from the stoneware cup rim being poured!
+        steamOrigin: { xPct: 49.8, yPct: 78.2, widthPct: 5.4, plane: 'midground' },
+      },
+    },
+  },
+};
+
 export function getPrologueMovementStaging(movementId: string): PrologueMovementStaging {
   return PROLOGUE_MOVEMENT_STAGING[movementId] ?? FALLBACK_STAGING;
 }
 
+export function getPrologueFragmentPlate(
+  movementId: string,
+  fragmentIndex: number
+): PrologueFragmentPlateOverride | null {
+  return PROLOGUE_FRAGMENT_PLATES[movementId]?.[fragmentIndex] ?? null;
+}
+
 /**
- * Returns every image URL needed to render a given prologue movement (for eager preloading).
+ * Resolves the effective visual staging for a specific `(movementId, fragmentIndex)` beat.
+ * - On anchor beats without a fragment override, returns the exact movement staging (preserving
+ *   all separated depth layers, M3 walking desert goat, M4 desert-to-street Bode, and M5 masked window rain).
+ * - On companion storyboard beats, merges the plate's framing, lighting, and atmosphere cleanly.
+ */
+export function resolvePrologueEffectiveStaging(
+  movementId: string,
+  fragmentIndex: number
+): ResolvedPrologueFragmentStaging {
+  const base = getPrologueMovementStaging(movementId);
+  const fragmentPlate = getPrologueFragmentPlate(movementId, fragmentIndex);
+  if (!fragmentPlate) {
+    return {
+      staging: base,
+      fragmentPlate: null,
+      visualKey: `${movementId}:default`,
+    };
+  }
+  return {
+    staging: {
+      ...base,
+      paintingSize: fragmentPlate.paintingSize,
+      separatedLayers: undefined,
+      subjectSafety: fragmentPlate.subjectSafety ?? undefined,
+      objectPosition: fragmentPlate.objectPosition,
+      transformOrigin: fragmentPlate.transformOrigin,
+      topScrimStyle: fragmentPlate.topScrimStyle ?? base.topScrimStyle,
+      lights: fragmentPlate.lights,
+      atmosphere: fragmentPlate.atmospherePatch
+        ? { ...base.atmosphere, ...fragmentPlate.atmospherePatch }
+        : base.atmosphere,
+    },
+    fragmentPlate,
+    visualKey: `${movementId}:${fragmentPlate.id}`,
+  };
+}
+
+/**
+ * Returns every image URL needed to render a given prologue movement AND all of its
+ * fragment storyboard companion plates (for eager zero-flash preloading).
  */
 export function getPrologueMovementAssetUrls(
   movementId: string,
@@ -611,6 +1081,12 @@ export function getPrologueMovementAssetUrls(
     push(ASSETS.ruaChuvosa);
   } else {
     push(fallbackPlateSrc);
+  }
+  const fragMap = PROLOGUE_FRAGMENT_PLATES[movementId];
+  if (fragMap) {
+    for (const plate of Object.values(fragMap)) {
+      if (plate?.plateSrc) push(plate.plateSrc);
+    }
   }
   return urls;
 }
@@ -996,9 +1472,10 @@ export function computePrologueLayerTransforms(
     reducedMotion?: boolean;
     driftSeconds?: number;
     fragmentProgress?: number;
+    stagingOverride?: PrologueMovementStaging;
   } = {}
 ): PrologueLayerTransforms {
-  const staging = getPrologueMovementStaging(movementId);
+  const staging = options.stagingOverride ?? getPrologueMovementStaging(movementId);
   const reducedMotion = Boolean(options.reducedMotion);
   const nx = reducedMotion ? 0 : clampUnit(pointerNorm.nx);
   const ny = reducedMotion ? 0 : clampUnit(pointerNorm.ny);

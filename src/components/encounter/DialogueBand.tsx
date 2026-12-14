@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MessageSquare, MoreHorizontal, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MoreHorizontal, X } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
 import {
   canAdvanceByBackdropClick,
@@ -56,12 +56,6 @@ export interface DialogueBandProps {
   paused: boolean;
   cardTestId?: string;
   choiceTestIdPrefix?: string;
-  activeEverydayReply?: string | null;
-  everydayTopics?: readonly DialogueEverydayTopic[];
-  everydayMenuOpen: boolean;
-  onToggleEverydayMenu: () => void;
-  onCloseEverydayMenu: () => void;
-  onAskEverydayTopic?: (topicId: string) => void;
   onAdvanceChoice: (choiceId: string) => void;
   onEnterSilence: () => void;
   onExitSilence: () => void;
@@ -149,12 +143,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   paused,
   cardTestId = 'morning-dialogue-card',
   choiceTestIdPrefix = 'choice-',
-  activeEverydayReply,
-  everydayTopics = [],
-  everydayMenuOpen,
-  onToggleEverydayMenu,
-  onCloseEverydayMenu,
-  onAskEverydayTopic,
   onAdvanceChoice,
   onEnterSilence,
   onExitSilence,
@@ -213,7 +201,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   const [auxControlsOpen, setAuxControlsOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [conversationHistory, setConversationHistory] = useState<DialogueReadingUnit[]>([]);
-  const [dismissedReplyText, setDismissedReplyText] = useState<string | null>(null);
   const prevEpisodeRef = useRef<string>(episodeId);
   const prevStepKeyRef = useRef<string>(`${episodeId}:${stepId}`);
   const unitsRef = useRef<DialogueReadingUnit[]>(units);
@@ -316,13 +303,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     choices.length === 1 &&
     !isManipulatingObject;
 
-  // Reset dismissed everyday reply when a new reply arrives
-  useEffect(() => {
-    if (activeEverydayReply && activeEverydayReply !== dismissedReplyText) {
-      setDismissedReplyText(null);
-    }
-  }, [activeEverydayReply, dismissedReplyText]);
-
   // Progressive typewriter reveal (opt-in only; instant full text is the default in Etapa 1.1)
   useEffect(() => {
     if (paused || textCadence.immediate || isDwellingInSilence || isFreeLingering || isHallContemplation) {
@@ -370,7 +350,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   };
 
   // Optional auto-advance governed strictly by experienceClock (Etapa 1.2)
-  const overlayOpen = everydayMenuOpen || historyOpen || auxControlsOpen;
+  const overlayOpen = historyOpen || auxControlsOpen;
   useEffect(() => {
     const allowed = canAutoAdvanceDialogueBeat({
       autoAdvanceEnabled: Boolean(world.autoAdvanceDialogue),
@@ -460,79 +440,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   if (isHallContemplation) return null;
 
-  const visibleEverydayReply =
-    activeEverydayReply && activeEverydayReply !== dismissedReplyText ? activeEverydayReply : null;
-
-  // Shared everyday conversation popover (closed by default; opened via clicking O Bode or discreet link)
-  const renderEverydayPopover = () => {
-    if (!everydayMenuOpen || !onAskEverydayTopic || everydayTopics.length === 0) return null;
-    return (
-      <div
-        data-testid="everyday-topics-panel"
-        onClick={(e) => e.stopPropagation()}
-        className="mb-2 px-4 py-3 bg-[#111318]/94 backdrop-blur-xs border border-[#B17D43]/34 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.85)]"
-      >
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
-            Conversa cotidiana com o Bode
-          </span>
-          <button
-            type="button"
-            onClick={onCloseEverydayMenu}
-            aria-label="Fechar conversa cotidiana"
-            className="text-[#A89882] hover:text-[#F0E2C8] p-0.5 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          {everydayTopics.map((topic) => (
-            <button
-              key={topic.id}
-              type="button"
-              data-testid={`everyday-topic-${topic.id}`}
-              onClick={() => {
-                onAskEverydayTopic(topic.id);
-                onCloseEverydayMenu();
-              }}
-              className="text-left px-3 py-1.5 text-[12.5px] font-serif-editorial text-[#E6D6BC] hover:text-[#FAF1DF] bg-[#191C24]/85 hover:bg-[#232732] border-l-2 border-[#B17D43]/45 hover:border-[#D8B579] transition-colors cursor-pointer"
-            >
-              {topic.question}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  const renderEverydayReplyBanner = () => {
-    if (!visibleEverydayReply) return null;
-    return (
-      <div
-        data-testid="everyday-reply-banner"
-        onClick={(e) => e.stopPropagation()}
-        className="mb-2 px-4 py-2.5 bg-[#14171E]/92 border-l-2 border-[#D8B579]/75 border-y border-r border-[#B17D43]/24 rounded-sm shadow-[0_12px_28px_rgba(0,0,0,0.78)] flex items-start justify-between gap-3"
-      >
-        <div>
-          <span className="block text-[10px] uppercase tracking-[0.2em] text-[#D8B579] mb-0.5">
-            O Bode
-          </span>
-          <p className="font-serif-editorial text-[13.5px] leading-relaxed text-[#EFE3CE]">
-            {visibleEverydayReply}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setDismissedReplyText(visibleEverydayReply)}
-          aria-label="Dispensar fala cotidiana"
-          className="text-[#9E8F7B] hover:text-[#EFE3CE] p-0.5 cursor-pointer shrink-0"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    );
-  };
-
   // MODE A: True Dwelling Silence — collapsed into a minimal, calm bottom bar
   if (isDwellingInSilence && !isFreeLingering) {
     return (
@@ -540,8 +447,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         data-testid="dwelling-silence-strip"
         className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,620px)]"
       >
-        {renderEverydayReplyBanner()}
-        {renderEverydayPopover()}
         <div
           data-testid="dwelling-silence-bar"
           className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#111318]/86 backdrop-blur-xs border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.78)]"
@@ -589,26 +494,13 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         data-testid="encounter-contemplative-bar"
         className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,700px)]"
       >
-        {renderEverydayReplyBanner()}
-        {renderEverydayPopover()}
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 bg-[#111318]/86 backdrop-blur-xs border border-[#B17D43]/28 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.8)]">
           <p className="font-serif-editorial italic text-[12.5px] text-[#CEBEA4]">
             {isCompleted
-              ? 'Permanência livre. Clique no Bode para conversar ou fique à mesa.'
+              ? 'Permanência livre. Fique à mesa no seu ritmo.'
               : 'Você pode descansar à mesa no seu ritmo.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {onAskEverydayTopic && everydayTopics.length > 0 && (
-              <button
-                type="button"
-                data-testid="lingering-everyday-btn"
-                onClick={onToggleEverydayMenu}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] text-[#E4D4B9] hover:text-[#D8B579] bg-[#191C24]/90 border border-[#B17D43]/28 rounded-sm transition-colors cursor-pointer"
-              >
-                <MessageSquare className="w-3 h-3" />
-                {everydayMenuOpen ? 'Fechar' : 'Conversar'}
-              </button>
-            )}
             {canOpenUltimoGole && onOpenUltimoGole && (
               <button
                 type="button"
@@ -731,8 +623,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   return (
     <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,664px)]">
       {renderHistoryDrawer()}
-      {renderEverydayReplyBanner()}
-      {renderEverydayPopover()}
 
       <div
         data-testid={cardTestId}
@@ -831,19 +721,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="mb-2 pb-2 border-b border-[#B17D43]/20 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] text-[#C8B9A1]"
           >
-            {everydayTopics.length > 0 && onAskEverydayTopic && (
-              <button
-                type="button"
-                data-testid={`everyday-toggle-${episodeId}`}
-                onClick={() => {
-                  onToggleEverydayMenu();
-                  setAuxControlsOpen(false);
-                }}
-                className="hover:text-[#D8B579] transition-colors cursor-pointer"
-              >
-                Conversa cotidiana
-              </button>
-            )}
             {contemplativeSupported && !contemplativeActive && onStartContemplative && (
               <button
                 type="button"

@@ -548,7 +548,7 @@ class CafeAudioEngine {
       case 'street':
         return 0.145;
       case 'home':
-        return 0.044;
+        return 0.115;
       case 'interior':
         return 0.068;
       case 'cellar':
@@ -606,7 +606,7 @@ class CafeAudioEngine {
       case 'interior':
         return { street: 0.03, window: 0.28 };
       case 'home':
-        return { street: 0.01, window: 0.17 };
+        return { street: 0.06, window: 0.36 };
       case 'cellar':
         return { street: 0.0, window: 0.06 };
       case 'table':
@@ -1349,8 +1349,8 @@ class CafeAudioEngine {
     if (this.homeAmbienceTimer !== null) {
       window.clearTimeout(this.homeAmbienceTimer);
     }
-    // Generous domestic silence between very subtle house/night sounds (10–18s)
-    const waitMs = 10000 + Math.floor(Math.random() * 8000);
+    // Cozy domestic rhythm with subtle raindrop patters against the apartment window (5–9.5s)
+    const waitMs = 5000 + Math.floor(Math.random() * 4500);
     this.homeAmbienceTimer = window.setTimeout(() => {
       if (
         !this.isAudioOutputBlocked() &&
@@ -1359,10 +1359,35 @@ class CafeAudioEngine {
         this.currentEnv === 'home'
       ) {
         const now = this.ctx.currentTime;
-        const cueType = this.homeCueIndex % 3;
+        const cueType = this.homeCueIndex % 4;
         this.homeCueIndex += 1;
 
-        if (cueType === 0) {
+        if (cueType === 0 || cueType === 2) {
+          // Soft clustered raindrops pattering against the wet apartment windowpane
+          const dropCount = cueType === 0 ? 3 : 2;
+          for (let d = 0; d < dropCount; d++) {
+            const offset = d * (0.11 + Math.random() * 0.16);
+            const osc = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const g = this.ctx.createGain();
+            const base = 540 + Math.random() * 340;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(base, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(base * 0.68, now + offset + 0.055);
+            filter.type = 'bandpass';
+            filter.frequency.value = base * 1.1;
+            filter.Q.value = 1.6;
+            const peak = 0.022 + Math.random() * 0.014;
+            g.gain.setValueAtTime(0.0003, now + offset);
+            g.gain.exponentialRampToValueAtTime(peak, now + offset + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0003, now + offset + 0.11);
+            osc.connect(filter);
+            filter.connect(g);
+            g.connect(this.ambienceGain);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.13);
+          }
+        } else if (cueType === 1) {
           // Soft distant nocturnal tone drifting over wet city roofs (non-café)
           const osc = this.ctx.createOscillator();
           const filter = this.ctx.createBiquadFilter();
@@ -1380,21 +1405,6 @@ class CafeAudioEngine {
           g.connect(this.ambienceGain);
           osc.start(now);
           osc.stop(now + 3.7);
-        } else if (cueType === 1) {
-          // Quiet muffled raindrop tapping against the apartment windowpane
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          const base = 520 + Math.random() * 180;
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(base, now);
-          osc.frequency.exponentialRampToValueAtTime(base * 0.72, now + 0.065);
-          g.gain.setValueAtTime(0.0004, now);
-          g.gain.exponentialRampToValueAtTime(0.015, now + 0.008);
-          g.gain.exponentialRampToValueAtTime(0.0003, now + 0.14);
-          osc.connect(g);
-          g.connect(this.ambienceGain);
-          osc.start(now);
-          osc.stop(now + 0.16);
         } else {
           // Subtle domestic wooden floor / furniture settle in quiet room
           const osc = this.ctx.createOscillator();
@@ -1455,7 +1465,7 @@ class CafeAudioEngine {
           : initialEnv === 'interior'
             ? 420
             : initialEnv === 'home'
-              ? 315
+              ? 640
               : initialEnv === 'cellar'
                 ? 180
                 : 290;
@@ -1471,7 +1481,7 @@ class CafeAudioEngine {
           : initialEnv === 'interior'
             ? 0.068
             : initialEnv === 'home'
-              ? 0.044
+              ? 0.115
               : initialEnv === 'cellar'
                 ? 0.018
                 : 0.048;
@@ -1565,10 +1575,10 @@ class CafeAudioEngine {
         this.windLevelGain.gain.setTargetAtTime(0.052, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.001, now, tau);
       } else if (env === 'home') {
-        // Domestic sanctuary: rain muffled behind apartment window glass, gentle night air, café room tone absent
-        this.rainFilter.frequency.setTargetAtTime(315, now, tau);
+        // Domestic sanctuary: clearly audible cozy rain against the apartment windowpane, soft night air
+        this.rainFilter.frequency.setTargetAtTime(640, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
-        this.windLevelGain.gain.setTargetAtTime(0.008, now, tau);
+        this.windLevelGain.gain.setTargetAtTime(0.014, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.002, now, tau);
       } else if (env === 'interior') {
         this.rainFilter.frequency.setTargetAtTime(420, now, tau);
@@ -1691,6 +1701,75 @@ class CafeAudioEngine {
     gritGain.connect(this.sfxGain);
     noiseSrc.start(now);
     noiseSrc.stop(now + durSec + 0.02);
+  }
+
+  /**
+   * Hushed, organic heavy exhalation ("um ar mais pesado") synced to O Bode's periodic
+   * deep breathing sighs across the oak table. Kept deliberately intimate and restrained
+   * so it blends naturally with the morning rain without ever sounding theatrical.
+   */
+  public playBodeHeavyBreath(intensity = 1): void {
+    if (this.isAudioOutputBlocked()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const level = Math.max(0.25, Math.min(1.2, intensity));
+    const now = ctx.currentTime;
+    const durSec = 1.55;
+
+    // 1. Soft low-passed warm air exhale (sweeping gently downward as lungs empty)
+    const sampleCount = Math.max(512, Math.floor(ctx.sampleRate * durSec));
+    const breathBuf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = breathBuf.getChannelData(0);
+    let lastSample = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const u = i / sampleCount;
+      // Soft pink/brown air smoothing with asymmetric sigh envelope
+      const white = Math.random() * 2 - 1;
+      lastSample = lastSample * 0.86 + white * 0.14;
+      const attack = Math.min(1, u / 0.18);
+      const decay = Math.pow(Math.max(0, 1 - u), 1.45);
+      data[i] = lastSample * attack * decay * 2.2;
+    }
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = breathBuf;
+
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(480, now);
+    band.frequency.exponentialRampToValueAtTime(195, now + durSec);
+    band.Q.value = 0.85;
+
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime(0.0001, now);
+    airGain.gain.linearRampToValueAtTime(0.036 * level, now + 0.24);
+    airGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+    noiseSrc.connect(band);
+    band.connect(airGain);
+    airGain.connect(this.sfxGain);
+    noiseSrc.start(now);
+    noiseSrc.stop(now + durSec + 0.04);
+
+    // 2. Barely-audible low chest/muzzle warm resonance underneath the exhale
+    const chestOsc = ctx.createOscillator();
+    const chestFilter = ctx.createBiquadFilter();
+    const chestGain = ctx.createGain();
+    chestOsc.type = 'sine';
+    chestOsc.frequency.setValueAtTime(92, now);
+    chestOsc.frequency.exponentialRampToValueAtTime(66, now + durSec * 0.85);
+    chestFilter.type = 'lowpass';
+    chestFilter.frequency.value = 140;
+
+    chestGain.gain.setValueAtTime(0.0001, now);
+    chestGain.gain.linearRampToValueAtTime(0.011 * level, now + 0.22);
+    chestGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec * 0.9);
+
+    chestOsc.connect(chestFilter);
+    chestFilter.connect(chestGain);
+    chestGain.connect(this.sfxGain);
+    chestOsc.start(now);
+    chestOsc.stop(now + durSec);
   }
 
   /**

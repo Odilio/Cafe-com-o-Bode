@@ -11,17 +11,21 @@ import {
   retreatPrologueCursor,
 } from './prologue';
 import {
+  computePrologueAutoHoldMs,
   computePrologueEntranceZoom,
   computePrologueLayerTransforms,
   computePrologueSubjectMotion,
   computePrologueWindGust,
+  getPrologueFragmentPlate,
   getPrologueMovementAssetUrls,
   getPrologueMovementStaging,
   PROLOGUE_DESERT_STEP_SEC,
   PROLOGUE_ENTRANCE_APPROACH_SEC,
+  PROLOGUE_FRAGMENT_PLATES,
   projectPaintingPointToStage,
   PROLOGUE_MOVEMENT_STAGING,
   PROLOGUE_TRANSITION_TIMING,
+  resolvePrologueEffectiveStaging,
 } from './prologueStaging';
 import { cafeAudio } from './audio';
 import {
@@ -1205,11 +1209,15 @@ test('§7.4 Nigredo scope production status (planned vs cataloged vs consolidate
     '009',
     '010',
   ]);
-  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 18);
+  assert.equal(BODE_ART_INTEGRATION_SLOTS.length, 22);
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeTituloCanonico'));
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoRepouso'));
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoManipulandoLivre'));
   assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoServindoFerro'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoOlhosFechados'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoOlharXicara'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoEscuta'));
+  assert.ok(BODE_ART_INTEGRATION_SLOTS.includes('bodeSentadoMaosJuntas'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'prologo'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'reflexos'));
   assert.ok(PROVISIONAL_ART_ASSETS.some((a) => a.category === 'objetos'));
@@ -1481,4 +1489,149 @@ test('Prologue wind gusts, M3 goat desert walk, M4 Bode approaching stride & hor
     cafeAudio.setPrologueRainBlend(1.3, 0.25);
   });
 });
+
+test('Prologue per-fragment storyboard succession: every text block reveals a distinct visual stage while preserving separated depth anchor beats and M4 horn headroom', () => {
+  // 1. Walk the entire prologue cursor from start to finish and confirm ZERO consecutive duplicate visuals
+  let cursor = { movementIndex: 0, fragmentIndex: 0 };
+  const visitedKeys: string[] = [];
+  for (let guard = 0; guard < 30; guard++) {
+    const mov = getPrologueMovement(cursor.movementIndex);
+    const resolved = resolvePrologueEffectiveStaging(mov.id, cursor.fragmentIndex);
+    visitedKeys.push(resolved.visualKey);
+    const next = advancePrologueCursor(cursor);
+    if (next.completed) break;
+    cursor = next.cursor;
+  }
+
+  assert.equal(visitedKeys.length, 12, 'Prologue unfolds across 12 distinct visual-literary beats');
+  assert.equal(new Set(visitedKeys).size, 12, 'Every single fragment beat must present its own distinct visual stage');
+  for (let i = 1; i < visitedKeys.length; i++) {
+    assert.notEqual(visitedKeys[i], visitedKeys[i - 1], 'Consecutive text blocks must never reuse the same static image');
+  }
+
+  // 2. Approved separated-layer anchor beats remain intact on their exact narrative beats
+  assert.equal(resolvePrologueEffectiveStaging('m1_dois_bodes', 1).fragmentPlate, null);
+  assert.equal(resolvePrologueEffectiveStaging('m2_maos_faltas', 0).fragmentPlate, null);
+  assert.ok(resolvePrologueEffectiveStaging('m3_deserto', 0).staging.separatedLayers?.midgroundSrc);
+  assert.ok(resolvePrologueEffectiveStaging('m4_retorno', 0).staging.separatedLayers?.midgroundSrc);
+  assert.ok(resolvePrologueEffectiveStaging('m5_cadeira_xicara', 1).staging.separatedLayers?.windowMaskSrc);
+
+  // 3. All 6 companion storyboard plates are registered & included in eager movement asset preloading
+  const companionBeats: Array<[string, number, string]> = [
+    ['m1_dois_bodes', 0, ASSETS.prologoM1CascosUmbral],
+    ['m1_dois_bodes', 2, ASSETS.prologoM1SorteAltar],
+    ['m2_maos_faltas', 1, ASSETS.prologoM2ExpulsaoPortao],
+    ['m3_deserto', 1, ASSETS.prologoM3OlhosRetorno],
+    ['m4_retorno', 1, ASSETS.prologoM4LimiarPorta],
+    ['m5_cadeira_xicara', 0, ASSETS.prologoM5ServindoCafe],
+  ];
+  for (const [movId, fragIdx, expectedSrc] of companionBeats) {
+    const plate = getPrologueFragmentPlate(movId, fragIdx);
+    assert.ok(plate, `Expected companion plate on ${movId}[${fragIdx}]`);
+    assert.equal(plate!.plateSrc, expectedSrc);
+    assert.ok(PROLOGUE_FRAGMENT_PLATES[movId]?.[fragIdx]);
+    const preloaded = getPrologueMovementAssetUrls(movId);
+    assert.ok(preloaded.includes(expectedSrc), `${movId} preloader must include ${expectedSrc}`);
+  }
+
+  // 4. M5 Fragment 0 (pouring coffee) emits rising steam directly from cup rim; M4 Fragment 1 shifts into full rain
+  const m5Pour = resolvePrologueEffectiveStaging('m5_cadeira_xicara', 0).staging;
+  assert.ok(m5Pour.atmosphere.steamOrigin, 'M5 pouring plate must emit live coffee steam from the cup rim');
+  assert.equal(m5Pour.atmosphere.rainZone, 'none');
+
+  const m4Door = resolvePrologueEffectiveStaging('m4_retorno', 1).staging;
+  assert.equal(m4Door.objectPosition, '50% 0%');
+  assert.equal(m4Door.topScrimStyle, 'gentle');
+  assert.equal(m4Door.atmosphere.rainZone, 'full');
+  assert.equal(m4Door.atmosphere.groundSandStrength, 0);
+
+  // 5. Verify M4 Fragment 1 Bode horn tips remain 100% unclipped across 1280x720, 1440x900, 1920x1080, 2560x1080
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1080 },
+  ];
+  const pointers = [
+    { nx: 0, ny: 0 },
+    { nx: -1, ny: -1 },
+    { nx: 1, ny: -1 },
+    { nx: -1, ny: 1 },
+    { nx: 1, ny: 1 },
+  ];
+  const criticalTopY = m4Door.subjectSafety?.criticalTopYPct ?? 5.2;
+  for (const vp of viewports) {
+    for (const ptr of pointers) {
+      const transforms = computePrologueLayerTransforms('m4_retorno', ptr, { stagingOverride: m4Door });
+      const hornTop = projectPaintingPointToStage(
+        { xPct: 50, yPct: criticalTopY },
+        m4Door.paintingSize,
+        vp,
+        m4Door.objectPosition,
+        transforms.midground
+      );
+      assert.ok(
+        hornTop.y >= 1,
+        `m4_retorno[1] horn clipped at ${vp.width}x${vp.height} ptr=(${ptr.nx},${ptr.ny}): y=${hornTop.y}`
+      );
+    }
+  }
+
+  // 6. Fragment crossfade timing stays gentle & bounded
+  assert.ok(
+    PROLOGUE_TRANSITION_TIMING.fragmentCrossfadeMs >= 480 &&
+      PROLOGUE_TRANSITION_TIMING.fragmentCrossfadeMs <= PROLOGUE_TRANSITION_TIMING.crossfadeMs
+  );
+
+  // 7. Hands-free automatic narrative pacing honors text speed, instant reading time, and scenic breathing room
+  const normalShort = computePrologueAutoHoldMs({
+    movementId: 'm1_dois_bodes',
+    fragmentIndex: 1,
+    textLength: 68,
+    textSpeed: 'normal',
+    immediate: false,
+  });
+  const slowShort = computePrologueAutoHoldMs({
+    movementId: 'm1_dois_bodes',
+    fragmentIndex: 1,
+    textLength: 68,
+    textSpeed: 'slow',
+    immediate: false,
+  });
+  const fastShort = computePrologueAutoHoldMs({
+    movementId: 'm1_dois_bodes',
+    fragmentIndex: 1,
+    textLength: 68,
+    textSpeed: 'fast',
+    immediate: false,
+  });
+  const instantLong = computePrologueAutoHoldMs({
+    movementId: 'm2_maos_faltas',
+    fragmentIndex: 0,
+    textLength: 135,
+    textSpeed: 'instant',
+    immediate: true,
+  });
+  const desertWalkBeat = computePrologueAutoHoldMs({
+    movementId: 'm3_deserto',
+    fragmentIndex: 0,
+    textLength: 135,
+    textSpeed: 'normal',
+    immediate: false,
+  });
+  const titleCardBeat = computePrologueAutoHoldMs({
+    movementId: 'm6_portal_abertura',
+    fragmentIndex: 0,
+    textLength: 82,
+    textSpeed: 'normal',
+    immediate: false,
+  });
+
+  assert.ok(fastShort < normalShort && normalShort < slowShort, 'Hold duration must scale cleanly with textSpeed');
+  assert.ok(instantLong >= 6000 && instantLong <= 8800, 'Immediate text reveal must grant comfortable full reading duration');
+  assert.ok(desertWalkBeat >= 5000, 'M3 walking desert beat grants extra room for deliberate desert footsteps');
+  assert.ok(titleCardBeat >= 4500, 'Portal I title card holds solemnly before entering the wordless entrance zoom');
+});
+
+
 

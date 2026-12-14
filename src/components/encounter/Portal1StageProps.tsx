@@ -19,13 +19,16 @@ import {
   CUP_009_STAGE_GEOMETRY,
   getCup009EffectivePositions,
   mapCupToStageCoords,
+  POUR_SEQUENCE_TIMINGS_MS,
   PourSequencePhase,
   PourServingGeometry,
 } from './encounterStageAssets';
+import { AnimatedPourStream } from './LivingBodeActor';
 
 interface Portal1StagePropsProps {
   world: WorldState;
   episodeId: Portal1MorningId;
+  paused?: boolean;
   stageScale?: number;
   isHallContemplation: boolean;
   isSippingAnim: boolean;
@@ -142,6 +145,7 @@ const SugarBowlIllustration: React.FC<{
 export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   world,
   episodeId,
+  paused = false,
   stageScale = 1,
   isHallContemplation,
   isSippingAnim,
@@ -1946,44 +1950,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </span>
         </button>
 
-        {/* Finite quiet visual dark coffee stream — rendered ONLY during 'pouring' phase after Bode & cup finish aligning */}
-        {isSilentStreamFlowing009 && silentPourGeometry009 && (() => {
-          const { arc } = silentPourGeometry009;
-          return (
-            <svg
-              data-testid="silent-pour-stream-009"
-              data-pour-phase={resolvedSilentPhase009}
-              viewBox={`0 0 ${arc.width} ${arc.height}`}
-              aria-hidden="true"
-              className="pointer-events-none absolute z-[24] animate-pour-stream overflow-visible"
-              style={{
-                left: `${arc.left}px`,
-                top: `${arc.top}px`,
-                width: `${arc.width}px`,
-                height: `${arc.height}px`,
-                animationDuration: '1.52s',
-              }}
-            >
-              <path
-                d={arc.pathD}
-                fill="none"
-                stroke="#1E0E07"
-                strokeWidth="5"
-                strokeLinecap="round"
-                opacity="0.94"
-              />
-              <path
-                d={arc.highlightPathD}
-                fill="none"
-                stroke="#8F5D32"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                opacity="0.58"
-              />
-              <ellipse cx={arc.endX} cy={arc.endY} rx="6" ry="2.2" fill="#7A4C2B" opacity="0.45" />
-            </svg>
-          );
-        })()}
+        {/* Finite quiet visual dark coffee stream — 60fps entry, flow shimmer, cup ripples, and spout pinch-off */}
+        {isSilentStreamFlowing009 && silentPourGeometry009 && (
+          <AnimatedPourStream
+            arc={silentPourGeometry009.arc}
+            pourPhase={resolvedSilentPhase009}
+            durationMs={POUR_SEQUENCE_TIMINGS_MS.silent009.pouring}
+            paused={paused}
+            reducedMotion={world.reducedMotion}
+            testId="silent-pour-stream-009"
+          />
+        )}
 
         {/* Second cup resting before the empty adult chair — aligns smoothly during pouring and returns afterward */}
         <button
