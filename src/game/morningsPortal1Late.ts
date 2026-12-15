@@ -103,33 +103,44 @@ export function distancePointToSegment(
   return Math.hypot(px - projX, py - projY);
 }
 
-export function isKnifeOnCordZone015(
-  knifePos: { x: number; y: number },
-  cupPos: { x: number; y: number }
-): boolean {
-  const dist = distancePointToSegment(
-    knifePos.x,
-    knifePos.y,
-    cupPos.x,
-    cupPos.y,
-    CORD_ANCHOR_015.x,
-    CORD_ANCHOR_015.y
-  );
-  // Must be on the cord fiber itself — not touching the cup rim or chair leg directly
-  const distToCup = Math.hypot(knifePos.x - cupPos.x, knifePos.y - cupPos.y);
-  const distToAnchor = Math.hypot(knifePos.x - CORD_ANCHOR_015.x, knifePos.y - CORD_ANCHOR_015.y);
-  return dist <= 13 && distToCup >= 6 && distToAnchor >= 6;
-}
-
 export interface CordGeometry015 {
   start: { x: number; y: number };
   end: { x: number; y: number };
   controlPoint: { x: number; y: number };
   midpoint: { x: number; y: number };
+  /** Exact point at t=0.5 ON the quadratic Bézier cord curve */
+  curveMidpoint: { x: number; y: number };
   length: number;
   /** 0 = fully slack, 1 = pulled taut at anchor limit */
   extensionRatio: number;
   isTaut: boolean;
+}
+
+/**
+ * Samples a point at parameter t in [0, 1] on the quadratic Bézier cord curve.
+ */
+export function sampleCordCurvePoint015(
+  geo: Pick<CordGeometry015, 'start' | 'controlPoint' | 'end'>,
+  t: number
+): { x: number; y: number } {
+  const clampedT = Math.max(0, Math.min(1, t));
+  const u = 1 - clampedT;
+  return {
+    x: Number(
+      (
+        u * u * geo.start.x +
+        2 * u * clampedT * geo.controlPoint.x +
+        clampedT * clampedT * geo.end.x
+      ).toFixed(2)
+    ),
+    y: Number(
+      (
+        u * u * geo.start.y +
+        2 * u * clampedT * geo.controlPoint.y +
+        clampedT * clampedT * geo.end.y
+      ).toFixed(2)
+    ),
+  };
 }
 
 /**
@@ -154,15 +165,83 @@ export function computeCordGeometry015(
     x: midpoint.x,
     y: Number((midpoint.y + sag).toFixed(1)),
   };
+  const curveMidpoint = sampleCordCurvePoint015({ start, controlPoint, end }, 0.5);
   return {
     start,
     end,
     controlPoint,
     midpoint,
+    curveMidpoint,
     length: Number(length.toFixed(1)),
     extensionRatio: Number(extensionRatio.toFixed(2)),
     isTaut: !enc.cordCut && length >= CORD_MAX_LENGTH_015 - 2,
   };
+}
+
+/**
+ * Returns the primary cutting edge contact point of the small knife (rotated -24deg during drag)
+ * rather than relying solely on the sprite center.
+ */
+export function getKnifeBladeContactPoint015(
+  knifeCenter: { x: number; y: number }
+): { x: number; y: number } {
+  return {
+    x: Number((knifeCenter.x - 3.4).toFixed(2)),
+    y: Number((knifeCenter.y + 1.2).toFixed(2)),
+  };
+}
+
+/**
+ * Finds the closest point along the active curved cord interior (t in [0.16, 0.84]) to a given point.
+ */
+export function closestPointOnCordCurve015(
+  point: { x: number; y: number },
+  geo: Pick<CordGeometry015, 'start' | 'controlPoint' | 'end'>
+): { point: { x: number; y: number }; t: number; distance: number } {
+  let bestT = 0.5;
+  let bestPoint = sampleCordCurvePoint015(geo, 0.5);
+  let bestDist = Infinity;
+  const steps = 28;
+  for (let i = 0; i <= steps; i++) {
+    const t = 0.16 + (0.68 * i) / steps;
+    const sample = sampleCordCurvePoint015(geo, t);
+    const d = Math.hypot(point.x - sample.x, point.y - sample.y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestT = t;
+      bestPoint = sample;
+    }
+  }
+  return { point: bestPoint, t: Number(bestT.toFixed(3)), distance: Number(bestDist.toFixed(2)) };
+}
+
+export function isKnifeOnCordZone015(
+  knifePos: { x: number; y: number },
+  cupPos: { x: number; y: number }
+): boolean {
+  const geo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
+  const bladeTip = getKnifeBladeContactPoint015(knifePos);
+  const bladeMid = {
+    x: (knifePos.x + bladeTip.x) / 2,
+    y: (knifePos.y + bladeTip.y) / 2,
+  };
+  const contactPoints = [bladeTip, bladeMid, knifePos];
+  let minCurveDist = Infinity;
+  let bestSample = knifePos;
+  for (const pt of contactPoints) {
+    const hit = closestPointOnCordCurve015(pt, geo);
+    if (hit.distance < minCurveDist) {
+      minCurveDist = hit.distance;
+      bestSample = pt;
+    }
+  }
+  // Must contact the curved cord fiber itself — not the cup rim or chair-leg knot directly
+  const distToCup = Math.hypot(bestSample.x - cupPos.x, bestSample.y - cupPos.y);
+  const distToAnchor = Math.hypot(
+    bestSample.x - CORD_ANCHOR_015.x,
+    bestSample.y - CORD_ANCHOR_015.y
+  );
+  return minCurveDist <= 8.5 && distToCup >= 6 && distToAnchor >= 6;
 }
 
 export interface RectRegion2D {
@@ -1339,15 +1418,143 @@ export function toggleDoorPerspectiveIn011(
   if (Boolean(enc.doorPerspectiveActive) === active) {
     return { world, audioCue: 'none', changed: false };
   }
+
+  const bowlRef = enc.bowlFloorPos ?? enc.bowlPos;
+  const clothRef = enc.clothFloorPos ?? enc.clothPos;
+  const bowlLiveValid =
+    enc.bowlPlacedNearDoor &&
+    (enc.bowlSurface ?? 'floor') === 'floor' &&
+    Boolean(bowlRef) &&
+    isValidDoorZone011(bowlRef!);
+  const clothLiveValid =
+    enc.clothPlacedBesideBowl &&
+    (enc.clothSurface ?? 'floor') === 'floor' &&
+    Boolean(clothRef) &&
+    isValidClothZone011(clothRef!, {
+      bowlPlacedNearDoor: bowlLiveValid,
+      bowlPos: bowlRef,
+      bowlFloorPos: bowlRef,
+    });
+
+  const drinkingAlreadyCompleted =
+    enc.animalState === 'drinking' ||
+    enc.stepId === 'm011_silencio_livre';
+
+  if (active) {
+    // Approaching the low doorway
+    if (drinkingAlreadyCompleted) {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Você se aproxima da soleira baixa; a borda molhada da tigela preserva o sinal quieto da água já bebida.',
+          encounter011: {
+            ...enc,
+            doorPerspectiveActive: true,
+            playerProximity: 'near_door',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
+    // Returning to the doorway while the animal is approaching triggers a coherent defensive retreat
+    // without undoing bowl/cloth placements or completed events
+    if (enc.gaveSpace && enc.animalState === 'sniffing') {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Ao voltar para perto da porta durante a aproximação, o animal recolhe o focinho e a pata para dentro da sombra — a tigela e o pano permanecem no lugar, aguardando espaço.',
+          encounter011: {
+            ...enc,
+            doorPerspectiveActive: true,
+            playerProximity: 'near_door',
+            gaveSpace: false,
+            animalState: 'retreated',
+            abruptApproachCount: enc.abruptApproachCount + 1,
+            bodePose: 'direcionar_porta',
+          },
+        },
+        audioCue: 'wood_creak',
+        changed: true,
+      };
+    }
+
+    const shouldRetreatOnApproach =
+      enc.animalState === 'watching' && (bowlLiveValid || enc.abruptApproachCount > 0);
+    return {
+      world: {
+        ...world,
+        lastObservation: shouldRetreatOnApproach
+          ? 'Você se abaixa junto à porta baixa; sentindo a presença rente à soleira, o vulto recolhe-se um palmo para dentro da sombra.'
+          : 'Você se abaixa à altura da porta baixa entreaberta.',
+        encounter011: {
+          ...enc,
+          doorPerspectiveActive: true,
+          playerProximity: 'near_door',
+          animalState: shouldRetreatOnApproach ? 'retreated' : enc.animalState,
+        },
+      },
+      audioCue: shouldRetreatOnApproach ? 'wood_creak' : 'none',
+      changed: true,
+    };
+  }
+
+  // Stepping back to the table increases real distance
+  if (drinkingAlreadyCompleted) {
+    return {
+      world: {
+        ...world,
+        lastObservation: 'Você retorna ao campo da mesa; o animal já bebeu em sossego junto à soleira.',
+        encounter011: {
+          ...enc,
+          doorPerspectiveActive: false,
+          playerProximity: 'at_table',
+        },
+      },
+      audioCue: 'none',
+      changed: true,
+    };
+  }
+
+  // If bowl & clean cloth are both properly placed near the door, returning to the table naturally
+  // offers space so the animal observes the water and begins approaching
+  if (bowlLiveValid && clothLiveValid) {
+    return {
+      world: {
+        ...world,
+        lastObservation:
+          'Você retorna à mesa e devolve o salão ao silêncio. À distância, o animal observa a água e estende o focinho para perto da tigela.',
+        encounter011: {
+          ...enc,
+          stepId: 'm011_animal_bebe',
+          doorPerspectiveActive: false,
+          playerProximity: 'at_table',
+          gaveSpace: true,
+          animalState: 'sniffing',
+          waterLevel: enc.waterLevel ?? 1,
+          bodePose: 'inclinacao_cabeca',
+        },
+      },
+      audioCue: 'ceramic',
+      changed: true,
+    };
+  }
+
   return {
     world: {
       ...world,
-      lastObservation: active
-        ? 'Você se abaixa à altura da porta baixa entreaberta.'
-        : 'Você retorna ao campo da mesa.',
+      lastObservation:
+        enc.animalState === 'retreated'
+          ? 'Você retorna ao campo da mesa; com a distância restabelecida, os olhos voltam a espiar pela fresta baixa.'
+          : 'Você retorna ao campo da mesa.',
       encounter011: {
         ...enc,
-        doorPerspectiveActive: active,
+        doorPerspectiveActive: false,
+        playerProximity: 'at_table',
+        animalState: enc.animalState === 'retreated' ? 'watching' : enc.animalState,
       },
     },
     audioCue: 'none',
@@ -2249,6 +2456,12 @@ export function cutCordWithCleanKnifeIn015(
     }
   }
 
+  const cordGeo = computeCordGeometry015({
+    cupX: enc.cupX ?? 38,
+    cupY: enc.cupY ?? 58,
+    cordCut: false,
+  });
+
   return {
     world: {
       ...world,
@@ -2272,7 +2485,10 @@ export function cutCordWithCleanKnifeIn015(
               x: Math.max(10, Math.min(90, Math.round(knifeDropPos.x))),
               y: Math.max(20, Math.min(88, Math.round(knifeDropPos.y))),
             }
-          : { x: 54, y: 50 },
+          : {
+              x: Math.round(cordGeo.curveMidpoint.x),
+              y: Math.round(cordGeo.curveMidpoint.y),
+            },
         bodeKnifeStage: 'cleaning',
         bodePose: 'olhar_xicara',
       },

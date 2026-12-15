@@ -287,11 +287,11 @@ test('§8 (Criterion 8): Cup 004 black cat traverses 5 autonomous trajectory sta
   w = advanceCatTrajectory004(w).world;
   assert.equal(w.encounter004.catTrajectoryPhase, 'curled_under_table');
 
-  // Independent second cup drag updates secondCupPos without moving player's cup
+  // Independent second cup drag updates secondCupPos without moving player's cup or overlapping saucers
   const origPlayerX = w.tableObjects.xicara.x;
-  const movedCup2 = moveSecondCupIn004(w, origPlayerX + 60, w.tableObjects.xicara.y + 10);
+  const movedCup2 = moveSecondCupIn004(w, origPlayerX + 260, w.tableObjects.xicara.y + 10);
   assert.equal(movedCup2.changed, true);
-  assert.equal(movedCup2.world.encounter004.secondCupPos?.x, origPlayerX + 60);
+  assert.equal(movedCup2.world.encounter004.secondCupPos?.x, origPlayerX + 260);
   assert.equal(movedCup2.world.tableObjects.xicara.x, origPlayerX);
 });
 

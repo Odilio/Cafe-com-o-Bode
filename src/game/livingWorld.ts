@@ -16,6 +16,10 @@ import {
   getCoffeeWorkshopAvailability,
   isWorkshopBrewActive,
 } from './coffeeWorkshop';
+import {
+  computeCup004StageSeparationRatio,
+  resolveNonOverlappingCupPosition004,
+} from './progressiveHintsHelpers';
 
 /**
  * Unified contextual acting & living-world rules for Café com o Bode — Nigredo.
@@ -920,6 +924,8 @@ export function evaluateLightReflectionStudy002(
   commonShadowLengthPx: number;
   commonShadowBlurPx: number;
   commonShadowOpacity: number;
+  commonShadowOffsetX: number;
+  commonShadowOffsetY: number;
   /** Progressive clarity (0..1) of the anomalous fixed smile that refuses to follow light orientation */
   anomalousElementClarity: number;
   /** Current optical study phase for before/during/after filtering comparison */
@@ -946,7 +952,7 @@ export function evaluateLightReflectionStudy002(
 
   // Common cast shadow physically follows object orientation and lamp diffusion
   const rad = (angle * Math.PI) / 180;
-  const commonShadowAngleDeg = Number((18 + Math.sin(rad) * 24).toFixed(1));
+  const commonShadowAngleDeg = Number((angle + 4 + Math.sin(rad) * 9).toFixed(1));
   const diffusionFactor =
     enc.reflectionSmileState === 'settled_true'
       ? 0.55
@@ -954,8 +960,10 @@ export function evaluateLightReflectionStudy002(
         ? 0.85
         : rawCoverage * 0.72;
   const commonShadowLengthPx = Number((26 - diffusionFactor * 11 + Math.abs(Math.cos(rad)) * 6).toFixed(1));
-  const commonShadowBlurPx = Number((3 + diffusionFactor * 12).toFixed(1));
-  const commonShadowOpacity = Number(Math.max(0.16, 0.58 - diffusionFactor * 0.32).toFixed(2));
+  const commonShadowBlurPx = Number((2.6 + diffusionFactor * 11.5).toFixed(1));
+  const commonShadowOpacity = Number(Math.max(0.16, 0.62 - diffusionFactor * 0.34).toFixed(2));
+  const commonShadowOffsetX = Number((6 + Math.cos(rad) * (commonShadowLengthPx * 0.24)).toFixed(1));
+  const commonShadowOffsetY = Number((9 + (1 - diffusionFactor * 0.45) * 7 + Math.abs(Math.sin(rad)) * 3).toFixed(1));
 
   const comparisonPhase: 'before' | 'during' | 'after' =
     enc.reflectionSmileState === 'settled_true' || (enc.hadFilteredLamp && !effectiveFiltered)
@@ -982,6 +990,8 @@ export function evaluateLightReflectionStudy002(
       commonShadowLengthPx,
       commonShadowBlurPx,
       commonShadowOpacity,
+      commonShadowOffsetX,
+      commonShadowOffsetY,
       anomalousElementClarity: 0.12,
       comparisonPhase,
       opticalObservation: isCoffeeRippling
@@ -1011,6 +1021,8 @@ export function evaluateLightReflectionStudy002(
       commonShadowLengthPx,
       commonShadowBlurPx,
       commonShadowOpacity,
+      commonShadowOffsetX,
+      commonShadowOffsetY,
       anomalousElementClarity,
       comparisonPhase,
       opticalObservation: isCoffeeRippling
@@ -1046,6 +1058,8 @@ export function evaluateLightReflectionStudy002(
       commonShadowLengthPx,
       commonShadowBlurPx,
       commonShadowOpacity,
+      commonShadowOffsetX,
+      commonShadowOffsetY,
       anomalousElementClarity,
       comparisonPhase,
       opticalObservation:
@@ -1070,6 +1084,8 @@ export function evaluateLightReflectionStudy002(
       commonShadowLengthPx,
       commonShadowBlurPx,
       commonShadowOpacity,
+      commonShadowOffsetX,
+      commonShadowOffsetY,
       anomalousElementClarity,
       comparisonPhase,
       opticalObservation: isCoffeeRippling
@@ -1094,6 +1110,8 @@ export function evaluateLightReflectionStudy002(
     commonShadowLengthPx,
     commonShadowBlurPx,
     commonShadowOpacity,
+    commonShadowOffsetX,
+    commonShadowOffsetY,
     anomalousElementClarity: Number(Math.max(0.15, (1 - glareIncidence) * 0.35).toFixed(2)),
     comparisonPhase,
     opticalObservation: isCoffeeRippling
@@ -1349,8 +1367,21 @@ export function moveTabletopCupFreely(
   logicalY: number
 ): { world: WorldState; ringAdded: CoffeeRingMark | null; moved: boolean } {
   const cup = world.tableObjects.xicara;
-  const nextX = Math.max(190, Math.min(820, Math.round(logicalX)));
-  const nextY = Math.max(250, Math.min(545, Math.round(logicalY)));
+  let nextX = Math.max(190, Math.min(820, Math.round(logicalX)));
+  let nextY = Math.max(250, Math.min(545, Math.round(logicalY)));
+
+  // Bilateral saucer non-overlap in Cup 004: moving the player's cup respects the second cup's footprint too
+  if (world.dramaturgia.activeEpisodeId === '004') {
+    const secondCup = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
+    const resolved = resolveNonOverlappingCupPosition004(
+      { x: nextX, y: nextY },
+      secondCup,
+      { xMin: 190, xMax: 820, yMin: 250, yMax: 545 }
+    );
+    nextX = resolved.x;
+    nextY = resolved.y;
+  }
+
   const dist = Math.hypot(nextX - cup.x, nextY - cup.y);
   if (dist < 4) {
     return { world, ringAdded: null, moved: false };
@@ -1393,10 +1424,41 @@ export function moveTabletopCupFreely(
         })()
       : world.kettleService;
 
+  let nextEncounter004 = world.encounter004;
+  let nextDramaturgia = world.dramaturgia;
+  let nextObservation = world.lastObservation;
+  if (world.dramaturgia.activeEpisodeId === '004') {
+    const secondCup = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
+    const stageRatio = computeCup004StageSeparationRatio({ x: nextX, y: nextY }, secondCup);
+    const canCompareNow =
+      world.encounter004.reflectionPhase >= 3 ||
+      world.encounter004.stepId === 'm004_reflexo_traco' ||
+      world.encounter004.stepId === 'm004_comparacao' ||
+      world.encounter004.stepId === 'm004_silencio_livre';
+    if (canCompareNow && !world.encounter004.cupsCompared && stageRatio <= 1.48) {
+      nextEncounter004 = {
+        ...world.encounter004,
+        cupsCompared: true,
+      };
+      nextDramaturgia = {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene004CupsCompared: true,
+        },
+      };
+      nextObservation =
+        'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.';
+    }
+  }
+
   return {
     world: {
       ...world,
+      lastObservation: nextObservation,
       coffeeRings: nextRings,
+      dramaturgia: nextDramaturgia,
+      encounter004: nextEncounter004,
       tableObjects: {
         ...world.tableObjects,
         xicara: {

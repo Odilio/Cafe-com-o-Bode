@@ -197,12 +197,14 @@ import {
   advanceBoundaryCausalityStageIn012,
   advancePortal1LateMorning,
   askEverydayTopicInPortal1LateMorning,
+  computeCordGeometry015,
   cutCordWithCleanKnifeIn015,
   cycleBodeIdleInPortal1LateMorning,
   enterSilenceInPortal1LateMorning,
   exitSilenceInPortal1LateMorning,
   finishBodeKnifeCleanupIn015,
   getPortal1LateMorningStep,
+  getStepTargetForView016,
   inspectCellarShelfItemIn016,
   inspectSmallChairIn017,
   isPortal1LateMorningId,
@@ -228,6 +230,11 @@ import {
   traceSaltSegmentIn012,
 } from './game/morningsPortal1Late';
 import type { ProgressiveAssistedActionId } from './game/progressiveHints';
+import {
+  CUP004_MIN_SEPARATION_DIST,
+  getNextUnobservedCupAngleDelta006,
+  getNextUnobservedMirrorAngleDelta006,
+} from './game/progressiveHintsHelpers';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
 import {
   getAnatomiaUnveiling,
@@ -2008,90 +2015,300 @@ export default function App() {
     });
   }, []);
 
-  const handleTriggerAssistedHint = useCallback((actionId: ProgressiveAssistedActionId) => {
-    setWorld((prev) => {
-      let res: { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null = null;
+  const assistedHintCancelsRef = useRef<Array<() => void>>([]);
+  const clearAssistedHintSequence = useCallback(() => {
+    for (const cancel of assistedHintCancelsRef.current) {
+      cancel();
+    }
+    assistedHintCancelsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    clearAssistedHintSequence();
+  }, [world.dramaturgia.activeEpisodeId, clearAssistedHintSequence]);
+
+  useEffect(() => {
+    return () => clearAssistedHintSequence();
+  }, [clearAssistedHintSequence]);
+
+  const handleTriggerAssistedHint = useCallback(
+    (actionId: ProgressiveAssistedActionId) => {
+      clearAssistedHintSequence();
+
+      const applyStep = (
+        stepFn: (
+          prev: WorldState
+        ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null
+      ) => {
+        setWorld((prev) => {
+          const res = stepFn(prev);
+          if (res && res.audioCue !== 'none') {
+            playEncounterAudioCue(res.audioCue);
+          }
+          return res ? res.world : prev;
+        });
+      };
+
+      const scheduleSteps = (
+        steps: Array<{
+          delayMs: number;
+          run: (
+            prev: WorldState
+          ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
+        }>
+      ) => {
+        const reduced = world.reducedMotion;
+        let elapsed = 0;
+        steps.forEach((step, idx) => {
+          if (idx === 0 && step.delayMs === 0) {
+            applyStep(step.run);
+            return;
+          }
+          elapsed += reduced ? Math.min(80, step.delayMs) : step.delayMs;
+          const cancel = experienceClock.setTimeout(() => {
+            applyStep(step.run);
+          }, elapsed);
+          assistedHintCancelsRef.current.push(cancel);
+        });
+      };
+
       switch (actionId) {
         case 'assist_002_rotate_spoon':
-          res = rotateSpoonIn002(prev, 68);
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => rotateSpoonIn002(prev, 34) },
+            { delayMs: 280, run: (prev) => rotateSpoonIn002(prev, 34) },
+          ]);
           break;
         case 'assist_002_filter_lamp':
-          res = setClothCoverageIn002(prev, 1, { allowStepAdvance: true });
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => setClothCoverageIn002(prev, 0.38) },
+            { delayMs: 280, run: (prev) => setClothCoverageIn002(prev, 0.72) },
+            {
+              delayMs: 280,
+              run: (prev) => setClothCoverageIn002(prev, 1, { allowStepAdvance: true }),
+            },
+          ]);
           break;
         case 'assist_003_erase_board':
-          res = advanceEncounter003(prev, 'apagar_quadro_003');
+          applyStep((prev) => advanceEncounter003(prev, 'apagar_quadro_003'));
           break;
         case 'assist_003_pull_cork':
-          res = pullCorkIn003(prev, { allowStepAdvance: true });
+          applyStep((prev) => pullCorkIn003(prev, { allowStepAdvance: true }));
           break;
         case 'assist_003_touch_crack':
-          res = touchCrackIn003(prev);
+          applyStep((prev) => touchCrackIn003(prev));
           break;
         case 'assist_004_inspect_second_cup':
-          res = inspectSecondCupIn004(prev);
+          applyStep((prev) => inspectSecondCupIn004(prev));
           break;
-        case 'assist_004_align_cups':
-          res = moveSecondCupIn004(prev, prev.tableObjects.xicara.x + 110, prev.tableObjects.xicara.y);
-          break;
-        case 'assist_006_rotate_cup':
-          res = rotateContrastCupIn006(prev, 95);
-          break;
-        case 'assist_006_orient_mirror':
-          res = orientMirrorIn006(prev, 42);
-          break;
-        case 'assist_006_hold_cup':
-          res = holdWarmCupIn006(prev);
-          break;
-        case 'assist_007_remove_lid':
-          res = toggleBlackLidIn007(prev);
-          break;
-        case 'assist_007_approach_door':
-          res = stepSpatialStageIn007(prev, 'cellar_threshold');
-          break;
-        case 'assist_007_test_latch':
-          res = useKeyOnCellarDoorIn007(prev);
-          break;
-        case 'assist_011_place_bowl_cloth': {
-          const step1 = placeWaterBowlIn011(prev, { x: 66, y: 78 });
-          res = placeCleanClothIn011(step1.world, { x: 54, y: 80 });
+        case 'assist_004_align_cups': {
+          const calcTarget = (prev: WorldState) => {
+            const p = prev.tableObjects.xicara;
+            const preferredRight = p.x + CUP004_MIN_SEPARATION_DIST + 12;
+            const targetX =
+              preferredRight <= 860
+                ? preferredRight
+                : Math.max(165, p.x - CUP004_MIN_SEPARATION_DIST - 12);
+            return { x: targetX, y: p.y };
+          };
+          scheduleSteps([
+            {
+              delayMs: 0,
+              run: (prev) => {
+                const cur = prev.encounter004.secondCupPos ?? { x: 645, y: 455 };
+                const t = calcTarget(prev);
+                return moveSecondCupIn004(
+                  prev,
+                  Math.round(cur.x + (t.x - cur.x) * 0.45),
+                  Math.round(cur.y + (t.y - cur.y) * 0.45)
+                );
+              },
+            },
+            {
+              delayMs: 280,
+              run: (prev) => {
+                const cur = prev.encounter004.secondCupPos ?? { x: 645, y: 455 };
+                const t = calcTarget(prev);
+                return moveSecondCupIn004(
+                  prev,
+                  Math.round(cur.x + (t.x - cur.x) * 0.72),
+                  Math.round(cur.y + (t.y - cur.y) * 0.72)
+                );
+              },
+            },
+            {
+              delayMs: 280,
+              run: (prev) => {
+                const t = calcTarget(prev);
+                return moveSecondCupIn004(prev, t.x, t.y);
+              },
+            },
+          ]);
           break;
         }
+        case 'assist_006_rotate_cup': {
+          const totalDelta = getNextUnobservedCupAngleDelta006(world.encounter006);
+          const half1 = Math.round(totalDelta * 0.5);
+          const half2 = totalDelta - half1;
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => rotateContrastCupIn006(prev, half1) },
+            { delayMs: 280, run: (prev) => rotateContrastCupIn006(prev, half2) },
+          ]);
+          break;
+        }
+        case 'assist_006_orient_mirror': {
+          const totalDelta = getNextUnobservedMirrorAngleDelta006(world.encounter006);
+          const half1 = Math.round(totalDelta * 0.5);
+          const half2 = totalDelta - half1;
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => orientMirrorIn006(prev, half1) },
+            { delayMs: 260, run: (prev) => orientMirrorIn006(prev, half2) },
+          ]);
+          break;
+        }
+        case 'assist_006_hold_cup':
+          applyStep((prev) => holdWarmCupIn006(prev));
+          break;
+        case 'assist_007_remove_lid':
+          applyStep((prev) => toggleBlackLidIn007(prev));
+          break;
+        case 'assist_007_approach_door': {
+          const curStage =
+            world.encounter007.spatialStage ??
+            (world.encounter007.spatialZone === 'cellar_threshold' ? 'cellar_threshold' : 'table');
+          if (curStage === 'table') {
+            scheduleSteps([
+              { delayMs: 0, run: (prev) => stepSpatialStageIn007(prev, 'hall_mid') },
+              { delayMs: 520, run: (prev) => stepSpatialStageIn007(prev, 'cellar_threshold') },
+            ]);
+          } else {
+            applyStep((prev) => stepSpatialStageIn007(prev, 'cellar_threshold'));
+          }
+          break;
+        }
+        case 'assist_007_test_latch':
+          applyStep((prev) => useKeyOnCellarDoorIn007(prev));
+          break;
+        case 'assist_011_place_bowl_cloth':
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => placeWaterBowlIn011(prev, { x: 66, y: 78 }) },
+            { delayMs: 360, run: (prev) => placeCleanClothIn011(prev, { x: 54, y: 80 }) },
+          ]);
+          break;
         case 'assist_011_give_space':
-          res = stepBackAndGiveSpaceIn011(prev);
+          applyStep((prev) => stepBackAndGiveSpaceIn011(prev));
           break;
         case 'assist_012_move_cup_to_salt':
-          res = moveCupToSaltBoundaryIn012(prev, SALT_BOUNDARY_X_012, { staged: true });
+          applyStep((prev) => moveCupToSaltBoundaryIn012(prev, SALT_BOUNDARY_X_012, { staged: true }));
           break;
         case 'assist_015_test_tension':
-          res = testCupCordTensionIn015(prev, { x: 18, y: 72 });
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => testCupCordTensionIn015(prev, { x: 28, y: 64 }) },
+            { delayMs: 300, run: (prev) => testCupCordTensionIn015(prev, { x: 18, y: 72 }) },
+          ]);
           break;
         case 'assist_015_cut_cord':
-          res = cutCordWithCleanKnifeIn015(prev, 'player', undefined, { accessibleShortcut: true });
+          scheduleSteps([
+            {
+              delayMs: 0,
+              run: (prev) => {
+                const geo = computeCordGeometry015(prev.encounter015);
+                return {
+                  world: {
+                    ...prev,
+                    encounter015: {
+                      ...prev.encounter015,
+                      knifePos: {
+                        x: Math.round(geo.curveMidpoint.x + 2),
+                        y: Math.round(geo.curveMidpoint.y - 2),
+                      },
+                    },
+                  },
+                  audioCue: 'none',
+                  changed: true,
+                };
+              },
+            },
+            {
+              delayMs: 320,
+              run: (prev) => {
+                const geo = computeCordGeometry015(prev.encounter015);
+                return cutCordWithCleanKnifeIn015(prev, 'player', {
+                  x: Math.round(geo.curveMidpoint.x),
+                  y: Math.round(geo.curveMidpoint.y),
+                });
+              },
+            },
+          ]);
           break;
         case 'assist_015_move_cup_free':
-          res = moveCupFreelyAfterCutIn015(prev, { x: 24, y: 68 });
+          applyStep((prev) => moveCupFreelyAfterCutIn015(prev, { x: 24, y: 68 }));
           break;
         case 'assist_016_light_lantern':
-          res = lightLanternIn016(prev);
+          applyStep((prev) => lightLanternIn016(prev));
           break;
-        case 'assist_016_illuminate_steps':
-          res = moveLanternBeamIn016(prev, 56, 66);
+        case 'assist_016_illuminate_steps': {
+          const activeView = world.encounter016.descentView ?? 'door_threshold';
+          const stepTarget = getStepTargetForView016(activeView);
+          scheduleSteps([
+            {
+              delayMs: 0,
+              run: (prev) => {
+                const lx = prev.encounter016.lanternX ?? 34;
+                const ly = prev.encounter016.lanternY ?? 48;
+                return moveLanternBeamIn016(
+                  prev,
+                  Math.round(lx + (stepTarget.x - lx) * 0.5),
+                  Math.round(ly + (stepTarget.y - ly) * 0.5)
+                );
+              },
+            },
+            {
+              delayMs: 280,
+              run: (prev) => moveLanternBeamIn016(prev, stepTarget.x, stepTarget.y),
+            },
+          ]);
           break;
+        }
         case 'assist_016_illuminate_shelf': {
           const target = SHELF_ITEM_POSITIONS_016.frasco_medo;
-          const lit = moveLanternBeamIn016(prev, target.x, target.y);
-          res = inspectCellarShelfItemIn016(lit.world, 'frasco_medo');
+          scheduleSteps([
+            {
+              delayMs: 0,
+              run: (prev) => {
+                const lx = prev.encounter016.lanternX ?? 34;
+                const ly = prev.encounter016.lanternY ?? 48;
+                return moveLanternBeamIn016(
+                  prev,
+                  Math.round(lx + (target.x - lx) * 0.52),
+                  Math.round(ly + (target.y - ly) * 0.52)
+                );
+              },
+            },
+            {
+              delayMs: 280,
+              run: (prev) => moveLanternBeamIn016(prev, target.x, target.y),
+            },
+            {
+              delayMs: 320,
+              run: (prev) => inspectCellarShelfItemIn016(prev, 'frasco_medo'),
+            },
+          ]);
           break;
         }
         default:
-          return prev;
+          break;
       }
-      if (res && res.audioCue !== 'none') {
-        playEncounterAudioCue(res.audioCue);
-      }
-      return res ? res.world : prev;
-    });
-  }, []);
+    },
+    [
+      clearAssistedHintSequence,
+      world.reducedMotion,
+      world.encounter006,
+      world.encounter007.spatialStage,
+      world.encounter007.spatialZone,
+      world.encounter016.descentView,
+    ]
+  );
 
   const handleStartSugarAction013 = useCallback((spoonPos?: { x: number; y: number }) => {
     setWorld((prev) => {

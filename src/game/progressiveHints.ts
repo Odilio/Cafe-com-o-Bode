@@ -397,7 +397,7 @@ export function resolveProgressiveHintForWorld(
         level1Target: 'mirror_glass_r1',
         level1FocusLabel: 'Os vestígios ao redor da pedra e o vidro antigo',
         level2Cue: 'Aproxime qualquer vestígio das dezessete manhãs diante do vidro — ou permaneça em silêncio.',
-        level3Label: 'Realizar gesto assistido: aproximar a xícara marcada diante do vidro',
+        level3Label: 'Realizar gesto assistido: escolher um vestígio para aproximar do vidro',
         level3ActionId: 'assist_r1_approach_vestige',
       };
     }

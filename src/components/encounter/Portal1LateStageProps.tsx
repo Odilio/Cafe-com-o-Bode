@@ -9,6 +9,7 @@ import {
   evaluateCellarObjectReveal016,
   getStepsRegionForView016,
   getStepTargetForView016,
+  isKnifeOnCordZone015,
   Portal1LateMorningId,
   SALT_BOUNDARY_X_012,
   SHELF_ITEM_POSITIONS_016,
@@ -219,16 +220,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onManipulatingChange,
   ]);
 
-  // Cup 011: Autonomous drinking sequence driven strictly by experienceClock (pauses cleanly!)
+  // Cup 011: Autonomous drinking sequence driven strictly by experienceClock (preserves remaining duration on pause!)
   useEffect(() => {
-    if (paused || episodeId !== '011' || !onAdvanceAnimalDrinking011) return;
+    if (episodeId !== '011' || !onAdvanceAnimalDrinking011) return;
     if (!world.encounter011.gaveSpace || world.encounter011.animalState !== 'sniffing') return;
     const delayMs = world.reducedMotion ? 160 : 1850;
     return experienceClock.setTimeout(() => {
       onAdvanceAnimalDrinking011();
     }, delayMs);
   }, [
-    paused,
     episodeId,
     world.encounter011.gaveSpace,
     world.encounter011.animalState,
@@ -237,8 +237,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   ]);
 
   // Cup 012: Sequential boundary causality progression (resistance -> oscillation -> stabilized) via experienceClock
+  // Does NOT depend on `paused` so pausing freezes and preserves remaining time instead of resetting timers!
   useEffect(() => {
-    if (paused || episodeId !== '012' || !onAdvanceBoundaryStage012) return;
+    if (episodeId !== '012' || !onAdvanceBoundaryStage012) return;
     const stage = world.encounter012.boundaryStage;
     if (stage !== 'resistance' && stage !== 'oscillation') return;
     const delayMs = world.reducedMotion
@@ -250,23 +251,21 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       onAdvanceBoundaryStage012();
     }, delayMs);
   }, [
-    paused,
     episodeId,
     world.encounter012.boundaryStage,
     world.reducedMotion,
     onAdvanceBoundaryStage012,
   ]);
 
-  // Cup 015: Animate Bode cleaning the knife before putting it away (never skip cleaning stage)
+  // Cup 015: Animate Bode cleaning the knife before putting it away (preserves remaining duration on pause!)
   useEffect(() => {
-    if (paused || episodeId !== '015' || !onFinishBodeKnifeCleanup015) return;
+    if (episodeId !== '015' || !onFinishBodeKnifeCleanup015) return;
     if (world.encounter015.bodeKnifeStage !== 'cleaning') return;
     const delayMs = world.reducedMotion ? 180 : 1450;
     return experienceClock.setTimeout(() => {
       onFinishBodeKnifeCleanup015();
     }, delayMs);
   }, [
-    paused,
     episodeId,
     world.encounter015.bodeKnifeStage,
     world.reducedMotion,
@@ -511,47 +510,127 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               </div>
 
               {/* Eyes & partial emerging paw strictly inside the actual dark ajar doorway gap */}
+              {/* Subtle floor drop-zone cue when Level 1 hint targets bowl_and_cloth_011 */}
+              {activeHintTarget === 'bowl_and_cloth_011' && (!enc.bowlPlacedNearDoor || !enc.clothPlacedBesideBowl) && (
+                <div
+                  data-testid="hint-zone-bowl-cloth-011"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[61%] top-[79%] h-[108px] w-[220px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#D8B579]/70 bg-[#D8B579]/10 shadow-[0_0_24px_rgba(216,181,121,0.22)]"
+                />
+              )}
+
+              {/* Indefinite-species wounded shadow animal — partial shoulder/body, cautious snout, paw & pale eyes */}
               <div
                 data-testid="cup011-animal-presence"
                 data-presence-stage={presence011.stage}
+                data-proximity={presence011.playerProximity}
                 style={{
                   left: '80.5%',
                   top: '65.5%',
-                  width: '8.5%',
-                  height: '18%',
-                  opacity: eyesVisible ? 0.94 : 0.08,
+                  width: '12.5%',
+                  height: '22%',
+                  opacity: eyesVisible ? 0.96 : 0.24,
                   transform:
                     presence011.stage === 'consumption'
-                      ? 'translate(-60%, -43%) scale(1.06)'
+                      ? 'translate(-70%, -39%) scale(1.1)'
                       : presence011.stage === 'approaching'
-                        ? 'translate(-56%, -46%) scale(1.03)'
+                        ? 'translate(-62%, -43%) scale(1.06)'
                         : presence011.stage === 'perceiving_water'
-                          ? 'translate(-52%, -49%) scale(1.01)'
+                          ? 'translate(-55%, -47%) scale(1.02)'
                           : presence011.stage === 'defensive_retreat'
-                            ? 'translate(-43%, -54%) scale(0.88)'
+                            ? 'translate(-38%, -54%) scale(0.84)'
                             : 'translate(-50%, -50%)',
                 }}
-                className="pointer-events-none absolute transition-all duration-700"
+                className={`pointer-events-none absolute transition-all duration-700 ease-out ${
+                  activeHintTarget === 'door_space_011'
+                    ? 'drop-shadow-[0_0_16px_rgba(216,181,121,0.36)]'
+                    : ''
+                }`}
               >
-                <svg viewBox="0 0 120 150" className="h-full w-full overflow-visible">
-                  {/* Soft amber-pale reflective eyes tucked inside the dark threshold gap */}
-                  <ellipse cx="44" cy="36" rx="5.2" ry="3.1" fill="#e2c27e" opacity="0.86" />
-                  <ellipse cx="44" cy="36" rx="1.8" ry="2.2" fill="#1b140d" opacity="0.9" />
-                  <ellipse cx="74" cy="37" rx="5.2" ry="3.1" fill="#e2c27e" opacity="0.86" />
-                  <ellipse cx="74" cy="37" rx="1.8" ry="2.2" fill="#1b140d" opacity="0.9" />
-                  {/* Partial dark fur/paw silhouette low inside the doorway opening */}
+                <svg viewBox="0 0 160 170" className="h-full w-full overflow-visible">
+                  {/* Partial dark crouching body & shoulder shifting within the shadow crack */}
                   <path
-                    d="M32 108 C38 96, 62 94, 74 106 C76 116, 46 120, 32 114 Z"
-                    fill="#16110d"
-                    opacity={enc.animalState === 'retreated' ? 0.12 : 0.78}
+                    data-testid="cup011-animal-body"
+                    d={
+                      presence011.stage === 'consumption'
+                        ? 'M44 74 C66 56, 112 58, 136 86 C144 108, 138 134, 114 142 C82 146, 52 132, 42 108 Z'
+                        : presence011.stage === 'approaching'
+                          ? 'M54 68 C76 52, 118 56, 138 84 C146 106, 140 132, 118 140 C88 144, 62 128, 52 102 Z'
+                          : 'M68 62 C88 48, 124 54, 142 82 C148 104, 144 130, 124 138 C98 142, 76 126, 66 98 Z'
+                    }
+                    fill="#120d0a"
+                    opacity={presence011.stage === 'defensive_retreat' ? 0.35 : 0.88}
+                  />
+                  {/* Indefinite cautious snout/muzzle extending low toward the water bowl when approaching or drinking */}
+                  <path
+                    data-testid="cup011-animal-snout"
+                    d={
+                      presence011.stage === 'consumption'
+                        ? 'M48 86 C32 94, 20 108, 22 120 C26 128, 42 126, 58 112 Z'
+                        : presence011.stage === 'approaching'
+                          ? 'M56 78 C40 84, 30 94, 32 104 C36 112, 52 108, 66 96 Z'
+                          : presence011.stage === 'perceiving_water'
+                            ? 'M64 72 C52 76, 44 84, 46 92 C50 98, 62 96, 74 86 Z'
+                            : 'M76 68 C68 72, 62 78, 64 84 C68 88, 76 86, 84 78 Z'
+                    }
+                    fill="#1a130e"
+                    stroke="rgba(164,132,96,0.22)"
+                    strokeWidth="1.2"
+                    opacity={presence011.stage === 'defensive_retreat' ? 0.22 : 0.92}
+                  />
+                  {/* Soft amber-pale reflective eyes — lower gently toward the water in consumption */}
+                  <g
+                    transform={
+                      presence011.stage === 'consumption'
+                        ? 'translate(-12, 24)'
+                        : presence011.stage === 'approaching'
+                          ? 'translate(-6, 12)'
+                          : presence011.stage === 'defensive_retreat'
+                            ? 'translate(10, -4)'
+                            : 'translate(0, 0)'
+                    }
+                  >
+                    <ellipse
+                      cx="66"
+                      cy="54"
+                      rx="5.2"
+                      ry={presence011.stage === 'consumption' ? '2.1' : '3.1'}
+                      fill="#e2c27e"
+                      opacity={presence011.stage === 'defensive_retreat' ? 0.32 : 0.88}
+                    />
+                    <ellipse cx="66" cy="54" rx="1.8" ry="2.0" fill="#1b140d" opacity="0.9" />
+                    <ellipse
+                      cx="94"
+                      cy="55"
+                      rx="5.2"
+                      ry={presence011.stage === 'consumption' ? '2.1' : '3.1'}
+                      fill="#e2c27e"
+                      opacity={presence011.stage === 'defensive_retreat' ? 0.32 : 0.88}
+                    />
+                    <ellipse cx="94" cy="55" rx="1.8" ry="2.0" fill="#1b140d" opacity="0.9" />
+                  </g>
+                  {/* Careful front paw resting/stepping near the wooden sill */}
+                  <path
+                    data-testid="cup011-animal-paw"
+                    d={
+                      presence011.stage === 'consumption'
+                        ? 'M28 134 C38 122, 64 122, 76 134 C78 144, 44 148, 28 140 Z'
+                        : presence011.stage === 'approaching'
+                          ? 'M38 130 C48 118, 72 118, 84 130 C86 140, 54 144, 38 136 Z'
+                          : 'M54 126 C62 116, 84 116, 94 126 C96 135, 68 138, 54 132 Z'
+                    }
+                    fill="#18120e"
+                    stroke="rgba(148,118,86,0.2)"
+                    strokeWidth="1"
+                    opacity={presence011.stage === 'defensive_retreat' ? 0.14 : 0.86}
                   />
                   <ellipse
-                    cx="48"
-                    cy="115"
-                    rx="18"
-                    ry="6"
+                    cx={presence011.stage === 'consumption' ? 48 : presence011.stage === 'approaching' ? 58 : 72}
+                    cy="141"
+                    rx="22"
+                    ry="6.5"
                     fill="#0d0907"
-                    opacity={enc.animalState === 'retreated' ? 0.1 : 0.65}
+                    opacity={presence011.stage === 'defensive_retreat' ? 0.12 : 0.68}
                   />
                 </svg>
               </div>
@@ -595,7 +674,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     top: `${activeBowlPos.y}%`,
                     transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
                   }}
-                  className="pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                  className={`pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+                    activeHintTarget === 'bowl_and_cloth_011' && !enc.bowlPlacedNearDoor
+                      ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
+                      : ''
+                  }`}
                 >
                   {renderWaterBowlGraphic()}
                 </button>
@@ -640,7 +723,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     top: `${activeClothPos.y}%`,
                     transform: `translate(-50%, -50%) rotate(${enc.clothPlacedBesideBowl ? -6 : 4}deg) scale(${drag011?.kind === 'cloth' ? 1.07 : 1})`,
                   }}
-                  className="pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                  className={`pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-sm ${
+                    activeHintTarget === 'bowl_and_cloth_011' && !enc.clothPlacedBesideBowl
+                      ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
+                      : ''
+                  }`}
                 >
                   <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
                   <img
@@ -657,7 +744,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             {(bowlSurface === 'table' || clothSurface === 'table') && (
               <div
                 data-testid="cup011-brought-items-tray"
-                className="pointer-events-auto absolute bottom-[168px] left-[28px] flex items-center gap-3 rounded-md border border-amber-200/20 bg-[#120d09]/82 px-3 py-2 backdrop-blur-[2px]"
+                className={`pointer-events-auto absolute bottom-[168px] left-[28px] flex items-center gap-3 rounded-md border bg-[#120d09]/82 px-3 py-2 backdrop-blur-[2px] ${
+                  activeHintTarget === 'bowl_and_cloth_011'
+                    ? 'border-[#D8B579]/85 shadow-[0_0_22px_rgba(216,181,121,0.34)]'
+                    : 'border-amber-200/20'
+                }`}
               >
                 {bowlSurface === 'table' && drag011?.kind !== 'bowl' && (
                   <button
@@ -741,7 +832,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               </div>
             )}
 
-            {/* Quiet return-to-table control */}
+            {/* Quiet return-to-table control — highlighted when door_space_011 hint asks player to step back */}
             <button
               type="button"
               data-testid="cup011-return-table-btn"
@@ -749,7 +840,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 if (paused) return;
                 onToggleDoorPerspective011?.(false);
               }}
-              className="pointer-events-auto absolute right-[112px] top-[76px] rounded-md border border-stone-500/50 bg-[#120d0a]/88 px-3.5 py-1.5 text-[11px] tracking-[0.14em] text-stone-100 shadow-[0_8px_20px_rgba(0,0,0,0.75)] transition hover:border-amber-200/65"
+              className={`pointer-events-auto absolute right-[112px] top-[76px] rounded-md border bg-[#120d0a]/88 px-3.5 py-1.5 text-[11px] tracking-[0.14em] text-stone-100 shadow-[0_8px_20px_rgba(0,0,0,0.75)] transition hover:border-amber-200/65 ${
+                activeHintTarget === 'door_space_011'
+                  ? 'border-[#D8B579] ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
+                  : 'border-stone-500/50'
+              }`}
             >
               Voltar à mesa
             </button>
@@ -767,7 +862,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 if (paused) return;
                 onToggleDoorPerspective011?.(true);
               }}
-              className="pointer-events-auto group absolute left-[7%] top-[36%] h-[230px] w-[200px] overflow-hidden rounded-lg border border-amber-200/15 bg-[#090705]/70 shadow-[0_18px_40px_rgba(0,0,0,0.85)] transition hover:border-amber-200/40"
+              className={`pointer-events-auto group absolute left-[7%] top-[36%] h-[230px] w-[200px] overflow-hidden rounded-lg border bg-[#090705]/70 shadow-[0_18px_40px_rgba(0,0,0,0.85)] transition hover:border-amber-200/40 ${
+                activeHintTarget === 'door_space_011' || activeHintTarget === 'bowl_and_cloth_011'
+                  ? 'border-[#D8B579]/85 ring-1 ring-[#D8B579]/70 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
+                  : 'border-amber-200/15'
+              }`}
             >
               <img
                 src={ASSETS.portaBaixaAnimal011}
@@ -829,7 +928,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   top: `${activeBowlPos.y}%`,
                   transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
                 }}
-                className="pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                className={`pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+                  activeHintTarget === 'bowl_and_cloth_011'
+                    ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
+                    : ''
+                }`}
               >
                 {renderWaterBowlGraphic()}
               </button>
@@ -869,7 +972,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   top: `${activeClothPos.y}%`,
                   transform: `translate(-50%, -50%) rotate(4deg) scale(${drag011?.kind === 'cloth' ? 1.07 : 1})`,
                 }}
-                className="pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                className={`pointer-events-auto absolute h-[66px] w-[96px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-sm ${
+                  activeHintTarget === 'bowl_and_cloth_011'
+                    ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
+                    : ''
+                }`}
               >
                 <span className="pointer-events-none absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
                 <img
@@ -931,23 +1038,44 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         className="pointer-events-none absolute inset-0 z-[26] select-none"
       >
         {enc.matchesLitByBode && (
-          <div className="pointer-events-none absolute left-[46%] top-[44%] h-[90px] w-[70px]">
-            <svg viewBox="0 0 70 90" className="h-full w-full">
+          <div
+            data-testid="cup012-flame-indicator"
+            data-flame-stabilized={enc.flameStabilized ? 'true' : 'false'}
+            data-boundary-stage={enc.boundaryStage ?? 'idle'}
+            className="pointer-events-none absolute left-[46%] top-[44%] h-[96px] w-[76px]"
+          >
+            <svg viewBox="0 0 76 96" className="h-full w-full">
+              {/* Smoke ribbon settles cleanly when flame stabilizes */}
               <path
-                d="M35 66 Q29 48 37 32 Q42 20 33 8"
+                d={
+                  enc.flameStabilized
+                    ? 'M38 64 Q38 46 38 28 Q38 18 37 8'
+                    : 'M38 66 Q30 48 41 32 Q46 20 34 8'
+                }
                 fill="none"
-                stroke="rgba(220,214,204,0.22)"
-                strokeWidth="2.5"
+                stroke={enc.flameStabilized ? 'rgba(220,214,204,0.12)' : 'rgba(220,214,204,0.24)'}
+                strokeWidth="2.2"
                 strokeLinecap="round"
               />
+              {/* Outer warm halo — flickers during resistance/oscillation, steadies calmly in stabilized */}
               <circle
-                cx="35"
-                cy="69"
-                r={enc.flameStabilized ? '4.5' : '6.5'}
-                fill="rgba(244,178,86,0.45)"
-                className={enc.flameStabilized ? '' : 'animate-pulse'}
+                cx="38"
+                cy="70"
+                r={enc.flameStabilized ? '11.5' : enc.boundaryStage === 'oscillation' ? '9' : '7.5'}
+                fill={enc.flameStabilized ? 'rgba(244,186,96,0.28)' : 'rgba(244,178,86,0.42)'}
+                className={enc.flameStabilized || world.reducedMotion ? '' : 'animate-pulse'}
               />
-              <circle cx="35" cy="69" r="2.2" fill="#f7c978" />
+              {/* Teardrop flame core */}
+              <path
+                d={
+                  enc.flameStabilized
+                    ? 'M38 56 C42 63, 42 71, 38 74 C34 71, 34 63, 38 56 Z'
+                    : 'M39 58 C43 64, 41 72, 38 74 C34 71, 35 64, 39 58 Z'
+                }
+                fill={enc.flameStabilized ? '#f8d288' : '#f1b964'}
+                opacity={enc.flameStabilized ? 0.96 : 0.85}
+              />
+              <circle cx="38" cy="69" r="2.2" fill="#fff1cf" />
             </svg>
           </div>
         )}
@@ -955,6 +1083,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         <button
           type="button"
           data-testid="cup012-salt-boundary"
+          data-resistance-active={enc.boundaryStage === 'resistance' ? 'true' : 'false'}
           aria-label="Linha fina de sal sobre a mesa (fronteira já traçada; toque opcional para acrescentar alguns grãos)"
           onClick={() => {
             if (paused) return;
@@ -967,8 +1096,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             <path
               d="M40 12 Q46 58 37 104 Q32 148 43 188"
               fill="none"
-              stroke="rgba(235, 229, 218, 0.24)"
-              strokeWidth="7"
+              stroke={
+                enc.boundaryStage === 'resistance'
+                  ? 'rgba(248, 236, 214, 0.54)'
+                  : 'rgba(235, 229, 218, 0.24)'
+              }
+              strokeWidth={enc.boundaryStage === 'resistance' ? '9.5' : '7'}
               strokeLinecap="round"
             />
             {SALT_CRYSTALS.map((g, i) => (
@@ -1034,12 +1167,34 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.85)]"
             draggable={false}
           />
-          {(enc.cupOscillationNonce ?? 0) > 0 && (
-            <span
-              key={enc.cupOscillationNonce}
-              className="pointer-events-none absolute left-[28%] top-[28%] h-[16px] w-[42px] animate-ping rounded-full border border-amber-200/45"
-              style={{ animationIterationCount: 1, animationDuration: '900ms' }}
-            />
+          {/* Stage 2 (oscillation): concentric surface tremor ripples inside the coffee meniscus */}
+          {(enc.boundaryStage === 'oscillation' || ((enc.cupOscillationNonce ?? 0) > 0 && !enc.flameStabilized)) && (
+            <svg
+              data-testid="cup012-coffee-oscillation"
+              viewBox="0 0 106 106"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <ellipse
+                cx="50"
+                cy="36"
+                rx="18"
+                ry="6"
+                fill="none"
+                stroke="rgba(232,196,138,0.68)"
+                strokeWidth="1.35"
+                className={world.reducedMotion ? '' : 'animate-pulse'}
+              />
+              <ellipse
+                cx="50"
+                cy="36"
+                rx="11"
+                ry="3.6"
+                fill="none"
+                stroke="rgba(244,216,166,0.52)"
+                strokeWidth="1.0"
+              />
+            </svg>
           )}
         </button>
       </div>
@@ -1260,6 +1415,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     const cordMidX = cordGeo015.controlPoint.x;
     const cordMidY = cordGeo015.controlPoint.y;
     const showCutHintCue015 = !enc.cordCut && activeHintTarget === 'cord_cut_zone_015';
+    const isBladeTouchingCord015 =
+      drag015?.kind === 'knife' &&
+      !enc.cordCut &&
+      isKnifeOnCordZone015({ x: drag015.visualX, y: drag015.visualY }, { x: cupX, y: cupY });
 
     const handle015Move = (e: React.PointerEvent<HTMLDivElement>) => {
       if (paused || !drag015 || e.pointerId !== drag015.pointerId) return;
@@ -1279,6 +1438,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             rawY: pos.y,
             visualX: Math.max(14, Math.min(72, CORD_ANCHOR_015.x + dx * s)),
             visualY: Math.max(38, Math.min(82, CORD_ANCHOR_015.y + dy * s)),
+            moved,
+          };
+        }
+        if (prev.kind === 'cup' && enc.cordCut) {
+          return {
+            ...prev,
+            rawX: pos.x,
+            rawY: pos.y,
+            visualX: Math.max(12, Math.min(86, pos.x)),
+            visualY: Math.max(34, Math.min(84, pos.y)),
             moved,
           };
         }
@@ -1350,20 +1519,66 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           />
           {enc.cordCut ? (
             <>
-              <path
-                d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${(cordGeo015.start.x + cordGeo015.midpoint.x) / 2} ${cupY + 7} ${cordGeo015.midpoint.x - 4} ${cupY + 10}`}
-                stroke="#a58259"
-                strokeWidth="0.65"
-                fill="none"
-                strokeLinecap="round"
-              />
-              <path
-                d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${(CORD_ANCHOR_015.x + cordGeo015.midpoint.x) / 2} ${CORD_ANCHOR_015.y + 8} ${cordGeo015.midpoint.x + 6} ${CORD_ANCHOR_015.y + 13}`}
-                stroke="#917049"
-                strokeWidth="0.65"
-                fill="none"
-                strokeLinecap="round"
-              />
+              {/* Severed end anchored to the porcelain cup handle — moves freely with the cup */}
+              <g data-testid="cup015-cord-end-cup">
+                <circle
+                  cx={cordGeo015.start.x + 1.8}
+                  cy={cordGeo015.start.y + 0.4}
+                  r="0.85"
+                  fill="#6e5336"
+                  stroke="#c29c6b"
+                  strokeWidth="0.28"
+                />
+                <path
+                  d={`M ${cordGeo015.start.x + 1.8} ${cordGeo015.start.y + 0.4} Q ${cordGeo015.start.x + 6.5} ${cordGeo015.start.y + 6.5} ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6}`}
+                  stroke="#3d2c1b"
+                  strokeWidth="0.95"
+                  fill="none"
+                  opacity="0.55"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${cordGeo015.start.x + 1.8} ${cordGeo015.start.y + 0.4} Q ${cordGeo015.start.x + 6.5} ${cordGeo015.start.y + 6.5} ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6}`}
+                  stroke="#b38d5f"
+                  strokeWidth="0.62"
+                  strokeDasharray="1.1 0.4"
+                  fill="none"
+                  strokeLinecap="round"
+                />
+                {/* Frayed cut fibers on cup end */}
+                <path
+                  d={`M ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6} L ${cordGeo015.start.x + 11.4} ${cordGeo015.start.y + 8.1} M ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6} L ${cordGeo015.start.x + 11.1} ${cordGeo015.start.y + 9.6}`}
+                  stroke="#c8a576"
+                  strokeWidth="0.28"
+                  strokeLinecap="round"
+                />
+              </g>
+              {/* Severed end knotted to the adult chair leg — hangs slackly by gravity */}
+              <g data-testid="cup015-cord-end-chair">
+                <path
+                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${CORD_ANCHOR_015.x - 1.4} ${CORD_ANCHOR_015.y + 7.2} ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8}`}
+                  stroke="#3d2c1b"
+                  strokeWidth="0.95"
+                  fill="none"
+                  opacity="0.55"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${CORD_ANCHOR_015.x - 1.4} ${CORD_ANCHOR_015.y + 7.2} ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8}`}
+                  stroke="#9c7950"
+                  strokeWidth="0.62"
+                  strokeDasharray="1.1 0.4"
+                  fill="none"
+                  strokeLinecap="round"
+                />
+                {/* Frayed cut fibers on chair-leg end */}
+                <path
+                  d={`M ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8} L ${CORD_ANCHOR_015.x - 4.1} ${CORD_ANCHOR_015.y + 14.9} M ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8} L ${CORD_ANCHOR_015.x - 2.3} ${CORD_ANCHOR_015.y + 15.1}`}
+                  stroke="#ba9668"
+                  strokeWidth="0.28"
+                  strokeLinecap="round"
+                />
+              </g>
             </>
           ) : (
             <>
@@ -1376,18 +1591,24 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               />
               <path
                 d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${cordMidX} ${cordMidY} ${cordGeo015.end.x} ${cordGeo015.end.y}`}
-                stroke={cordGeo015.extensionRatio > 0.85 ? '#d4ad7a' : '#be9766'}
-                strokeWidth="0.62"
+                stroke={
+                  isBladeTouchingCord015
+                    ? '#edd19f'
+                    : cordGeo015.extensionRatio > 0.85
+                      ? '#d4ad7a'
+                      : '#be9766'
+                }
+                strokeWidth={isBladeTouchingCord015 ? '0.78' : '0.62'}
                 strokeDasharray="1.2 0.45"
                 fill="none"
                 strokeLinecap="round"
               />
-              {/* Cut-point indicator is STRICTLY hidden unless explicitly requested via progressive hint */}
+              {/* Cut-point indicator is STRICTLY hidden unless explicitly requested via progressive hint, placed ON the curved trajectory */}
               {showCutHintCue015 && (
                 <circle
                   data-testid="cup015-hint-cut-zone"
-                  cx={cordGeo015.midpoint.x}
-                  cy={cordGeo015.midpoint.y}
+                  cx={cordGeo015.curveMidpoint.x}
+                  cy={cordGeo015.curveMidpoint.y}
                   r="2.6"
                   fill="rgba(216,181,121,0.16)"
                   stroke="rgba(216,181,121,0.75)"
@@ -1551,7 +1772,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               if (!enc.lanternLit) onLightLantern016?.();
               else onSetCellarDescentView016?.('door_threshold');
             }}
-            className="pointer-events-auto group absolute left-[46%] top-[61%] h-[134px] w-[102px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+            className={`pointer-events-auto group absolute left-[46%] top-[61%] h-[134px] w-[102px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-md ${
+              activeHintTarget === 'lantern_016'
+                ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_26px_rgba(216,181,121,0.42)]'
+                : ''
+            }`}
           >
             <span className="pointer-events-none absolute inset-x-3 bottom-1 h-5 rounded-full bg-black/80 blur-[6px]" />
             {enc.lanternLit && (
@@ -1579,7 +1804,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 if (paused) return;
                 onSetCellarDescentView016?.('door_threshold');
               }}
-              className="pointer-events-auto absolute right-[13%] top-[34%] rounded-md border border-amber-200/35 bg-[#120d09]/82 px-3.5 py-2 text-left shadow-[0_14px_28px_rgba(0,0,0,0.85)] backdrop-blur-[2px] transition hover:border-amber-200/65"
+              className={`pointer-events-auto absolute right-[13%] top-[34%] rounded-md border bg-[#120d09]/82 px-3.5 py-2 text-left shadow-[0_14px_28px_rgba(0,0,0,0.85)] backdrop-blur-[2px] transition hover:border-amber-200/65 ${
+                activeHintTarget === 'cellar_steps_016'
+                  ? 'border-[#D8B579] ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
+                  : 'border-amber-200/35'
+              }`}
             >
               <span className="block text-[9px] uppercase tracking-[0.22em] text-amber-200/80">
                 Porta do porão
@@ -1672,7 +1901,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   width: `${stepRegion.xMax - stepRegion.xMin}%`,
                   height: `${stepRegion.yMax - stepRegion.yMin}%`,
                 }}
-                className="pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
+                className={`pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45 rounded-sm ${
+                  activeHintTarget === 'cellar_steps_016'
+                    ? 'ring-1 ring-[#D8B579]/85 bg-[#D8B579]/10 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
+                    : ''
+                }`}
               />
             );
           })()}

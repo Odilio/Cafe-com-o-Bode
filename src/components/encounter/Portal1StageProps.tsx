@@ -299,8 +299,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               : { left: '1172px', top: '578px', width: '154px', height: '96px', flipX: false };
 
     const secondPos = enc004.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
-    const secondStageLeft = Math.round(574 + (secondPos.x - CUP004_SECOND_CUP_DEFAULT_POS.x) * 0.52);
-    const secondStageTop = Math.round(628 + (secondPos.y - CUP004_SECOND_CUP_DEFAULT_POS.y) * 0.24);
+    const secondStageCenter = mapCupToStageCoords(secondPos.x, secondPos.y);
+    const secondStageLeft = secondStageCenter.x - 76;
+    const secondStageTop = secondStageCenter.y - 62;
 
     const reflectionPortraitSrc =
       enc004.reflectionPhase === 1
@@ -375,8 +376,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             if (!drag.moved) return;
             const dxStage = dxPx / Math.max(0.25, stageScale);
             const dyStage = dyPx / Math.max(0.25, stageScale);
-            const nextX = Math.max(220, Math.min(820, Math.round(drag.origLogicalX + dxStage / 0.52)));
-            const nextY = Math.max(280, Math.min(620, Math.round(drag.origLogicalY + dyStage / 0.24)));
+            const nextX = Math.max(190, Math.min(840, Math.round(drag.origLogicalX + dxStage / 0.51)));
+            const nextY = Math.max(250, Math.min(545, Math.round(drag.origLogicalY + dyStage / 0.152)));
             onMoveSecondCup004(nextX, nextY);
           }}
           onPointerUp={(e) => {
@@ -436,6 +437,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             <svg
               data-testid="second-cup-reflection-004"
               data-phase={enc004.reflectionPhase}
+              data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
               viewBox="0 0 152 124"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full"
@@ -445,30 +447,66 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="74" cy="36" rx="26" ry="9.5" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#secondCupMeniscus004)" opacity="0.86">
-                <image
-                  href={reflectionPortraitSrc}
-                  x={enc004.reflectionPhase >= 3 ? 44 : 48}
-                  y={enc004.reflectionPhase >= 3 ? 16 : 15}
-                  width={enc004.reflectionPhase >= 3 ? 60 : 54}
-                  height={enc004.reflectionPhase >= 3 ? 48 : 44}
-                  preserveAspectRatio="xMidYMid slice"
-                  style={{
-                    filter:
-                      enc004.reflectionPhase === 1
-                        ? 'contrast(1.15) brightness(0.86) saturate(0.74)'
-                        : enc004.reflectionPhase === 2
-                          ? 'sepia(0.24) contrast(1.1) brightness(0.88)'
-                          : 'sepia(0.18) contrast(1.12) brightness(0.92)',
-                  }}
-                />
+              <g clipPath="url(#secondCupMeniscus004)">
+                {correspondence004.canRevealFamiliarTrace ? (
+                  <>
+                    {/* Residual strange face recedes as the two cups draw near and correspondence emerges */}
+                    <image
+                      href={ASSETS.reflexo004Rosto2}
+                      x="48"
+                      y="15"
+                      width="54"
+                      height="44"
+                      preserveAspectRatio="xMidYMid slice"
+                      opacity={Number(Math.max(0.08, (1 - correspondence004.correspondenceStrength) * 0.72).toFixed(2))}
+                      style={{
+                        filter: 'sepia(0.24) contrast(1.08) brightness(0.84)',
+                        transition: isDraggingSecondCup004 ? 'none' : 'opacity 360ms ease-out',
+                      }}
+                    />
+                    {/* Familiar trace clarifies inside the dark coffee surface in direct proportion to live proximity */}
+                    <image
+                      href={ASSETS.reflexo004TracoProprio}
+                      x="44"
+                      y="16"
+                      width="60"
+                      height="48"
+                      preserveAspectRatio="xMidYMid slice"
+                      opacity={Number((0.28 + correspondence004.correspondenceStrength * 0.66).toFixed(2))}
+                      style={{
+                        filter: `sepia(0.18) contrast(${(1.04 + correspondence004.correspondenceStrength * 0.14).toFixed(2)}) brightness(${(0.82 + correspondence004.correspondenceStrength * 0.14).toFixed(2)})`,
+                        transition: isDraggingSecondCup004 ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
+                      }}
+                    />
+                  </>
+                ) : (
+                  <image
+                    href={reflectionPortraitSrc}
+                    x="48"
+                    y="15"
+                    width="54"
+                    height="44"
+                    preserveAspectRatio="xMidYMid slice"
+                    opacity="0.86"
+                    style={{
+                      filter:
+                        enc004.reflectionPhase === 1
+                          ? 'contrast(1.15) brightness(0.86) saturate(0.74)'
+                          : 'sepia(0.24) contrast(1.1) brightness(0.88)',
+                    }}
+                  />
+                )}
                 <ellipse
                   cx="74"
                   cy="36"
                   rx="26"
                   ry="9.5"
                   fill="none"
-                  stroke={enc004.cupsCompared ? 'rgba(216,181,121,0.52)' : 'rgba(216,181,121,0.22)'}
+                  stroke={
+                    correspondence004.canRevealFamiliarTrace
+                      ? `rgba(216,181,121,${(0.18 + correspondence004.correspondenceStrength * 0.42).toFixed(2)})`
+                      : 'rgba(216,181,121,0.2)'
+                  }
                   strokeWidth="1"
                 />
               </g>
@@ -478,21 +516,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             {reflectionPhaseLabel}
           </span>
         </button>
-
-        {/* Visual reflection correspondence between the two cups ONLY when phase >= 3 AND material proximity allows */}
-        {showCorrespondence004 && (
-          <div
-            data-testid="cup-comparison-hint-004"
-            data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
-            aria-hidden="true"
-            className="pointer-events-none absolute left-[896px] top-[540px] w-[104px] h-[2px] z-[20] transition-opacity duration-700"
-            style={{
-              opacity: Math.max(0.28, correspondence004.correspondenceStrength * 0.72),
-              background:
-                'linear-gradient(90deg, rgba(216,181,121,0.75) 0%, rgba(216,181,121,0.18) 50%, rgba(216,181,121,0.75) 100%)',
-            }}
-          />
-        )}
 
         {/* Autonomous 5-stage painterly black cat trajectory (§8) */}
         {enc004.catState !== 'absent' && (
@@ -940,8 +963,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       enc006.mirrorAngle,
       enc006.mirrorExpression
     );
-    const interiorExposure006 =
-      cupPerspective006 === 'interior_dark' ? 18.5 : cupPerspective006 === 'rim_contrast' ? 15.2 : 12.2;
     const hintCup006 =
       activeHintTarget === 'contrast_cup_006' || activeHintTarget === 'cup_hands_006';
     const hintMirror006 = activeHintTarget === 'mirror_006';
@@ -1215,111 +1236,171 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }}
               />
             )}
-            {contrastCupPlate ? (
-              <img
-                src={contrastCupPlate}
-                alt="Xícara branca por fora e escura por dentro"
-                className="relative w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-transform duration-500"
-                style={{ transform: cupHandleFlipped ? 'scaleX(-1)' : 'scaleX(1)' }}
-              />
-            ) : (
-              <svg viewBox="0 0 166 136" className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]">
-                <defs>
-                  <linearGradient id="porcelainBody006" x1="0%" y1="15%" x2="100%" y2="85%">
-                    <stop offset="0%" stopColor="#9B907E" />
-                    <stop offset="32%" stopColor="#D7CEBC" />
-                    <stop offset="70%" stopColor="#EBE2D1" />
-                    <stop offset="100%" stopColor="#B8AC97" />
-                  </linearGradient>
-                  <radialGradient id="porcelainSaucer006" cx="56%" cy="46%" r="58%">
-                    <stop offset="0%" stopColor="#DDD4C3" />
-                    <stop offset="68%" stopColor="#B4AA98" />
-                    <stop offset="100%" stopColor="#7C7364" />
-                  </radialGradient>
-                  <radialGradient id="porcelainInterior006" cx="50%" cy="48%" r="54%">
-                    <stop offset="0%" stopColor="#140C08" />
-                    <stop offset="72%" stopColor="#22140D" />
-                    <stop offset="100%" stopColor="#0D0806" />
-                  </radialGradient>
-                </defs>
-                {/* Grounded tabletop contact shadow */}
-                <ellipse cx="83" cy="116" rx="60" ry="13" fill="rgba(0,0,0,0.68)" />
-                {/* Candle-lit antique white porcelain saucer */}
-                <ellipse cx="83" cy="108" rx="64" ry="18" fill="url(#porcelainSaucer006)" stroke="#756C5D" strokeWidth="1.1" />
-                <ellipse cx="83" cy="106" rx="36" ry="9.5" fill="#928878" opacity="0.65" />
-                {/* Ambient occlusion under cup base */}
-                <ellipse cx="83" cy="104" rx="28" ry="6.5" fill="rgba(18,12,8,0.52)" />
-                {/* Handle shifts side as the player rotates the porcelain */}
-                <path
-                  d={cupHandleFlipped ? 'M46 56 C24 56, 22 82, 48 88' : 'M120 56 C142 56, 144 82, 118 88'}
-                  fill="none"
-                  stroke="#CEC4B1"
-                  strokeWidth="7"
-                  strokeLinecap="round"
-                />
-                <path
-                  d={cupHandleFlipped ? 'M45 56 C26 57, 25 80, 47 86' : 'M121 56 C140 57, 141 80, 119 86'}
-                  fill="none"
-                  stroke="#EFE7D8"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  opacity="0.55"
-                />
-                {/* Shaded ivory-white porcelain exterior */}
-                <path
-                  d="M42 46 C42 86, 56 105, 83 105 C110 105, 124 86, 124 46 Z"
-                  fill="url(#porcelainBody006)"
-                  stroke="#827868"
-                  strokeWidth="1.1"
-                />
-                {/* Subtle porcelain specular sheen following cup rotation */}
-                <path
-                  d={`M${68 + cupRimShiftX} 54 C${65 + cupRimShiftX} 72, ${68 + cupRimShiftX} 88, ${74 + cupRimShiftX} 98`}
-                  fill="none"
-                  stroke="rgba(255,248,236,0.44)"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                {/* Deep dark interior & coffee meniscus — opens wider as the player rotates past the white exterior */}
-                <ellipse
-                  cx="83"
-                  cy="46"
-                  rx="41"
-                  ry={interiorExposure006}
-                  fill="url(#porcelainInterior006)"
-                  stroke="#D5CBB7"
-                  strokeWidth={cupPerspective006 === 'rim_contrast' ? '2.8' : '2.2'}
-                />
-                <ellipse
-                  cx="83"
-                  cy={48 + (interiorExposure006 - 12.2) * 0.25}
-                  rx="33"
-                  ry={Math.max(8, interiorExposure006 - 4.2)}
-                  fill={cup.fill > 0.08 ? '#23130B' : '#14100E'}
-                />
-                {cup.fill > 0.08 && (
-                  <path
-                    d="M64 47 Q83 43 102 47"
-                    fill="none"
-                    stroke="rgba(216,174,118,0.24)"
-                    strokeWidth="1.1"
-                    strokeLinecap="round"
-                  />
-                )}
-                {/* Fine hairline crack appearing strictly after estalo (without breaking cup!) */}
-                {enc006.hairlineCrackHeard && (
-                  <path
-                    data-testid="hairline-crack-006"
-                    d={`M${96 + cupRimShiftX * 0.65} 56 L${93 + cupRimShiftX * 0.65} 69 L${97 + cupRimShiftX * 0.65} 81 L${94 + cupRimShiftX * 0.65} 92`}
-                    fill="none"
-                    stroke="#483B30"
-                    strokeWidth="1.35"
-                    strokeLinecap="round"
-                    opacity="0.86"
-                  />
-                )}
-              </svg>
-            )}
+            {/* Coherent 3-view porcelain perspective of the SAME white-outside / dark-inside cup */}
+            {(() => {
+              const normAngle = ((enc006.cupAngle % 360) + 360) % 360;
+              // Smooth continuous 0..1 depth tilt (0 at 0° exterior_white -> 0.5 at 90°/270° rim_contrast -> 1 at 180° interior_dark)
+              const depthTilt = Number(((1 - Math.cos((normAngle * Math.PI) / 180)) / 2).toFixed(3));
+              const mouthRy = Number((10.5 + depthTilt * 14.5).toFixed(1));
+              const mouthCy = Number((44 + depthTilt * 6).toFixed(1));
+              const bodyHeightShift = Number((depthTilt * 5.5).toFixed(1));
+              const interiorVisibleOpacity = Number((0.45 + depthTilt * 0.55).toFixed(2));
+              const rimContrastWidth = cupPerspective006 === 'rim_contrast' ? 3.2 : 2.2;
+              return (
+                <div
+                  data-testid="cup006-perspective-view"
+                  data-perspective={cupPerspective006}
+                  data-depth-tilt={depthTilt.toFixed(2)}
+                  className="relative w-full h-full"
+                >
+                  {/* Painted porcelain plate subtly crossfades & tilts when facing exterior_white so texture feels unified */}
+                  {contrastCupPlate && (
+                    <img
+                      src={contrastCupPlate}
+                      alt="Xícara branca por fora e escura por dentro"
+                      className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-all duration-500 ease-out"
+                      style={{
+                        opacity: Number((0.78 - depthTilt * 0.62).toFixed(2)),
+                        transform: `scaleX(${cupHandleFlipped ? -1 : 1}) scaleY(${(1 - depthTilt * 0.1).toFixed(3)}) translateY(${(depthTilt * 4).toFixed(1)}px)`,
+                      }}
+                    />
+                  )}
+                  <svg
+                    viewBox="0 0 166 136"
+                    className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-opacity duration-500 ease-out"
+                    style={{ opacity: contrastCupPlate ? Number((0.42 + depthTilt * 0.58).toFixed(2)) : 1 }}
+                  >
+                    <defs>
+                      <linearGradient id="porcelainBody006" x1="0%" y1="15%" x2="100%" y2="85%">
+                        <stop offset="0%" stopColor="#9B907E" />
+                        <stop offset="32%" stopColor="#D7CEBC" />
+                        <stop offset="70%" stopColor="#EBE2D1" />
+                        <stop offset="100%" stopColor="#B8AC97" />
+                      </linearGradient>
+                      <radialGradient id="porcelainSaucer006" cx="56%" cy="46%" r="58%">
+                        <stop offset="0%" stopColor="#DDD4C3" />
+                        <stop offset="68%" stopColor="#B4AA98" />
+                        <stop offset="100%" stopColor="#7C7364" />
+                      </radialGradient>
+                      <radialGradient id="porcelainInterior006" cx="50%" cy="48%" r="54%">
+                        <stop offset="0%" stopColor="#0E0806" />
+                        <stop offset="56%" stopColor="#1D120C" />
+                        <stop offset="86%" stopColor="#2D1D14" />
+                        <stop offset="100%" stopColor="#120B08" />
+                      </radialGradient>
+                    </defs>
+                    {/* Grounded tabletop contact shadow */}
+                    <ellipse cx="83" cy="116" rx="60" ry="13" fill="rgba(0,0,0,0.68)" />
+                    {/* Candle-lit antique white porcelain saucer */}
+                    <ellipse cx="83" cy="108" rx="64" ry="18" fill="url(#porcelainSaucer006)" stroke="#756C5D" strokeWidth="1.1" />
+                    <ellipse cx="83" cy="106" rx="36" ry="9.5" fill="#928878" opacity="0.65" />
+                    {/* Ambient occlusion under cup base */}
+                    <ellipse cx="83" cy="104" rx="28" ry="6.5" fill="rgba(18,12,8,0.52)" />
+                    {/* Handle swings naturally around the porcelain body */}
+                    <path
+                      d={
+                        cupHandleFlipped
+                          ? `M46 ${56 + bodyHeightShift * 0.4} C24 ${56 + bodyHeightShift * 0.4}, 22 ${82 + bodyHeightShift * 0.3}, 48 ${88 + bodyHeightShift * 0.3}`
+                          : `M120 ${56 + bodyHeightShift * 0.4} C142 ${56 + bodyHeightShift * 0.4}, 144 ${82 + bodyHeightShift * 0.3}, 118 ${88 + bodyHeightShift * 0.3}`
+                      }
+                      fill="none"
+                      stroke="#CEC4B1"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={
+                        cupHandleFlipped
+                          ? `M45 ${56 + bodyHeightShift * 0.4} C26 ${57 + bodyHeightShift * 0.4}, 25 ${80 + bodyHeightShift * 0.3}, 47 ${86 + bodyHeightShift * 0.3}`
+                          : `M121 ${56 + bodyHeightShift * 0.4} C140 ${57 + bodyHeightShift * 0.4}, 141 ${80 + bodyHeightShift * 0.3}, 119 ${86 + bodyHeightShift * 0.3}`
+                      }
+                      fill="none"
+                      stroke="#EFE7D8"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      opacity="0.55"
+                    />
+                    {/* Shaded ivory-white porcelain exterior (foreshortens slightly as interior opens) */}
+                    <path
+                      d={`M42 ${mouthCy} C42 ${86 + bodyHeightShift}, 56 105, 83 105 C110 105, 124 ${86 + bodyHeightShift}, 124 ${mouthCy} Z`}
+                      fill="url(#porcelainBody006)"
+                      stroke="#827868"
+                      strokeWidth="1.1"
+                    />
+                    {/* Subtle porcelain specular sheen sweeping along outer white wall */}
+                    <path
+                      d={`M${68 + cupRimShiftX} ${54 + bodyHeightShift * 0.5} C${65 + cupRimShiftX} 72, ${68 + cupRimShiftX} 88, ${74 + cupRimShiftX} 98`}
+                      fill="none"
+                      stroke="rgba(255,248,236,0.46)"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                    />
+                    {/* Deep dark interior basin — expands smoothly from narrow rim lip (exterior_white) to contrast lip (rim_contrast) to deep dark well (interior_dark) */}
+                    <ellipse
+                      cx="83"
+                      cy={mouthCy}
+                      rx="41"
+                      ry={mouthRy}
+                      fill="url(#porcelainInterior006)"
+                      stroke="#EAE0CD"
+                      strokeWidth={rimContrastWidth}
+                    />
+                    {/* Inner dark ceramic wall ring highlighted specifically in rim_contrast & interior_dark */}
+                    <ellipse
+                      cx="83"
+                      cy={mouthCy + depthTilt * 2.2}
+                      rx="36.5"
+                      ry={Math.max(6.5, mouthRy - 2.6)}
+                      fill="none"
+                      stroke={`rgba(74,52,36,${interiorVisibleOpacity})`}
+                      strokeWidth={cupPerspective006 === 'interior_dark' ? '2.2' : '1.3'}
+                    />
+                    {/* Inner coffee meniscus / dark porcelain floor */}
+                    <ellipse
+                      cx="83"
+                      cy={mouthCy + 2.4 + depthTilt * 2.6}
+                      rx="32"
+                      ry={Math.max(5.5, mouthRy - 5.2)}
+                      fill={cup.fill > 0.08 ? '#23130B' : '#120D0B'}
+                    />
+                    {/* Subtle aged-interior stain ring visible inside the dark well */}
+                    {depthTilt > 0.35 && (
+                      <ellipse
+                        cx="83"
+                        cy={mouthCy + 3.4 + depthTilt * 2.8}
+                        rx="24"
+                        ry={Math.max(3.8, (mouthRy - 7.5) * 0.72)}
+                        fill="none"
+                        stroke="rgba(164,126,88,0.22)"
+                        strokeWidth="1.2"
+                        strokeDasharray="6 4"
+                      />
+                    )}
+                    {cup.fill > 0.08 && (
+                      <path
+                        d={`M64 ${mouthCy + 1.5} Q83 ${mouthCy - 2.5} 102 ${mouthCy + 1.5}`}
+                        fill="none"
+                        stroke="rgba(216,174,118,0.28)"
+                        strokeWidth="1.1"
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {/* Fine hairline crack appearing strictly after estalo (without breaking cup!) */}
+                    {enc006.hairlineCrackHeard && (
+                      <path
+                        data-testid="hairline-crack-006"
+                        d={`M${96 + cupRimShiftX * 0.65} ${56 + bodyHeightShift * 0.4} L${93 + cupRimShiftX * 0.65} 69 L${97 + cupRimShiftX * 0.65} 81 L${94 + cupRimShiftX * 0.65} 92`}
+                        fill="none"
+                        stroke="#483B30"
+                        strokeWidth="1.35"
+                        strokeLinecap="round"
+                        opacity="0.86"
+                      />
+                    )}
+                  </svg>
+                </div>
+              );
+            })()}
           </button>
           <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
             <button
@@ -1423,11 +1504,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 data-key-contact={keyNearLock ? 'true' : 'false'}
                 onClick={() => onUseKeyOnCellarDoor007?.()}
                 title="Tocar a fechadura da porta do porão com a chave"
-                className="pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300"
+                className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300 ${
+                  activeHintTarget === 'rusty_key_007'
+                    ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
+                    : ''
+                }`}
                 style={{
                   background: keyNearLock
                     ? 'radial-gradient(circle, rgba(232,196,132,0.52) 0%, rgba(192,144,82,0.2) 58%, transparent 80%)'
-                    : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
+                    : spatial007.latchContactState !== 'idle'
+                      ? 'radial-gradient(circle, rgba(188,136,78,0.34) 0%, rgba(124,84,48,0.12) 55%, transparent 78%)'
+                      : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
                   opacity: keyNearLock ? 1 : enc007.latchTested ? 0.92 : 0.65,
                 }}
               >
@@ -1499,7 +1586,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               title="Arrastar a chave enferrujada até a fechadura ou clicar"
               className={`pointer-events-auto group absolute left-[1030px] top-[510px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
                 isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
+              } ${activeHintTarget === 'rusty_key_007' ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.42)]' : ''}`}
               style={{
                 transform: `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px)`,
                 transition: isDraggingKey007 ? 'none' : 'transform 340ms ease-out',
@@ -1705,7 +1792,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             data-touched={enc007.keyTouched ? 'true' : 'false'}
             onClick={onTouchRustyKey007}
             title="Tocar a chave enferrujada sobre a mesa"
-            className="group absolute left-[786px] top-[614px] w-[112px] h-[56px] cursor-pointer focus-visible:outline-2 rounded-sm z-[23]"
+            className={`group absolute left-[786px] top-[614px] w-[112px] h-[56px] cursor-pointer focus-visible:outline-2 rounded-sm z-[23] ${
+              activeHintTarget === 'rusty_key_007'
+                ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.42)]'
+                : ''
+            }`}
           >
             {keyPlate ? (
               <img src={keyPlate} alt="Chave enferrujada antiga" className="w-full h-full object-contain" />
@@ -1724,36 +1815,52 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </button>
         )}
 
-        {/* Leaning vapor-stairs wisps drifting from uncovered cup toward the back cellar door (echoes Cup 001) */}
+        {/* Organic rising vapor-stairs wisps drifting from uncovered cup toward the back cellar door (quietly echoes Cup 001 without any explicit arrow) */}
         {spatial007.steamLeanStrength > 0 && (
           <svg
             data-testid="cup007-leaning-steam"
             data-lean-strength={spatial007.steamLeanStrength.toFixed(2)}
             viewBox="0 0 560 360"
             aria-hidden="true"
-            className="pointer-events-none absolute left-[840px] top-[248px] w-[420px] h-[290px] z-[19] opacity-85"
+            className="pointer-events-none absolute left-[840px] top-[248px] w-[420px] h-[290px] z-[19] transition-opacity duration-700"
+            style={{ opacity: Number((0.45 + spatial007.steamLeanStrength * 0.48).toFixed(2)) }}
           >
+            <defs>
+              <filter id="steamSoft007" x="-15%" y="-15%" width="130%" height="130%">
+                <feGaussianBlur stdDeviation="4.5" />
+              </filter>
+              <linearGradient id="steamFade007" x1="10%" y1="90%" x2="88%" y2="12%">
+                <stop offset="0%" stopColor="rgba(232,216,192,0.44)" />
+                <stop offset="55%" stopColor="rgba(222,204,178,0.28)" />
+                <stop offset="100%" stopColor="rgba(216,198,172,0)" />
+              </linearGradient>
+            </defs>
+            {/* Broad atmospheric vapor drift */}
             <path
-              d="M72 288 C110 248, 134 242, 166 212 C198 184, 224 176, 260 144 C294 114, 326 106, 376 74"
+              d="M66 302 C82 262, 118 258, 134 234 C150 212, 186 212, 206 186 C224 162, 260 162, 282 134 C302 108, 340 106, 376 74"
               fill="none"
-              stroke="rgba(222, 206, 180, 0.24)"
-              strokeWidth="12"
+              stroke="url(#steamFade007)"
+              strokeWidth="22"
               strokeLinecap="round"
+              filter="url(#steamSoft007)"
             />
+            {/* Organic stepped vapor curls subtly reminiscent of Cup 001's vapor-stairs */}
             <path
-              d="M84 282 C122 246, 146 244, 178 214 C210 186, 236 182, 270 150 C304 120, 332 114, 384 82"
+              d="M74 294 C86 266, 118 264, 136 244 C152 224, 184 222, 202 198 C220 176, 254 172, 274 148 C294 124, 330 120, 366 88"
               fill="none"
-              stroke="rgba(240, 224, 198, 0.34)"
-              strokeWidth="4.2"
+              stroke="rgba(242,226,200,0.34)"
+              strokeWidth="5.2"
               strokeLinecap="round"
-              strokeDasharray="18 14"
+              filter="url(#steamSoft007)"
             />
+            {/* Secondary delicate rising threads curling off each warm shelf */}
             <path
-              d="M62 292 C98 258, 124 252, 152 226 C182 198, 208 192, 240 162"
+              d="M126 248 C136 226, 154 220, 168 202 M194 202 C206 180, 226 174, 242 156 M268 152 C282 132, 304 124, 322 106"
               fill="none"
-              stroke="rgba(216, 198, 170, 0.2)"
-              strokeWidth="2.4"
+              stroke="rgba(246,232,210,0.26)"
+              strokeWidth="2.8"
               strokeLinecap="round"
+              filter="url(#steamSoft007)"
             />
           </svg>
         )}

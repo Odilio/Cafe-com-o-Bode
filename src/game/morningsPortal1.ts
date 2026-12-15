@@ -27,9 +27,14 @@ import {
 } from './manipulationGrammar';
 import { updateNarrativeObject } from './narrativeObjects';
 import {
+  computeCup004StageSeparationRatio,
+  CUP004_MIN_SEPARATION_DIST,
   resolveContrastCupPerspective006,
   resolveMirrorPerspective006,
+  resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
+
+export { CUP004_MIN_SEPARATION_DIST };
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
   BodePose,
@@ -139,7 +144,9 @@ export function createInitialEncounter006State(): Encounter006State {
     isDwellingInSilence: false,
     cupInspected: false,
     cupAngle: 20,
+    observedCupPerspectives: [],
     mirrorInspected: false,
+    mirrorJawObserved: false,
     mirrorAngle: 35,
     mirrorExpression: 'serene_tense_jaw',
     vinylScratchActive: true,
@@ -3855,11 +3862,10 @@ export function advanceCatTrajectory004(world: WorldState): EncounterTransitionR
 }
 
 /**
- * Moves Cup 004's second cup independently on the oak tabletop using shared contact geometry (§6).
- * Never mutates `tableObjects.xicara`. Bringing both cups into close comparison marks `cupsCompared: true`.
+ * Moves Cup 004's second cup independently on the oak tabletop using stage-space saucer geometry.
+ * Never mutates `tableObjects.xicara` and never allows visual saucer overlap even near table borders.
+ * Bringing both cups into side-by-side comparison during Phase 3 marks `cupsCompared: true`.
  */
-export const CUP004_MIN_SEPARATION_DIST = 54;
-
 export function moveSecondCupIn004(
   world: WorldState,
   logicalX: number,
@@ -3870,34 +3876,27 @@ export function moveSecondCupIn004(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter004;
-  let nextX = Math.max(220, Math.min(820, Math.round(logicalX)));
-  let nextY = Math.max(270, Math.min(545, Math.round(logicalY)));
-  const prev = enc.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
-  if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3) {
-    return { world, audioCue: 'none', changed: false };
-  }
-
-  // Prevent improper visual overlap between the two porcelain cups while preserving side-by-side comparison
   const playerCup = world.tableObjects.xicara;
-  const rawDx = nextX - playerCup.x;
-  const rawDy = nextY - playerCup.y;
-  const rawDist = Math.hypot(rawDx, rawDy);
-  if (rawDist < CUP004_MIN_SEPARATION_DIST) {
-    const ux = rawDist > 0.001 ? rawDx / rawDist : 1;
-    const uy = rawDist > 0.001 ? rawDy / rawDist : 0;
-    nextX = Math.max(220, Math.min(820, Math.round(playerCup.x + ux * CUP004_MIN_SEPARATION_DIST)));
-    nextY = Math.max(270, Math.min(545, Math.round(playerCup.y + uy * CUP004_MIN_SEPARATION_DIST)));
-  }
-
-  const distBetweenCups = Math.hypot(nextX - playerCup.x, nextY - playerCup.y);
+  const resolved = resolveNonOverlappingCupPosition004(
+    { x: logicalX, y: logicalY },
+    playerCup,
+    { xMin: 190, xMax: 840, yMin: 250, yMax: 545 }
+  );
+  const nextX = resolved.x;
+  const nextY = resolved.y;
+  const prev = enc.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
+  const stageRatio = computeCup004StageSeparationRatio({ x: nextX, y: nextY }, playerCup);
   // Strictly never anticipate the familiar trace during disdain (phase 1) or envy (phase 2)
   const canCompareNow =
     enc.reflectionPhase >= 3 ||
     enc.stepId === 'm004_reflexo_traco' ||
     enc.stepId === 'm004_comparacao' ||
     enc.stepId === 'm004_silencio_livre';
-  const inComparisonRange = distBetweenCups <= CUP004_COMPARE_CONTACT_DIST;
+  const inComparisonRange = stageRatio <= 1.48;
   const comparedNow = canCompareNow && !enc.cupsCompared && inComparisonRange;
+  if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3 && !comparedNow) {
+    return { world, audioCue: 'none', changed: false };
+  }
   const shouldAdvance =
     Boolean(options?.allowStepAdvance) &&
     comparedNow &&

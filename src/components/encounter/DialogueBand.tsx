@@ -99,6 +99,7 @@ export interface DialogueBandProps {
   progressiveHint?: ProgressiveHintGuidance | null;
   hintLevel?: ProgressiveHintLevel;
   onStepHintLevel?: () => void;
+  onCloseHint?: () => void;
   onTriggerAssistedHint?: (actionId: ProgressiveAssistedActionId) => void;
 }
 
@@ -183,6 +184,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   progressiveHint = null,
   hintLevel = 0,
   onStepHintLevel,
+  onCloseHint,
   onTriggerAssistedHint,
 }) => {
   const stepUnits = useMemo(
@@ -831,7 +833,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
           </div>
         )}
 
-        {/* Discreet Progressive Hint Band — strictly opt-in, never auto-opens */}
+        {/* Discreet Progressive Hint Band — strictly opt-in, closable at any level (1, 2, or 3) */}
         {progressiveHint && hintLevel >= 1 && (
           <div
             data-testid="progressive-hint-strip"
@@ -844,16 +846,28 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 <span className="font-serif-editorial italic">
                   Sinal discreto na cena: {progressiveHint.level1FocusLabel}.
                 </span>
-                {onStepHintLevel && (
-                  <button
-                    type="button"
-                    data-testid="progressive-hint-next-btn"
-                    onClick={onStepHintLevel}
-                    className="text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
-                  >
-                    Ver direção (2/3)
-                  </button>
-                )}
+                <div className="flex items-center gap-3 shrink-0">
+                  {onStepHintLevel && (
+                    <button
+                      type="button"
+                      data-testid="progressive-hint-next-btn"
+                      onClick={onStepHintLevel}
+                      className="text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
+                    >
+                      Ver direção (2/3)
+                    </button>
+                  )}
+                  {onCloseHint && (
+                    <button
+                      type="button"
+                      data-testid="progressive-hint-close-btn"
+                      onClick={onCloseHint}
+                      className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {hintLevel >= 2 && (
@@ -864,15 +878,29 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 >
                   {progressiveHint.level2Cue}
                 </p>
-                {hintLevel === 2 && onStepHintLevel && (
-                  <button
-                    type="button"
-                    data-testid="progressive-hint-next-btn"
-                    onClick={onStepHintLevel}
-                    className="text-[11px] text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline shrink-0 cursor-pointer"
-                  >
-                    Gesto assistido (3/3)
-                  </button>
+                {hintLevel === 2 && (
+                  <div className="flex items-center gap-3 shrink-0">
+                    {onStepHintLevel && (
+                      <button
+                        type="button"
+                        data-testid="progressive-hint-next-btn"
+                        onClick={onStepHintLevel}
+                        className="text-[11px] text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
+                      >
+                        Gesto assistido (3/3)
+                      </button>
+                    )}
+                    {onCloseHint && (
+                      <button
+                        type="button"
+                        data-testid="progressive-hint-close-btn"
+                        onClick={onCloseHint}
+                        className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+                      >
+                        Fechar
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -886,13 +914,14 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 >
                   {progressiveHint.level3Label}
                 </button>
-                {onStepHintLevel && (
+                {(onCloseHint || onStepHintLevel) && (
                   <button
                     type="button"
-                    onClick={onStepHintLevel}
+                    data-testid="progressive-hint-close-btn"
+                    onClick={onCloseHint ?? onStepHintLevel}
                     className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
                   >
-                    Ocultar
+                    Fechar
                   </button>
                 )}
               </div>

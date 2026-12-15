@@ -5,7 +5,7 @@ import {
   canEnterRuptura1Chamber,
   enterEpisode,
 } from './dramaturgia';
-import { evaluateLightReflectionStudy002 } from './livingWorld';
+import { evaluateLightReflectionStudy002, moveTabletopCupFreely } from './livingWorld';
 import {
   advanceEncounter002,
   advanceEncounter003,
@@ -36,6 +36,8 @@ import {
   cutCordWithCleanKnifeIn015,
   evaluateAnimalPresence011,
   evaluateCellarObjectReveal016,
+  getKnifeBladeContactPoint015,
+  isKnifeOnCordZone015,
   lightLanternIn016,
   moveCupFreelyAfterCutIn015,
   moveCupToSaltBoundaryIn012,
@@ -47,14 +49,18 @@ import {
   SHELF_ITEM_POSITIONS_016,
   stepBackAndGiveSpaceIn011,
   testCupCordTensionIn015,
+  toggleDoorPerspectiveIn011,
 } from './morningsPortal1Late';
 import { PORTAL1_CUPS, isCupGestureSatisfiedByWorld } from './portal1';
 import { resolveProgressiveHintForWorld } from './progressiveHints';
 import {
+  computeCup004StageSeparationRatio,
   evaluateCup004Correspondence,
+  getNextUnobservedCupAngleDelta006,
   isCup006FullInspectionReady,
   resolveContrastCupPerspective006,
   resolveMirrorPerspective006,
+  resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
 import { evaluateTableSimulation } from './simulation';
 import { createInitialWorldState } from './storage';
@@ -387,4 +393,161 @@ test('§12 & §15 Cup 017 Anti-Puzzle & Progressive Hints: 3-level hints work on
   assert.equal(wR1.dramaturgia.ruptura1ChosenObject, 'frasco_medo');
   // Once manifested, hint disappears
   assert.equal(resolveProgressiveHintForWorld(wR1), null);
+});
+
+test('Refinement 1: Cup 002 shadow offsets track spoon rotation & anomalousElementClarity scales with filtering', () => {
+  let w = enterEpisode(createInitialWorldState(), '002');
+  const s0 = evaluateLightReflectionStudy002(w);
+  assert.equal(typeof s0.commonShadowOffsetX, 'number');
+  assert.equal(typeof s0.commonShadowOffsetY, 'number');
+
+  w = rotateSpoonIn002(w, 90).world;
+  const sRot = evaluateLightReflectionStudy002(w);
+  assert.ok(
+    sRot.commonShadowOffsetX !== s0.commonShadowOffsetX ||
+      sRot.commonShadowOffsetY !== s0.commonShadowOffsetY,
+    'common spoon shadow vector should shift with spoon angle'
+  );
+
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'girar_colher_002').world;
+  const c25 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 0.25).world).anomalousElementClarity;
+  const c65 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 0.65).world).anomalousElementClarity;
+  const c100 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 1.0).world).anomalousElementClarity;
+  assert.ok(c65 > c25 && c100 > c65, 'anomalous clarity should rise smoothly with cloth filtering');
+});
+
+test('Refinement 3: Cup 004 bilateral saucer separation, edge safety & live correspondence decoupled from memory', () => {
+  let w = enterEpisode(createInitialWorldState(), '004');
+  w = advancePortal1Morning(w, '004', 'notar_duas_xicaras_004').world;
+  w = inspectSecondCupIn004(w).world;
+  w = { ...w, encounter004: { ...w.encounter004, stepId: 'm004_reflexo_desprezo' } };
+  w = inspectSecondCupIn004(w).world;
+  w = { ...w, encounter004: { ...w.encounter004, stepId: 'm004_reflexo_inveja' } };
+  w = inspectSecondCupIn004(w).world; // Phase 3
+
+  // Moving player cup directly onto second cup MUST maintain stage-space saucer separation
+  const sec = w.encounter004.secondCupPos ?? { x: 645, y: 455 };
+  const pushedPlayer = moveTabletopCupFreely(w, sec.x, sec.y).world;
+  const ratioAfterPlayerMove = computeCup004StageSeparationRatio(
+    pushedPlayer.tableObjects.xicara,
+    pushedPlayer.encounter004.secondCupPos ?? { x: 645, y: 455 }
+  );
+  assert.ok(ratioAfterPlayerMove >= 0.99, `player cup overlapped second cup: ratio=${ratioAfterPlayerMove}`);
+
+  // Near far table border, separation must NOT collapse under table clamp
+  const cornerResolved = resolveNonOverlappingCupPosition004(
+    { x: 930, y: 195 },
+    { x: 930, y: 195 },
+    { xMin: 240, xMax: 940, yMin: 190, yMax: 610 }
+  );
+  const cornerRatio = computeCup004StageSeparationRatio(cornerResolved, { x: 930, y: 195 });
+  assert.ok(cornerRatio >= 0.99, `corner clamp collapsed separation: ratio=${cornerRatio}`);
+
+  // Bringing cups close establishes live correspondence AND registers memory
+  const close = moveSecondCupIn004(pushedPlayer, pushedPlayer.tableObjects.xicara.x + 210, pushedPlayer.tableObjects.xicara.y).world;
+  const closeCorr = evaluateCup004Correspondence(close);
+  assert.equal(close.encounter004.cupsCompared, true);
+  assert.ok(closeCorr.correspondenceStrength > 0.7);
+
+  // Moving cups far apart reduces live correspondence while preserving discovery memory
+  const far = moveSecondCupIn004(close, 920, 420).world;
+  const farCorr = evaluateCup004Correspondence(far);
+  assert.equal(far.encounter004.cupsCompared, true, 'narrative discovery memory must remain preserved');
+  assert.ok(
+    farCorr.correspondenceStrength < closeCorr.correspondenceStrength,
+    'live reflection correspondence should diminish when cups are separated'
+  );
+});
+
+test('Refinement 4: Cup 006 requires observing rim_contrast and interior_dark distinctly while preserving legacy saves', () => {
+  let w = enterEpisode(createInitialWorldState(), '006');
+  w = advancePortal1Morning(w, '006', 'observar_porcelana_006').world;
+
+  // Observing rim_contrast only MUST NOT auto-mark interiorSeen on a fresh game
+  w = rotateContrastCupIn006(w, 36).world; // 20 -> 56 (rim_contrast)
+  assert.equal(resolveContrastCupPerspective006(w.encounter006.cupAngle), 'rim_contrast');
+  const afterRim = isCup006FullInspectionReady(w.encounter006);
+  assert.equal(afterRim.rimSeen, true);
+  assert.equal(afterRim.interiorSeen, false);
+
+  // Assisted angle delta helper guides cleanly to the remaining unobserved perspective (interior_dark)
+  const nextDelta = getNextUnobservedCupAngleDelta006(w.encounter006);
+  w = rotateContrastCupIn006(w, nextDelta).world;
+  assert.equal(resolveContrastCupPerspective006(w.encounter006.cupAngle), 'interior_dark');
+  assert.equal(isCup006FullInspectionReady(w.encounter006).interiorSeen, true);
+
+  // Legacy compatibility: old saves with observedCupPerspectives === undefined and cupInspected === true remain complete
+  const legacyReady = isCup006FullInspectionReady({
+    ...w.encounter006,
+    observedCupPerspectives: undefined,
+    mirrorJawObserved: undefined,
+    cupInspected: true,
+    mirrorInspected: true,
+  });
+  assert.equal(legacyReady.allComplementarySurfacesSeen, true);
+});
+
+test('Refinement 6: Cup 011 toggleDoorPerspectiveIn011 ties proximity to retreat/approach while preserving placements', () => {
+  let w = enterEpisode(createInitialWorldState(), '011');
+  w = advancePortal1LateMorning(w, '011', 'c011_olhar_tigela').world;
+  w = placeWaterBowlIn011(w, { x: 66, y: 78 }).world;
+  w = placeCleanClothIn011(w, { x: 54, y: 80 }).world;
+
+  // Switching to door space with valid bowl & cloth moves closer; returning to table gives space & invites approach
+  w = toggleDoorPerspectiveIn011(w, true).world;
+  assert.equal(w.encounter011.doorPerspectiveActive, true);
+  w = toggleDoorPerspectiveIn011(w, false).world;
+  assert.equal(w.encounter011.doorPerspectiveActive, false);
+  assert.equal(w.encounter011.animalState, 'sniffing');
+  assert.equal(evaluateAnimalPresence011(w).stage, 'approaching');
+  assert.equal(w.encounter011.bowlPlacedNearDoor, true);
+  assert.equal(w.encounter011.clothPlacedBesideBowl, true);
+
+  // Abruptly re-approaching door while animal is approaching triggers defensive_retreat without undoing bowl/cloth
+  w = toggleDoorPerspectiveIn011(w, true).world;
+  assert.equal(w.encounter011.animalState, 'retreated');
+  assert.equal(evaluateAnimalPresence011(w).stage, 'defensive_retreat');
+  assert.equal(w.encounter011.bowlPlacedNearDoor, true);
+  assert.equal(w.encounter011.clothPlacedBesideBowl, true);
+});
+
+test('Refinement 8: Cup 015 curved cord geometry exposes true curveMidpoint and blade-edge hit testing', () => {
+  const w = enterEpisode(createInitialWorldState(), '015');
+  const geo = computeCordGeometry015(w.encounter015);
+  const cupPos = { x: w.encounter015.cupX ?? 50, y: w.encounter015.cupY ?? 58 };
+  assert.ok(
+    geo.curveMidpoint.y > geo.midpoint.y,
+    'slack cord curveMidpoint should sit below the straight chord midpoint'
+  );
+  // Knife whose blade contact sits on the curved midpoint hits the cord
+  const bladeAtMid = {
+    x: geo.curveMidpoint.x + 3.4,
+    y: geo.curveMidpoint.y - 1.2,
+  };
+  const contact = getKnifeBladeContactPoint015(bladeAtMid);
+  assert.ok(Math.hypot(contact.x - geo.curveMidpoint.x, contact.y - geo.curveMidpoint.y) < 1);
+  assert.equal(isKnifeOnCordZone015(bladeAtMid, cupPos), true);
+  // Knife far away from curve does NOT hit the cord
+  assert.equal(isKnifeOnCordZone015({ x: 15, y: 20 }, cupPos), false);
+});
+
+test('Refinement 12: Ruptura I assisted hint preserves player vestige choice without pre-selecting a specific object', () => {
+  let wR1 = createInitialWorldState();
+  wR1 = {
+    ...wR1,
+    dramaturgia: {
+      ...wR1.dramaturgia,
+      completedEpisodes: [
+        '001', '002', '003', '004', '005', '006', '007', '008',
+        '009', '010', '011', '012', '013', '014', '015', '016', '017',
+      ],
+    },
+  };
+  wR1 = enterEpisode(wR1, 'ruptura_1');
+  wR1 = applyEpisodeAction(wR1, 'ruptura_1', 'ruptura1_uncover');
+  const hint = resolveProgressiveHintForWorld(wR1);
+  assert.ok(hint !== null);
+  assert.equal(hint.level3ActionId, 'assist_r1_approach_vestige');
+  assert.doesNotMatch(hint.level3Label, /xícara|rachada/i);
 });

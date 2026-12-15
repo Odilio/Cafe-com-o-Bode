@@ -89,6 +89,7 @@ import {
   getPersistentObjectsAtLocation,
   isDoorPaper010VisibleAtDoor,
 } from '../../game/materialObjects';
+import { evaluateCup004Correspondence } from '../../game/progressiveHintsHelpers';
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import {
   BodePose,
@@ -436,6 +437,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const activeHintTarget = hintLevel >= 1 ? progressiveHint?.level1Target ?? null : null;
   const threeElement003 = useMemo(
     () => (episodeId === '003' ? evaluateThreeElementState003(world) : null),
+    [episodeId, world]
+  );
+  const correspondence004 = useMemo(
+    () => (episodeId === '004' ? evaluateCup004Correspondence(world) : null),
     [episodeId, world]
   );
 
@@ -1777,6 +1782,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-testid="chalkboard-003"
                 data-chalk-phase={chalkPhase003}
                 data-chalk-dust={(threeElement003?.chalkDustOpacity ?? 0) > 0 ? 'true' : 'false'}
+                data-chalk-dust-opacity={(threeElement003?.chalkDustOpacity ?? 0).toFixed(2)}
+                data-medo-intensity={(threeElement003?.medoChalkIntensity ?? 0).toFixed(2)}
                 data-erased={enc003.chalkWordsErased ? 'true' : 'false'}
                 data-medo-reappeared={enc003.medoReappeared ? 'true' : 'false'}
                 onClick={(e) => {
@@ -1791,10 +1798,46 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     : ''
                 }`}
               >
+                {/* Chalk dust cloud & fine floating powder driven directly by threeElement003.chalkDustOpacity */}
+                {(threeElement003?.chalkDustOpacity ?? 0) > 0 && (
+                  <svg
+                    data-testid="chalkboard-dust-003"
+                    viewBox="0 0 138 206"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full transition-opacity duration-700"
+                    style={{ opacity: threeElement003?.chalkDustOpacity ?? 0 }}
+                  >
+                    <defs>
+                      <radialGradient id="chalkCloud003" cx="50%" cy="48%" r="54%">
+                        <stop offset="0%" stopColor="rgba(226,230,235,0.28)" />
+                        <stop offset="62%" stopColor="rgba(202,210,218,0.12)" />
+                        <stop offset="100%" stopColor="rgba(202,210,218,0)" />
+                      </radialGradient>
+                    </defs>
+                    <ellipse cx="69" cy="96" rx="56" ry="72" fill="url(#chalkCloud003)" />
+                    {/* Horizontal felt-eraser smudge sweeps */}
+                    <path
+                      d="M16 54 Q68 48 122 58 M14 96 Q70 91 124 101 M18 138 Q68 133 120 142"
+                      stroke="rgba(220,226,232,0.18)"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                    {/* Fine chalk dust specks settling along the bottom chalk rail */}
+                    <circle cx="32" cy="72" r="1.2" fill="#E6EBF0" opacity="0.55" />
+                    <circle cx="96" cy="64" r="1.0" fill="#DDE3EA" opacity="0.48" />
+                    <circle cx="52" cy="124" r="1.3" fill="#E6EBF0" opacity="0.5" />
+                    <circle cx="104" cy="146" r="1.1" fill="#DDE3EA" opacity="0.46" />
+                    <circle cx="40" cy="176" r="1.4" fill="#E6EBF0" opacity="0.44" />
+                    <circle cx="78" cy="184" r="1.2" fill="#DDE3EA" opacity="0.52" />
+                    <rect x="14" y="196" width="110" height="3.5" rx="1.5" fill="rgba(226,230,235,0.34)" />
+                  </svg>
+                )}
+
                 {chalkPhase003 === 'written' && (
                   <div
                     data-testid="chalkboard-written-003"
-                    className="flex flex-col items-center gap-1 transition-opacity duration-500"
+                    className="relative z-[1] flex flex-col items-center gap-1 transition-opacity duration-500"
                   >
                     {enc003.chalkWordsWritten.map((word) => (
                       <span
@@ -1809,20 +1852,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 {chalkPhase003 === 'erased' && (
                   <div
                     data-testid="chalkboard-erased-003"
-                    className="relative flex flex-col items-center gap-0.5 opacity-32 transition-opacity duration-700"
+                    className="relative z-[1] flex flex-col items-center gap-0.5 transition-opacity duration-700"
+                    style={{ opacity: Number((0.24 + (threeElement003?.chalkDustOpacity ?? 0.4) * 0.2).toFixed(2)) }}
                   >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -inset-x-4 inset-y-2 rounded-full blur-md"
-                      style={{
-                        background:
-                          'linear-gradient(125deg, rgba(210,218,224,0.14) 0%, rgba(210,218,224,0.03) 65%, transparent 100%)',
-                      }}
-                    />
-                    {enc003.chalkErasedWords.map((word) => (
+                    {enc003.chalkErasedWords.map((word, idx) => (
                       <span
                         key={word}
-                        className="font-serif-editorial italic text-[13px] tracking-[0.14em] text-[#C8CFD6] line-through decoration-[#8E969E]/60"
+                        className="font-serif-editorial italic text-[13px] tracking-[0.14em] text-[#C8CFD6] line-through decoration-[#8E969E]/60 blur-[0.4px]"
+                        style={{ opacity: idx % 2 === 0 ? 0.85 : 0.65 }}
                       >
                         {word}
                       </span>
@@ -1832,9 +1869,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 {chalkPhase003 === 'reappeared' && (
                   <div
                     data-testid="chalkboard-medo-003"
-                    className="flex flex-col items-center"
+                    className="relative z-[1] flex flex-col items-center transition-all duration-700"
                   >
-                    <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 mb-2.5 opacity-18">
+                    {/* Faint chalk residues of the other five erased words */}
+                    <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 mb-2.5 opacity-20 blur-[0.35px]">
                       {enc003.chalkErasedWords
                         .filter((w) => w !== 'Medo')
                         .map((word) => (
@@ -1846,7 +1884,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           </span>
                         ))}
                     </div>
-                    <span className="font-serif-editorial tracking-[0.14em] text-[30px] text-[#EDE5D6] drop-shadow-[0_0_8px_rgba(233,225,210,0.38)] transition-all duration-700">
+                    <span
+                      className="font-serif-editorial tracking-[0.14em] text-[30px] text-[#EDE5D6] transition-all duration-700"
+                      style={{
+                        opacity: Math.max(0.25, threeElement003?.medoChalkIntensity ?? 0.78),
+                        filter: `blur(${((1 - (threeElement003?.medoChalkIntensity ?? 0.78)) * 1.4).toFixed(2)}px)`,
+                        textShadow: `0 0 ${Math.round(5 + (threeElement003?.medoChalkIntensity ?? 0.78) * 8)}px rgba(233,225,210,${(0.22 + (threeElement003?.medoChalkIntensity ?? 0.78) * 0.32).toFixed(2)})`,
+                      }}
+                    >
                       Medo
                     </span>
                     <span className="mt-1.5 text-[10px] uppercase tracking-[0.2em] text-[#B8A992]/60">
@@ -2579,21 +2624,32 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }`}
                 title="Arrastar ou clicar para inclinar a colher de prata sob a luz (setas ← →)"
               >
-                {/* Common cast shadow responding dynamically to spoon orientation & cloth light filtration */}
-                <span
+                {/* Contoured cast shadow matching the spoon's concave bowl, slim neck, and tapered handle */}
+                <svg
                   data-testid="spoon-common-shadow-002"
                   data-comparison-phase={lightStudy002.comparisonPhase}
+                  data-shadow-angle={lightStudy002.commonShadowAngleDeg.toFixed(1)}
+                  viewBox="0 0 156 96"
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#090706]"
+                  className="pointer-events-none absolute -left-[7px] -top-[4px] w-[156px] h-[96px]"
                   style={{
-                    width: `${Math.round(88 + lightStudy002.commonShadowLengthPx * 2.2)}px`,
-                    height: '22px',
                     opacity: lightStudy002.commonShadowOpacity,
                     filter: `blur(${lightStudy002.commonShadowBlurPx.toFixed(1)}px)`,
-                    transform: `translate(-50%, -50%) rotate(${lightStudy002.commonShadowAngleDeg.toFixed(1)}deg)`,
-                    transition: isDraggingSpoon002 ? 'none' : 'transform 280ms ease-out, filter 320ms ease-out, opacity 320ms ease-out',
+                    transform: `translate(${lightStudy002.commonShadowOffsetX}px, ${lightStudy002.commonShadowOffsetY}px) rotate(${lightStudy002.commonShadowAngleDeg.toFixed(1)}deg) scaleX(${(1 + lightStudy002.commonShadowLengthPx / 180).toFixed(3)})`,
+                    transformOrigin: '50% 50%',
+                    transition: isDraggingSpoon002
+                      ? 'none'
+                      : 'transform 280ms ease-out, filter 320ms ease-out, opacity 320ms ease-out',
                   }}
-                />
+                >
+                  {/* Concave spoon bowl + slender neck + tapered handle silhouette */}
+                  <path
+                    d="M 18 48 C 18 33, 35 28, 52 33 C 62 36, 68 41, 78 43 L 132 42 C 141 42, 145 45, 145 48 C 145 51, 141 54, 132 54 L 78 53 C 68 55, 62 60, 52 63 C 35 68, 18 63, 18 48 Z"
+                    fill="#080605"
+                  />
+                  {/* Deeper concave core inside the bowl cast shadow */}
+                  <ellipse cx="42" cy="48" rx="18" ry="9.5" fill="#040302" opacity="0.72" />
+                </svg>
                 <div
                   className={`relative w-full h-full ${
                     isDraggingSpoon002
@@ -2607,19 +2663,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     alt="Colher de prata polida"
                     className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]"
                     style={{
-                      filter: enc002.clothOnLamp
-                        ? 'brightness(0.92) contrast(1.02)'
-                        : enc002.reflectionSmileState === 'settled_true'
-                          ? 'brightness(0.98) contrast(1.04)'
-                          : lightStudy002.spoonDeflectsGlare
-                            ? 'brightness(1.08) contrast(1.12)'
-                            : 'brightness(1.26) contrast(1.2)',
+                      filter: `brightness(${(0.92 + lightStudy002.glareOnSpoon * 0.36).toFixed(2)}) contrast(${(1.02 + lightStudy002.glareOnSpoon * 0.18).toFixed(2)})`,
                     }}
                   />
-                  {/* Direct face-only protagonist reflection + shifting specular glare painted directly onto the silver spoon bowl */}
+                  {/* Direct face-only protagonist reflection + progressive anomalous fixed smile vs shifting specular glare */}
                   <svg
                     data-testid="spoon-surface-reflection-002"
                     data-smile-state={enc002.reflectionSmileState}
+                    data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
                     viewBox="0 0 142 88"
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 w-full h-full"
@@ -2629,72 +2680,112 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         <ellipse cx="44" cy="41" rx="22" ry="12" />
                       </clipPath>
                       <radialGradient id="spoonGlare002" cx="46%" cy="42%" r="54%">
-                        <stop offset="0%" stopColor="rgba(255,255,255,0.52)" />
-                        <stop offset="55%" stopColor="rgba(226,238,252,0.18)" />
+                        <stop offset="0%" stopColor="rgba(255,255,255,0.68)" />
+                        <stop offset="55%" stopColor="rgba(226,238,252,0.24)" />
                         <stop offset="100%" stopColor="rgba(226,238,252,0)" />
                       </radialGradient>
                     </defs>
                     <g
                       clipPath="url(#spoonBowlClip002)"
+                      data-testid="spoon-anomalous-reflection-002"
                       data-art-slot={spoonReflection002.slotKey}
+                      data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
                       opacity={
-                        enc002.clothOnLamp
-                          ? 0.72
-                          : lightStudy002.spoonDeflectsGlare
-                            ? 0.84
-                            : 0.72
+                        enc002.reflectionSmileState === 'settled_true'
+                          ? 0.84
+                          : Number((0.26 + lightStudy002.anomalousElementClarity * 0.68).toFixed(2))
                       }
+                      style={{
+                        transition: isDraggingSpoon002 ? 'none' : 'opacity 320ms ease-out',
+                      }}
                     >
                       <image
                         href={spoonReflection002.src}
-                        x={20 + spoonReflectShiftX * 0.28}
+                        x={20 + spoonReflectShiftX * 0.18}
                         y="18"
                         width="48"
                         height="46"
                         preserveAspectRatio="xMidYMid slice"
                         style={{
-                          filter: reflectionPortraitFilter002,
+                          filter: `${reflectionPortraitFilter002} blur(${(
+                            enc002.reflectionSmileState === 'settled_true'
+                              ? 0
+                              : Math.max(0, (1 - lightStudy002.anomalousElementClarity) * 1.8)
+                          ).toFixed(2)}px)`,
                           transformOrigin: '44px 41px',
-                          transform: `scaleX(-1) skewX(${(spoonReflectSkew * 0.55).toFixed(1)}deg)`,
+                          // Anomalous reflection resists rotating with the silver spoon while tense
+                          transform:
+                            enc002.reflectionSmileState === 'settled_true'
+                              ? `scaleX(-1) skewX(${(spoonReflectSkew * 0.45).toFixed(1)}deg)`
+                              : `rotate(${(-world.tableObjects.colher.angle * 0.42).toFixed(1)}deg) scaleX(-1) skewX(${(spoonReflectSkew * 0.25).toFixed(1)}deg)`,
                         }}
                       />
-                    </g>
-                    {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
-                      lightStudy002.spoonDeflectsGlare ? (
-                        <>
-                          <ellipse cx="52" cy="36" rx="12" ry="5" fill="rgba(232,242,255,0.22)" />
+                      {/* Extraordinary fixed tense-smile contour: emerges progressively with anomalousElementClarity */}
+                      {enc002.reflectionSmileState !== 'settled_true' && (
+                        <g
+                          data-testid="spoon-anomalous-contour-002"
+                          opacity={Number(Math.min(0.92, lightStudy002.anomalousElementClarity * 0.96).toFixed(2))}
+                          style={{
+                            transformOrigin: '44px 41px',
+                            transform: `rotate(${(-world.tableObjects.colher.angle * 0.65).toFixed(1)}deg)`,
+                          }}
+                        >
                           <path
-                            d="M34 40 C40 43, 48 43, 54 40"
-                            stroke="#D8E2EE"
-                            strokeWidth="0.95"
-                            fill="none"
-                            opacity="0.44"
-                          />
-                        </>
-                      ) : (
-                        <>
-                          <ellipse cx="44" cy="41" rx="22" ry="12" fill="url(#spoonGlare002)" />
-                          <path
-                            d="M32 38 L54 45"
-                            stroke="#FFFFFF"
-                            strokeWidth="1.5"
+                            d="M 33 43 C 39 46.2, 49 46.2, 55 43"
+                            stroke={clothCoverage002 > 0.25 ? '#E7CFA4' : '#DCE6F4'}
+                            strokeWidth="1.2"
                             strokeLinecap="round"
-                            opacity="0.72"
+                            fill="none"
                           />
-                        </>
-                      )
-                    ) : enc002.clothOnLamp ? (
+                          <path
+                            d="M 36 37.5 Q 44 35.8 52 37.5"
+                            stroke={clothCoverage002 > 0.25 ? '#C8AF85' : '#B7C6DA'}
+                            strokeWidth="0.7"
+                            strokeLinecap="round"
+                            fill="none"
+                            opacity="0.58"
+                          />
+                        </g>
+                      )}
+                    </g>
+                    {/* Ordinary specular glare — scales continuously with glareOnSpoon */}
+                    <ellipse
+                      cx={44 + spoonReflectShiftX * 0.35}
+                      cy="41"
+                      rx="22"
+                      ry="12"
+                      fill="url(#spoonGlare002)"
+                      opacity={Number(Math.max(0.06, (lightStudy002.glareOnSpoon - 0.14) * 1.05).toFixed(2))}
+                    />
+                    {lightStudy002.glareOnSpoon > 0.48 && enc002.reflectionSmileState !== 'settled_true' && (
+                      <path
+                        d="M32 38 L54 45"
+                        stroke="#FFFFFF"
+                        strokeWidth="1.45"
+                        strokeLinecap="round"
+                        opacity={Number(Math.min(0.76, (lightStudy002.glareOnSpoon - 0.44) * 1.5).toFixed(2))}
+                      />
+                    )}
+                    {clothCoverage002 > 0.2 && (
                       <>
-                        <ellipse cx="44" cy="41" rx="18" ry="9" fill="rgba(214,176,120,0.14)" />
+                        <ellipse
+                          cx="44"
+                          cy="41"
+                          rx="18"
+                          ry="9"
+                          fill="rgba(214,176,120,0.16)"
+                          opacity={Number(clothCoverage002.toFixed(2))}
+                        />
                         <path
                           d="M34 39 A15 7 0 0 1 54 38"
-                          stroke="#DEC296"
-                          strokeWidth="1"
+                          stroke="#D8B579"
+                          strokeWidth="1.15"
                           fill="none"
-                          opacity="0.44"
+                          opacity={Number((clothCoverage002 * 0.56).toFixed(2))}
                         />
                       </>
-                    ) : (
+                    )}
+                    {enc002.reflectionSmileState === 'settled_true' && (
                       <>
                         <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.12)" />
                         <path
@@ -2796,35 +2887,42 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 className="pointer-events-none absolute left-1/2 bottom-[8px] -translate-x-1/2 w-[78px] h-[20px] rounded-full bg-black/72 blur-[5px]"
               />
 
-              {/* Cool subtle mist rising from uncorked dark glass jar ONLY after Medo has returned on chalkboard (§4) */}
-              {enc003.openedJars.includes('medo_escuro') &&
-                enc003.medoReappeared &&
-                !enc003.labelWrittenByBode && (
+              {/* Cool subtle mist rising from uncorked dark glass jar driven directly by threeElement003.coldMistIntensity */}
+              {(threeElement003?.coldMistIntensity ?? 0) > 0 && (
                 <svg
                   data-testid="tabletop-jar-mist-003"
-                  viewBox="0 0 108 72"
+                  data-mist-intensity={(threeElement003?.coldMistIntensity ?? 0).toFixed(2)}
+                  viewBox="0 0 108 78"
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-[28px] left-0 w-[108px] h-[72px] z-[3]"
+                  className="pointer-events-none absolute -top-[34px] left-0 w-[108px] h-[78px] z-[3] transition-opacity duration-700"
+                  style={{ opacity: threeElement003?.coldMistIntensity ?? 0 }}
                 >
                   <defs>
                     <radialGradient id="coolMist003" cx="50%" cy="72%" r="54%">
-                      <stop offset="0%" stopColor="rgba(216,226,238,0.48)" />
-                      <stop offset="65%" stopColor="rgba(182,198,216,0.18)" />
+                      <stop offset="0%" stopColor="rgba(216,226,238,0.54)" />
+                      <stop offset="65%" stopColor="rgba(182,198,216,0.22)" />
                       <stop offset="100%" stopColor="rgba(182,198,216,0)" />
                     </radialGradient>
                   </defs>
-                  <ellipse cx="54" cy="40" rx="24" ry="20" fill="url(#coolMist003)" />
+                  <ellipse cx="54" cy="44" rx="26" ry="22" fill="url(#coolMist003)" />
                   <path
-                    d="M48 56 C43 40, 56 28, 49 12"
-                    stroke="rgba(222,232,244,0.48)"
-                    strokeWidth="2.4"
+                    d="M47 62 C41 44, 57 30, 48 10"
+                    stroke="rgba(224,234,246,0.54)"
+                    strokeWidth="2.6"
                     strokeLinecap="round"
                     fill="none"
                   />
                   <path
-                    d="M59 54 C64 38, 52 26, 58 14"
-                    stroke="rgba(204,218,234,0.36)"
-                    strokeWidth="1.8"
+                    d="M59 60 C65 42, 51 28, 60 12"
+                    stroke="rgba(204,218,234,0.42)"
+                    strokeWidth="2.0"
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  <path
+                    d="M53 64 C48 50, 62 36, 54 20"
+                    stroke="rgba(232,240,248,0.34)"
+                    strokeWidth="1.5"
                     strokeLinecap="round"
                     fill="none"
                   />
@@ -2835,9 +2933,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               <img
                 src={jarPlate003 ?? ASSETS.frascoEscuroAberto003}
                 alt={
-                  enc003.labelWrittenByBode
+                  threeElement003?.jarLabelVisible
                     ? 'Frasco escuro rotulado Medo'
-                    : enc003.openedJars.includes('medo_escuro')
+                    : threeElement003?.corkState === 'removed'
                       ? 'Frasco escuro destampado com névoa fria'
                       : 'Frasco escuro fechado com rolha'
                 }
@@ -2850,14 +2948,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 }}
               />
 
-              {/* Separately Draggable Cork Stopper — pull upward to uncork directly! */}
-              {!enc003.openedJars.includes('medo_escuro') || enc003.labelWrittenByBode ? (
+              {/* Separately Draggable Cork Stopper — driven by threeElement003.corkState ('sealed' | 'removed' | 'resealed') */}
+              {(threeElement003?.corkState ?? 'sealed') !== 'removed' ? (
                 <button
                   type="button"
                   data-testid="tabletop-jar-cork-closed"
+                  data-cork-state={threeElement003?.corkState ?? 'sealed'}
                   aria-label="Puxar a rolha de cortiça para destampar o frasco escuro"
                   onPointerDown={(e) => {
-                    if (paused || enc003.labelWrittenByBode) return;
+                    if (paused || threeElement003?.corkState === 'resealed') return;
                     e.stopPropagation();
                     corkDragRef.current = { pointerId: e.pointerId, startY: e.clientY, pulled: false };
                     try {
@@ -2892,7 +2991,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     } catch {
                       // Ignore
                     }
-                    if (drag && !drag.pulled && !enc003.labelWrittenByBode) {
+                    if (drag && !drag.pulled && threeElement003?.corkState !== 'resealed') {
                       if (onPullCork003) onPullCork003();
                       else onOpenJar003('medo_escuro');
                     }
@@ -2906,7 +3005,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     transition: isDraggingCork003 ? 'none' : 'transform 260ms ease-out',
                   }}
                   className={`absolute left-1/2 top-[6px] w-[32px] h-[36px] z-[4] touch-none focus:outline-none ${
-                    enc003.labelWrittenByBode
+                    threeElement003?.corkState === 'resealed'
                       ? 'cursor-default'
                       : isDraggingCork003
                         ? 'cursor-grabbing'
@@ -2923,18 +3022,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               ) : (
                 <img
                   data-testid="tabletop-jar-cork-removed"
+                  data-cork-state="removed"
                   src={ASSETS.rolhaFrasco003}
                   alt="Rolha de cortiça pousada sobre a madeira ao lado do frasco"
                   draggable={false}
-                  className="pointer-events-none absolute -left-[20px] bottom-[10px] w-[28px] h-[34px] rotate-[72deg] object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.82)] z-[4]"
+                  className="pointer-events-none absolute -left-[20px] bottom-[10px] w-[28px] h-[34px] rotate-[72deg] object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.82)] transition-all duration-500 z-[4]"
                 />
               )}
 
-              {/* Handwritten kraft paper "Medo" label attached once Bode writes it */}
-              {enc003.labelWrittenByBode && (
+              {/* Handwritten kraft paper "Medo" label driven directly by threeElement003.jarLabelVisible */}
+              {threeElement003?.jarLabelVisible && (
                 <div
                   data-testid="tabletop-jar-label-003"
-                  className="pointer-events-none absolute left-1/2 top-[88px] -translate-x-1/2 -rotate-2 px-2.5 py-0.5 bg-[#DFC9A4] border border-[#7C6345] rounded-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.82)] z-[5]"
+                  className="pointer-events-none absolute left-1/2 top-[88px] -translate-x-1/2 -rotate-2 px-2.5 py-0.5 bg-[#DFC9A4] border border-[#7C6345] rounded-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.82)] transition-opacity duration-500 z-[5]"
                 >
                   <span className="font-serif-editorial italic text-[12px] font-semibold text-[#231A14]">
                     Medo
@@ -3302,6 +3402,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   <svg
                     data-testid="coffee-surface-reflection-002"
                     data-smile-state={enc002.reflectionSmileState}
+                    data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
                     viewBox="0 0 166 136"
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 w-full h-full"
@@ -3314,7 +3415,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     <g
                       clipPath="url(#coffeeMeniscusClip002)"
                       data-art-slot={coffeeReflection002.slotKey}
-                      opacity={enc002.clothOnLamp ? 0.82 : 0.84}
+                      opacity={
+                        enc002.reflectionSmileState === 'settled_true'
+                          ? 0.86
+                          : Number((0.46 + lightStudy002.anomalousElementClarity * 0.44).toFixed(2))
+                      }
                     >
                       <image
                         href={coffeeReflection002.src}
@@ -3332,28 +3437,23 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         }}
                       />
                     </g>
-                    {enc002.reflectionSmileState === 'harsh_tense' && !enc002.clothOnLamp ? (
-                      <>
-                        <ellipse cx="80" cy="40" rx="28" ry="9" fill="rgba(244,249,255,0.28)" />
-                        <path
-                          d="M64 42 C72 46, 88 46, 96 42"
-                          stroke="#E5EEFA"
-                          strokeWidth="1.1"
-                          fill="none"
-                          opacity="0.52"
-                        />
-                      </>
-                    ) : enc002.clothOnLamp ? (
-                      <>
-                        <ellipse cx="80" cy="40" rx="26" ry="8" fill="rgba(216,181,121,0.14)" />
-                        <path
-                          d="M62 37 A24 8 0 0 1 94 36"
-                          stroke="#D8B579"
-                          strokeWidth="1.2"
-                          fill="none"
-                          opacity="0.58"
-                        />
-                      </>
+                    {/* Continuous glare wash on coffee surface reacting to cloth coverage */}
+                    <ellipse
+                      cx="80"
+                      cy="40"
+                      rx="28"
+                      ry="9"
+                      fill="rgba(244,249,255,0.38)"
+                      opacity={Number(Math.max(0, (lightStudy002.glareOnCoffee - 0.34) * 1.15).toFixed(2))}
+                    />
+                    {enc002.reflectionSmileState !== 'settled_true' ? (
+                      <path
+                        d="M64 42 C72 46, 88 46, 96 42"
+                        stroke={clothCoverage002 > 0.25 ? '#DFC292' : '#E5EEFA'}
+                        strokeWidth="1.15"
+                        fill="none"
+                        opacity={Number((0.24 + lightStudy002.anomalousElementClarity * 0.56).toFixed(2))}
+                      />
                     ) : (
                       <>
                         <ellipse cx="80" cy="40" rx="25" ry="7.5" fill="rgba(220,206,184,0.12)" />
@@ -3365,6 +3465,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           opacity="0.46"
                         />
                       </>
+                    )}
+                    {clothCoverage002 > 0.2 && (
+                      <path
+                        d="M62 37 A24 8 0 0 1 94 36"
+                        stroke="#D8B579"
+                        strokeWidth="1.2"
+                        fill="none"
+                        opacity={Number((clothCoverage002 * 0.58).toFixed(2))}
+                      />
                     )}
                     {isCoffeeRippling && (
                       <ellipse
@@ -3380,29 +3489,163 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     )}
                   </svg>
                 )}
-                {/* 003 Visual Dark Coffee Seepage growing visibly along the hairline crack & oak saucer during protagonist's resistance */}
-                {episodeId === '003' && (enc003.cupLeaking || enc003.leakAmountLost > 0.01) && (
+                {/* 004 Direct Protagonist Coffee Surface Reflection responding live to proximity with the second cup */}
+                {episodeId === '004' && cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD && correspondence004 && (
+                  <svg
+                    data-testid="player-cup-reflection-004"
+                    data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
+                    data-can-reveal={correspondence004.canRevealFamiliarTrace ? 'true' : 'false'}
+                    viewBox="0 0 166 136"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                  >
+                    <defs>
+                      <clipPath id="coffeeMeniscusClip004">
+                        <ellipse cx="80" cy="40" rx="28" ry="9.5" />
+                      </clipPath>
+                    </defs>
+                    <g clipPath="url(#coffeeMeniscusClip004)">
+                      <image
+                        href={ASSETS.reflexo004TracoProprio}
+                        x="50"
+                        y="17"
+                        width="60"
+                        height="46"
+                        preserveAspectRatio="xMidYMid slice"
+                        opacity={
+                          correspondence004.canRevealFamiliarTrace
+                            ? Number((0.26 + correspondence004.correspondenceStrength * 0.66).toFixed(2))
+                            : 0.22
+                        }
+                        style={{
+                          filter: correspondence004.canRevealFamiliarTrace
+                            ? `sepia(0.18) contrast(${(1.02 + correspondence004.correspondenceStrength * 0.16).toFixed(2)}) brightness(${(0.78 + correspondence004.correspondenceStrength * 0.18).toFixed(2)})`
+                            : 'grayscale(0.35) brightness(0.68) blur(0.8px)',
+                          transition: isDraggingCup ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
+                        }}
+                      />
+                      <ellipse
+                        cx="80"
+                        cy="40"
+                        rx="28"
+                        ry="9.5"
+                        fill="none"
+                        stroke={
+                          correspondence004.canRevealFamiliarTrace
+                            ? `rgba(216,181,121,${(0.16 + correspondence004.correspondenceStrength * 0.44).toFixed(2)})`
+                            : 'rgba(180,156,120,0.14)'
+                        }
+                        strokeWidth="1"
+                      />
+                    </g>
+                  </svg>
+                )}
+                {/* 003 Hairline Crack & Coffee Seepage driven directly by threeElement003.cupCrackState */}
+                {episodeId === '003' && threeElement003 && (
                   <svg
                     data-testid="cup-leak-003"
+                    data-crack-state={threeElement003.cupCrackState}
                     viewBox="0 0 160 132"
                     className="absolute inset-0 w-full h-full pointer-events-none"
                   >
+                    {/* Hairline porcelain crack — subtle when intact, sharply etched when crackled empty or leaking */}
                     <path
-                      d="M99 44 C101 58, 97 72, 95 92"
-                      stroke="#2A140A"
-                      strokeWidth={2.2 + Math.min(2.2, enc003.leakAmountLost * 5)}
+                      data-testid="cup-crack-line-003"
+                      d="M99 42 L97 54 L100 66 L96 79 L98 90"
+                      stroke={
+                        threeElement003.cupCrackState === 'dry_crackled_empty'
+                          ? '#2C1E16'
+                          : threeElement003.cupCrackState === 'leaking_thread'
+                            ? '#1D0E07'
+                            : threeElement003.cupCrackState === 'leak_ceased'
+                              ? '#3A281D'
+                              : '#5C4A3D'
+                      }
+                      strokeWidth={
+                        threeElement003.cupCrackState === 'dry_intact'
+                          ? 0.85
+                          : threeElement003.cupCrackState === 'dry_crackled_empty'
+                            ? 1.55
+                            : 1.4
+                      }
                       strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
-                      opacity="0.9"
+                      opacity={threeElement003.cupCrackState === 'dry_intact' ? 0.36 : 0.9}
                     />
-                    <ellipse
-                      cx="95"
-                      cy="98"
-                      rx={5.5 + Math.min(18, enc003.leakAmountLost * 48)}
-                      ry={2.6 + Math.min(7, enc003.leakAmountLost * 18)}
-                      fill="#1E0E07"
-                      opacity="0.86"
-                    />
+                    {/* Dry porcelain fracture glint ONLY when empty cup crackles — ZERO liquid! */}
+                    {threeElement003.cupCrackState === 'dry_crackled_empty' && (
+                      <path
+                        data-testid="cup-crack-dry-empty-003"
+                        d="M98.4 45 L96.4 55 L99.4 66"
+                        stroke="rgba(244,232,212,0.52)"
+                        strokeWidth="0.7"
+                        fill="none"
+                      />
+                    )}
+                    {/* Active coffee seepage thread, hanging drop & growing saucer puddle ONLY when cup has liquid */}
+                    {threeElement003.cupCrackState === 'leaking_thread' && (
+                      <g data-testid="cup-active-leak-003">
+                        <path
+                          d="M99 44 C101 58, 97 72, 95 92"
+                          stroke="#2A140A"
+                          strokeWidth={2.2 + Math.min(2.2, enc003.leakAmountLost * 5)}
+                          strokeLinecap="round"
+                          fill="none"
+                          opacity="0.92"
+                        />
+                        {/* Hanging glistening coffee drop at lower lip of crack */}
+                        <path
+                          d="M95 85 C97.2 89.2, 97.6 92.6, 95 94.6 C92.4 92.6, 92.8 89.2, 95 85 Z"
+                          fill="#220F07"
+                          stroke="rgba(216,176,120,0.35)"
+                          strokeWidth="0.45"
+                        />
+                        <ellipse
+                          cx="95"
+                          cy="99"
+                          rx={5.5 + Math.min(18, enc003.leakAmountLost * 48)}
+                          ry={2.6 + Math.min(7, enc003.leakAmountLost * 18)}
+                          fill="#1E0E07"
+                          opacity="0.88"
+                        />
+                      </g>
+                    )}
+                    {/* Visible leak cessation once Medo is acknowledged — dried trace, no active drop */}
+                    {threeElement003.cupCrackState === 'leak_ceased' && (
+                      <g data-testid="cup-leak-ceased-003">
+                        <path
+                          d="M99 46 C100 58, 97 70, 96 86"
+                          stroke="#3B2114"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                          fill="none"
+                          opacity="0.48"
+                        />
+                        <ellipse
+                          cx="95"
+                          cy="99"
+                          rx={5 + Math.min(16, enc003.leakAmountLost * 44)}
+                          ry={2.3 + Math.min(6, enc003.leakAmountLost * 16)}
+                          fill="#22120B"
+                          opacity="0.52"
+                        />
+                      </g>
+                    )}
+                    {/* Level 1 Progressive Hint visual emphasis on cup crack when cup_crack_003 is active */}
+                    {activeHintTarget === 'cup_crack_003' && (
+                      <ellipse
+                        data-testid="hint-ring-cup-crack-003"
+                        cx="97"
+                        cy="68"
+                        rx="14"
+                        ry="24"
+                        fill="rgba(216,181,121,0.12)"
+                        stroke="rgba(216,181,121,0.82)"
+                        strokeWidth="1.35"
+                        strokeDasharray="3.5 2.5"
+                      />
+                    )}
                   </svg>
                 )}
               </button>
@@ -3788,27 +4031,23 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     }`}
                     style={{
                       transform: spoonReflection002.isApprovedPlate
-                        ? `scale(1.06) translateX(${(spoonReflectShiftX * 0.45).toFixed(1)}px) skewX(${(spoonReflectSkew * 0.35).toFixed(1)}deg)`
-                        : `scaleX(-1.14) scaleY(1.06) translateX(${spoonReflectShiftX}px) skewX(${spoonReflectSkew}deg)`,
-                      opacity: spoonReflection002.isApprovedPlate ? 0.94 : enc002.clothOnLamp ? 0.62 : 0.72,
-                      filter: enc002.clothOnLamp
-                        ? 'sepia(0.18) brightness(0.95) contrast(1.06) saturate(0.88)'
-                        : enc002.reflectionSmileState === 'settled_true'
+                        ? `scale(1.06) translateX(${(spoonReflectShiftX * 0.25).toFixed(1)}px) skewX(${(spoonReflectSkew * 0.2).toFixed(1)}deg)`
+                        : `scaleX(-1.14) scaleY(1.06) translateX(${(spoonReflectShiftX * 0.35).toFixed(1)}px) skewX(${(spoonReflectSkew * 0.4).toFixed(1)}deg)`,
+                      opacity:
+                        enc002.reflectionSmileState === 'settled_true'
+                          ? 0.94
+                          : Number((0.38 + lightStudy002.anomalousElementClarity * 0.58).toFixed(2)),
+                      filter:
+                        enc002.reflectionSmileState === 'settled_true'
                           ? 'grayscale(0.18) brightness(0.92) contrast(1.05)'
-                          : lightStudy002.spoonDeflectsGlare
-                            ? 'grayscale(0.14) brightness(1.04) contrast(1.12)'
-                            : 'grayscale(0.22) brightness(1.28) contrast(1.22)',
+                          : `sepia(${(clothCoverage002 * 0.2).toFixed(2)}) brightness(${(1.24 - lightStudy002.anomalousElementClarity * 0.26).toFixed(2)}) contrast(${(1.08 + lightStudy002.anomalousElementClarity * 0.14).toFixed(2)}) blur(${Math.max(0, (1 - lightStudy002.anomalousElementClarity) * 1.4).toFixed(2)}px)`,
                     }}
                   />
-                  {/* Dynamic specular band that slides off the bowl when spoon deflects glare */}
+                  {/* Dynamic specular band that slides off the bowl when spoon deflects glare or cloth covers lamp */}
                   <div
                     className="pointer-events-none absolute inset-0 transition-all duration-500"
                     style={{
-                      background: enc002.clothOnLamp
-                        ? 'linear-gradient(125deg, rgba(226,194,142,0.16) 0%, rgba(40,36,31,0.18) 55%, rgba(16,14,12,0.48) 100%)'
-                        : lightStudy002.glareOnSpoon > 0.55
-                          ? `linear-gradient(${118 + spoonReflectSkew * 2}deg, rgba(255,255,255,${(lightStudy002.glareOnSpoon * 0.52).toFixed(2)}) 0%, rgba(188,204,224,0.18) 46%, rgba(20,24,30,0.44) 100%)`
-                          : 'linear-gradient(125deg, rgba(212,208,198,0.14) 0%, rgba(36,38,44,0.18) 55%, rgba(14,16,20,0.48) 100%)',
+                      background: `linear-gradient(${118 + spoonReflectSkew * 2}deg, rgba(255,255,255,${Math.max(0.04, lightStudy002.glareOnSpoon * 0.54).toFixed(2)}) 0%, rgba(214,186,144,${(clothCoverage002 * 0.22).toFixed(2)}) 48%, rgba(16,14,12,0.48) 100%)`,
                     }}
                   />
                 </div>
@@ -4135,6 +4374,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onStepHintLevel={() =>
           setHintLevel((prev) => (prev < 3 ? ((prev + 1) as ProgressiveHintLevel) : 0))
         }
+        onCloseHint={() => setHintLevel(0)}
         onTriggerAssistedHint={(actionId) => {
           onTriggerAssistedHint?.(actionId);
           setHintLevel(0);
