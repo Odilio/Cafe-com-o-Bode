@@ -1247,6 +1247,32 @@ export function beginNextVisitFromInterval(world: WorldState): WorldState {
 }
 
 /**
+ * Optional brisk passage from the outdoor street interval (or home reflection) directly
+ * into the next authorized playable morning (Bloco G #28).
+ * Strictly preserves all domain departure, availability, and snapshot invariants by
+ * traversing `enterHomeReflection` -> `beginNextVisitFromInterval`.
+ */
+export function briefPassageToNextMorning(world: WorldState): WorldState {
+  if (
+    world.visit.phase !== 'departed' ||
+    !world.visit.farewellCompleted ||
+    !world.visit.pendingNextEpisodeId ||
+    !canDepartCurrentVisit(world)
+  ) {
+    return world;
+  }
+  const stage = resolveVisitIntervalStage(world.visit);
+  if (stage === 'farewell') {
+    return world;
+  }
+  const atHome = stage === 'street' ? enterHomeReflection(world) : world;
+  if (!getHomeNextMorningAvailability(atHome).available) {
+    return world;
+  }
+  return beginNextVisitFromInterval(atHome);
+}
+
+/**
  * Unified advance router for the optional PortalCupCompanion panel.
  * - For the ten consolidated mornings (001–010), routes into the shared farewell -> interval -> return visit lifecycle.
  * - For all other episodes (011–036, Ruptura I/II), preserves direct episode progression.

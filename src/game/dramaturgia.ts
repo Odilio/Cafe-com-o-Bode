@@ -1,4 +1,5 @@
 import { updateNarrativeObject } from './narrativeObjects';
+import { isCup006FullInspectionReady } from './progressiveHintsHelpers';
 import { distanceBetween } from './simulation';
 import {
   EpisodeId,
@@ -1571,13 +1572,16 @@ export function isEpisodeSatisfiedByWorld(
         rt.scene005ChalkSimsErased &&
         rt.scene005SweetenerChoice !== 'none'
       );
-    case '006':
+    case '006': {
+      const insp006 = isCup006FullInspectionReady(world.encounter006);
       return (
+        insp006.allComplementarySurfacesSeen &&
         rt.scene006ContrastCupRotated &&
         rt.scene006MirrorSmudgeAligned &&
         rt.scene006CupHeldBothHands &&
         rt.scene006HairlineCrackHeard
       );
+    }
     case '007':
       return (
         rt.scene007BlackLidRemoved &&
@@ -1721,6 +1725,16 @@ export function canEnterRuptura1Chamber(
 }
 
 /**
+ * True once the entire Portal I journey (all 17 mornings through 017 + Ruptura I) has genuinely concluded (Item 30).
+ * Enables the serene Portal I permanence state (read O Exílio, contemplate, consult Caderno, save/exit)
+ * without launching incomplete Portal II scenes as finished gameplay.
+ */
+export function isPortal1Complete(world: WorldState): boolean {
+  const completed = world.dramaturgia.completedEpisodes;
+  return completed.includes('017') && completed.includes('ruptura_1');
+}
+
+/**
  * Single shared narrative authority defining legitimate closure for ALL playable Portal I
  * mornings (001–017) and Ruptura I.
  * Consulted identically by concludeEpisode, canDepartCurrentVisit, scenes.ts, and visit transitions.
@@ -1838,7 +1852,9 @@ export function isEpisodeLegitimatelyConcludable(
     const enc = world.encounter006;
     if (enc.stepId === 'm006_chegada') return false;
     const closed = enc.conversationFinished || enc.stepId === 'm006_silencio_livre';
+    const insp006 = isCup006FullInspectionReady(enc);
     return (
+      insp006.allComplementarySurfacesSeen &&
       rt.scene006ContrastCupRotated &&
       rt.scene006MirrorSmudgeAligned &&
       rt.scene006CupHeldBothHands &&
@@ -2785,3 +2801,44 @@ export function applyEpisodeAction(
       return concludeEpisode(world, id);
   }
 }
+
+/**
+ * Indivisible morning conclusion transaction (§1):
+ * Validates indispensable material events on `candidateWorld` BEFORE committing
+ * `silencio_livre`, `conversationFinished`, `visit.phase = 'lingering'`, and episode completion.
+ * When requirements are incomplete, preserves `previousWorld` intact (step, objects, hints, investigation)
+ * so the player is NEVER stranded in `silencio_livre` with departure blocked.
+ */
+export function commitEpisodeConclusion(
+  previousWorld: WorldState,
+  candidateWorld: WorldState,
+  id: EpisodeId,
+  options?: {
+    variation?: string;
+    customObservation?: string;
+    outcomeMode?: EpisodeOutcomeMode;
+    missingObservation?: string;
+  }
+): { world: WorldState; accepted: boolean } {
+  const outcomeMode: EpisodeOutcomeMode = options?.outcomeMode ?? 'realized';
+  if (!isEpisodeLegitimatelyConcludable(candidateWorld, id, outcomeMode)) {
+    return {
+      world: options?.missingObservation
+        ? { ...previousWorld, lastObservation: options.missingObservation }
+        : previousWorld,
+      accepted: false,
+    };
+  }
+  const concluded = concludeEpisode(candidateWorld, id, options);
+  const accepted = concluded.dramaturgia.completedEpisodes.includes(id);
+  if (!accepted) {
+    return {
+      world: options?.missingObservation
+        ? { ...previousWorld, lastObservation: options.missingObservation }
+        : previousWorld,
+      accepted: false,
+    };
+  }
+  return { world: concluded, accepted: true };
+}
+

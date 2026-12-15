@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS, resolveBodePoseAsset } from '../game/assets';
 import { cafeAudio } from '../game/audio';
-import { EPISODE_ORDER } from '../game/dramaturgia';
+import { EPISODE_ORDER, isPortal1Complete } from '../game/dramaturgia';
 import {
   getCafeAuthorialTraces,
   getPersistedChair009Position,
@@ -24,6 +24,9 @@ interface SalaViewProps {
   onSelectPerspective: (p: PerspectiveId) => void;
   onMeetBode: () => void;
   onDiscoverCellarDoor: () => void;
+  onOpenDesvelamento1?: () => void;
+  onOpenJournal?: () => void;
+  onOpenPause?: () => void;
 }
 
 export const SalaView: React.FC<SalaViewProps> = ({
@@ -33,7 +36,11 @@ export const SalaView: React.FC<SalaViewProps> = ({
   onSelectPerspective,
   onMeetBode,
   onDiscoverCellarDoor,
+  onOpenDesvelamento1,
+  onOpenJournal,
+  onOpenPause,
 }) => {
+  const portal1Completed = !isSandbox && isPortal1Complete(world);
   const rainRef = useRef<HTMLCanvasElement | null>(null);
   const [activeDialogue, setActiveDialogue] = useState<{
     characterId: CharacterId;
@@ -477,7 +484,83 @@ export const SalaView: React.FC<SalaViewProps> = ({
           </div>
         )}
 
-        {!currentNode && (
+        {!currentNode && portal1Completed && (
+          <div
+            data-testid="portal1-complete-permanence"
+            className="absolute bottom-6 left-1/2 -translate-x-1/2 md:left-[40%] z-20 w-[92%] max-w-[650px] px-5 py-4 bg-[#140d09]/95 border border-[#c8964e]/42 rounded-sm shadow-[0_18px_48px_rgba(0,0,0,0.85)] space-y-2.5"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#d49b4b]">
+                Portal I — Luz e Sombra · Travessia Concluída
+              </p>
+              <span className="text-[11px] italic text-[#b9a589]">
+                Permanência livre na cafeteria
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#e6d6bc] leading-relaxed">
+              As dezessete manhãs e a Câmara do Espelho estão seladas. Você pode reler{' '}
+              <span className="italic text-[#f2dfc0]">I — O Exílio</span>, visitar novamente a
+              bancada, a mesa ou o porão, ou guardar seu caderno. O Portal II (Ordem e Caos)
+              pertence à próxima travessia.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+              {onOpenDesvelamento1 && (
+                <button
+                  type="button"
+                  data-testid="portal1-complete-read-exilio-btn"
+                  onClick={() => {
+                    cafeAudio.playPaperFold();
+                    onOpenDesvelamento1();
+                  }}
+                  className="px-4 py-1.5 text-xs sm:text-sm font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  Ler I — O Exílio
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectPerspective('limiar')}
+                className="px-3.5 py-1.5 text-xs sm:text-sm text-[#e7d7bd] bg-[#21150e] hover:bg-[#312015] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Câmara do Espelho
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectPerspective('mesa')}
+                className="px-3.5 py-1.5 text-xs sm:text-sm text-[#e7d7bd] bg-[#21150e] hover:bg-[#312015] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Mesa Viva
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectPerspective('bancada')}
+                className="px-3.5 py-1.5 text-xs sm:text-sm text-[#e7d7bd] bg-[#21150e] hover:bg-[#312015] border border-[#c8964e]/35 rounded-sm cursor-pointer whitespace-nowrap"
+              >
+                Bancada
+              </button>
+              {onOpenJournal && (
+                <button
+                  type="button"
+                  onClick={onOpenJournal}
+                  className="px-3.5 py-1.5 text-xs sm:text-sm text-[#d6c2a0] hover:text-[#f4e6cc] bg-[#1a110b] hover:bg-[#271a11] border border-[#c8964e]/25 rounded-sm cursor-pointer whitespace-nowrap"
+                >
+                  Caderno
+                </button>
+              )}
+              {onOpenPause && (
+                <button
+                  type="button"
+                  onClick={onOpenPause}
+                  className="px-3 py-1.5 text-xs text-[#bfa989] hover:text-[#f2e4cc] cursor-pointer whitespace-nowrap"
+                >
+                  Salvar / Menu
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!currentNode && !portal1Completed && (
           <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 bg-[#140c08]/92 border border-[#c8964e]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.75)]">
             <button
               type="button"

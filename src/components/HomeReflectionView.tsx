@@ -1531,7 +1531,14 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
   }, [paused, isDawnTransitioning, onOpenDomesticNotebook]);
 
   const handleNewMorning = useCallback(() => {
-    if (paused || dawnLockRef.current || isDawnTransitioning) return;
+    if (paused) return;
+    if (isDawnTransitioning) {
+      cancelDawnTimerRef.current?.();
+      cancelDawnTimerRef.current = null;
+      onReturnNextMorning();
+      return;
+    }
+    if (dawnLockRef.current) return;
     if (!nextAvailability.available) {
       cafeAudio.playUiTick();
       setUnavailableMessage(
@@ -1746,7 +1753,7 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
       <section
         aria-hidden={paused}
         className={`relative z-20 w-full max-w-3xl mx-auto px-6 pb-8 sm:pb-10 pt-4 ${
-          controlsBlocked ? 'pointer-events-none' : ''
+          paused ? 'pointer-events-none' : ''
         }`}
       >
         {/* 1. Morning Record / Domestic Passage */}
@@ -1844,13 +1851,13 @@ export const HomeReflectionView: React.FC<HomeReflectionViewProps> = ({
           <button
             type="button"
             data-testid="home-new-morning-btn"
-            disabled={controlsBlocked}
-            tabIndex={controlsBlocked ? -1 : 0}
+            disabled={paused}
+            tabIndex={paused ? -1 : 0}
             onClick={handleNewMorning}
             className="inline-flex items-center gap-2 px-6 py-2.5 text-xs sm:text-sm font-medium text-[#14161B] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             <Sunrise className="w-4 h-4" />
-            {isDawnTransitioning ? 'Amanhecendo…' : 'Uma nova manhã'}
+            {isDawnTransitioning ? 'Entrar na nova manhã agora' : 'Uma nova manhã'}
           </button>
         </nav>
       </section>

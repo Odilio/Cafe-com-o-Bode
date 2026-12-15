@@ -418,3 +418,154 @@ export function describeCup010SoundEvent(
   };
 }
 
+export type MarkedCupPerspective014 = 'marked_front' | 'oblique_transition' | 'intact_front';
+
+/**
+ * Coherent cylindrical projection of Cup 014's marked porcelain (BLOCO B #9).
+ * The chip, hairline crack, and old stain stay physically fixed at 0° on the cup rim,
+ * while the handle stays physically fixed at +90° — smoothly orbiting as the player turns the cup.
+ */
+export function resolveMarkedCupPerspective014(angleDeg: number): {
+  perspective: MarkedCupPerspective014;
+  normAngle: number;
+  /** -1 (far left rim) .. 0 (center) .. +1 (far right rim) */
+  chipSin: number;
+  /** +1 (directly facing viewer) .. -1 (opposite far rim) */
+  chipCos: number;
+  /** True when the chip sits on the front-facing arc of the rim */
+  chipOnFrontArc: boolean;
+  /** 0..1 visual prominence of the chip/crack on the visible porcelain face */
+  chipFrontOpacity: number;
+  /** 0..1 subtle visibility of the chip on the opposite far rim when intact side faces viewer */
+  chipBackRimHint: number;
+  /** Handle horizontal side (-1 left .. +1 right) and whether it passes behind the cup body */
+  handleSin: number;
+  handleBehindBody: boolean;
+} {
+  const normAngle = ((angleDeg % 360) + 360) % 360;
+  const rad = (normAngle * Math.PI) / 180;
+  const chipSin = Number(Math.sin(rad).toFixed(3));
+  const chipCos = Number(Math.cos(rad).toFixed(3));
+  const handleRad = ((normAngle + 90) * Math.PI) / 180;
+  const handleSin = Number(Math.sin(handleRad).toFixed(3));
+  const handleBehindBody = Math.cos(handleRad) < -0.15;
+
+  const perspective: MarkedCupPerspective014 =
+    normAngle >= 120 && normAngle <= 240
+      ? 'intact_front'
+      : normAngle <= 60 || normAngle >= 300
+        ? 'marked_front'
+        : 'oblique_transition';
+
+  const chipOnFrontArc = chipCos > -0.12;
+  const chipFrontOpacity = chipOnFrontArc
+    ? Number(Math.max(0, Math.min(1, (chipCos + 0.12) / 1.12)).toFixed(2))
+    : 0;
+  const chipBackRimHint =
+    !chipOnFrontArc ? Number(Math.max(0.18, Math.min(0.68, Math.abs(chipCos) * 0.65)).toFixed(2)) : 0;
+
+  return {
+    perspective,
+    normAngle,
+    chipSin,
+    chipCos,
+    chipOnFrontArc,
+    chipFrontOpacity,
+    chipBackRimHint,
+    handleSin,
+    handleBehindBody,
+  };
+}
+
+export type PerspectiveTransitionDirection = 'forward' | 'back' | 'left' | 'right' | 'down' | 'up';
+
+export interface PerspectiveTransitionSpec {
+  from: string;
+  to: string;
+  direction: PerspectiveTransitionDirection;
+  /** CSS linear-gradient sweep direction echoing physical architectural movement */
+  gradientAngle: string;
+  /** Subtle parallax offset applied briefly during displacement */
+  shiftTransform: string;
+  /** Duration in ms */
+  durationMs: number;
+}
+
+/**
+ * Maps architectural transitions between café perspectives to directional spatial sweeps (BLOCO C #12),
+ * distinct from object close-ups and never collapsing into a generic flat dark fade.
+ */
+export function resolvePerspectiveTransition(
+  from: string,
+  to: string
+): PerspectiveTransitionSpec {
+  let direction: PerspectiveTransitionDirection = 'forward';
+
+  if (from === 'rua' && to !== 'rua') {
+    direction = 'forward';
+  } else if (to === 'rua' && from !== 'rua') {
+    direction = 'back';
+  } else if (to === 'limiar' || to === 'porao') {
+    direction = from === 'limiar' && to === 'porao' ? 'down' : 'forward';
+  } else if (from === 'limiar' || from === 'porao') {
+    direction = 'back';
+  } else if (from === 'mesa' && to === 'bancada') {
+    direction = 'left';
+  } else if (from === 'bancada' && to === 'mesa') {
+    direction = 'right';
+  } else if (from === 'sala' && to === 'bancada') {
+    direction = 'left';
+  } else if (from === 'bancada' && to === 'sala') {
+    direction = 'right';
+  } else if (from === 'sala' && to === 'mesa') {
+    direction = 'forward';
+  } else if (from === 'mesa' && to === 'sala') {
+    direction = 'back';
+  }
+
+  const map: Record<
+    PerspectiveTransitionDirection,
+    { gradientAngle: string; shiftTransform: string; durationMs: number }
+  > = {
+    forward: {
+      gradientAngle: '180deg',
+      shiftTransform: 'scale(1.018)',
+      durationMs: 260,
+    },
+    back: {
+      gradientAngle: '0deg',
+      shiftTransform: 'scale(0.986)',
+      durationMs: 250,
+    },
+    left: {
+      gradientAngle: '90deg',
+      shiftTransform: 'translateX(14px)',
+      durationMs: 240,
+    },
+    right: {
+      gradientAngle: '270deg',
+      shiftTransform: 'translateX(-14px)',
+      durationMs: 240,
+    },
+    down: {
+      gradientAngle: '180deg',
+      shiftTransform: 'translateY(-12px) scale(1.015)',
+      durationMs: 280,
+    },
+    up: {
+      gradientAngle: '0deg',
+      shiftTransform: 'translateY(12px) scale(0.99)',
+      durationMs: 260,
+    },
+  };
+
+  return {
+    from,
+    to,
+    direction,
+    ...map[direction],
+  };
+}
+
+
+

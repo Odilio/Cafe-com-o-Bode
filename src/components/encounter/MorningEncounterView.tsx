@@ -93,6 +93,7 @@ import {
 import {
   describeCup010SoundEvent,
   evaluateCup004Correspondence,
+  resolveMarkedCupPerspective014,
 } from '../../game/progressiveHintsHelpers';
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import {
@@ -125,6 +126,7 @@ import {
   NarrativeFocusTarget,
   POUR_SEQUENCE_TIMINGS_MS,
   PourSequencePhase,
+  resolveContextualDetailCamera,
   resolvePourPhaseState,
   SEATED_BODE_STAGE_RECT,
   SHARED_BODE_POSE_MAP,
@@ -260,10 +262,12 @@ interface MorningEncounterViewProps {
   onMoveTableObject017?: (obj: Portal1ObjectId017, x: number, y: number) => void;
   onRotateMarkedCup017?: () => void;
   onInspectSmallChair017?: () => void;
+  onEnterRuptura1Passage?: () => void;
   onObserveElement003?: (element: 'chalkboard' | 'jar' | 'cup') => void;
   onObserveCellarDoorFromTable007?: () => void;
   onAdvanceBoundaryStage012?: () => void;
   onTriggerAssistedHint?: (actionId: ProgressiveAssistedActionId) => void;
+  onInterruptAssistedHint?: () => void;
 }
 
 export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
@@ -369,11 +373,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onMoveTableObject017,
   onRotateMarkedCup017,
   onInspectSmallChair017,
+  onEnterRuptura1Passage,
   onObserveElement003,
   onObserveCellarDoorFromTable007,
   onAdvanceBoundaryStage012,
   onTriggerAssistedHint,
+  onInterruptAssistedHint,
 }) => {
+  const [selectedDetailTarget, setSelectedDetailTarget] = useState<string | null>(null);
+  useEffect(() => {
+    setSelectedDetailTarget(null);
+  }, [episodeId]);
   const isPortal1 = isPortal1MorningId(episodeId);
   const isPortal1Late = isPortal1LateMorningId(episodeId);
   const workshopAvailability = getCoffeeWorkshopAvailability(world);
@@ -899,7 +909,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     if (!replay) return;
     const prox = world.encounter010.spatialZone;
     if (replay.audioCue === 'door_scratch') {
-      cafeAudio.playDoorScratch();
+      cafeAudio.playDoorScratch({ proximity: prox });
     } else if (replay.audioCue === 'voice_nao') {
       cafeAudio.playDoorVoice010('nao', { proximity: prox });
     } else if (replay.audioCue === 'voice_chega') {
@@ -907,7 +917,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     } else if (replay.audioCue === 'voice_eu_avisei') {
       cafeAudio.playDoorVoice010('eu_avisei', { proximity: prox });
     } else if (replay.audioCue === 'door_knock') {
-      cafeAudio.playDoorKnock();
+      cafeAudio.playDoorKnock({ proximity: prox });
     }
     whisperNonceRef.current += 1;
     setMaterialWhisper({ id: whisperNonceRef.current, text: replay.caption });
@@ -1475,11 +1485,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           : episodeId === '010' && world.encounter010.spatialZone === 'behind_chair_door'
             ? 'door'
             : 'default';
-  const cameraTransform = getSharedCameraTransform(
-    isAwayFromTable007 ? 'plano_encontro' : encState.framing,
-    intimateOffset,
-    focusTarget
-  );
+  const secondCupStagePos004 = useMemo(() => {
+    const sc = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
+    return mapCupToStageCoords(sc.x, sc.y);
+  }, [world.encounter004.secondCupPos]);
+  const resolvedCamera = resolveContextualDetailCamera({
+    episodeId,
+    framing: isAwayFromTable007 ? 'plano_encontro' : encState.framing,
+    intimateZoomOffset: intimateOffset,
+    focusTarget,
+    selectedDetailTarget,
+    playerCupStagePos: seatedCupStagePos,
+    secondCupStagePos: secondCupStagePos004,
+  });
+  const cameraTransform = resolvedCamera.transform;
+  const effectiveStageScale = stageScale * resolvedCamera.scale;
 
   const HEADER_LABELS: Record<SharedMorningEpisodeId, string> = {
     '002': 'Xícara 002 · Segunda Manhã',
@@ -1681,6 +1701,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-testid={`morning-encounter-${episodeId}`}
       data-step={encState.stepId}
       data-framing={encState.framing}
+      data-detail-target={encState.framing === 'plano_detalhe' ? resolvedCamera.activeTargetId : undefined}
       data-salon-contemplation={isHallContemplation ? 'true' : 'false'}
       data-backdrop={
         isHallContemplation || isHallMid007
@@ -1961,7 +1982,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {/* Interactive Jar Hotspots aligned over the apothecary shelf in cenario_manha_003.webp */}
               <div
                 data-testid="shelf-jars-003"
-                className="absolute left-[548px] top-[286px] w-[360px] h-[210px] grid grid-cols-2 gap-x-28 gap-y-2 z-10"
+                className="absolute left-[482px] top-[256px] w-[320px] h-[160px] grid grid-cols-2 gap-x-20 gap-y-2 z-[12]"
               >
                 {APOTHECARY_JARS_003.map((jar) => {
                   const opened = enc003.openedJars.includes(jar.id);
@@ -1977,9 +1998,28 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       className="group relative flex flex-col items-center justify-end pb-1.5 rounded-sm cursor-pointer focus:outline-none hover:bg-[#D8B579]/10 transition-colors"
                     >
                       {showLabel ? (
-                        <span className="px-2 py-0.5 bg-[#E6D5B6] text-[#221A14] font-serif-editorial text-[11px] font-semibold tracking-wide rounded-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.85)] border border-[#8E7452]">
-                          Medo
-                        </span>
+                        <div
+                          data-testid="shelf-medo-jar-003"
+                          className="flex flex-col items-center gap-0.5 transition-transform duration-300 group-hover:-translate-y-0.5"
+                        >
+                          {ASSETS.frascoMedoRotulado003 ? (
+                            <img
+                              src={ASSETS.frascoMedoRotulado003}
+                              alt="Frasco escuro rotulado Medo na prateleira"
+                              draggable={false}
+                              className="w-10 h-14 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.88)]"
+                            />
+                          ) : (
+                            <svg viewBox="0 0 36 52" aria-hidden="true" className="w-9 h-12 drop-shadow-[0_6px_12px_rgba(0,0,0,0.88)]">
+                              <rect x="13" y="4" width="10" height="6" rx="1.5" fill="#7A5A3A" />
+                              <path d="M12 10 L24 10 L27 18 L27 46 Q27 50 22 50 L14 50 Q9 50 9 46 L9 18 Z" fill="#2A1C14" stroke="#6E5238" strokeWidth="1" />
+                              <rect x="11" y="23" width="14" height="11" rx="1" fill="#E6D5B6" />
+                            </svg>
+                          )}
+                          <span className="px-2 py-0.5 bg-[#E6D5B6] text-[#221A14] font-serif-editorial text-[10.5px] font-semibold tracking-wide rounded-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.85)] border border-[#8E7452]">
+                            Medo
+                          </span>
+                        </div>
                       ) : (
                         <span className="opacity-0 group-hover:opacity-100 transition-opacity px-1.5 py-0.5 bg-[#16171C]/90 border border-[#B17D43]/45 text-[10px] text-[#E8DAC2] rounded-sm whitespace-nowrap">
                           {opened ? jar.finalLabel : 'Destampar vidro'}
@@ -1991,6 +2031,48 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </div>
             </>
           )}
+
+          {/* Persistent recognizable “Medo” jar on the apothecary shelf across subsequent mornings (BLOCO C #11) */}
+          {episodeId !== '003' &&
+            world.dramaturgia.medoLabeled &&
+            !isHallContemplation &&
+            !isAwayFromTable007 &&
+            !isSubterranean016 &&
+            !isDoorPerspective011 && (
+              <button
+                type="button"
+                data-testid="recurring-shelf-medo-jar"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  whisperNonceRef.current += 1;
+                  setMaterialWhisper({
+                    id: whisperNonceRef.current,
+                    text: 'Na prateleira ao fundo, o frasco escuro conserva o rótulo manuscrito “Medo” em seu lugar.',
+                  });
+                }}
+                aria-label="Observar o frasco rotulado Medo conservado na prateleira"
+                title="Frasco “Medo” na prateleira"
+                className="group absolute left-[534px] top-[312px] w-[54px] h-[74px] z-[12] flex flex-col items-center justify-end cursor-pointer focus-visible:outline-2 rounded-sm"
+              >
+                {ASSETS.frascoMedoRotulado003 ? (
+                  <img
+                    src={ASSETS.frascoMedoRotulado003}
+                    alt="Frasco escuro rotulado Medo na prateleira"
+                    draggable={false}
+                    className="w-9 h-12 object-contain opacity-80 group-hover:opacity-100 drop-shadow-[0_6px_12px_rgba(0,0,0,0.88)] transition-all duration-300"
+                  />
+                ) : (
+                  <svg viewBox="0 0 36 52" aria-hidden="true" className="w-8 h-11 opacity-85 group-hover:opacity-100 drop-shadow-[0_6px_12px_rgba(0,0,0,0.88)] transition-opacity">
+                    <rect x="13" y="4" width="10" height="6" rx="1.5" fill="#7A5A3A" />
+                    <path d="M12 10 L24 10 L27 18 L27 46 Q27 50 22 50 L14 50 Q9 50 9 46 L9 18 Z" fill="#2A1C14" stroke="#6E5238" strokeWidth="1" />
+                    <rect x="11" y="23" width="14" height="11" rx="1" fill="#E6D5B6" />
+                  </svg>
+                )}
+                <span className="px-1.5 py-[1px] bg-[#E6D5B6]/92 text-[#221A14] font-serif-editorial text-[8.5px] font-semibold tracking-wide rounded-[2px] border border-[#8E7452]/80 opacity-80 group-hover:opacity-100 transition-opacity">
+                  Medo
+                </span>
+              </button>
+            )}
 
           {/* Back cellar door clarity — subtly sharper after "Medo" is spoken in 003 (seated perspective only) */}
           {!isHallContemplation && (
@@ -2460,6 +2542,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-cloth-coverage={clothCoverage002.toFixed(2)}
                 onPointerDown={(e) => {
                   if (paused) return;
+                  onInterruptAssistedHint?.();
                   clothDragRef.current = {
                     pointerId: e.pointerId,
                     startY: e.clientY,
@@ -2476,7 +2559,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 onPointerMove={(e) => {
                   const drag = clothDragRef.current;
                   if (!drag || drag.pointerId !== e.pointerId || !onSetClothCoverage002) return;
-                  const dyStage = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                  const dyStage = (e.clientY - drag.startY) / Math.max(0.25, effectiveStageScale);
                   if (Math.abs(dyStage) > 8) {
                     drag.moved = true;
                   }
@@ -2569,6 +2652,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-glare-deflected={lightStudy002.spoonDeflectsGlare ? 'true' : 'false'}
                 aria-label={`Colher de prata polida, ângulo ${Math.round(world.tableObjects.colher.angle)} graus. Arraste para girar ou use as setas esquerda e direita.`}
                 onPointerDown={(e) => {
+                  onInterruptAssistedHint?.();
                   const rect = e.currentTarget.getBoundingClientRect();
                   const cx = rect.left + rect.width / 2;
                   const cy = rect.top + rect.height / 2;
@@ -2881,6 +2965,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-jar-angle={Math.round(enc003.jarAngle ?? 0)}
               onPointerDown={(e) => {
                 if (paused || jarShelvingTransition003) return;
+                onInterruptAssistedHint?.();
                 jarDragRef.current = { pointerId: e.pointerId, lastX: e.clientX, moved: false };
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -3034,6 +3119,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   onPointerDown={(e) => {
                     if (paused || threeElement003?.corkState === 'resealed') return;
                     e.stopPropagation();
+                    onInterruptAssistedHint?.();
                     corkDragRef.current = { pointerId: e.pointerId, startY: e.clientY, pulled: false };
                     try {
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -3046,7 +3132,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     const drag = corkDragRef.current;
                     if (!drag || drag.pointerId !== e.pointerId) return;
                     e.stopPropagation();
-                    const dyStage = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
+                    const dyStage = (e.clientY - drag.startY) / Math.max(0.25, effectiveStageScale);
                     const clampedLift = Math.max(-34, Math.min(4, dyStage));
                     setCorkPullOffsetY003(clampedLift);
                     if (clampedLift <= -20 && !drag.pulled) {
@@ -3134,7 +3220,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               world={world}
               episodeId={episodeId as Portal1MorningId}
               paused={paused}
-              stageScale={stageScale}
+              stageScale={effectiveStageScale}
               isHallContemplation={isHallContemplation}
               isSippingAnim={isSippingAnim}
               onSipCup={onSipCup}
@@ -3168,6 +3254,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               silentPourGeometry009={silentPourGeometry009}
               activeHintTarget={activeHintTarget}
               onObserveCellarDoorFromTable007={onObserveCellarDoorFromTable007}
+              onInterruptAssistedHint={onInterruptAssistedHint}
             />
           )}
 
@@ -3198,8 +3285,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onMoveTableObject017={onMoveTableObject017}
               onRotateMarkedCup017={onRotateMarkedCup017}
               onInspectSmallChair017={onInspectSmallChair017}
+              onEnterRuptura1Passage={onEnterRuptura1Passage}
               activeHintTarget={activeHintTarget}
               onAdvanceBoundaryStage012={onAdvanceBoundaryStage012}
+              onInterruptAssistedHint={onInterruptAssistedHint}
             />
           )}
 
@@ -3216,7 +3305,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             onSetDownKettle && (
               <FreeKettleServiceProp
                 world={world}
-                stageScale={stageScale}
+                stageScale={effectiveStageScale}
                 paused={paused}
                 workshopBrewMode={workshopOpen}
                 hiddenByBodePour={activePose === 'servir_cafe' || isPouringAnim || isSilentPourAnimating009}
@@ -3230,12 +3319,32 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
           {/* MAIN PLAYER TEACUP ON OAK TABLE (002, 003, OR 014 MARKED PORCELAIN) */}
           {episodeId === '014' ? (
-            /* XÍCARA 014: Close-up interactive marked porcelain (chip + stain + hairline crack) */
+            /* XÍCARA 014: Coherent 3D-projected marked porcelain (fixed rim chip + stain + hairline crack + orbiting handle) */
+            (() => {
+              const persp014 = resolveMarkedCupPerspective014(enc014.cupAngle);
+              const chipX = Number((112 + persp014.chipSin * 46).toFixed(1));
+              const chipScaleX = Number(Math.max(0.28, Math.abs(persp014.chipCos)).toFixed(2));
+              const handleEdgeX = Number((112 + persp014.handleSin * 49).toFixed(1));
+              const handleReachX = Number((112 + persp014.handleSin * 76).toFixed(1));
+              const coffeeVisible = cup.fill > 0.08;
+              const renderHandle014 = (behind: boolean) => (
+                <path
+                  d={`M ${handleEdgeX} 68 C ${handleReachX} 66, ${handleReachX} 102, ${(112 + persp014.handleSin * 44).toFixed(1)} 104`}
+                  fill="none"
+                  stroke={behind ? '#998C78' : '#CFC3AE'}
+                  strokeWidth={behind ? '7.5' : '9'}
+                  strokeLinecap="round"
+                  opacity={Math.abs(persp014.handleSin) < 0.18 ? 0.35 : 0.96}
+                />
+              );
+              return (
             <div
               data-testid="marked-cup-014"
               data-angle={Math.round(enc014.cupAngle)}
+              data-cup-perspective-014={persp014.perspective}
               data-intact-facing={intact014 ? 'true' : 'false'}
               onPointerDown={(e) => {
+                onInterruptAssistedHint?.();
                 drag014Ref.current = { lastX: e.clientX };
               }}
               onPointerMove={(e) => {
@@ -3259,51 +3368,118 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   isSippingAnim ? '-translate-y-8 -rotate-6 scale-105' : ''
                 }`}
               >
-                {/* Physical orbital perspective shadow & porcelain cup rotating smoothly without jarring mirror flip */}
-                {(() => {
-                  const rad = ((enc014.cupAngle % 360) * Math.PI) / 180;
-                  const chipOffsetX = Math.sin(rad) * 34;
-                  const chipVisibility = Math.max(0, Math.cos(rad));
-                  return (
-                    <>
-                      <img
-                        src={cup.fill <= 0.08 ? ASSETS.xicaraVazia : ASSETS.xicara014Marcada}
-                        alt="Xícara marcada de porcelana com lasca, mancha e rachadura"
-                        className="w-full h-full object-contain drop-shadow-[0_22px_26px_rgba(0,0,0,0.88)] transition-all duration-300"
-                        style={{
-                          transform: `translateX(${Math.round(Math.sin(rad) * 6)}px) rotate(${(Math.sin(rad) * 2.2).toFixed(1)}deg)`,
-                          filter: intact014 ? 'brightness(1.03) contrast(0.96)' : 'brightness(0.98) contrast(1.04)',
-                        }}
+                <svg
+                  viewBox="0 0 224 182"
+                  role="img"
+                  aria-label="Xícara marcada de porcelana com lasca, mancha e fissura girando sobre o pires"
+                  className="w-full h-full drop-shadow-[0_22px_26px_rgba(0,0,0,0.88)]"
+                >
+                  <defs>
+                    <linearGradient id="cup014PorcelainBody" x1="8%" y1="12%" x2="92%" y2="88%">
+                      <stop offset="0%" stopColor="#A69A86" />
+                      <stop offset="30%" stopColor="#DDD2BE" />
+                      <stop offset="68%" stopColor="#EFE5D4" />
+                      <stop offset="100%" stopColor="#B8AC96" />
+                    </linearGradient>
+                    <radialGradient id="cup014Saucer" cx="54%" cy="46%" r="58%">
+                      <stop offset="0%" stopColor="#E1D7C6" />
+                      <stop offset="68%" stopColor="#B6AB97" />
+                      <stop offset="100%" stopColor="#7C7262" />
+                    </radialGradient>
+                    <radialGradient id="cup014Coffee" cx="50%" cy="46%" r="54%">
+                      <stop offset="0%" stopColor="#2C1A10" />
+                      <stop offset="68%" stopColor="#160C07" />
+                      <stop offset="100%" stopColor="#0C0604" />
+                    </radialGradient>
+                  </defs>
+                  {/* Grounded oak table shadow */}
+                  <ellipse cx="112" cy="154" rx="82" ry="17" fill="rgba(0,0,0,0.68)" />
+                  {/* Antique porcelain saucer (conserved proportions across all perspectives) */}
+                  <ellipse cx="112" cy="144" rx="86" ry="23" fill="url(#cup014Saucer)" stroke="#746958" strokeWidth="1.2" />
+                  <ellipse cx="112" cy="141" rx="48" ry="12" fill="#958A77" opacity="0.62" />
+                  <ellipse cx="112" cy="138" rx="37" ry="8.5" fill="rgba(18,12,8,0.48)" />
+                  {/* Handle rendered behind body when orbiting the far side */}
+                  {persp014.handleBehindBody && renderHandle014(true)}
+                  {/* Porcelain cup body */}
+                  <path
+                    d="M 60 56 C 60 112, 76 138, 112 138 C 148 138, 164 112, 164 56 Z"
+                    fill="url(#cup014PorcelainBody)"
+                    stroke="#7D7261"
+                    strokeWidth="1.2"
+                  />
+                  {/* Subtle candlelit porcelain specular gloss */}
+                  <path
+                    d="M 78 68 C 79 98, 86 118, 95 128"
+                    fill="none"
+                    stroke="rgba(255,250,240,0.34)"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                  />
+                  {/* Mouth rim + dark coffee meniscus (or empty interior) */}
+                  <ellipse cx="112" cy="56" rx="52" ry="14.5" fill="#CFC4B0" stroke="#857966" strokeWidth="1.4" />
+                  <ellipse cx="112" cy="57.5" rx="47.5" ry="12" fill={coffeeVisible ? 'url(#cup014Coffee)' : '#B8AC97'} />
+                  {coffeeVisible && (
+                    <ellipse cx="106" cy="55" rx="22" ry="3.8" fill="rgba(232,196,142,0.16)" />
+                  )}
+                  {/* Subtle far-rim chip notch visible on the opposite lip when intact edge faces viewer */}
+                  {!persp014.chipOnFrontArc && persp014.chipBackRimHint > 0 && (
+                    <g opacity={persp014.chipBackRimHint}>
+                      <ellipse
+                        cx={Number((112 + persp014.chipSin * 44).toFixed(1))}
+                        cy="44.5"
+                        rx={Number((5.5 * chipScaleX).toFixed(1))}
+                        ry="2.6"
+                        fill="#7B6B56"
                       />
-                      {/* Coherent rim chip/hairline highlight rotating smoothly along the porcelain wall */}
-                      <svg
-                        viewBox="0 0 224 182"
-                        className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-300"
-                        style={{ opacity: chipVisibility * 0.92 }}
-                      >
-                        <g transform={`translate(${chipOffsetX.toFixed(1)}, 0)`}>
-                          <path
-                            d="M114 52 L119 56 L112 61 L115 74 L110 86"
-                            fill="none"
-                            stroke="#2b1f18"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            opacity="0.82"
-                          />
-                          <ellipse cx="115" cy="54" rx="5.5" ry="3.2" fill="#d4c7b3" opacity="0.72" />
-                          <ellipse cx="118" cy="70" rx="8" ry="11" fill="#5e432b" opacity="0.28" />
-                        </g>
-                      </svg>
-                    </>
-                  );
-                })()}
+                      <path
+                        d={`M ${(112 + persp014.chipSin * 44 - 4 * chipScaleX).toFixed(1)} 45 Q ${(112 + persp014.chipSin * 44).toFixed(1)} 48 ${(112 + persp014.chipSin * 44 + 4 * chipScaleX).toFixed(1)} 45`}
+                        fill="none"
+                        stroke="#3A2B20"
+                        strokeWidth="1.2"
+                      />
+                    </g>
+                  )}
+                  {/* Front-arc orbiting chip, dried coffee stain & hairline crack physically anchored to rim 0° */}
+                  {persp014.chipOnFrontArc && persp014.chipFrontOpacity > 0 && (
+                    <g
+                      data-testid="cup014-rim-mark"
+                      opacity={persp014.chipFrontOpacity}
+                      transform={`translate(${chipX}, 67) scale(${chipScaleX}, 1)`}
+                    >
+                      {/* Raw porcelain chip notch on the lip */}
+                      <path
+                        d="M -6.5 -2 L -2.5 3.5 L 2 2.5 L 6 -2 Z"
+                        fill="#C2B49E"
+                        stroke="#6C5A46"
+                        strokeWidth="1"
+                      />
+                      {/* Aged coffee stain settling below the chip */}
+                      <ellipse cx="1.5" cy="17" rx="9" ry="13" fill="#63452A" opacity="0.28" />
+                      {/* Fine stable hairline crack running down from the chipped rim */}
+                      <path
+                        d="M -1 2 L 3 9 L -2.5 17 L 1.5 29 L -3 41"
+                        fill="none"
+                        stroke="#2B1E16"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        opacity="0.86"
+                      />
+                    </g>
+                  )}
+                  {/* Handle rendered in front when orbiting near sides */}
+                  {!persp014.handleBehindBody && renderHandle014(false)}
+                </svg>
                 {/* Calm tactile orientation cue — technical angle/fill kept strictly in data-* attributes (Item 6) */}
                 <div
                   data-testid="cup-fill-indicator-014"
                   data-fill={cup.fill.toFixed(2)}
                   className="absolute -bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#14161B]/88 border border-[#B17D43]/35 rounded-sm font-serif text-[12px] italic text-[#E6D5BA] whitespace-nowrap"
                 >
-                  {intact014 ? 'Borda intacta voltada para você' : 'Lasca e fissura à vista'}
+                  {persp014.perspective === 'intact_front'
+                    ? 'Borda intacta voltada para você'
+                    : persp014.perspective === 'oblique_transition'
+                      ? 'Lasca na curva lateral da borda'
+                      : 'Lasca e fissura à vista'}
                 </div>
               </div>
 
@@ -3340,6 +3516,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 )}
               </div>
             </div>
+              );
+            })()
           ) : !isHallContemplation &&
             !isAwayFromTable007 &&
             !isSubterranean016 &&
@@ -3359,6 +3537,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onPointerDown={(e) => {
                 if (paused || !onMoveCup || bodeCoffeeService) return;
                 if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
+                onInterruptAssistedHint?.();
                 cupDragRef.current = {
                   pointerId: e.pointerId,
                   startX: e.clientX,
@@ -3384,8 +3563,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   drag.moved = true;
                 }
                 if (!drag.moved) return;
-                const dxStage = dxPx / Math.max(0.25, stageScale);
-                const dyStage = dyPx / Math.max(0.25, stageScale);
+                const dxStage = dxPx / Math.max(0.25, effectiveStageScale);
+                const dyStage = dyPx / Math.max(0.25, effectiveStageScale);
                 const nextX = Math.max(
                   200,
                   Math.min(820, Math.round(drag.origLogicalX + (dxStage / 520) * 1000))
@@ -3943,15 +4122,42 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             {episodeHeaderLabel}
           </p>
           {showContextualFramingReturn && (
-            <button
-              type="button"
-              data-testid="return-framing-btn"
-              onClick={() => onChangeFraming('plano_encontro')}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Voltar à mesa
-            </button>
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="return-framing-btn"
+                onClick={() => onChangeFraming('plano_encontro')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar à mesa
+              </button>
+              {encState.framing === 'plano_detalhe' && resolvedCamera.availableTargets.length > 1 && (
+                <div
+                  data-testid="contextual-detail-target-bar"
+                  className="inline-flex items-center gap-1 px-2 py-1 bg-[#14161C]/86 border border-[#B17D43]/30 rounded-sm"
+                >
+                  {resolvedCamera.availableTargets.map((target) => {
+                    const active = target.id === resolvedCamera.activeTargetId;
+                    return (
+                      <button
+                        key={target.id}
+                        type="button"
+                        data-testid={`top-detail-target-${target.id}`}
+                        onClick={() => setSelectedDetailTarget(target.id)}
+                        className={`px-2 py-0.5 text-[11px] rounded-sm transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#B17D43]/28 text-[#F6E4C0] border border-[#D8B579]/45'
+                            : 'text-[#BFB29B] hover:text-[#F4E6CE]'
+                        }`}
+                      >
+                        {target.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -4272,7 +4478,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-testid="voice-quality-010"
                 className="mt-1 text-[11px] leading-snug text-[#B9A78D]/90"
               >
-                {soundDesc010.sequenceLabel} · {soundDesc010.qualityLabel}
+                <span className="sr-only">{soundDesc010.sequenceLabel} · </span>
+                {soundDesc010.qualityLabel}
               </p>
             </div>
           );
@@ -4465,6 +4672,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           !isAwayFromTable007 &&
           ['002', '003', '004', '006', '012', '014', '015'].includes(episodeId)
         }
+        detailTargets={resolvedCamera.availableTargets}
+        activeDetailTargetId={resolvedCamera.activeTargetId}
+        onSelectDetailTarget={(id) => {
+          setSelectedDetailTarget(id);
+          if (encState.framing !== 'plano_detalhe') {
+            onChangeFraming('plano_detalhe');
+          }
+        }}
         contemplativeSupported={isUnifiedContemplativeEpisode(episodeId) && Boolean(onStartContemplative)}
         contemplativeActive={contemplativeActive}
         onStartContemplative={onStartContemplative}

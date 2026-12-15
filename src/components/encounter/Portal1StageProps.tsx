@@ -73,6 +73,7 @@ interface Portal1StagePropsProps {
   silentPourGeometry009?: PourServingGeometry | null;
   activeHintTarget?: ProgressiveHintTarget | null;
   onObserveCellarDoorFromTable007?: () => void;
+  onInterruptAssistedHint?: () => void;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -192,6 +193,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   silentPourGeometry009 = null,
   activeHintTarget = null,
   onObserveCellarDoorFromTable007,
+  onInterruptAssistedHint,
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
@@ -201,6 +203,26 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [isDraggingLid007, setIsDraggingLid007] = useState(false);
   const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDraggingKey007, setIsDraggingKey007] = useState(false);
+  const [latchRecoilActive007, setLatchRecoilActive007] = useState(false);
+  const latchRecoilCancelRef = useRef<(() => void) | null>(null);
+  const triggerLatchContact007 = () => {
+    onInterruptAssistedHint?.();
+    onUseKeyOnCellarDoor007?.();
+    if (!world.reducedMotion) {
+      latchRecoilCancelRef.current?.();
+      setLatchRecoilActive007(true);
+      latchRecoilCancelRef.current = experienceClock.setTimeout(() => {
+        setLatchRecoilActive007(false);
+        latchRecoilCancelRef.current = null;
+      }, 360);
+    }
+  };
+  useEffect(() => {
+    return () => {
+      latchRecoilCancelRef.current?.();
+      latchRecoilCancelRef.current = null;
+    };
+  }, []);
   const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
   const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [stirRippleActive008, setStirRippleActive008] = useState(false);
@@ -400,6 +422,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-cup2-x={Math.round(secondPos.x)}
           data-cup2-y={Math.round(secondPos.y)}
           onPointerDown={(e) => {
+            onInterruptAssistedHint?.();
             if (!onMoveSecondCup004) return;
             secondCupDrag004Ref.current = {
               startX: e.clientX,
@@ -656,6 +679,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-minor-erased-segments={erasedMinorCount}
               data-main-erased-segments={erasedMainCount}
               onPointerDown={(e) => {
+                onInterruptAssistedHint?.();
                 chalkDragRef.current = { active: true, moved: false, lastKey: null };
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -745,7 +769,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           onClick={onNoticeSmallNapkin005}
           aria-label="Pequeno guardanapo dobrado sobre a mesa baixa ao fundo"
           title="Pequeno guardanapo dobrado sobre a mesa baixa"
-          className="absolute left-[1288px] top-[468px] w-[42px] h-[28px] cursor-pointer focus-visible:outline-2 rounded-[1px] z-[11] opacity-70 hover:opacity-95 transition-opacity"
+          className="absolute left-[1192px] top-[562px] w-[42px] h-[28px] cursor-pointer focus-visible:outline-2 rounded-[1px] z-[11] opacity-70 hover:opacity-95 transition-opacity"
         >
           {smallNapkinPlate ? (
             <img src={smallNapkinPlate} alt="Pequeno guardanapo dobrado" className="w-full h-full object-contain" />
@@ -756,10 +780,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           )}
         </button>
 
-        {/* Sticky Spilled Sugar on oak tabletop — widens progressively as napkin drags over it */}
+        {/* Sticky Spilled Sugar on oak tabletop — continuous visual mass morph from dry crystals to spreading amber smear */}
         {(() => {
           const wipeProg = enc005.napkinState === 'torn_sticky' ? 1 : enc005.sugarWipeProgress ?? 0;
           const smeared = enc005.sugarMessState === 'spread_sticky' || wipeProg > 0.08;
+          const dryOpacity = Math.max(0, Math.min(1, 1 - wipeProg * 1.25));
+          const smearOpacity = Math.max(0, Math.min(1, wipeProg * 1.15));
           return (
             <button
               type="button"
@@ -767,7 +793,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-art-slot="acucarDerramado005"
               data-sugar-state={enc005.sugarMessState}
               data-wipe-progress={wipeProg.toFixed(2)}
-              onClick={() => onWipeStickySugar005(1)}
+              onClick={() => {
+                onInterruptAssistedHint?.();
+                onWipeStickySugar005(1);
+              }}
               title={
                 smeared
                   ? 'Mancha de açúcar espalhada e pegajosa'
@@ -781,8 +810,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 <svg viewBox="0 0 184 102" className="w-full h-full">
                   <defs>
                     <radialGradient id="stickyGlaze005" cx="50%" cy="52%" r="52%">
-                      <stop offset="0%" stopColor="rgba(166,118,66,0.44)" />
-                      <stop offset="58%" stopColor="rgba(132,92,50,0.28)" />
+                      <stop offset="0%" stopColor="rgba(166,118,66,0.46)" />
+                      <stop offset="58%" stopColor="rgba(132,92,50,0.30)" />
                       <stop offset="100%" stopColor="rgba(132,92,50,0)" />
                     </radialGradient>
                     <radialGradient id="drySugarMound005" cx="46%" cy="46%" r="52%">
@@ -791,9 +820,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                       <stop offset="100%" stopColor="rgba(218,200,174,0)" />
                     </radialGradient>
                   </defs>
-                  {smeared ? (
-                    <>
-                      <ellipse cx="92" cy="54" rx={54 + wipeProg * 28} ry={22 + wipeProg * 10} fill="url(#stickyGlaze005)" />
+                  {/* Spreading amber sticky trail grows continuously from beneath the crystal mound */}
+                  {smearOpacity > 0.01 && (
+                    <g opacity={Number(smearOpacity.toFixed(2))}>
+                      <ellipse cx="92" cy="54" rx={48 + wipeProg * 34} ry={19 + wipeProg * 13} fill="url(#stickyGlaze005)" />
                       <path
                         d="M22 52 C48 34, 126 32, 164 56 C140 76, 56 78, 22 52 Z"
                         fill={`rgba(148,104,58,${(0.16 + wipeProg * 0.18).toFixed(2)})`}
@@ -820,18 +850,20 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                       <circle cx="88" cy="49" r="1.8" fill="#FFF7E8" opacity="0.72" />
                       <circle cx="110" cy="44" r="2.2" fill="#EFE2CE" opacity="0.58" />
                       <circle cx="132" cy="59" r="1.8" fill="#E8D6BC" opacity="0.6" />
-                    </>
-                  ) : (
-                    <>
-                      <ellipse cx="92" cy="56" rx="44" ry="18" fill="url(#drySugarMound005)" />
-                      <ellipse cx="92" cy="56" rx="28" ry="11" fill="rgba(255,250,240,0.58)" />
+                    </g>
+                  )}
+                  {/* Dry sugar crystal mound thins smoothly instead of vanishing abruptly */}
+                  {dryOpacity > 0.02 && (
+                    <g opacity={Number(dryOpacity.toFixed(2))}>
+                      <ellipse cx="92" cy="56" rx={44 - wipeProg * 10} ry={18 - wipeProg * 4} fill="url(#drySugarMound005)" />
+                      <ellipse cx="92" cy="56" rx={28 - wipeProg * 8} ry={11 - wipeProg * 3} fill="rgba(255,250,240,0.58)" />
                       <circle cx="72" cy="55" r="2.2" fill="#FFFDF7" opacity="0.92" />
                       <circle cx="80" cy="50" r="2.6" fill="#FAF3E6" opacity="0.95" />
                       <circle cx="90" cy="56" r="3.0" fill="#FFFDF8" opacity="0.94" />
                       <circle cx="100" cy="51" r="2.4" fill="#FAF3E6" opacity="0.92" />
                       <circle cx="108" cy="58" r="2.1" fill="#F5EBDA" opacity="0.86" />
                       <circle cx="85" cy="61" r="2.0" fill="#FFFDF7" opacity="0.88" />
-                    </>
+                    </g>
                   )}
                 </svg>
               )}
@@ -849,6 +881,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-art-slot="guardanapoMesa005"
           data-napkin-state={enc005.napkinState}
           onPointerDown={(e) => {
+            onInterruptAssistedHint?.();
             napkinDragRef.current = {
               startX: e.clientX,
               startY: e.clientY,
@@ -958,6 +991,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                         ry={6 + wipeProg005 * 8}
                         fill={`rgba(132,88,46,${(0.18 + wipeProg005 * 0.36).toFixed(2)})`}
                       />
+                      {/* Adhered sugar crystals carried onto the damp napkin */}
+                      <circle cx="44" cy="39" r="1.4" fill="#FFF8EB" opacity={Math.min(0.85, wipeProg005 * 0.9)} />
+                      <circle cx="57" cy="43" r="1.6" fill="#FAF0DE" opacity={Math.min(0.82, wipeProg005 * 0.9)} />
+                      <circle cx="50" cy="46" r="1.3" fill="#FFF8EB" opacity={Math.min(0.76, wipeProg005 * 0.85)} />
                       {(napkinWearStage === 'creased' || napkinWearStage === 'fraying') && (
                         <path
                           d="M36 28 L52 40 L67 34 M42 52 L56 43 L68 50"
@@ -997,6 +1034,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <path d="M46 56 L57 52 L54 64 L44 63 Z" fill="#C9BA9E" stroke="#7B6A53" strokeWidth="0.7" />
                   <ellipse cx="52" cy="40" rx="22" ry="11" fill="rgba(128,84,42,0.46)" />
                   <ellipse cx="44" cy="44" rx="11" ry="6" fill="rgba(96,58,28,0.34)" />
+                  <circle cx="38" cy="37" r="1.6" fill="#F8EEDC" opacity="0.82" />
+                  <circle cx="62" cy="44" r="1.5" fill="#FFF8EA" opacity="0.78" />
+                  <circle cx="51" cy="52" r="1.4" fill="#EFE1C9" opacity="0.76" />
                 </svg>
               ) : (
                 <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.82)]">
@@ -1013,13 +1053,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <path d="M18 42 L52 19 L86 38 L52 59 Z" fill="#F2ECE0" opacity="0.65" />
                   <path d="M32 28 L70 50" stroke="#BEB29C" strokeWidth="0.8" opacity="0.75" />
                   {napkinWearStage !== 'dry' && (
-                    <ellipse
-                      cx="52"
-                      cy="41"
-                      rx={12 + wipeProg005 * 15}
-                      ry={6 + wipeProg005 * 7.5}
-                      fill={`rgba(132,88,46,${(0.2 + wipeProg005 * 0.36).toFixed(2)})`}
-                    />
+                    <>
+                      <ellipse
+                        cx="52"
+                        cy="41"
+                        rx={12 + wipeProg005 * 15}
+                        ry={6 + wipeProg005 * 7.5}
+                        fill={`rgba(132,88,46,${(0.2 + wipeProg005 * 0.36).toFixed(2)})`}
+                      />
+                      <circle cx="45" cy="39" r="1.4" fill="#FFF8EB" opacity={Math.min(0.84, wipeProg005 * 0.9)} />
+                      <circle cx="58" cy="43" r="1.5" fill="#FAF0DE" opacity={Math.min(0.8, wipeProg005 * 0.9)} />
+                    </>
                   )}
                   {(napkinWearStage === 'creased' || napkinWearStage === 'fraying') && (
                     <path
@@ -1063,11 +1107,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-position={enc005.sugarBowlPosition}
           className="pointer-events-none absolute z-[20] transition-all duration-700 ease-out"
           style={{
-            left: enc005.sugarBowlPosition === 'returned' ? '894px' : '646px',
-            top: enc005.sugarBowlPosition === 'returned' ? '506px' : '472px',
+            left: enc005.sugarBowlPosition === 'returned' ? '960px' : '468px',
+            top: enc005.sugarBowlPosition === 'returned' ? '584px' : '576px',
             width: enc005.sugarBowlPosition === 'returned' ? '92px' : '74px',
             height: enc005.sugarBowlPosition === 'returned' ? '78px' : '62px',
-            opacity: enc005.sugarBowlPosition === 'returned' ? 0.96 : 0.56,
+            opacity: enc005.sugarBowlPosition === 'returned' ? 0.96 : 0.72,
           }}
         >
           <SugarBowlIllustration
@@ -1188,6 +1232,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-mirror-perspective={mirrorPerspective006}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           onPointerDown={(e) => {
+            onInterruptAssistedHint?.();
             e.currentTarget.dataset.dragX = String(e.clientX);
             e.currentTarget.dataset.dragged = '0';
             try {
@@ -1251,7 +1296,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="72" cy="60" rx="34" ry="42" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#mirrorOvalClip006)" opacity={visualMirrorSoftened006 ? 0.86 : 0.88}>
+              <g clipPath="url(#mirrorOvalClip006)" opacity={visualMirrorSoftened006 ? 0.88 : 0.9}>
                 <image
                   href={
                     resolveReflection002Asset(
@@ -1263,38 +1308,69 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     ).src
                   }
                   x={32 + mirrorSmudgeShiftX * 0.22}
-                  y={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 10 : 20}
+                  y={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 6 : 22}
                   width="80"
-                  height="84"
+                  height="86"
                   preserveAspectRatio="xMidYMid slice"
                   className="transition-all duration-700 ease-out"
                   style={{
                     filter:
                       visualMirrorSoftened006
-                        ? 'sepia(0.18) brightness(0.92) contrast(1.04)'
+                        ? 'sepia(0.2) brightness(0.95) contrast(1.03)'
                         : mirrorPerspective006 === 'tense_jaw'
-                          ? 'brightness(1.04) contrast(1.18) saturate(0.82)'
-                          : 'brightness(1.16) contrast(1.12) saturate(0.76)',
+                          ? 'brightness(1.02) contrast(1.24) saturate(0.78)'
+                          : 'brightness(1.14) contrast(1.08) saturate(0.78)',
                   }}
                 />
-                {/* Complementary jaw tension shadow revealed specifically when mirror angle opens the lower face */}
-                {!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' && (
-                  <path
-                    d="M52 78 Q72 86 92 78"
-                    fill="none"
-                    stroke="rgba(34,26,20,0.48)"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
+                {/* Serene upper-forehead angle: soft mist settles lower across the jaw while brow stays calm */}
+                {!visualMirrorSoftened006 && mirrorPerspective006 === 'serene_forehead' && (
+                  <ellipse
+                    cx="72"
+                    cy="82"
+                    rx="30"
+                    ry="16"
+                    fill="rgba(196,200,208,0.34)"
                   />
                 )}
-                {/* Frosted smudge band shifts subtly with mirror angle */}
+                {/* Complementary jaw tension contour & masseter shadow revealed specifically when tilted to lower face */}
+                {!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' && (
+                  <>
+                    <path
+                      d="M48 66 Q56 80 72 84 Q88 80 96 66"
+                      fill="none"
+                      stroke="rgba(26,18,14,0.62)"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M55 72 Q72 78 89 72"
+                      fill="none"
+                      stroke="rgba(22,16,12,0.5)"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                    <ellipse cx="55" cy="70" rx="5.5" ry="3.5" fill="rgba(24,16,12,0.34)" />
+                    <ellipse cx="89" cy="70" rx="5.5" ry="3.5" fill="rgba(24,16,12,0.34)" />
+                  </>
+                )}
+                {/* Softened post-release warmth */}
+                {visualMirrorSoftened006 && (
+                  <ellipse
+                    cx="72"
+                    cy="62"
+                    rx="34"
+                    ry="40"
+                    fill="rgba(228,176,108,0.14)"
+                  />
+                )}
+                {/* Frosted smudge band shifts upward when lower jaw is examined */}
                 <ellipse
                   cx={62 + mirrorSmudgeShiftX}
-                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 44 : 62}
-                  rx="26"
+                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 34 : 68}
+                  rx="27"
                   ry="11"
                   fill={`rgba(210,214,220,${mirrorSmudgeOpacity})`}
-                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 44 : 62})`}
+                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 34 : 68})`}
                 />
               </g>
             </svg>
@@ -1326,6 +1402,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           <button
             type="button"
             onPointerDown={(e) => {
+              onInterruptAssistedHint?.();
               e.currentTarget.dataset.dragX = String(e.clientX);
               e.currentTarget.dataset.dragged = '0';
               try {
@@ -1672,20 +1749,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 type="button"
                 data-testid="cellar-door-lock-007"
                 data-key-contact={keyNearLock ? 'true' : 'false'}
-                onClick={() => onUseKeyOnCellarDoor007?.()}
+                data-latch-recoil={latchRecoilActive007 ? 'true' : 'false'}
+                onClick={triggerLatchContact007}
                 title="Tocar a fechadura da porta do porão com a chave"
-                className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-300 ${
+                className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-200 ${
                   activeHintTarget === 'rusty_key_007'
                     ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
                     : ''
-                }`}
+                } ${latchRecoilActive007 ? 'scale-[0.96] ring-2 ring-[#C58C52]/80' : ''}`}
                 style={{
-                  background: keyNearLock
-                    ? 'radial-gradient(circle, rgba(232,196,132,0.52) 0%, rgba(192,144,82,0.2) 58%, transparent 80%)'
+                  background: keyNearLock || latchRecoilActive007
+                    ? 'radial-gradient(circle, rgba(232,196,132,0.54) 0%, rgba(192,144,82,0.22) 58%, transparent 80%)'
                     : spatial007.latchContactState !== 'idle'
                       ? 'radial-gradient(circle, rgba(188,136,78,0.34) 0%, rgba(124,84,48,0.12) 55%, transparent 78%)'
                       : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
-                  opacity: keyNearLock ? 1 : enc007.latchTested ? 0.92 : 0.65,
+                  opacity: keyNearLock || latchRecoilActive007 ? 1 : enc007.latchTested ? 0.92 : 0.65,
                 }}
               >
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
@@ -1703,6 +1781,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               type="button"
               data-testid="threshold-rusty-key-007"
               onPointerDown={(e) => {
+                onInterruptAssistedHint?.();
                 keyDragRef.current = { startX: e.clientX, startY: e.clientY, moved: false };
                 setIsDraggingKey007(true);
                 try {
@@ -1737,7 +1816,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   // Always suppress trailing click after any drag so missed drags never unlock the door!
                   e.currentTarget.dataset.dragged = '1';
                   if (distToLock < 120) {
-                    onUseKeyOnCellarDoor007?.();
+                    triggerLatchContact007();
                   }
                 }
               }}
@@ -1751,15 +1830,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   e.currentTarget.dataset.dragged = '0';
                   return;
                 }
-                onUseKeyOnCellarDoor007?.();
+                triggerLatchContact007();
               }}
               title="Arrastar a chave enferrujada até a fechadura ou clicar"
               className={`pointer-events-auto group absolute left-[1030px] top-[510px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
                 isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
               } ${activeHintTarget === 'rusty_key_007' ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.42)]' : ''}`}
               style={{
-                transform: `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px)`,
-                transition: isDraggingKey007 ? 'none' : 'transform 340ms ease-out',
+                transform: latchRecoilActive007
+                  ? 'translate(-128px, -54px) rotate(-14deg)'
+                  : `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px)`,
+                transition: isDraggingKey007 ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               {keyPlate ? (
@@ -1846,6 +1927,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-lid-x={lidLogical.x}
               data-lid-y={lidLogical.y}
               onPointerDown={(e) => {
+                onInterruptAssistedHint?.();
                 lidDragRef.current = {
                   startX: e.clientX,
                   startY: e.clientY,
@@ -2110,6 +2192,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-stir-count={enc008.stirCount ?? 0}
               data-spoon-has-sugar={spoonHasSugar ? 'true' : 'false'}
               onPointerDown={(e) => {
+                onInterruptAssistedHint?.();
                 spoonDrag008Ref.current = {
                   startX: e.clientX,
                   startY: e.clientY,

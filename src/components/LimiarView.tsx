@@ -30,6 +30,13 @@ import {
   resolveProgressiveHintForWorld,
 } from '../game/progressiveHints';
 import { applyGrabOffset, computeGrabOffset } from '../game/progressiveHintsHelpers';
+import {
+  resolveRuptura1ClothState,
+  resolveRuptura1ManifestRhythm,
+  resolveSilenceMirrorSequence,
+  RUPTURA1_ASSISTED_CLOTH_STAGES,
+  RUPTURA1_STONE_GROUNDING,
+} from '../game/ruptura1Helpers';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
 
@@ -62,23 +69,6 @@ interface LimiarViewProps {
 
 const RUPTURA1_SEAL =
   'Ver a sombra não muda a casa. Parar de fingir que não viu, muda.';
-
-/**
- * Physical resting coordinates (% of the 16:9 espelho_porao_r1.webp painting) for the 9 Portal I vestiges
- * distributed along the left and right stone ledges & damp cellar floor, strictly outside the painted
- * mirror glass (x: 36–68%) and above the bottom cinematic literary overlay.
- */
-const RUPTURA1_FLOOR_POSITIONS: Record<string, { x: number; y: number }> = {
-  xicara_rachada: { x: 14.5, y: 74.5 },
-  frasco_medo: { x: 21.5, y: 76.5 },
-  guardanapo_rasgado: { x: 12.5, y: 82.5 },
-  faca_limpa: { x: 24.5, y: 83.5 },
-  lamparina: { x: 75.5, y: 74.5 },
-  pano_escuro: { x: 83.5, y: 75.5 },
-  cadeira_vazia: { x: 91.0, y: 72.5 },
-  sal: { x: 76.5, y: 83.0 },
-  gota_cafe: { x: 86.5, y: 83.5 },
-};
 
 function isInsidePaintedMirrorGlass(pos: { x: number; y: number }): boolean {
   return pos.x >= 35.5 && pos.x <= 68.5 && pos.y >= 12 && pos.y <= 81.5;
@@ -187,7 +177,7 @@ function renderMirrorGlassManifestation(
           data-relational-composition="mark_and_warm_function"
           className="relative flex h-full w-full items-center justify-center overflow-hidden"
         >
-          {/* Moment 0: cool shadow on fracture -> Moment 1: warm coffee ember -> Moment 2: calm rising steam */}
+          {/* Moment 0: close angle on cool fracture -> Moment 1: perspective shift showing whole vessel -> Moment 2: preserved warmth & calm steam */}
           <div
             className="absolute inset-0 transition-opacity duration-700 ease-out"
             style={{
@@ -196,45 +186,49 @@ function renderMirrorGlassManifestation(
             }}
           />
           <svg viewBox="0 0 120 200" className="pointer-events-none absolute inset-0 h-full w-full">
-            {/* Moment 0: hairline fracture trace clearly etched in cool porcelain light */}
+            {/* Moment 0 -> 1 -> 2: hairline fracture stays anchored on the SAME cup as perspective opens */}
             <path
-              d="M74 104 L69 116 L75 127 L71 135"
+              d="M73 106 L68 118 L74 129 L70 137"
               fill="none"
-              stroke={m2 ? '#f0d39a' : 'rgba(226,214,196,0.78)'}
-              strokeWidth={m1 ? '1.3' : '1.7'}
+              stroke={m2 ? '#efd39a' : 'rgba(232,222,208,0.84)'}
+              strokeWidth={m1 ? '1.35' : '1.9'}
               strokeLinecap="round"
               className="transition-all duration-700"
-              style={{ opacity: m1 ? 0.78 : 0.96 }}
+              style={{
+                opacity: m2 ? 0.78 : m1 ? 0.86 : 0.96,
+                transformOrigin: '60px 118px',
+                transform: m1 ? 'translate(0px, 0px) scale(1)' : 'translate(-6px, -4px) scale(1.18)',
+              }}
             />
-            {/* Moment 1: dark coffee ellipse filling warmth inside the cup */}
+            {/* Moment 1: dark coffee meniscus filling warmth inside the same vessel */}
             <ellipse
               cx="60"
               cy="104"
               rx="22"
               ry="6.2"
-              fill="rgba(42, 22, 11, 0.78)"
-              stroke="rgba(218, 172, 106, 0.42)"
+              fill="rgba(42, 22, 11, 0.82)"
+              stroke="rgba(218, 172, 106, 0.46)"
               strokeWidth="0.9"
               className="transition-all duration-700"
               style={{
-                opacity: m1 ? 0.9 : 0,
+                opacity: m1 ? 0.92 : 0,
                 transformOrigin: '60px 104px',
                 transform: m1 ? 'scale(1)' : 'scale(0.65)',
               }}
             />
             {/* Moment 2: calm rising steam proving preserved heat and function */}
-            <g className="transition-all duration-700" style={{ opacity: m2 ? 0.74 : 0 }}>
+            <g className="transition-all duration-700" style={{ opacity: m2 ? 0.78 : 0 }}>
               <path
                 d="M52 86 C45 66, 62 52, 50 30"
                 fill="none"
-                stroke="rgba(244,226,192,0.52)"
+                stroke="rgba(244,226,192,0.56)"
                 strokeWidth="2.4"
                 strokeLinecap="round"
               />
               <path
                 d="M68 84 C75 64, 58 48, 70 26"
                 fill="none"
-                stroke="rgba(232,208,166,0.38)"
+                stroke="rgba(232,208,166,0.42)"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
@@ -245,13 +239,17 @@ function renderMirrorGlassManifestation(
             alt="Reflexo da xícara marcada com café e vapor quente preservando a função"
             className="relative mt-[18%] h-[42%] w-[72%] object-contain mix-blend-screen transition-all duration-700 ease-out"
             style={{
-              opacity: m2 ? 0.92 : m1 ? 0.74 : 0.46,
+              opacity: m2 ? 0.94 : m1 ? 0.8 : 0.62,
               filter: m2
-                ? 'brightness(0.98) contrast(1.1) drop-shadow(0 0 24px rgba(224,180,108,0.36))'
+                ? 'brightness(0.98) contrast(1.1) drop-shadow(0 0 24px rgba(224,180,108,0.38))'
                 : m1
-                  ? 'brightness(0.86) contrast(1.14) drop-shadow(0 0 14px rgba(186,136,72,0.22))'
-                  : 'grayscale(0.55) brightness(0.72) contrast(1.2)',
-              transform: m2 ? 'scale(1)' : m1 ? 'scale(0.97)' : 'scale(0.93)',
+                  ? 'brightness(0.88) contrast(1.12) drop-shadow(0 0 14px rgba(186,136,72,0.22))'
+                  : 'grayscale(0.45) brightness(0.76) contrast(1.22)',
+              transform: m2
+                ? 'scale(1) rotate(0deg)'
+                : m1
+                  ? 'scale(1.02) rotate(-4deg)'
+                  : 'translate(-8px, -4px) scale(1.18) rotate(8deg)',
             }}
             draggable={false}
           />
@@ -266,97 +264,93 @@ function renderMirrorGlassManifestation(
           data-relational-composition="name_and_recognition"
           className="relative flex h-full w-full items-center justify-center overflow-hidden"
         >
-          {/* Moment 0: unnamed dark bottle in shadow -> Moment 1: cork lifts & cold mist rises -> Moment 2: recognition & label */}
+          {/* Moment 0: dark unlabeled bottle -> Moment 1: "Medo" word surfaces directly on the SAME bottle -> Moment 2: quiet crack & recognition */}
           <div
             className="absolute inset-0 transition-opacity duration-700"
             style={{
-              opacity: m2 ? 1 : m1 ? 0.78 : 0.48,
+              opacity: m2 ? 1 : m1 ? 0.78 : 0.44,
               background:
-                'radial-gradient(ellipse 72% 70% at 50% 44%, rgba(164, 154, 146, 0.26) 0%, rgba(18, 16, 18, 0.46) 55%, transparent 82%)',
+                'radial-gradient(ellipse 72% 70% at 50% 48%, rgba(164, 154, 146, 0.24) 0%, rgba(18, 16, 18, 0.48) 56%, transparent 84%)',
             }}
           />
-          <svg viewBox="0 0 120 200" className="pointer-events-none absolute inset-0 h-full w-full">
-            {/* Moment 0 -> 1: cork lifting off bottle neck */}
-            <rect
-              x="54"
-              y={m1 ? '88' : '102'}
-              width="12"
-              height="9"
-              rx="1.8"
-              fill="rgba(164, 126, 86, 0.72)"
-              className="transition-all duration-700"
-              style={{
-                opacity: m2 ? 0.24 : m1 ? 0.56 : 0.85,
-                transform: m1 ? 'translate(10px, -8px) rotate(14deg)' : 'translate(0px, 0px)',
-                transformOrigin: '60px 102px',
-              }}
-            />
-            {/* Moment 1 -> 2: cold mist curling upward */}
-            <g className="transition-all duration-700" style={{ opacity: m1 ? 0.86 : 0 }}>
-              <path
-                d="M60 116 C48 88, 74 72, 56 44"
-                fill="none"
-                stroke="rgba(225,216,204,0.40)"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-              />
-              <path
-                d="M63 120 C75 94, 46 76, 65 40"
-                fill="none"
-                stroke="rgba(205,194,182,0.28)"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-              />
-            </g>
-            {/* Moment 2: quiet chalk word & calm kraft label silhouette */}
-            <g className="transition-all duration-700" style={{ opacity: m2 ? 0.92 : 0 }}>
-              <text
-                x="60"
-                y="46"
-                textAnchor="middle"
-                fontFamily="Georgia, serif"
-                fontStyle="italic"
-                fontSize="18"
-                letterSpacing="1.6"
-                fill="rgba(244,234,214,0.86)"
-              >
-                Medo
-              </text>
-              <line
-                x1="34"
-                y1="53"
-                x2="86"
-                y2="53"
-                stroke="rgba(224,206,178,0.42)"
-                strokeWidth="0.9"
-                strokeDasharray="2 3"
-              />
-              <rect
-                x="47"
-                y="138"
-                width="26"
-                height="11"
-                rx="1"
-                fill="rgba(218, 198, 162, 0.28)"
-                stroke="rgba(228, 206, 168, 0.56)"
-                strokeWidth="0.8"
-              />
-            </g>
-          </svg>
+          {/* Shared anchored dark bottle across all 3 moments */}
           <img
             src={ASSETS.frascoEscuroAberto003}
-            alt="Reflexo do frasco aberto do Medo com a palavra nomeada em giz"
-            className="relative mt-[26%] h-[36%] w-[54%] object-contain transition-all duration-700 ease-out"
+            alt="Reflexo do frasco escuro recebendo a palavra Medo no próprio corpo"
+            className="relative mt-[22%] h-[42%] w-[58%] object-contain transition-all duration-700 ease-out"
             style={{
-              opacity: m2 ? 0.86 : m1 ? 0.72 : 0.54,
+              opacity: m2 ? 0.9 : m1 ? 0.8 : 0.64,
               filter: m2
-                ? 'brightness(0.96) drop-shadow(0 0 22px rgba(195,186,174,0.28))'
+                ? 'brightness(0.98) drop-shadow(0 0 22px rgba(212,196,170,0.32))'
                 : m1
-                  ? 'brightness(0.8) contrast(1.1)'
-                  : 'brightness(0.58) contrast(1.22)',
+                  ? 'brightness(0.84) contrast(1.1)'
+                  : 'brightness(0.56) contrast(1.24)',
             }}
             draggable={false}
           />
+          <svg viewBox="0 0 120 200" className="pointer-events-none absolute inset-0 h-full w-full">
+            {/* Moment 1 -> 2: mist rising softly from the open neck */}
+            <g className="transition-all duration-700" style={{ opacity: m1 ? 0.76 : 0 }}>
+              <path
+                d="M60 98 C50 74, 72 58, 56 34"
+                fill="none"
+                stroke="rgba(225,216,204,0.34)"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M63 100 C74 78, 48 62, 65 32"
+                fill="none"
+                stroke="rgba(205,194,182,0.24)"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </g>
+            {/* Moment 1 -> 2: kraft paper label & handwritten "Medo" returning onto the SAME bottle body */}
+            <g className="transition-all duration-700" style={{ opacity: m1 ? (m2 ? 0.96 : 0.76) : 0 }}>
+              <rect
+                x="41"
+                y="122"
+                width="38"
+                height="16"
+                rx="1.5"
+                fill="rgba(232, 214, 180, 0.82)"
+                stroke="rgba(126, 94, 56, 0.78)"
+                strokeWidth="0.9"
+              />
+              <text
+                x="60"
+                y="133.5"
+                textAnchor="middle"
+                fontFamily="Georgia, serif"
+                fontStyle="italic"
+                fontSize="10.5"
+                letterSpacing="0.8"
+                fill="#2b1c10"
+              >
+                Medo
+              </text>
+            </g>
+            {/* Moment 2: quiet fissure glimmer & calm recognition breath */}
+            <g className="transition-all duration-700" style={{ opacity: m2 ? 0.9 : 0 }}>
+              <path
+                d="M72 108 L68 117 L71 124"
+                fill="none"
+                stroke="rgba(238, 224, 198, 0.62)"
+                strokeWidth="1.05"
+                strokeLinecap="round"
+              />
+              <line
+                x1="34"
+                y1="52"
+                x2="86"
+                y2="52"
+                stroke="rgba(224,206,178,0.34)"
+                strokeWidth="0.85"
+                strokeDasharray="2 3"
+              />
+            </g>
+          </svg>
         </div>
       );
     case 'guardanapo_rasgado':
@@ -585,51 +579,70 @@ function renderMirrorGlassManifestation(
           data-testid="ruptura1-mirror-manifestation"
           data-manifest-id={objectId}
           data-mirror-moment={moment}
-          data-relational-composition="concealment_and_revelation"
+          data-relational-composition="glare_filtration_and_stain"
           className="relative flex h-full w-full items-center justify-center overflow-hidden"
         >
-          {/* Moment 0: covered by dark cloth veil -> Moment 1: diagonal clip lifts cloth fold -> Moment 2: revealed contrast & soft reflection */}
+          {/* Moment 0: harsh white glare washing glass -> Moment 1: burgundy cloth filters glare & reflection emerges -> Moment 2: calm reflection with preserved cloth stain */}
           <div
-            className="absolute inset-0 transition-opacity duration-700"
+            className="absolute inset-0 transition-all duration-700"
             style={{
-              opacity: m1 ? 1 : 0.25,
-              background:
-                'linear-gradient(112deg, rgba(242, 240, 232, 0.26) 0%, rgba(235, 224, 200, 0.08) 45%, rgba(92, 42, 34, 0.28) 54%, rgba(20, 14, 11, 0.45) 100%)',
+              background: m2
+                ? 'radial-gradient(ellipse 68% 62% at 50% 52%, rgba(226, 184, 114, 0.24) 0%, rgba(42, 24, 18, 0.34) 56%, rgba(12, 9, 8, 0.52) 100%)'
+                : m1
+                  ? 'linear-gradient(120deg, rgba(242, 240, 232, 0.24) 0%, rgba(146, 78, 52, 0.22) 52%, rgba(18, 12, 10, 0.48) 100%)'
+                  : 'radial-gradient(ellipse 90% 80% at 50% 24%, rgba(252, 250, 246, 0.56) 0%, rgba(232, 236, 242, 0.28) 46%, rgba(18, 16, 18, 0.45) 100%)',
             }}
           />
+          {/* Harsh overhead glare streaks dissolving as cloth filters light */}
           <svg
             viewBox="0 0 120 200"
             className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.68 : m1 ? 0.36 : 0.06 }}
+            style={{ opacity: m2 ? 0.14 : m1 ? 0.42 : 0.88 }}
           >
-            <line x1="22" y1="22" x2="54" y2="112" stroke="rgba(250,248,240,0.44)" strokeWidth="2.2" />
-            <line x1="36" y1="18" x2="64" y2="108" stroke="rgba(250,248,240,0.30)" strokeWidth="1.4" />
-            <ellipse cx="60" cy="148" rx="22" ry="7" fill="none" stroke="rgba(232,196,136,0.50)" strokeWidth="1.1" />
+            <line x1="18" y1="8" x2="54" y2="112" stroke="rgba(255,254,250,0.68)" strokeWidth="4.2" />
+            <line x1="42" y1="4" x2="78" y2="114" stroke="rgba(255,254,250,0.52)" strokeWidth="3.2" />
+            <line x1="68" y1="8" x2="96" y2="104" stroke="rgba(255,254,250,0.40)" strokeWidth="2.4" />
           </svg>
-          {/* Clipped dark cloth veil parting diagonally from Moment 0 -> 1 -> 2 */}
+          {/* Filtered dark burgundy cloth sliding cleanly over glare source */}
           <div
             className="pointer-events-none absolute inset-0 transition-all duration-700 ease-out"
             style={{
-              background: 'linear-gradient(145deg, rgba(58, 22, 18, 0.88) 0%, rgba(18, 10, 8, 0.92) 100%)',
+              background: 'linear-gradient(150deg, rgba(84, 28, 24, 0.78) 0%, rgba(36, 14, 12, 0.86) 100%)',
               clipPath: m2
-                ? 'polygon(78% 0%, 100% 0%, 100% 100%, 92% 100%)'
+                ? 'polygon(0% 0%, 100% 0%, 100% 34%, 0% 42%)'
                 : m1
-                  ? 'polygon(36% 0%, 100% 0%, 100% 100%, 54% 100%)'
-                  : 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)',
-              opacity: m2 ? 0.26 : m1 ? 0.62 : 0.86,
+                  ? 'polygon(0% 0%, 100% 0%, 100% 56%, 0% 66%)'
+                  : 'polygon(0% 0%, 100% 0%, 100% 4%, 0% 6%)',
+              opacity: m2 ? 0.42 : m1 ? 0.72 : 0.2,
             }}
           />
           <img
             src={ASSETS.panoSprite}
-            alt="Reflexo do pano escuro entre ocultação e revelação da luz"
-            className="relative mt-[6%] h-[40%] w-[72%] object-contain sepia-[0.22] brightness-95 transition-all duration-700 ease-out"
+            alt="Reflexo do pano escuro filtrando o excesso de luz e conservando a mancha"
+            className="relative mt-[10%] h-[42%] w-[74%] object-contain sepia-[0.22] transition-all duration-700 ease-out"
             style={{
-              opacity: m2 ? 0.84 : m1 ? 0.72 : 0.92,
-              transform: m2 ? 'translate(8px, 6px) scale(0.96)' : m1 ? 'translate(2px, 2px) scale(1)' : 'translate(0px, -6px) scale(1.08)',
-              filter: 'drop-shadow(0 0 24px rgba(218,188,142,0.26))',
+              opacity: m2 ? 0.88 : m1 ? 0.76 : 0.24,
+              transform: m2
+                ? 'translate(0px, 8px) scale(0.98)'
+                : m1
+                  ? 'translate(0px, -6px) scale(1.04)'
+                  : 'translate(0px, -24px) scale(0.9)',
+              filter: m2
+                ? 'brightness(0.94) drop-shadow(0 0 22px rgba(218,188,142,0.28))'
+                : 'brightness(1.08)',
             }}
             draggable={false}
           />
+          {/* Moment 2: calm emerging reflection & preserved warm stain mark on the cloth */}
+          <svg
+            viewBox="0 0 120 200"
+            className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-700"
+            style={{ opacity: m2 ? 0.86 : 0 }}
+          >
+            <ellipse cx="60" cy="148" rx="22" ry="7" fill="none" stroke="rgba(232,196,136,0.52)" strokeWidth="1.1" />
+            <ellipse cx="70" cy="108" rx="9" ry="6" fill="rgba(78, 38, 18, 0.56)" />
+            <circle cx="70" cy="108" r="11" fill="none" stroke="rgba(162, 108, 56, 0.42)" strokeWidth="0.9" />
+          </svg>
         </div>
       );
     case 'cadeira_vazia':
@@ -794,78 +807,94 @@ function renderMirrorGlassManifestation(
         </div>
       );
     case 'silencio':
-    default:
+    default: {
+      const seq = resolveSilenceMirrorSequence(moment);
       return (
         <div
           data-testid="ruptura1-mirror-manifestation"
           data-manifest-id="silencio"
           data-mirror-moment={moment}
+          data-silence-stage={seq.stageName}
           data-pictorial-silence="true"
           className="relative flex h-full w-full items-center justify-center overflow-hidden"
         >
-          {/* Moment 0: still tarnished glass ripples -> Moment 1: soft layered echoes of café -> Moment 2: quiet unified warmth */}
+          {/* Progressive non-simultaneous sequence: stillness & lantern halo -> emerging fragments yielding -> unified chair & cup */}
           <div
             className="absolute inset-0 transition-opacity duration-700"
             style={{
-              opacity: m2 ? 1 : m1 ? 0.72 : 0.44,
+              opacity: m2 ? 1 : m1 ? 0.76 : 0.48,
               background: sealed
                 ? 'radial-gradient(ellipse 76% 70% at 50% 48%, rgba(226, 182, 108, 0.26) 0%, rgba(44, 34, 26, 0.34) 48%, rgba(10, 8, 7, 0.48) 100%)'
                 : 'radial-gradient(ellipse 72% 66% at 50% 48%, rgba(206, 174, 126, 0.18) 0%, rgba(28, 22, 18, 0.32) 52%, transparent 86%)',
             }}
           />
-          {/* Subtle glass stillness ripples on Moment 0 -> dissolve as layered echoes appear */}
           <svg
             viewBox="0 0 120 200"
             className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.14 : m1 ? 0.36 : 0.56 }}
+            style={{ opacity: seq.stillnessRipples }}
           >
-            <ellipse cx="60" cy="100" rx="28" ry="44" fill="none" stroke="rgba(218,194,152,0.28)" strokeWidth="0.9" />
-            <ellipse cx="60" cy="100" rx="42" ry="66" fill="none" stroke="rgba(218,194,152,0.16)" strokeWidth="0.8" />
+            <ellipse cx="60" cy="100" rx="28" ry="44" fill="none" stroke="rgba(218,194,152,0.34)" strokeWidth="0.9" />
+            <ellipse cx="60" cy="100" rx="42" ry="66" fill="none" stroke="rgba(218,194,152,0.18)" strokeWidth="0.8" />
           </svg>
-          <img
-            src={ASSETS.cadeiraAdulta004}
-            alt="Silhueta serena da cadeira vazia refletida no vidro em silêncio"
-            className="pointer-events-none absolute bottom-[12%] left-1/2 h-[54%] w-[64%] -translate-x-1/2 object-contain brightness-90 contrast-110 blur-[0.4px] mix-blend-screen transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.26 : m1 ? 0.16 : 0 }}
-            draggable={false}
-          />
+          {/* Moment 0 lead echo: lone warm lantern halo */}
           <img
             src={ASSETS.lamparina016}
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute left-[12%] top-[18%] h-[28%] w-[34%] object-contain mix-blend-screen drop-shadow-[0_0_18px_rgba(244,186,92,0.4)] transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.34 : m1 ? 0.18 : 0 }}
+            className="pointer-events-none absolute left-[16%] top-[20%] h-[28%] w-[36%] object-contain mix-blend-screen drop-shadow-[0_0_20px_rgba(244,186,92,0.44)] transition-all duration-700"
+            style={{
+              opacity: seq.lanternEcho,
+              transform: moment === 0 ? 'scale(1.04)' : 'scale(0.94)',
+            }}
             draggable={false}
           />
+          {/* Moment 1 emerging echoes: jar, cloth, and blade rise then softly yield */}
           <img
             src={ASSETS.frascoEscuroAberto003}
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute right-[12%] top-[24%] h-[24%] w-[32%] object-contain mix-blend-screen transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.28 : m1 ? 0.14 : 0 }}
+            className="pointer-events-none absolute right-[14%] top-[24%] h-[24%] w-[32%] object-contain mix-blend-screen transition-all duration-700"
+            style={{
+              opacity: seq.jarEcho,
+              transform: moment === 1 ? 'translateY(0px) scale(1.02)' : 'translateY(6px) scale(0.94)',
+            }}
             draggable={false}
           />
           <img
             src={ASSETS.panoSprite}
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[14%] left-[12%] h-[22%] w-[40%] object-contain sepia-[0.3] mix-blend-screen transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.24 : 0 }}
-            draggable={false}
-          />
-          <img
-            src={ASSETS.xicara014Marcada}
-            alt="Reflexo silencioso dos vestígios das dezessete manhãs no vidro escurecido"
-            className="pointer-events-none relative mt-[10%] h-[30%] w-[52%] object-contain brightness-95 contrast-115 mix-blend-screen drop-shadow-[0_0_24px_rgba(226,184,116,0.34)] transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.54 : m1 ? 0.24 : 0 }}
+            className="pointer-events-none absolute bottom-[16%] left-[12%] h-[22%] w-[40%] object-contain sepia-[0.3] mix-blend-screen transition-all duration-700"
+            style={{ opacity: seq.clothEcho }}
             draggable={false}
           />
           <img
             src={ASSETS.facaLimpa015}
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[18%] right-[10%] h-[16%] w-[44%] -rotate-12 object-contain brightness-110 mix-blend-screen transition-opacity duration-700"
-            style={{ opacity: m2 ? 0.28 : 0 }}
+            className="pointer-events-none absolute bottom-[22%] right-[12%] h-[16%] w-[44%] -rotate-12 object-contain brightness-110 mix-blend-screen transition-all duration-700"
+            style={{ opacity: seq.knifeEcho }}
+            draggable={false}
+          />
+          {/* Moment 2 settled composition: open chair and warm marked cup resting together */}
+          <img
+            src={ASSETS.cadeiraAdulta004}
+            alt="Silhueta serena da cadeira vazia refletida no vidro em silêncio"
+            className="pointer-events-none absolute bottom-[12%] left-1/2 h-[54%] w-[64%] -translate-x-1/2 object-contain brightness-90 contrast-110 blur-[0.3px] mix-blend-screen transition-all duration-700"
+            style={{
+              opacity: seq.chairEcho,
+              transform: m2 ? 'translate(-50%, 0px)' : 'translate(-50%, 8px)',
+            }}
+            draggable={false}
+          />
+          <img
+            src={ASSETS.xicara014Marcada}
+            alt="Reflexo silencioso dos vestígios das dezessete manhãs no vidro escurecido"
+            className="pointer-events-none relative mt-[12%] h-[32%] w-[54%] object-contain brightness-95 contrast-115 mix-blend-screen drop-shadow-[0_0_24px_rgba(226,184,116,0.38)] transition-all duration-700"
+            style={{
+              opacity: seq.cupEcho,
+              transform: m2 ? 'scale(1)' : 'scale(0.92)',
+            }}
             draggable={false}
           />
           <div
@@ -877,6 +906,7 @@ function renderMirrorGlassManifestation(
           />
         </div>
       );
+    }
   }
 }
 
@@ -909,7 +939,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const coverFrame = useCoverFrame(stageRef, 16 / 9);
 
-  // Draggable dark cloth state (covered -> peeling -> uncovered)
+  // Draggable dark cloth state (5-stage heavy material removal: full_cover -> first_fold -> partial_shift -> partially_revealed -> uncovered)
   const [clothDrag, setClothDrag] = useState<{
     pointerId: number;
     startX: number;
@@ -918,7 +948,14 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     dy: number;
   } | null>(null);
   const [clothPeeling, setClothPeeling] = useState<boolean>(false);
+  const [assistedClothRatio, setAssistedClothRatio] = useState<number>(0);
   const [postUncoverBeat, setPostUncoverBeat] = useState<boolean>(false);
+
+  // Brief architectural arrival veil when descending beyond the cellar staircase into the mirror chamber (Item 20)
+  const [chamberArrivalVeil, setChamberArrivalVeil] = useState<boolean>(() => {
+    const stage = resolveRuptura1Stage(dramaturgia);
+    return !world.reducedMotion && stage === 'covered' && canEnterRuptura1Chamber(world, { isSandbox }) && dramaturgia.activeEpisodeId !== '007';
+  });
 
   // Quietly inspected vestige on the cellar stone (separated cleanly from dragging onto the mirror)
   const [inspectedVestigeId, setInspectedVestigeId] = useState<string | null>(null);
@@ -988,46 +1025,89 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     }
     if (ruptura1Stage !== 'covered') {
       setClothPeeling(false);
+      setAssistedClothRatio(0);
+      setChamberArrivalVeil(false);
     }
   }, [ruptura1Stage]);
 
-  // Genuine `object_approached` multi-moment visual sequence (0 -> 1 -> 2) using pause-safe experienceClock
+  // Brief architectural arrival cadence when entering the deeper cellar mirror chamber (Item 20)
   useEffect(() => {
-    if (ruptura1Stage !== 'object_approached' || !chosenReflection || !onConfirmRuptura1Manifest) {
+    if (!chamberArrivalVeil) return;
+    if (world.reducedMotion) {
+      setChamberArrivalVeil(false);
+      return;
+    }
+    const cancelArrival = experienceClock.setTimeout(() => {
+      setChamberArrivalVeil(false);
+    }, 920);
+    return () => cancelArrival();
+  }, [chamberArrivalVeil, world.reducedMotion]);
+
+  const onConfirmRuptura1ManifestRef = useRef(onConfirmRuptura1Manifest);
+  useEffect(() => {
+    onConfirmRuptura1ManifestRef.current = onConfirmRuptura1Manifest;
+  }, [onConfirmRuptura1Manifest]);
+  const confirmedRupturaKeyRef = useRef<string | null>(null);
+
+  const ruptura1EventKey =
+    ruptura1Stage === 'object_approached' && chosenReflection
+      ? `${world.dramaturgia.activeEpisodeId}:ruptura1:${chosenReflection.id}`
+      : null;
+
+  const activeManifestRhythm = chosenReflection
+    ? resolveRuptura1ManifestRhythm(chosenReflection.id, world.reducedMotion)
+    : null;
+
+  const confirmManifestOnce = () => {
+    if (!ruptura1EventKey || confirmedRupturaKeyRef.current === ruptura1EventKey) return;
+    confirmedRupturaKeyRef.current = ruptura1EventKey;
+    cafeAudio.playManifestationChime();
+    onConfirmRuptura1ManifestRef.current?.();
+  };
+
+  // Genuine `object_approached` multi-moment visual sequence (0 -> 1 -> 2) with per-vestige rhythm (Item 25)
+  useEffect(() => {
+    if (!ruptura1EventKey || !chosenReflection) {
       if (ruptura1Stage === 'manifested' || ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded') {
         setMirrorVisualMoment(2);
       } else {
         setMirrorVisualMoment(0);
+        confirmedRupturaKeyRef.current = null;
       }
       return;
     }
-    if (world.reducedMotion) {
-      setMirrorVisualMoment(2);
+    const rhythm = resolveRuptura1ManifestRhythm(chosenReflection.id, world.reducedMotion);
+    const confirmOnce = () => {
+      if (confirmedRupturaKeyRef.current === ruptura1EventKey) return;
+      confirmedRupturaKeyRef.current = ruptura1EventKey;
       cafeAudio.playManifestationChime();
-      onConfirmRuptura1Manifest();
+      onConfirmRuptura1ManifestRef.current?.();
+    };
+    if (world.reducedMotion || rhythm.confirmMs <= 0) {
+      setMirrorVisualMoment(2);
+      confirmOnce();
       return;
     }
     setMirrorVisualMoment(0);
     const cancelMoment1 = experienceClock.setTimeout(() => {
       setMirrorVisualMoment(1);
-    }, 620);
+    }, rhythm.moment1Ms);
     const cancelMoment2 = experienceClock.setTimeout(() => {
       setMirrorVisualMoment(2);
-    }, 1360);
+    }, rhythm.moment2Ms);
     const cancelConfirm = experienceClock.setTimeout(() => {
-      cafeAudio.playManifestationChime();
-      onConfirmRuptura1Manifest();
-    }, 2050);
+      confirmOnce();
+    }, rhythm.confirmMs);
     return () => {
       cancelMoment1();
       cancelMoment2();
       cancelConfirm();
     };
   }, [
+    ruptura1EventKey,
     ruptura1Stage,
-    chosenReflection?.id,
+    chosenReflection,
     world.reducedMotion,
-    onConfirmRuptura1Manifest,
   ]);
 
   const clothTimersRef = useRef<Array<() => void>>([]);
@@ -1057,21 +1137,33 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
 
     const triggerClothUncover = () => {
       if (paused || clothPeeling || ruptura1Stage !== 'covered') return;
+      setChamberArrivalVeil(false);
       cafeAudio.playMaterialTouch('cloth');
       if (world.reducedMotion) {
         onUncoverRuptura1Mirror();
         return;
       }
       setClothPeeling(true);
-      const cancelPeel = experienceClock.setTimeout(() => {
-        onUncoverRuptura1Mirror();
-        setPostUncoverBeat(true);
-        const cancelBeat = experienceClock.setTimeout(() => {
-          setPostUncoverBeat(false);
-        }, 580);
-        clothTimersRef.current.push(cancelBeat);
-      }, 620);
-      clothTimersRef.current.push(cancelPeel);
+      // Step through the exact same 5-stage physical transformation (first_fold -> partial_shift -> partially_revealed -> uncovered)
+      for (const step of RUPTURA1_ASSISTED_CLOTH_STAGES) {
+        if (step.ratio < 1) {
+          const cancelStep = experienceClock.setTimeout(() => {
+            setAssistedClothRatio(step.ratio);
+          }, step.delayMs);
+          clothTimersRef.current.push(cancelStep);
+        } else {
+          const cancelFinal = experienceClock.setTimeout(() => {
+            setAssistedClothRatio(1);
+            onUncoverRuptura1Mirror();
+            setPostUncoverBeat(true);
+            const cancelBeat = experienceClock.setTimeout(() => {
+              setPostUncoverBeat(false);
+            }, 540);
+            clothTimersRef.current.push(cancelBeat);
+          }, step.delayMs);
+          clothTimersRef.current.push(cancelFinal);
+        }
+      }
     };
 
     const triggerApproachVestige = (objectId: string) => {
@@ -1176,11 +1268,12 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       }
     };
 
-    const clothPullRatio = clothPeeling
-      ? 1
+    const rawClothPullRatio = clothPeeling
+      ? Math.max(0.22, assistedClothRatio)
       : clothDrag
-        ? Math.min(1, Math.hypot(clothDrag.dx, clothDrag.dy) / 140)
+        ? Math.min(0.96, Math.hypot(clothDrag.dx, clothDrag.dy) / 145)
         : 0;
+    const clothState = resolveRuptura1ClothState(rawClothPullRatio, mirrorUncovered);
 
     return (
       <section
@@ -1314,14 +1407,55 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             )}
           </div>
 
-          {/* Draggable Painted Dark Linen Cloth draped directly over the antique mirror while covered */}
+          {/* Architectural Arrival Transition Veil — stepping past the damp cellar stairs into the mirror chamber (Item 20) */}
+          {chamberArrivalVeil && (
+            <button
+              type="button"
+              data-testid="ruptura1-chamber-arrival"
+              onClick={() => setChamberArrivalVeil(false)}
+              aria-label="Chegada à câmara do espelho no porão"
+              className="pointer-events-auto absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#070504]/86 px-6 text-center transition-opacity duration-700 cursor-pointer"
+            >
+              <p className="text-[10px] uppercase tracking-[0.26em] text-[#bfa98a]/85">
+                Além da escadaria de pedra
+              </p>
+              <p className="mt-2 font-display italic text-lg sm:text-xl text-[#efe1c8]/95 max-w-md leading-relaxed">
+                O ar frio desce mais fundo. No centro da câmara, o espelho antigo aguarda sob o pano escuro.
+              </p>
+            </button>
+          )}
+
+          {/* Progressive Clipped Mirror Glass Reveal Sliver while cloth is being pulled (Item 21) */}
+          {ruptura1Stage === 'covered' && clothState.glassRevealFraction > 0.02 && (
+            <div
+              aria-hidden="true"
+              data-testid="ruptura1-cloth-glass-reveal"
+              data-reveal-fraction={clothState.glassRevealFraction.toFixed(2)}
+              style={{
+                left: '40.0%',
+                top: '16.5%',
+                width: '23.8%',
+                height: '61.0%',
+                clipPath: `inset(0% 0% ${Math.max(0, 100 - clothState.glassRevealFraction * 100).toFixed(1)}% 0%)`,
+                background:
+                  'linear-gradient(160deg, rgba(210, 188, 152, 0.16) 0%, rgba(16, 18, 22, 0.34) 55%, rgba(6, 5, 5, 0.22) 100%)',
+                boxShadow: 'inset 0 0 24px rgba(214, 178, 122, 0.22)',
+              }}
+              className="pointer-events-none absolute z-[18] rounded-[2px] transition-[clip-path] duration-200 ease-out"
+            />
+          )}
+
+          {/* Draggable Heavy Dark Linen Cloth draped directly over the antique mirror while covered (5-stage material removal, Item 21) */}
           {ruptura1Stage === 'covered' && (
             <button
               type="button"
               data-testid="ruptura1-mirror-cloth"
+              data-cloth-stage={clothState.stage}
+              data-reveal-fraction={clothState.glassRevealFraction.toFixed(2)}
               aria-label="Pano escuro sobre o espelho do porão — arraste para baixo ou clique para descobrir o vidro"
               onPointerDown={(e) => {
                 if (paused || clothPeeling) return;
+                setChamberArrivalVeil(false);
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setClothDrag({
@@ -1345,22 +1479,30 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 top: '6.0%',
                 width: '34.5%',
                 height: '81.0%',
-                transform: clothPeeling
-                  ? 'translate(42px, 165px) rotate(6deg) scale(0.96)'
-                  : clothDrag
-                    ? `translate(${clothDrag.dx}px, ${clothDrag.dy}px) rotate(${clothDrag.dx * 0.04}deg)`
-                    : 'translate(0px, 0px)',
-                opacity: clothPeeling ? 0 : 1 - clothPullRatio * 0.45,
+                transform: clothDrag
+                  ? `translate(${(clothDrag.dx * 0.78).toFixed(1)}px, ${(clothDrag.dy * 0.78).toFixed(1)}px) rotate(${(clothDrag.dx * 0.036).toFixed(2)}deg) scaleY(${clothState.scaleY})`
+                  : `translate(${clothState.translateXPx}px, ${clothState.translateYPx}px) rotate(${clothState.rotateDeg}deg) scaleY(${clothState.scaleY})`,
+                opacity: clothState.stage === 'uncovered' ? 0.32 : 1 - clothState.pullRatio * 0.12,
                 transition:
                   clothDrag || world.reducedMotion
                     ? 'none'
-                    : 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 580ms ease-out',
+                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out',
               }}
               className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
             >
+              {/* Dynamic heavy linen crease & fold shadow along upper edge as the cloth shifts */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-[12%] top-[8%] h-[22%] rounded-sm transition-opacity duration-200"
+                style={{
+                  opacity: clothState.foldShadowOpacity,
+                  background:
+                    'linear-gradient(180deg, rgba(6, 4, 3, 0.74) 0%, rgba(16, 10, 8, 0.24) 60%, transparent 100%)',
+                }}
+              />
               <img
                 src={ASSETS.espelhoPanoR1}
-                alt="Pano escuro cobrindo o espelho do porão"
+                alt="Pano escuro pesado cobrindo o espelho do porão"
                 className={`pointer-events-none h-full w-full object-contain transition-transform duration-300 group-hover:translate-y-1 ${
                   r1HintTarget === 'mirror_cloth_r1'
                     ? 'drop-shadow-[0_0_26px_rgba(226,184,114,0.65)]'
@@ -1368,18 +1510,51 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 }`}
                 draggable={false}
               />
-              {!clothPeeling && (
-                <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-85 transition group-hover:opacity-100">
-                  Puxar o pano escuro
+              {!clothPeeling && clothState.stage === 'full_cover' && (
+                <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                  Arrastar o pano escuro
                 </span>
               )}
             </button>
           )}
 
-          {/* Physical Portal I Vestiges resting on the stone ledges & floor — remain visible after seal & conclusion, interactive only while choosing */}
+          {/* Removed heavy dark cloth resting draped & folded beside the lower-right mirror frame after uncovering (NEVER vanishes, Item 21) */}
+          {mirrorUncovered && (
+            <div
+              data-testid="ruptura1-draped-cloth"
+              data-cloth-stage="uncovered"
+              aria-hidden="true"
+              style={{
+                left: '62.2%',
+                top: '64.5%',
+                width: '12.5%',
+                height: '18.5%',
+                transform: 'rotate(24deg) scaleY(0.68)',
+              }}
+              className="pointer-events-none absolute z-[17] opacity-86 transition-opacity duration-500"
+            >
+              <span className="absolute -bottom-1 left-1/2 h-3 w-[90%] -translate-x-1/2 rounded-full bg-black/82 blur-[5px]" />
+              <img
+                src={ASSETS.espelhoPanoR1}
+                alt=""
+                className="h-full w-full object-contain brightness-[0.68] contrast-[1.08] drop-shadow-[0_10px_18px_rgba(0,0,0,0.94)]"
+                draggable={false}
+              />
+            </div>
+          )}
+
+          {/* Physical Portal I Vestiges resting materially on the damp stone ledges & floor (Item 20 — coherent perspective & shadows, no inventory-button rings) */}
           {mirrorUncovered &&
             physicalVestiges.map((item) => {
-              const basePos = RUPTURA1_FLOOR_POSITIONS[item.id] ?? { x: 50, y: 80 };
+              const grounding = RUPTURA1_STONE_GROUNDING[item.id] ?? {
+                x: 50,
+                y: 80,
+                plane: 'left_floor' as const,
+                depthScale: 1,
+                restRotateDeg: 0,
+                shadowWidthPx: 44,
+              };
+              const basePos = { x: grounding.x, y: grounding.y };
               const isDraggingThis = canChooseVestige && vestigeDrag?.objectId === item.id;
               const isSelected = chosenReflection?.id === item.id;
               const isInspected = inspectedVestigeId === item.id && ruptura1Stage === 'uncovered';
@@ -1453,12 +1628,20 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   style={{
                     left: `${renderPos.x}%`,
                     top: `${renderPos.y}%`,
-                    transform: `translate(-50%, -50%) scale(${
-                      isDraggingThis ? 1.18 : isApproachedToMirror ? 1.1 : isSelected || isInspected ? 1.07 : 1
+                    transform: `translate(-50%, -50%) rotate(${
+                      isDraggingThis || isApproachedToMirror ? 0 : grounding.restRotateDeg
+                    }deg) scale(${
+                      isDraggingThis
+                        ? 1.16
+                        : isApproachedToMirror
+                          ? 1.08
+                          : isSelected || isInspected
+                            ? grounding.depthScale * 1.07
+                            : grounding.depthScale
                     })`,
                     zIndex: isDraggingThis ? 45 : isApproachedToMirror ? 26 : 22,
                   }}
-                  className={`group absolute flex flex-col items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/75 ${
+                  className={`group absolute flex flex-col items-center bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/75 ${
                     canChooseVestige
                       ? 'pointer-events-auto cursor-grab active:cursor-grabbing'
                       : 'pointer-events-none cursor-default'
@@ -1466,18 +1649,22 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                     !canChooseVestige && !isSelected ? 'opacity-78' : 'opacity-100'
                   }`}
                 >
-                  {/* Contact shadow on stone ledge/floor */}
+                  {/* Grounded contact shadow on damp cellar stone */}
                   {!isDraggingThis && (
-                    <span className="pointer-events-none absolute -bottom-1 h-2.5 w-11 rounded-full bg-black/80 blur-[4px]" />
+                    <span
+                      aria-hidden="true"
+                      style={{ width: `${grounding.shadowWidthPx}px` }}
+                      className="pointer-events-none absolute -bottom-1 h-2.5 rounded-full bg-black/86 blur-[4px]"
+                    />
                   )}
                   <span
-                    className={`relative flex items-center justify-center rounded-full p-1 transition ${
+                    className={`relative flex items-center justify-center transition duration-300 ${
                       isSelected || isInspected
-                        ? 'ring-1 ring-[#e2b468]/75 bg-[#1a130c]/60'
+                        ? 'drop-shadow-[0_0_16px_rgba(226,180,104,0.62)]'
                         : assistedVestigeChooserOpen && canChooseVestige
-                          ? 'ring-1 ring-[#d8b579]/55 bg-[#1b130b]/55 shadow-[0_0_16px_rgba(222,178,104,0.34)]'
+                          ? 'drop-shadow-[0_0_14px_rgba(222,178,104,0.48)]'
                           : canChooseVestige
-                            ? 'group-hover:scale-105'
+                            ? 'group-hover:scale-105 group-hover:drop-shadow-[0_0_12px_rgba(226,184,116,0.34)]'
                             : ''
                     }`}
                   >
@@ -1485,7 +1672,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   </span>
                   {canChooseVestige && (
                     <span
-                      className={`pointer-events-none mt-0.5 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] shadow-md transition-opacity duration-200 ${
+                      className={`pointer-events-none mt-1 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] shadow-md transition-opacity duration-200 ${
                         isInspected || assistedVestigeChooserOpen
                           ? 'opacity-100'
                           : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
@@ -1786,7 +1973,11 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             )}
 
           {ruptura1Stage === 'object_approached' && (
-            <div data-testid="ruptura1-approached-stage" className="space-y-1.5 py-1">
+            <div
+              data-testid="ruptura1-approached-stage"
+              data-rhythm-cadence={activeManifestRhythm?.cadence ?? 'filtered_veil'}
+              className="space-y-2 py-1"
+            >
               {chosenReflection && (
                 <p className="text-[10px] uppercase tracking-[0.22em] text-[#d49b4b]">
                   {chosenReflection.label}
@@ -1794,9 +1985,25 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               )}
               <p className="font-display italic text-sm sm:text-base text-[#e6d6bc]">
                 {chosenReflection?.id === 'silencio'
-                  ? 'O vidro escuro sustenta o silêncio antes de devolver a imagem.'
-                  : 'A superfície escura recebe o vestígio e forma o reflexo devagar.'}
+                  ? 'O vidro escuro sustenta o silêncio enquanto os fragmentos surgem e cedem devagar.'
+                  : 'A superfície escura recebe o vestígio e forma o reflexo no seu próprio ritmo.'}
               </p>
+              {activeManifestRhythm?.abbreviatable && (
+                <div className="flex items-center justify-center pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="ruptura1-abbreviate-manifest-btn"
+                    onClick={() => {
+                      if (paused) return;
+                      setMirrorVisualMoment(2);
+                      confirmManifestOnce();
+                    }}
+                    className="px-2.5 py-1 text-[10.5px] tracking-wide text-[#cbb898] hover:text-[#f5e7cf] bg-[#18110c]/85 hover:bg-[#261a12] border border-[#c8964e]/25 rounded-sm cursor-pointer"
+                  >
+                    Assentar reflexo agora
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1854,17 +2061,17 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           )}
 
           {ruptura1Stage === 'sealed' && (
-            <div data-testid="ruptura1-sealed-stage" className="space-y-2.5">
+            <div data-testid="ruptura1-sealed-stage" className="space-y-3 py-0.5">
               <p className="text-[10px] uppercase tracking-[0.22em] text-[#d49b4b]">
                 Selo da Ruptura I
               </p>
               <blockquote
                 data-testid="ruptura1-canonical-seal"
-                className="font-display italic text-sm sm:text-base text-[#f6e8ce] leading-relaxed"
+                className="font-display italic text-base sm:text-lg text-[#f6e8ce] leading-relaxed"
               >
                 “{RUPTURA1_SEAL}”
               </blockquote>
-              <div className="flex items-center justify-center pt-0.5">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
                 <button
                   type="button"
                   data-testid="ruptura1-conclude-btn"
@@ -1899,6 +2106,14 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               >
                 “{RUPTURA1_SEAL}”
               </blockquote>
+
+              {!isSandbox &&
+                ruptura1Concluded &&
+                isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') && (
+                  <p className="text-[11px] italic text-[#cbb794]">
+                    O Desvelamento I — O Exílio repousa agora aberto para leitura contínua, aqui ou no Caderno quando preferir.
+                  </p>
+                )}
 
               <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
                 {!isSandbox &&

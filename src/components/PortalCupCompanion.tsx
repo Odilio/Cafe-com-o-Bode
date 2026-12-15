@@ -344,7 +344,7 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {nextId ? (
+              {nextId && getEpisodeImplementationStatus(nextId) === 'playable' ? (
                 <button
                   type="button"
                   data-testid="companion-advance-btn"
@@ -356,6 +356,23 @@ export const PortalCupCompanion: React.FC<PortalCupCompanionProps> = ({
                     : `Seguir para ${getEpisode(nextId).codeLabel}`}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
+              ) : nextId ? (
+                <div
+                  data-testid="companion-portal1-complete"
+                  className="w-full space-y-2 pt-1 border-t border-[#c8964e]/20"
+                >
+                  <p className="text-[11px] text-[#d5be97] leading-relaxed">
+                    Portal I concluído. A sequência seguinte ({getEpisode(nextId).codeLabel}) pertence
+                    ao Portal II e ainda está em referência literária.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenPortalMap}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer whitespace-nowrap"
+                  >
+                    Ver Mapa de Referência
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"

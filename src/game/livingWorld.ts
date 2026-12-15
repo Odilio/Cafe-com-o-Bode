@@ -19,6 +19,7 @@ import {
 import {
   computeCup004StageSeparationRatio,
   CUP004_COMPARISON_MAX_STAGE_RATIO,
+  isCup006FullInspectionReady,
   resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
 
@@ -1383,8 +1384,9 @@ export function evaluatePerspectiveStudy006(world: WorldState): {
 } {
   const enc = world.encounter006;
   const cup = world.tableObjects.xicara;
-  const contrastObserved = Boolean(enc.cupInspected);
-  const mirrorObserved = Boolean(enc.mirrorInspected);
+  const inspection = isCup006FullInspectionReady(enc);
+  const contrastObserved = inspection.exteriorAndInteriorSeen;
+  const mirrorObserved = inspection.mirrorSeen;
   const soundRelationObserved = Boolean(enc.hairlineCrackHeard || !enc.vinylScratchActive);
   const discoveredRelationsCount =
     (contrastObserved ? 1 : 0) + (mirrorObserved ? 1 : 0) + (soundRelationObserved ? 1 : 0);

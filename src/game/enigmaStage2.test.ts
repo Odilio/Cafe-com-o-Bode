@@ -4,7 +4,9 @@ import {
   applyEpisodeAction,
   canEnterRuptura1Chamber,
   enterEpisode,
+  getEpisodeImplementationStatus,
   isEpisodeLegitimatelyConcludable,
+  isPortal1Complete,
 } from './dramaturgia';
 import {
   evaluateLightReflectionStudy002,
@@ -45,6 +47,7 @@ import {
   evaluateAnimalPresence011,
   evaluateCellarObjectReveal016,
   getKnifeBladeContactPoint015,
+  getKnifeCenterForBladePoint015,
   isKnifeOnCordZone015,
   lightLanternIn016,
   moveCupFreelyAfterCutIn015,
@@ -53,12 +56,20 @@ import {
   placeCleanClothIn011,
   placeWaterBowlIn011,
   SALT_BOUNDARY_X_012,
+  SALT_CONTACT_THRESHOLD_012,
   setCellarDescentViewIn016,
   SHELF_ITEM_POSITIONS_016,
   stepBackAndGiveSpaceIn011,
   testCupCordTensionIn015,
   toggleDoorPerspectiveIn011,
+  advanceAnimalDrinkingIn011,
 } from './morningsPortal1Late';
+import { resolveSpatialDoorAcoustics } from './audio';
+import {
+  DESVELAMENTO_I_EXILIO_BLOCKS,
+  saveAnatomiaReadingProgress,
+  updateAnatomiaReaderPrefs,
+} from './anatomiaInvisivel';
 import { PORTAL1_CUPS, isCupGestureSatisfiedByWorld } from './portal1';
 import { resolveProgressiveHintForWorld } from './progressiveHints';
 import {
@@ -71,12 +82,29 @@ import {
   isCup006FullInspectionReady,
   resolveContrastCupPerspective006,
   resolveCup005NapkinWearStage,
+  resolveMarkedCupPerspective014,
   resolveMirrorPerspective006,
   resolveNonOverlappingCupPosition004,
+  resolvePerspectiveTransition,
   shouldApplyAssistedStep,
 } from './progressiveHintsHelpers';
+import {
+  resolveRuptura1ClothState,
+  resolveRuptura1ManifestRhythm,
+  resolveSilenceMirrorSequence,
+  RUPTURA1_STONE_GROUNDING,
+} from './ruptura1Helpers';
+import {
+  getContextualDetailOptionsForEpisode,
+  resolveContextualDetailCamera,
+} from '../components/encounter/encounterStageAssets';
 import { evaluateTableSimulation } from './simulation';
-import { createInitialWorldState } from './storage';
+import { createInitialWorldState, hydrateWorldState } from './storage';
+import {
+  briefPassageToNextMorning,
+  completeFarewellToInterval,
+  departCurrentVisit,
+} from './visitLifecycle';
 
 test('§1 Narrative Authority: PORTAL1_CUPS aligns 003, 004, 005, 006 with implemented encounters', () => {
   const c003 = PORTAL1_CUPS.find((c) => c.id === '003');
@@ -576,25 +604,36 @@ test('Gameplay Spec §6: Cup 006 observation never fabricates inspection flags a
   assert.equal(w.dramaturgia.sceneRuntime.scene006ContrastCupRotated, false);
   assert.equal(w.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, false);
 
-  // Skipping inspection and advancing to m006_calor_lareira: closure MUST be rejected honestly
-  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
-  w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
-  w = advancePortal1Morning(w, '006', 'falar_silencio_006').world;
-  assert.equal(w.encounter006.stepId, 'm006_calor_lareira');
-  assert.equal(isEpisodeLegitimatelyConcludable(w, '006'), false);
+  // Without observing both exterior/interior and mirror jaw, premature choices must not bypass inspection
+  const prematureHands = advancePortal1Morning(w, '006', 'aproximar_maos_006');
+  assert.equal(prematureHands.changed, false);
+  assert.equal(prematureHands.world.encounter006.stepId, 'm006_porcelana_espelho');
 
-  const rejectedClose = advancePortal1Morning(w, '006', 'encerrar_conversa_006');
+  // Even if manually forced to m006_calor_lareira without inspection, closure MUST be rejected atomically
+  // without stranding the player in m006_silencio_livre or visit.phase = 'lingering'
+  const forcedUninspected = {
+    ...w,
+    encounter006: { ...w.encounter006, stepId: 'm006_calor_lareira' as const },
+  };
+  assert.equal(isEpisodeLegitimatelyConcludable(forcedUninspected, '006'), false);
+
+  const rejectedClose = advancePortal1Morning(forcedUninspected, '006', 'encerrar_conversa_006');
   assert.equal(rejectedClose.rejected, true);
   assert.equal(rejectedClose.reason, 'missing_006_material_events');
+  assert.equal(rejectedClose.world.encounter006.stepId, 'm006_calor_lareira');
+  assert.notEqual(rejectedClose.world.visit.phase, 'lingering');
   assert.equal(rejectedClose.world.dramaturgia.completedEpisodes.includes('006'), false);
   assert.equal(rejectedClose.world.dramaturgia.sceneRuntime.scene006ContrastCupRotated, false);
   assert.equal(rejectedClose.world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, false);
 
-  // Performing real rotation & mirror orientation genuinely enables legitimate closure
-  w = rotateContrastCupIn006(rejectedClose.world, 160).world;
+  // Performing real rotation (exterior + interior) & mirror jaw orientation + warm hold genuinely enables legitimate closure
+  w = rotateContrastCupIn006(w, 160).world;
   w = orientMirrorIn006(w, 85).world;
   assert.equal(w.dramaturgia.sceneRuntime.scene006ContrastCupRotated, true);
   assert.equal(w.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, true);
+  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'falar_silencio_006').world;
   const honestClose = advancePortal1Morning(w, '006', 'falar_fecho_006');
   assert.equal(honestClose.rejected, undefined);
   assert.equal(isEpisodeLegitimatelyConcludable(honestClose.world, '006'), true);
@@ -864,6 +903,314 @@ test('§31 Cup 010: accessible sound descriptor exposes origin, distance, qualit
     assert.notEqual(far.qualityLabel, near.qualityLabel);
   });
 });
+
+test('Consolidation Bloco A #1: Rejected morning conclusions NEVER strand world in silencio_livre or lingering', () => {
+  // Cup 004 rejected closure keeps stepId & visit.phase intact
+  let w004 = enterEpisode(createInitialWorldState(), '004');
+  w004 = { ...w004, encounter004: { ...w004.encounter004, stepId: 'm004_comparacao' } };
+  const r004 = advancePortal1Morning(w004, '004', 'falar_fecho_004');
+  assert.equal(r004.rejected, true);
+  assert.equal(r004.world.encounter004.stepId, 'm004_comparacao');
+  assert.equal(r004.world.encounter004.conversationFinished, false);
+  assert.notEqual(r004.world.visit.phase, 'lingering');
+
+  // Cup 011 rejected closure before animal drinks keeps stepId & visit.phase intact
+  let w011 = enterEpisode(createInitialWorldState(), '011');
+  w011 = { ...w011, encounter011: { ...w011.encounter011, stepId: 'm011_animal_bebe', animalState: 'sniffing' } };
+  const r011 = advancePortal1LateMorning(w011, '011', 'c011_concluir');
+  assert.equal(r011.world.encounter011.stepId, 'm011_animal_bebe');
+  assert.notEqual(r011.world.visit.phase, 'lingering');
+  assert.equal(r011.world.dramaturgia.completedEpisodes.includes('011'), false);
+});
+
+test('Consolidation Bloco B #5 & #9: Contextual detail camera targets real per-morning objects and Cup 014 orbits coherently', () => {
+  // Contextual detail options exist for investigative mornings with distinct focal targets
+  const opts003 = getContextualDetailOptionsForEpisode('003');
+  assert.ok(opts003.some((o) => o.id === 'board'));
+  assert.ok(opts003.some((o) => o.id === 'jar'));
+  assert.ok(opts003.some((o) => o.id === 'crack'));
+
+  const camBoard = resolveContextualDetailCamera({
+    episodeId: '003',
+    framing: 'plano_detalhe',
+    selectedDetailTarget: 'board',
+  });
+  const camJar = resolveContextualDetailCamera({
+    episodeId: '003',
+    framing: 'plano_detalhe',
+    selectedDetailTarget: 'jar',
+  });
+  assert.ok(camBoard.scale >= 1.25);
+  assert.notEqual(camBoard.transform, camJar.transform);
+
+  const camBoth004 = resolveContextualDetailCamera({
+    episodeId: '004',
+    framing: 'plano_detalhe',
+    selectedDetailTarget: 'both',
+  });
+  const camCup2004 = resolveContextualDetailCamera({
+    episodeId: '004',
+    framing: 'plano_detalhe',
+    selectedDetailTarget: 'cup2',
+  });
+  assert.notEqual(camBoth004.transform, camCup2004.transform);
+
+  // Cup 014 coherent cylindrical projection: 0° = marked_front, 90° = oblique, 180° = intact_front with back-rim hint
+  const p0 = resolveMarkedCupPerspective014(0);
+  const p90 = resolveMarkedCupPerspective014(90);
+  const p180 = resolveMarkedCupPerspective014(180);
+  assert.equal(p0.perspective, 'marked_front');
+  assert.equal(p0.chipOnFrontArc, true);
+  assert.ok(p0.chipFrontOpacity > 0.9);
+  assert.equal(p90.perspective, 'oblique_transition');
+  assert.equal(p180.perspective, 'intact_front');
+  assert.equal(p180.chipOnFrontArc, false);
+  assert.equal(p180.chipFrontOpacity, 0);
+  assert.ok(p180.chipBackRimHint > 0.3);
+  assert.notEqual(p0.handleSin, p180.handleSin);
+});
+
+test('Consolidation Bloco C #12 & #14: Directional architectural transitions & Cup 010 proximity acoustics', () => {
+  const enter = resolvePerspectiveTransition('rua', 'sala');
+  const toCounter = resolvePerspectiveTransition('mesa', 'bancada');
+  const toTable = resolvePerspectiveTransition('bancada', 'mesa');
+  const backOut = resolvePerspectiveTransition('sala', 'rua');
+  assert.equal(enter.direction, 'forward');
+  assert.equal(toCounter.direction, 'left');
+  assert.equal(toTable.direction, 'right');
+  assert.equal(backOut.direction, 'back');
+  assert.notEqual(toCounter.gradientAngle, toTable.gradientAngle);
+
+  // Cup 010 proximity acoustics: behind_chair_door is brighter, louder, tighter reflection than table
+  const far = resolveSpatialDoorAcoustics('table');
+  const near = resolveSpatialDoorAcoustics('behind_chair_door');
+  assert.ok(near.lowpassHz > far.lowpassHz * 2);
+  assert.ok(near.gainMultiplier > far.gainMultiplier * 1.5);
+  assert.ok(near.speechVolumeScale > far.speechVolumeScale * 1.5);
+  assert.ok(near.reflectionDelaySec < far.reflectionDelaySec);
+  assert.ok(near.scratchBandpassHz > far.scratchBandpassHz);
+});
+
+test('Consolidation Bloco D #15: Cup 011 preserves drinking memory if bowl or cloth is adjusted after drinking', () => {
+  let w = enterEpisode(createInitialWorldState(), '011');
+  w = placeWaterBowlIn011(w, { x: 75, y: 74 }).world;
+  w = placeCleanClothIn011(w, { x: 82, y: 76 }).world;
+  w = stepBackAndGiveSpaceIn011(w).world;
+  assert.equal(evaluateAnimalPresence011(w).stage, 'approaching');
+  w = advanceAnimalDrinkingIn011(w).world;
+  assert.equal(w.encounter011.animalState, 'drinking');
+  assert.equal(evaluateAnimalPresence011(w).stage, 'consumption');
+  assert.ok((w.encounter011.waterLevel ?? 1) < 0.7);
+
+  // Gently moving bowl or cloth anywhere AFTER drinking MUST preserve narrative drinking memory & closure readiness
+  w = placeWaterBowlIn011(w, { x: 24, y: 40 }).world;
+  w = placeCleanClothIn011(w, { x: 20, y: 38 }).world;
+  assert.equal(w.encounter011.bowlPlacedNearDoor, true);
+  assert.equal(w.encounter011.clothPlacedBesideBowl, true);
+  assert.equal(w.encounter011.animalState, 'drinking');
+  assert.ok((w.encounter011.waterLevel ?? 1) < 0.7);
+
+  const closed = advancePortal1LateMorning(w, '011', 'c011_concluir');
+  assert.equal(closed.rejected, undefined);
+  assert.equal(closed.world.dramaturgia.completedEpisodes.includes('011'), true);
+});
+
+test('Consolidation Bloco D #16: Cup 012 allows free displacement before visible salt, modifies flame AFTER oscillation, and prevents involuntary re-triggering', () => {
+  let w = enterEpisode(createInitialWorldState(), '012');
+  // Small displacement before reaching visible salt crystals stays none
+  const preContact = moveCupToSaltBoundaryIn012(w, SALT_CONTACT_THRESHOLD_012 - 2);
+  assert.equal(preContact.world.encounter012.boundaryStage ?? 'none', 'none');
+  assert.equal(preContact.world.encounter012.flameStabilized, false);
+
+  // Crossing into visible salt crystals with staged causality enters resistance; flame & voice MUST NOT fire yet
+  const atSalt = moveCupToSaltBoundaryIn012(preContact.world, SALT_BOUNDARY_X_012, { staged: true });
+  assert.equal(atSalt.world.encounter012.boundaryStage, 'resistance');
+  assert.equal(atSalt.world.encounter012.flameStabilized, false);
+  assert.equal(atSalt.world.encounter012.voiceSpokeCalmly, false);
+
+  // Resistance -> Oscillation: flame STILL waiting until oscillation completes
+  const osc = advanceBoundaryCausalityStageIn012(atSalt.world);
+  assert.equal(osc.world.encounter012.boundaryStage, 'oscillation');
+  assert.equal(osc.world.encounter012.flameStabilized, false);
+  assert.equal(osc.world.encounter012.voiceSpokeCalmly, false);
+
+  // Oscillation -> Stabilized: flame settles and calm voice speaks strictly now
+  const stab = advanceBoundaryCausalityStageIn012(osc.world);
+  assert.equal(stab.world.encounter012.boundaryStage, 'stabilized');
+  assert.equal(stab.world.encounter012.flameStabilized, true);
+  assert.equal(stab.world.encounter012.voiceSpokeCalmly, true);
+
+  // Re-touching salt line AFTER discovery MUST NOT replay full resistance/oscillation sequence
+  const retouch = moveCupToSaltBoundaryIn012(stab.world, SALT_BOUNDARY_X_012 + 2);
+  assert.equal(retouch.world.encounter012.boundaryStage, 'stabilized');
+  assert.equal(retouch.world.encounter012.flameStabilized, true);
+  assert.equal(retouch.audioCue, 'none');
+});
+
+test('Consolidation Bloco D #17: Cup 015 knife blade geometry transforms with rotation/scale and defers cleaning until cup moves freely', () => {
+  const b0 = getKnifeBladeContactPoint015({ x: 50, y: 50 }, { angleDeg: 0, scale: 1 });
+  const bRot = getKnifeBladeContactPoint015({ x: 50, y: 50 }, { angleDeg: -90, scale: 1 });
+  assert.notEqual(b0.x, bRot.x);
+  assert.notEqual(b0.y, bRot.y);
+
+  // Inverse center calculation places the blade tip right on the exact curve midpoint
+  let w = enterEpisode(createInitialWorldState(), '015');
+  w = testCupCordTensionIn015(w, { x: 40, y: 74 }).world;
+  const cupPos = { x: w.encounter015.cupX ?? 42, y: w.encounter015.cupY ?? 72 };
+  const geo = computeCordGeometry015(w.encounter015);
+  const centerForCut = getKnifeCenterForBladePoint015(geo.curveMidpoint, {
+    angleDeg: -14,
+    scale: 1,
+  });
+  const reconstructedBlade = getKnifeBladeContactPoint015(centerForCut, {
+    angleDeg: -14,
+    scale: 1,
+  });
+  assert.ok(Math.hypot(reconstructedBlade.x - geo.curveMidpoint.x, reconstructedBlade.y - geo.curveMidpoint.y) < 0.05);
+  assert.equal(isKnifeOnCordZone015(centerForCut, cupPos, { angleDeg: -14, scale: 1 }), true);
+
+  // Cutting the cord leaves knife on_table until player moves the cup freely
+  const afterCut = cutCordWithCleanKnifeIn015(w, 'player', centerForCut);
+  assert.equal(afterCut.changed, true);
+  assert.equal(afterCut.world.encounter015.cordCut, true);
+  assert.equal(afterCut.world.encounter015.bodeKnifeStage, 'on_table');
+
+  const afterMove = moveCupFreelyAfterCutIn015(afterCut.world, { x: 64, y: 66 });
+  assert.equal(afterMove.world.encounter015.cupMovedFreelyAfterCut, true);
+  assert.equal(afterMove.world.encounter015.bodeKnifeStage, 'cleaning');
+});
+
+test('Consolidation Bloco F #20–#26: Ruptura I cloth stages, stone grounding, per-vestige rhythms, and non-simultaneous silence sequence', () => {
+  // 5-stage heavy material cloth reveal
+  const s0 = resolveRuptura1ClothState(0, false);
+  const s1 = resolveRuptura1ClothState(0.24, false);
+  const s2 = resolveRuptura1ClothState(0.52, false);
+  const s3 = resolveRuptura1ClothState(0.84, false);
+  const s4 = resolveRuptura1ClothState(1, true);
+  assert.equal(s0.stage, 'full_cover');
+  assert.equal(s1.stage, 'first_fold');
+  assert.equal(s2.stage, 'partial_shift');
+  assert.equal(s3.stage, 'partially_revealed');
+  assert.equal(s4.stage, 'uncovered');
+  assert.equal(s4.restingBesideFrame, true);
+  assert.ok(s0.glassRevealFraction < s1.glassRevealFraction);
+  assert.ok(s1.glassRevealFraction < s2.glassRevealFraction);
+  assert.ok(s2.glassRevealFraction < s3.glassRevealFraction);
+  assert.equal(s4.glassRevealFraction, 1);
+
+  // Distinct per-vestige rhythms (faca_limpa is brisker than cadeira_vazia and silencio; reducedMotion settles immediately)
+  const rKnife = resolveRuptura1ManifestRhythm('faca_limpa', false);
+  const rChair = resolveRuptura1ManifestRhythm('cadeira_vazia', false);
+  const rSilence = resolveRuptura1ManifestRhythm('silencio', false);
+  const rReduced = resolveRuptura1ManifestRhythm('silencio', true);
+  assert.ok(rKnife.confirmMs < rChair.confirmMs);
+  assert.ok(rChair.confirmMs < rSilence.confirmMs);
+  assert.equal(rReduced.confirmMs, 0);
+
+  // Silence path is sequential (never dumps all fragments at once)
+  const sil0 = resolveSilenceMirrorSequence(0);
+  const sil1 = resolveSilenceMirrorSequence(1);
+  const sil2 = resolveSilenceMirrorSequence(2);
+  assert.equal(sil0.stageName, 'stillness_and_light');
+  assert.equal(sil0.jarEcho, 0);
+  assert.equal(sil0.knifeEcho, 0);
+  assert.equal(sil0.cupEcho, 0);
+  assert.equal(sil1.stageName, 'emerging_fragments');
+  assert.ok(sil1.jarEcho > 0.3);
+  assert.ok(sil1.knifeEcho > 0.3);
+  assert.equal(sil2.stageName, 'settled_recognition');
+  assert.ok(sil2.chairEcho > 0.35);
+  assert.ok(sil2.cupEcho > 0.5);
+
+  // Grounding coordinates exist for all 9 stone floor vestiges
+  assert.equal(Object.keys(RUPTURA1_STONE_GROUNDING).length, 9);
+});
+
+test('Consolidation Bloco G #27–#30: O Exílio verbatim prose & scroll persistence, brief passage, reload sanitization, and Portal I permanence', () => {
+  // Verbatim final sentence of Desvelamento I — O Exílio
+  const lastBlock = DESVELAMENTO_I_EXILIO_BLOCKS[DESVELAMENTO_I_EXILIO_BLOCKS.length - 1];
+  assert.equal(lastBlock.kind, 'italic');
+  assert.equal(lastBlock.text, 'Uma prisão também pode ser muito bem arrumada.');
+
+  // Reading scroll & typography preferences persist cleanly across hydrateWorldState
+  let w = createInitialWorldState();
+  w = saveAnatomiaReadingProgress(w, 'nigredo_1_exilio', 0.427);
+  w = updateAnatomiaReaderPrefs(w, { readerFontScale: 'large', readerLineSpacing: 'normal' });
+  const reloaded = hydrateWorldState(JSON.parse(JSON.stringify(w)));
+  assert.equal(reloaded.personalNotebook.anatomiaReadingPositions?.nigredo_1_exilio, 0.427);
+  assert.equal(reloaded.personalNotebook.readerFontScale, 'large');
+  assert.equal(reloaded.personalNotebook.readerLineSpacing, 'normal');
+
+  // Interrupted transient states sanitize cleanly on reload without fabricating completions
+  const interrupted = hydrateWorldState({
+    ...w,
+    dramaturgia: {
+      ...w.dramaturgia,
+      ruptura1Uncovered: true,
+      ruptura1Stage: 'object_approached',
+      ruptura1ChosenObject: 'faca_limpa',
+    },
+    encounter012: {
+      ...w.encounter012,
+      boundaryStage: 'oscillation',
+      cupPositionX: 48,
+      flameStabilized: true,
+    },
+    encounter015: {
+      ...w.encounter015,
+      cordCut: true,
+      cupMovedFreelyAfterCut: false,
+      bodeKnifeStage: 'cleaning',
+    },
+    encounter007: {
+      ...w.encounter007,
+      spatialZone: 'table',
+      spatialStage: 'hall_mid',
+      spatialWalkTarget: 'cellar_threshold',
+    },
+    encounter004: {
+      ...w.encounter004,
+      saucerDropsPoured: false,
+      catTrajectoryPhase: 'approaching_saucer',
+    },
+  });
+  assert.equal(interrupted.dramaturgia.ruptura1Stage, 'uncovered');
+  assert.equal(interrupted.dramaturgia.ruptura1ChosenObject, null);
+  assert.equal(interrupted.dramaturgia.completedEpisodes.includes('ruptura_1'), false);
+  assert.equal(interrupted.encounter012.boundaryStage, 'none');
+  assert.equal(interrupted.encounter012.flameStabilized, false);
+  assert.equal(interrupted.encounter015.bodeKnifeStage, 'on_table');
+  assert.equal(interrupted.encounter007.spatialStage, 'table');
+  assert.equal(interrupted.encounter007.spatialWalkTarget, null);
+  assert.equal(interrupted.encounter004.catTrajectoryPhase, 'absent');
+
+  // Brief interval passage preserves departure guards and enters next morning cleanly
+  let w011Done = enterEpisode(createInitialWorldState(), '011');
+  w011Done = placeWaterBowlIn011(w011Done, { x: 75, y: 74 }).world;
+  w011Done = placeCleanClothIn011(w011Done, { x: 82, y: 76 }).world;
+  w011Done = stepBackAndGiveSpaceIn011(w011Done).world;
+  w011Done = advanceAnimalDrinkingIn011(w011Done).world;
+  w011Done = advancePortal1LateMorning(w011Done, '011', 'c011_concluir').world;
+  const departed = completeFarewellToInterval(departCurrentVisit(w011Done));
+  assert.equal(departed.visit.intervalStage, 'street');
+  const nextMorning = briefPassageToNextMorning(departed);
+  assert.equal(nextMorning.dramaturgia.activeEpisodeId, '012');
+  assert.equal(nextMorning.visit.phase, 'active');
+
+  // Portal I permanence check & Portal II 018 stays reference_only
+  assert.equal(isPortal1Complete(w), false);
+  const completedP1 = {
+    ...w,
+    dramaturgia: {
+      ...w.dramaturgia,
+      completedEpisodes: ['017', 'ruptura_1'] as typeof w.dramaturgia.completedEpisodes,
+    },
+  };
+  assert.equal(isPortal1Complete(completedP1), true);
+  assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
+});
+
+
 
 
 

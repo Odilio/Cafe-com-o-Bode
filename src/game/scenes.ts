@@ -1105,8 +1105,14 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
               ...world.tableObjects,
               xicara: {
                 ...world.tableObjects.xicara,
-                angle: (world.tableObjects.xicara.angle + 60) % 360,
+                angle: 160,
               },
+            },
+            encounter006: {
+              ...world.encounter006,
+              cupAngle: 160,
+              cupInspected: true,
+              observedCupPerspectives: ['exterior_white', 'rim_contrast', 'interior_dark'],
             },
             narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'xicara_rachada', {
               present: true,
@@ -1146,8 +1152,14 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
               ...world.tableObjects,
               espelho: {
                 ...world.tableObjects.espelho,
-                angle: (world.tableObjects.espelho.angle + 35) % 360,
+                angle: 85,
               },
+            },
+            encounter006: {
+              ...world.encounter006,
+              mirrorAngle: 85,
+              mirrorInspected: true,
+              mirrorJawObserved: true,
             },
             narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'espelho_latao', {
               status: 'Alinhado com sua própria mancha, sem fingir perfeição',
@@ -1198,6 +1210,13 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
                 heat: Math.max(0.84, world.tableObjects.xicara.heat),
               },
             },
+            encounter006: {
+              ...world.encounter006,
+              cupHeldBothHands: true,
+              hairlineCrackHeard: true,
+              vinylScratchActive: false,
+              mirrorExpression: 'softened_honest',
+            },
             dramaturgia: {
               ...world.dramaturgia,
               sceneRuntime: {
@@ -1232,6 +1251,12 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         audio: 'vinyl',
         apply: (world) => ({
           ...world,
+          encounter006: {
+            ...world.encounter006,
+            cupAngle: 160,
+            cupInspected: true,
+            observedCupPerspectives: ['exterior_white', 'rim_contrast', 'interior_dark'],
+          },
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
@@ -1247,6 +1272,12 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         audio: 'brass_glass',
         apply: (world) => ({
           ...world,
+          encounter006: {
+            ...world.encounter006,
+            mirrorAngle: 85,
+            mirrorInspected: true,
+            mirrorJawObserved: true,
+          },
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {
@@ -1262,6 +1293,13 @@ export const SCENE_DEFINITIONS: Partial<Record<EpisodeId, SceneDefinition>> = {
         audio: 'crack',
         apply: (world) => ({
           ...world,
+          encounter006: {
+            ...world.encounter006,
+            cupHeldWithBothHands: true,
+            hairlineCrackHeard: true,
+            vinylScratchActive: false,
+            mirrorExpression: 'softened_honest',
+          },
           dramaturgia: {
             ...world.dramaturgia,
             sceneRuntime: {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { getEpisodeImplementationStatus } from '../game/dramaturgia';
 import { getVisitDepartureScript, resolveVisitIntervalStage } from '../game/visitLifecycle';
 import { WorldState } from '../game/types';
 import { HomeReflectionView } from './HomeReflectionView';
@@ -13,6 +14,7 @@ interface VisitIntervalViewProps {
   onCompleteFarewell: () => void;
   onStayAtCafe: () => void;
   onEnterHomeReflection: () => void;
+  onBriefPassageNextMorning?: () => void;
   onLingerInHome: () => void;
   onOpenDomesticNotebook: () => void;
   onReturnNextMorning: () => void;
@@ -25,6 +27,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   onCompleteFarewell,
   onStayAtCafe,
   onEnterHomeReflection,
+  onBriefPassageNextMorning,
   onLingerInHome,
   onOpenDomesticNotebook,
   onReturnNextMorning,
@@ -35,6 +38,12 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   const stage = resolveVisitIntervalStage(world.visit);
   const isFarewell = stage === 'farewell';
   const isHome = stage === 'home';
+  const canOfferBriefPassage =
+    !isFarewell &&
+    !isHome &&
+    Boolean(onBriefPassageNextMorning) &&
+    Boolean(script.nextEpisodeId) &&
+    getEpisodeImplementationStatus(script.nextEpisodeId!) === 'playable';
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -294,7 +303,24 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
               ))}
             </div>
 
-            <div className="mt-6 flex items-center justify-end">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              {canOfferBriefPassage ? (
+                <button
+                  type="button"
+                  data-testid="interval-brief-passage-btn"
+                  disabled={paused}
+                  tabIndex={paused ? -1 : 0}
+                  onClick={() => {
+                    if (paused) return;
+                    onBriefPassageNextMorning?.();
+                  }}
+                  className="px-4 py-2 text-xs text-[#CFC0A8] hover:text-[#F4EAD6] bg-[#1A1D24]/86 hover:bg-[#242832] border border-[#B17D43]/28 rounded-sm transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
+                >
+                  Passagem breve · Próxima manhã
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 data-testid="interval-close-cup-btn"
@@ -315,3 +341,4 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
     </main>
   );
 };
+

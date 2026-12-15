@@ -1,4 +1,4 @@
-import { concludeEpisode } from './dramaturgia';
+import { commitEpisodeConclusion } from './dramaturgia';
 import {
   applyBodeIdleCycle,
   consumeCupLiquidWithReport,
@@ -1326,11 +1326,24 @@ export function advanceEncounter001(
         },
       };
 
-      const concluded = concludeEpisode(preConclude, '001', { outcomeMode: 'realized' });
+      const committed = commitEpisodeConclusion(world, preConclude, '001', {
+        outcomeMode: 'realized',
+        missingObservation:
+          'A porta estreita e o vapor ainda aguardam ser reconhecidos antes de encerrar a primeira manhã.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_001_material_events',
+        };
+      }
 
       return {
         world: {
-          ...concluded,
+          ...committed.world,
           lastObservation:
             'A chuva continua lá fora. Você pode permanecer à mesa quanto quiser, beber o café ou abrir o Caderno.',
         },

@@ -54,6 +54,43 @@ export type MorningAudioVariation =
 
 export type DoorVoiceLine010 = 'nao' | 'chega' | 'eu_avisei';
 
+export interface SpatialDoorAcousticsProfile {
+  lowpassHz: number;
+  gainMultiplier: number;
+  reflectionDelaySec: number;
+  reflectionGain: number;
+  speechVolumeScale: number;
+  scratchBandpassHz: number;
+}
+
+/**
+ * Pure acoustic attenuation & muffling profile for Cup 010 (BLOCO C #14).
+ * Same voice identity across both zones; at the table the sound is noticeably more muffled,
+ * attenuated, and reverberant across the oak room than right beside the low door behind the chair.
+ */
+export function resolveSpatialDoorAcoustics(
+  proximity: 'table' | 'behind_chair_door'
+): SpatialDoorAcousticsProfile {
+  if (proximity === 'behind_chair_door') {
+    return {
+      lowpassHz: 1180,
+      gainMultiplier: 1.18,
+      reflectionDelaySec: 0.015,
+      reflectionGain: 0.16,
+      speechVolumeScale: 0.72,
+      scratchBandpassHz: 840,
+    };
+  }
+  return {
+    lowpassHz: 420,
+    gainMultiplier: 0.62,
+    reflectionDelaySec: 0.036,
+    reflectionGain: 0.32,
+    speechVolumeScale: 0.36,
+    scratchBandpassHz: 560,
+  };
+}
+
 export type RecordedAudioAssetKey =
   | 'ambience_rain_street'
   | 'ambience_rain_window'
@@ -2763,21 +2800,8 @@ class CafeAudioEngine {
     proximity: 'table' | 'behind_chair_door' = this.spatialProximity === 'behind_chair_door'
       ? 'behind_chair_door'
       : 'table'
-  ): { lowpassHz: number; gainMultiplier: number; reflectionDelaySec: number; reflectionGain: number } {
-    if (proximity === 'behind_chair_door') {
-      return {
-        lowpassHz: 780,
-        gainMultiplier: 1.14,
-        reflectionDelaySec: 0.017,
-        reflectionGain: 0.19,
-      };
-    }
-    return {
-      lowpassHz: 440,
-      gainMultiplier: 0.84,
-      reflectionDelaySec: 0.028,
-      reflectionGain: 0.27,
-    };
+  ): SpatialDoorAcousticsProfile {
+    return resolveSpatialDoorAcoustics(proximity);
   }
 
   /**
@@ -2852,10 +2876,11 @@ class CafeAudioEngine {
     });
   }
 
-  public playDoorScratch(): void {
+  public playDoorScratch(options?: { proximity?: 'table' | 'behind_chair_door' }): void {
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
+    const acoustics = this.getSpatialVoiceAcoustics(options?.proximity);
 
     const len = Math.floor(this.ctx.sampleRate * 0.42);
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -2870,14 +2895,19 @@ class CafeAudioEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 680;
-    filter.Q.value = 3.2;
+    filter.frequency.value = acoustics.scratchBandpassHz;
+    filter.Q.value = 3.0;
+
+    const lowpass = this.ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = acoustics.lowpassHz * 1.15;
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.042, now);
+    gain.gain.setValueAtTime(0.044 * acoustics.gainMultiplier, now);
 
     src.connect(filter);
-    filter.connect(gain);
+    filter.connect(lowpass);
+    lowpass.connect(gain);
     gain.connect(target);
     src.start(now);
   }
@@ -3023,8 +3053,13 @@ class CafeAudioEngine {
    * Reliable wood-muffled formant synthesis + subtle pt-BR spoken fallback for Cup 010 (§8).
    * Guaranteed to play whenever a studio drop-in recording is absent, unreadable, or fails decode.
    */
-  private playSynthesizedDoorVoice010(line: DoorVoiceLine010, doorBus: AudioNode): void {
+  private playSynthesizedDoorVoice010(
+    line: DoorVoiceLine010,
+    doorBus: AudioNode,
+    proximity?: 'table' | 'behind_chair_door'
+  ): void {
     if (!this.ctx || this.getEffectiveVoiceOutputLevel() <= 0.01) return;
+    const acoustics = this.getSpatialVoiceAcoustics(proximity);
 
     const now = this.ctx.currentTime + 0.02;
     const contours: Record<
@@ -3090,7 +3125,10 @@ class CafeAudioEngine {
         utter.lang = 'pt-BR';
         utter.rate = line === 'nao' ? 0.72 : line === 'chega' ? 0.74 : 0.78;
         utter.pitch = 0.62;
-        utter.volume = Math.max(0.08, Math.min(0.68, effectiveVoice * 0.58));
+        utter.volume = Math.max(
+          0.06,
+          Math.min(0.76, effectiveVoice * acoustics.speechVolumeScale)
+        );
         utter.onend = () => this.setVoiceDucking(false);
         utter.onerror = () => this.setVoiceDucking(false);
         window.speechSynthesis.speak(utter);
@@ -3135,7 +3173,7 @@ class CafeAudioEngine {
         src.start(this.ctx.currentTime + 0.02);
         return;
       } catch {
-        this.playSynthesizedDoorVoice010(line, doorBus);
+        this.playSynthesizedDoorVoice010(line, doorBus, options?.proximity);
         return;
       }
     }
@@ -3157,10 +3195,10 @@ class CafeAudioEngine {
               // Fall through to synthesized fallback below
             }
           }
-          this.playSynthesizedDoorVoice010(line, doorBus);
+          this.playSynthesizedDoorVoice010(line, doorBus, options?.proximity);
         })
         .catch(() => {
-          this.playSynthesizedDoorVoice010(line, doorBus);
+          this.playSynthesizedDoorVoice010(line, doorBus, options?.proximity);
         });
       return;
     }
@@ -3170,27 +3208,32 @@ class CafeAudioEngine {
       void this.tryLoadStudioDoorVoice(line);
     }
 
-    this.playSynthesizedDoorVoice010(line, doorBus);
+    this.playSynthesizedDoorVoice010(line, doorBus, options?.proximity);
   }
 
   public playWearyVoiceMurmur(): void {
     this.playDoorVoice010('nao');
   }
 
-  public playDoorKnock(): void {
+  public playDoorKnock(options?: { proximity?: 'table' | 'behind_chair_door' }): void {
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
+    const acoustics = this.getSpatialVoiceAcoustics(options?.proximity);
 
     const osc = this.ctx.createOscillator();
+    const lowpass = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(135, now);
     osc.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = acoustics.lowpassHz * 0.72;
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.085, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.088 * acoustics.gainMultiplier, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.22);
-    osc.connect(gain);
+    osc.connect(lowpass);
+    lowpass.connect(gain);
     gain.connect(target);
     osc.start(now);
     osc.stop(now + 0.25);

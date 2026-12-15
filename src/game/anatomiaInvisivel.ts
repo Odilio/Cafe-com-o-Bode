@@ -702,3 +702,48 @@ export function markAnatomiaUnveilingRead(world: WorldState, unveilingId: string
     },
   };
 }
+
+export function saveAnatomiaReadingProgress(
+  world: WorldState,
+  unveilingId: string,
+  scrollRatio: number
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const clamped = Number(Math.max(0, Math.min(1, Number.isFinite(scrollRatio) ? scrollRatio : 0)).toFixed(3));
+  const prevPositions = nb.anatomiaReadingPositions ?? {};
+  if (prevPositions[unveilingId] === clamped) return world;
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      anatomiaReadingPositions: {
+        ...prevPositions,
+        [unveilingId]: clamped,
+      },
+    },
+  };
+}
+
+export function updateAnatomiaReaderPrefs(
+  world: WorldState,
+  prefs: {
+    readerFontScale?: 'normal' | 'comfortable' | 'large';
+    readerLineSpacing?: 'normal' | 'relaxed';
+  }
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const nextFont = prefs.readerFontScale ?? nb.readerFontScale ?? 'comfortable';
+  const nextSpacing = prefs.readerLineSpacing ?? nb.readerLineSpacing ?? 'relaxed';
+  if (nb.readerFontScale === nextFont && nb.readerLineSpacing === nextSpacing) {
+    return world;
+  }
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      readerFontScale: nextFont,
+      readerLineSpacing: nextSpacing,
+    },
+  };
+}
+

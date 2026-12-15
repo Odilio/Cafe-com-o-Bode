@@ -132,6 +132,10 @@ import {
   syncScene002FromTable,
   syncScene014FromTable,
 } from './game/scenes';
+import {
+  PerspectiveTransitionSpec,
+  resolvePerspectiveTransition,
+} from './game/progressiveHintsHelpers';
 
 const MorningEncounterView = lazyWithRetry(() =>
   import('./components/encounter/MorningEncounterView').then((m) => ({
@@ -203,6 +207,7 @@ import {
   enterSilenceInPortal1LateMorning,
   exitSilenceInPortal1LateMorning,
   finishBodeKnifeCleanupIn015,
+  getKnifeCenterForBladePoint015,
   getPortal1LateMorningStep,
   getStepTargetForView016,
   inspectCellarShelfItemIn016,
@@ -241,6 +246,8 @@ import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal
 import {
   getAnatomiaUnveiling,
   markAnatomiaUnveilingRead,
+  saveAnatomiaReadingProgress,
+  updateAnatomiaReaderPrefs,
 } from './game/anatomiaInvisivel';
 import {
   addSugarOnWorkshopTable,
@@ -306,6 +313,7 @@ import {
 } from './game/storage';
 import {
   beginNextVisitFromInterval,
+  briefPassageToNextMorning,
   canDepartCurrentVisit,
   completeFarewellToInterval,
   createIsolatedRevisitSession,
@@ -434,7 +442,7 @@ function playEncounterAudioCue(
       cafeAudio.playDoorLatch();
       return;
     case 'door_scratch':
-      cafeAudio.playDoorScratch();
+      cafeAudio.playDoorScratch({ proximity: options?.proximity010 });
       return;
     case 'weary_voice':
       cafeAudio.playWearyVoiceMurmur();
@@ -449,7 +457,7 @@ function playEncounterAudioCue(
       cafeAudio.playDoorVoice010('eu_avisei', { proximity: options?.proximity010 });
       return;
     case 'door_knock':
-      cafeAudio.playDoorKnock();
+      cafeAudio.playDoorKnock({ proximity: options?.proximity010 });
       return;
     case 'animal_drink':
       cafeAudio.playAnimalDrink();
@@ -804,8 +812,9 @@ export default function App() {
     return () => clearAssistedHintSequence();
   }, [clearAssistedHintSequence]);
 
-  // Smooth continuous-space transition cue when moving attention between cafeteria perspectives (§1)
-  const [perspectiveShiftActive, setPerspectiveShiftActive] = useState(false);
+  // Directional architectural displacement cue when moving between café perspectives (BLOCO C #12)
+  const [perspectiveTransition, setPerspectiveTransition] =
+    useState<PerspectiveTransitionSpec | null>(null);
   const perspectiveShiftCancelRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     return () => {
@@ -819,14 +828,21 @@ export default function App() {
   const handleSelectPerspective = useCallback(
     (perspective: PerspectiveId) => {
       clearAssistedHintSequence();
-      cafeAudio.playMaterialTouch('copper');
+      if (perspective !== world.perspective) {
+        if (perspective === 'limiar' || world.perspective === 'limiar') {
+          cafeAudio.playWoodCreak();
+        } else {
+          cafeAudio.playMaterialTouch('copper');
+        }
+      }
       if (!world.reducedMotion && perspective !== world.perspective) {
+        const spec = resolvePerspectiveTransition(world.perspective, perspective);
         perspectiveShiftCancelRef.current?.();
-        setPerspectiveShiftActive(true);
+        setPerspectiveTransition(spec);
         perspectiveShiftCancelRef.current = experienceClock.setTimeout(() => {
-          setPerspectiveShiftActive(false);
+          setPerspectiveTransition(null);
           perspectiveShiftCancelRef.current = null;
-        }, 210);
+        }, spec.durationMs);
       }
       setWorld((prev) => {
         const next = navigateToPerspective(prev, perspective, { isSandbox });
@@ -1348,6 +1364,25 @@ export default function App() {
       return;
     }
     const next = beginNextVisitFromInterval(world);
+    if (next === world) {
+      return;
+    }
+    clearAssistedHintSequence();
+    cancelActiveBodeCoffeeService(true);
+    setFreeCafeExplore(false);
+    setJournalOpen(false);
+    sceneEntrySnapshotRef.current = cloneWorldState(next);
+    lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
+    setWorld(next);
+    if (!isSandbox) {
+      persistWorldToSlot(next, activeSlotId);
+    }
+    cafeAudio.playThresholdEntry();
+    setScreen('playing');
+  }, [world, isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+
+  const handleBriefPassageFromInterval = useCallback(() => {
+    const next = briefPassageToNextMorning(world);
     if (next === world) {
       return;
     }
@@ -2111,10 +2146,11 @@ export default function App() {
       const applyStep = (
         stepFn: (
           prev: WorldState
-        ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null
+        ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null,
+        stepOptions?: { allowPerspectiveChange?: boolean }
       ) => {
         setWorld((prev) => {
-          if (!shouldApplyAssistedStep(origin, assistedRunIdRef.current, prev)) {
+          if (!shouldApplyAssistedStep(origin, assistedRunIdRef.current, prev, stepOptions)) {
             return prev;
           }
           const res = stepFn(prev);
@@ -2128,22 +2164,28 @@ export default function App() {
       const scheduleSteps = (
         steps: Array<{
           delayMs: number;
+          allowPerspectiveChange?: boolean;
           run: (
             prev: WorldState
           ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
-        }>
+        }>,
+        sequenceOptions?: { allowPerspectiveChange?: boolean }
       ) => {
         const reduced = world.reducedMotion;
         let elapsed = 0;
         steps.forEach((step, idx) => {
+          const opts = {
+            allowPerspectiveChange:
+              step.allowPerspectiveChange ?? sequenceOptions?.allowPerspectiveChange ?? false,
+          };
           if (idx === 0 && step.delayMs === 0) {
-            applyStep(step.run);
+            applyStep(step.run, opts);
             return;
           }
           elapsed += reduced ? Math.min(80, step.delayMs) : step.delayMs;
           const cancel = experienceClock.setTimeout(() => {
             if (origin.runId !== assistedRunIdRef.current) return;
-            applyStep(step.run);
+            applyStep(step.run, opts);
           }, elapsed);
           assistedHintCancelsRef.current.push(cancel);
         });
@@ -2156,35 +2198,54 @@ export default function App() {
             { delayMs: 280, run: (prev) => rotateSpoonIn002(prev, 34) },
           ]);
           break;
-        case 'assist_002_filter_lamp':
-          scheduleSteps([
-            {
+        case 'assist_002_filter_lamp': {
+          const needsCandle = !world.tableObjects.vela.active;
+          const steps002: Array<{
+            delayMs: number;
+            run: (
+              prev: WorldState
+            ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
+          }> = [];
+          if (needsCandle) {
+            steps002.push({
               delayMs: 0,
               run: (prev) => {
-                const withCandle = prev.tableObjects.vela.active
-                  ? prev
-                  : {
-                      ...prev,
-                      tableObjects: {
-                        ...prev.tableObjects,
-                        vela: { ...prev.tableObjects.vela, active: true },
-                      },
-                    };
-                return setClothCoverageIn002(withCandle, 0.38);
+                cafeAudio.playMaterialTouch('wax');
+                return {
+                  world: {
+                    ...prev,
+                    tableObjects: {
+                      ...prev.tableObjects,
+                      vela: { ...prev.tableObjects.vela, active: true },
+                    },
+                    lastObservation:
+                      'A chama baixa da vela acende sobre o carvalho antes de o pano encostar na luminária.',
+                  },
+                  audioCue: 'none',
+                  changed: true,
+                };
               },
-            },
-            { delayMs: 380, run: (prev) => setClothCoverageIn002(prev, 0.72) },
+            });
+          }
+          steps002.push(
+            { delayMs: needsCandle ? 340 : 0, run: (prev) => setClothCoverageIn002(prev, 0.38) },
+            { delayMs: 360, run: (prev) => setClothCoverageIn002(prev, 0.72) },
             {
-              delayMs: 380,
+              delayMs: 360,
               run: (prev) => setClothCoverageIn002(prev, 1, { allowStepAdvance: true }),
-            },
-          ]);
+            }
+          );
+          scheduleSteps(steps002);
           break;
+        }
         case 'assist_003_erase_board':
           applyStep((prev) => advanceEncounter003(prev, 'apagar_quadro_003'));
           break;
         case 'assist_003_pull_cork':
-          applyStep((prev) => pullCorkIn003(prev, { allowStepAdvance: true }));
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => rotateJarIn003(prev, 28) },
+            { delayMs: 320, run: (prev) => pullCorkIn003(prev, { allowStepAdvance: true }) },
+          ]);
           break;
         case 'assist_003_touch_crack':
           applyStep((prev) => touchCrackIn003(prev));
@@ -2261,24 +2322,49 @@ export default function App() {
           applyStep((prev) => holdWarmCupIn006(prev));
           break;
         case 'assist_007_remove_lid':
-          applyStep((prev) => toggleBlackLidIn007(prev));
+          scheduleSteps([
+            {
+              delayMs: 0,
+              run: (prev) => {
+                const cup = prev.tableObjects.xicara;
+                return moveBlackLidIn007(prev, cup.x + 68, cup.y - 18, { allowStepAdvance: false });
+              },
+            },
+            {
+              delayMs: 320,
+              run: (prev) => {
+                const cup = prev.tableObjects.xicara;
+                return moveBlackLidIn007(prev, Math.min(820, cup.x + 155), cup.y + 12, {
+                  allowStepAdvance: true,
+                });
+              },
+            },
+          ]);
           break;
         case 'assist_007_approach_door': {
           const curStage =
             world.encounter007.spatialStage ??
             (world.encounter007.spatialZone === 'cellar_threshold' ? 'cellar_threshold' : 'table');
           if (curStage === 'table') {
-            scheduleSteps([
-              { delayMs: 0, run: (prev) => stepSpatialStageIn007(prev, 'hall_mid') },
-              { delayMs: 520, run: (prev) => stepSpatialStageIn007(prev, 'cellar_threshold') },
-            ]);
+            scheduleSteps(
+              [
+                { delayMs: 0, run: (prev) => stepSpatialStageIn007(prev, 'hall_mid') },
+                { delayMs: 520, run: (prev) => stepSpatialStageIn007(prev, 'cellar_threshold') },
+              ],
+              { allowPerspectiveChange: true }
+            );
           } else {
-            applyStep((prev) => stepSpatialStageIn007(prev, 'cellar_threshold'));
+            applyStep((prev) => stepSpatialStageIn007(prev, 'cellar_threshold'), {
+              allowPerspectiveChange: true,
+            });
           }
           break;
         }
         case 'assist_007_test_latch':
-          applyStep((prev) => useKeyOnCellarDoorIn007(prev));
+          scheduleSteps([
+            { delayMs: 0, run: (prev) => touchRustyKeyIn007(prev) },
+            { delayMs: 360, run: (prev) => useKeyOnCellarDoorIn007(prev) },
+          ]);
           break;
         case 'assist_011_place_bowl_cloth':
           scheduleSteps([
@@ -2287,7 +2373,7 @@ export default function App() {
           ]);
           break;
         case 'assist_011_give_space':
-          applyStep((prev) => stepBackAndGiveSpaceIn011(prev));
+          applyStep((prev) => stepBackAndGiveSpaceIn011(prev), { allowPerspectiveChange: true });
           break;
         case 'assist_012_move_cup_to_salt':
           applyStep((prev) => moveCupToSaltBoundaryIn012(prev, SALT_BOUNDARY_X_012, { staged: true }));
@@ -2304,15 +2390,16 @@ export default function App() {
               delayMs: 0,
               run: (prev) => {
                 const geo = computeCordGeometry015(prev.encounter015);
+                const targetCenter = getKnifeCenterForBladePoint015({
+                  x: geo.curveMidpoint.x + 7,
+                  y: geo.curveMidpoint.y - 5,
+                });
                 return {
                   world: {
                     ...prev,
                     encounter015: {
                       ...prev.encounter015,
-                      knifePos: {
-                        x: Math.round(geo.curveMidpoint.x + 2),
-                        y: Math.round(geo.curveMidpoint.y - 2),
-                      },
+                      knifePos: targetCenter,
                     },
                   },
                   audioCue: 'none',
@@ -2321,13 +2408,29 @@ export default function App() {
               },
             },
             {
-              delayMs: 320,
+              delayMs: 260,
               run: (prev) => {
                 const geo = computeCordGeometry015(prev.encounter015);
-                return cutCordWithCleanKnifeIn015(prev, 'player', {
-                  x: Math.round(geo.curveMidpoint.x),
-                  y: Math.round(geo.curveMidpoint.y),
-                });
+                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint);
+                return {
+                  world: {
+                    ...prev,
+                    encounter015: {
+                      ...prev.encounter015,
+                      knifePos: exactContactCenter,
+                    },
+                  },
+                  audioCue: 'none',
+                  changed: true,
+                };
+              },
+            },
+            {
+              delayMs: 280,
+              run: (prev) => {
+                const geo = computeCordGeometry015(prev.encounter015);
+                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint);
+                return cutCordWithCleanKnifeIn015(prev, 'player', exactContactCenter);
               },
             },
           ]);
@@ -2401,6 +2504,7 @@ export default function App() {
       world.encounter007.spatialStage,
       world.encounter007.spatialZone,
       world.encounter016.descentView,
+      world.tableObjects.vela.active,
     ]
   );
 
@@ -3036,6 +3140,14 @@ export default function App() {
     [isSandbox]
   );
 
+  const handleCompleteSteamFormation = useCallback(() => {
+    setWorld((prev) => completeSteamStaircaseFormationInEncounter001(prev));
+  }, []);
+
+  const handleConfirmRuptura1Manifest = useCallback(() => {
+    handleEpisodeAction('ruptura_1', 'ruptura1_confirm_manifest');
+  }, [handleEpisodeAction]);
+
   const handleRecordReferenceReading = useCallback((episodeId: EpisodeId) => {
     cafeAudio.playMaterialTouch('paper');
     setWorld((prev) => recordReferenceReading(prev, episodeId));
@@ -3451,8 +3563,43 @@ export default function App() {
   );
 
   const handleMarkAnatomiaRead = useCallback((unveilingId: string) => {
-    setWorld((prev) => markAnatomiaUnveilingRead(prev, unveilingId));
-  }, []);
+    setWorld((prev) => {
+      const next = markAnatomiaUnveilingRead(prev, unveilingId);
+      if (!isSandbox && next !== prev) {
+        persistWorldToSlot(next, activeSlotId);
+      }
+      return next;
+    });
+  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+
+  const handleSaveAnatomiaScrollRatio = useCallback(
+    (unveilingId: string, ratio: number) => {
+      setWorld((prev) => {
+        const next = saveAnatomiaReadingProgress(prev, unveilingId, ratio);
+        if (!isSandbox && next !== prev) {
+          persistWorldToSlot(next, activeSlotId);
+        }
+        return next;
+      });
+    },
+    [isSandbox, activeSlotId, persistWorldToSlot]
+  );
+
+  const handleChangeAnatomiaReaderPrefs = useCallback(
+    (prefs: {
+      readerFontScale?: 'normal' | 'comfortable' | 'large';
+      readerLineSpacing?: 'normal' | 'relaxed';
+    }) => {
+      setWorld((prev) => {
+        const next = updateAnatomiaReaderPrefs(prev, prefs);
+        if (!isSandbox && next !== prev) {
+          persistWorldToSlot(next, activeSlotId);
+        }
+        return next;
+      });
+    },
+    [isSandbox, activeSlotId, persistWorldToSlot]
+  );
 
   const registeredIds = useMemo(
     () => world.journalEntries.map((e) => e.id),
@@ -3598,6 +3745,7 @@ export default function App() {
             onCompleteFarewell={handleCompleteFarewell}
             onStayAtCafe={handleStayFromInterval}
             onEnterHomeReflection={handleEnterHomeReflection}
+            onBriefPassageNextMorning={handleBriefPassageFromInterval}
             onLingerInHome={handleLingerInHomeReflection}
             onOpenDomesticNotebook={handleOpenDomesticNotebook}
             onReturnNextMorning={handleReturnNextMorningFromInterval}
@@ -3835,9 +3983,7 @@ export default function App() {
                 onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
                 onOfferWorkshopCupToBode={handleOfferWorkshopCupToBode}
                 workshopRequestNonce={workshopRequestNonce}
-                onCompleteSteamFormation={() =>
-                  setWorld((prev) => completeSteamStaircaseFormationInEncounter001(prev))
-                }
+                onCompleteSteamFormation={handleCompleteSteamFormation}
                 contemplativeActive={rt.contemplativeActive && rt.contemplativeEpisodeId === '001'}
                 onStartContemplative={() => handleStartContemplative('001')}
                 onAdvanceContemplative={handleAdvanceContemplative}
@@ -3973,10 +4119,16 @@ export default function App() {
                 onMoveTableObject017={handleMoveTableObject017}
                 onRotateMarkedCup017={handleRotateMarkedCup017}
                 onInspectSmallChair017={handleInspectSmallChair017}
+                onEnterRuptura1Passage={
+                  canEnterRuptura1Chamber(world, { isSandbox })
+                    ? () => handleSelectPerspective('limiar')
+                    : undefined
+                }
                 onObserveElement003={handleObserveElement003}
                 onObserveCellarDoorFromTable007={handleObserveCellarDoorFromTable007}
                 onAdvanceBoundaryStage012={handleAdvanceBoundaryStage012}
                 onTriggerAssistedHint={handleTriggerAssistedHint}
+                onInterruptAssistedHint={clearAssistedHintSequence}
               />
               </Suspense>
             ) : (
@@ -3989,6 +4141,13 @@ export default function App() {
                     onSelectPerspective={handleSelectPerspective}
                     onMeetBode={() => setWorld((prev) => ({ ...prev, hasMetBode: true }))}
                     onDiscoverCellarDoor={() => handleSceneAction('001', 'discover_cellar_door')}
+                    onOpenDesvelamento1={() => setActiveAnatomiaId('nigredo_1_exilio')}
+                    onOpenJournal={() => {
+                      cafeAudio.playMaterialTouch('paper');
+                      setPortalMapOpen(false);
+                      setJournalOpen(true);
+                    }}
+                    onOpenPause={openPauseMenu}
                   />
                 )}
 
@@ -4079,9 +4238,7 @@ export default function App() {
                     onApproachRuptura1Object={(objectId) =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_approach', objectId)
                     }
-                    onConfirmRuptura1Manifest={() =>
-                      handleEpisodeAction('ruptura_1', 'ruptura1_confirm_manifest')
-                    }
+                    onConfirmRuptura1Manifest={handleConfirmRuptura1Manifest}
                     onClearRuptura1Object={() =>
                       handleEpisodeAction('ruptura_1', 'ruptura1_clear_object')
                     }
@@ -4107,13 +4264,22 @@ export default function App() {
                 )}
               </Suspense>
             )}
-            {/* Subtle spatial displacement veil when changing cafeteria perspective (§1) */}
+            {/* Directional architectural displacement sweep when traversing café perspectives (BLOCO C #12) */}
             {!world.reducedMotion && (
               <div
                 aria-hidden="true"
-                className={`pointer-events-none fixed inset-0 z-30 bg-[#0d0906] transition-opacity duration-200 ${
-                  perspectiveShiftActive ? 'opacity-28' : 'opacity-0'
-                }`}
+                data-testid="perspective-transition-veil"
+                data-direction={perspectiveTransition?.direction ?? 'idle'}
+                data-from={perspectiveTransition?.from ?? ''}
+                data-to={perspectiveTransition?.to ?? ''}
+                className="pointer-events-none fixed inset-0 z-30 transition-all duration-250 ease-out"
+                style={{
+                  opacity: perspectiveTransition ? 0.38 : 0,
+                  transform: perspectiveTransition ? perspectiveTransition.shiftTransform : 'none',
+                  background: perspectiveTransition
+                    ? `linear-gradient(${perspectiveTransition.gradientAngle}, rgba(9,7,5,0.88) 0%, rgba(18,13,9,0.28) 48%, rgba(9,7,5,0.08) 100%)`
+                    : 'transparent',
+                }}
               />
             )}
           </main>
@@ -4268,6 +4434,20 @@ export default function App() {
             isAlreadyRead={(world.personalNotebook.anatomiaReadIds ?? []).includes(
               activeAnatomiaSpec.id
             )}
+            initialScrollRatio={
+              world.personalNotebook.anatomiaReadingPositions?.[activeAnatomiaSpec.id] ?? 0
+            }
+            fontScale={world.personalNotebook.readerFontScale}
+            lineSpacing={world.personalNotebook.readerLineSpacing}
+            returnLabel={
+              world.perspective === 'limiar'
+                ? 'Voltar à Câmara'
+                : world.perspective === 'sala'
+                  ? 'Voltar à Cafeteria'
+                  : 'Voltar'
+            }
+            onSaveScrollRatio={handleSaveAnatomiaScrollRatio}
+            onChangeReaderPrefs={handleChangeAnatomiaReaderPrefs}
             onMarkRead={handleMarkAnatomiaRead}
             onOpenPause={openPauseMenu}
             onClose={() => setActiveAnatomiaId(null)}

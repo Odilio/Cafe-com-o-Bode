@@ -543,10 +543,8 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.portal1,
       ...(parsed.portal1 ?? {}),
     },
-    dramaturgia: {
-      ...base.dramaturgia,
-      ...(parsed.dramaturgia ?? {}),
-      ruptura1Stage:
+    dramaturgia: (() => {
+      const rawStage =
         parsed.dramaturgia?.ruptura1Stage ??
         (parsed.dramaturgia?.completedEpisodes?.includes('ruptura_1')
           ? 'concluded'
@@ -554,11 +552,24 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             ? 'manifested'
             : parsed.dramaturgia?.ruptura1Uncovered
               ? 'uncovered'
-              : 'covered'),
-      smallChairOrientation: canonicalSmallChairOrientation,
-      cadeiraPequenaSideways: isRuptura2Enacted,
-      sceneRuntime: mergedRuntime,
-    },
+              : 'covered');
+      // Bloco G #29: If reload happened mid-manifestation animation (`object_approached`),
+      // restore cleanly to `uncovered` with no pending object so the player is never trapped
+      // on a dead timer and no manifestation/completion is fabricated.
+      const sanitizedRuptura1Stage =
+        rawStage === 'object_approached' ? ('uncovered' as const) : rawStage;
+      const sanitizedChosenObject =
+        rawStage === 'object_approached' ? null : (parsed.dramaturgia?.ruptura1ChosenObject ?? base.dramaturgia.ruptura1ChosenObject);
+      return {
+        ...base.dramaturgia,
+        ...(parsed.dramaturgia ?? {}),
+        ruptura1Stage: sanitizedRuptura1Stage,
+        ruptura1ChosenObject: sanitizedChosenObject,
+        smallChairOrientation: canonicalSmallChairOrientation,
+        cadeiraPequenaSideways: isRuptura2Enacted,
+        sceneRuntime: mergedRuntime,
+      };
+    })(),
     encounter001: migratedEncounter,
     encounter002: (() => {
       const merged002 = {
@@ -637,10 +648,26 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         contextualLeadLine: parsed.encounter003?.contextualLeadLine ?? null,
       };
     })(),
-    encounter004: {
-      ...base.encounter004,
-      ...(parsed.encounter004 ?? {}),
-    },
+    encounter004: (() => {
+      const merged004 = {
+        ...base.encounter004,
+        ...(parsed.encounter004 ?? {}),
+      };
+      // Bloco G #29: Settle interrupted mid-stride cat trajectory on reload without fabricating saucer drops
+      const midStrideCat =
+        merged004.catTrajectoryPhase === 'entering' ||
+        merged004.catTrajectoryPhase === 'approaching_saucer' ||
+        merged004.catTrajectoryPhase === 'sniffing_saucer' ||
+        merged004.catTrajectoryPhase === 'leaving_saucer';
+      return {
+        ...merged004,
+        catTrajectoryPhase: midStrideCat
+          ? merged004.saucerDropsPoured
+            ? ('curled_under_table' as const)
+            : ('absent' as const)
+          : merged004.catTrajectoryPhase,
+      };
+    })(),
     encounter005: {
       ...base.encounter005,
       ...(parsed.encounter005 ?? {}),
@@ -660,15 +687,23 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         !merged007.blackLidOnCup && !merged007.blackLidPos
           ? computeDetachedLidPosition007(hydratedTableObjects.xicara)
           : merged007.blackLidPos ?? null;
-      const migratedSpatialStage =
+      const rawSpatialStage =
         parsed.encounter007?.spatialStage ??
         (merged007.spatialZone === 'cellar_threshold'
           ? ('cellar_threshold' as const)
           : ('table' as const));
+      // Bloco G #29: Settle interrupted mid-hall walk cleanly to the current stable spatialZone
+      const sanitizedSpatialStage =
+        rawSpatialStage === 'hall_mid'
+          ? merged007.spatialZone === 'cellar_threshold'
+            ? ('cellar_threshold' as const)
+            : ('table' as const)
+          : rawSpatialStage;
       return {
         ...merged007,
         blackLidPos: migratedBlackLidPos,
-        spatialStage: migratedSpatialStage,
+        spatialStage: sanitizedSpatialStage,
+        spatialWalkTarget: null,
       };
     })(),
     encounter008: {
@@ -690,11 +725,26 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.encounter011,
       ...(parsed.encounter011 ?? {}),
     },
-    encounter012: {
-      ...base.encounter012,
-      ...(parsed.encounter012 ?? {}),
-      saltSegmentsTraced: 4,
-    },
+    encounter012: (() => {
+      const merged012 = {
+        ...base.encounter012,
+        ...(parsed.encounter012 ?? {}),
+        saltSegmentsTraced: 4,
+      };
+      // Bloco G #29: If reload happened during active salt resistance/oscillation before stabilization,
+      // reset cleanly to idle on the safe side of the salt boundary so causality can be cleanly experienced.
+      const interruptedBoundary =
+        merged012.boundaryStage === 'resistance' || merged012.boundaryStage === 'oscillation';
+      return interruptedBoundary
+        ? {
+            ...merged012,
+            boundaryStage: 'none' as const,
+            flameStabilized: false,
+            voiceSpokeCalmly: false,
+            cupPositionX: Math.min(merged012.cupPositionX ?? 34, 42),
+          }
+        : merged012;
+    })(),
     encounter013: {
       ...base.encounter013,
       ...(parsed.encounter013 ?? {}),
@@ -703,10 +753,23 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.encounter014,
       ...(parsed.encounter014 ?? {}),
     },
-    encounter015: {
-      ...base.encounter015,
-      ...(parsed.encounter015 ?? {}),
-    },
+    encounter015: (() => {
+      const merged015 = {
+        ...base.encounter015,
+        ...(parsed.encounter015 ?? {}),
+      };
+      // Bloco G #29: If reload interrupted the Bode cleaning animation, settle to coherent resting knife stage
+      const sanitizedKnifeStage =
+        merged015.bodeKnifeStage === 'cleaning'
+          ? merged015.cupMovedFreelyAfterCut
+            ? ('put_away' as const)
+            : ('on_table' as const)
+          : merged015.bodeKnifeStage;
+      return {
+        ...merged015,
+        bodeKnifeStage: sanitizedKnifeStage,
+      };
+    })(),
     encounter016: {
       ...base.encounter016,
       ...(parsed.encounter016 ?? {}),
@@ -785,6 +848,20 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         correspondence: Array.isArray(rawNb?.correspondence) ? rawNb.correspondence : [],
         creativePieces: Array.isArray(rawNb?.creativePieces) ? rawNb.creativePieces : [],
         anatomiaReadIds: Array.isArray(rawNb?.anatomiaReadIds) ? rawNb.anatomiaReadIds : [],
+        anatomiaReadingPositions:
+          rawNb?.anatomiaReadingPositions && typeof rawNb.anatomiaReadingPositions === 'object'
+            ? rawNb.anatomiaReadingPositions
+            : {},
+        readerFontScale:
+          rawNb?.readerFontScale === 'normal' ||
+          rawNb?.readerFontScale === 'comfortable' ||
+          rawNb?.readerFontScale === 'large'
+            ? rawNb.readerFontScale
+            : 'comfortable',
+        readerLineSpacing:
+          rawNb?.readerLineSpacing === 'normal' || rawNb?.readerLineSpacing === 'relaxed'
+            ? rawNb.readerLineSpacing
+            : 'relaxed',
       };
     })(),
     opticalControls:

@@ -1,4 +1,4 @@
-import { concludeEpisode } from './dramaturgia';
+import { commitEpisodeConclusion } from './dramaturgia';
 import {
   consumeCupLiquidWithReport,
   EncounterBeatView,
@@ -81,6 +81,23 @@ export function isValidClothZone011(
 }
 
 export const SALT_BOUNDARY_X_012 = 54;
+export const SALT_CONTACT_THRESHOLD_012 = SALT_BOUNDARY_X_012 - 8; // Leftmost visible scattered salt grains + saucer outer rim
+export const SALT_REST_CUP_X_012 = SALT_BOUNDARY_X_012 - 4.8; // Flush against the dense visible salt ridge
+
+export const KNIFE_SPRITE_GEOMETRY_015 = {
+  widthPct: 9.6,
+  heightPct: 7.0,
+  restAngleDeg: -8,
+  dragAngleDeg: -24,
+  cleaningAngleDeg: 16,
+  restScale: 1,
+  dragScale: 1.08,
+  cleaningScale: 0.92,
+  /** Normalized local sprite coordinates (-0.5..+0.5 from center) along the painted steel cutting edge */
+  bladeTipLocal: { u: -0.44, v: 0.01 },
+  bladeEdgeLocal: { u: -0.355, v: -0.02 },
+  bladeHeelLocal: { u: -0.16, v: 0.04 },
+} as const;
 
 export const CORD_ANCHOR_015 = { x: 74, y: 42 } as const;
 export const CORD_MAX_LENGTH_015 = 42;
@@ -178,17 +195,73 @@ export function computeCordGeometry015(
   };
 }
 
+export interface KnifeTransform015 {
+  angleDeg?: number;
+  scale?: number;
+  localPoint?: { u: number; v: number };
+}
+
 /**
- * Returns the primary cutting edge contact point of the small knife (rotated -24deg during drag)
- * rather than relying solely on the sprite center.
+ * Transforms a normalized local point on `faca_limpa_015.webp` (-0.5..+0.5 from sprite center)
+ * into stage-container percentage coordinates using the exact angle & scale rendered in Portal1LateStageProps.
  */
 export function getKnifeBladeContactPoint015(
-  knifeCenter: { x: number; y: number }
+  knifeCenter: { x: number; y: number },
+  transform: KnifeTransform015 = {}
 ): { x: number; y: number } {
+  const angleDeg = transform.angleDeg ?? KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg;
+  const scale = transform.scale ?? KNIFE_SPRITE_GEOMETRY_015.dragScale;
+  const local = transform.localPoint ?? KNIFE_SPRITE_GEOMETRY_015.bladeEdgeLocal;
+  const lx = local.u * KNIFE_SPRITE_GEOMETRY_015.widthPct * scale;
+  const ly = local.v * KNIFE_SPRITE_GEOMETRY_015.heightPct * scale;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = lx * cos - ly * sin;
+  const dy = lx * sin + ly * cos;
   return {
-    x: Number((knifeCenter.x - 3.4).toFixed(2)),
-    y: Number((knifeCenter.y + 1.2).toFixed(2)),
+    x: Number((knifeCenter.x + dx).toFixed(2)),
+    y: Number((knifeCenter.y + dy).toFixed(2)),
   };
+}
+
+/**
+ * Inverse transform: returns the knife center required so the rendered blade cutting edge
+ * lands precisely on `targetBladePoint` (shared by assist_015_cut_cord and visual alignment).
+ */
+export function getKnifeCenterForBladePoint015(
+  targetBladePoint: { x: number; y: number },
+  transform: KnifeTransform015 = {}
+): { x: number; y: number } {
+  const offset = getKnifeBladeContactPoint015({ x: 0, y: 0 }, transform);
+  return {
+    x: Number((targetBladePoint.x - offset.x).toFixed(2)),
+    y: Number((targetBladePoint.y - offset.y).toFixed(2)),
+  };
+}
+
+/**
+ * Returns sample points spanning the actual painted blade edge (tip, primary edge, heel)
+ * in stage-container percentage coordinates.
+ */
+export function getKnifeBladeRegionPoints015(
+  knifeCenter: { x: number; y: number },
+  transform: Omit<KnifeTransform015, 'localPoint'> = {}
+): Array<{ x: number; y: number }> {
+  return [
+    getKnifeBladeContactPoint015(knifeCenter, {
+      ...transform,
+      localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeTipLocal,
+    }),
+    getKnifeBladeContactPoint015(knifeCenter, {
+      ...transform,
+      localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeEdgeLocal,
+    }),
+    getKnifeBladeContactPoint015(knifeCenter, {
+      ...transform,
+      localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeHeelLocal,
+    }),
+  ];
 }
 
 /**
@@ -217,31 +290,27 @@ export function closestPointOnCordCurve015(
 
 export function isKnifeOnCordZone015(
   knifePos: { x: number; y: number },
-  cupPos: { x: number; y: number }
+  cupPos: { x: number; y: number },
+  transform: Omit<KnifeTransform015, 'localPoint'> = {}
 ): boolean {
   const geo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
-  const bladeTip = getKnifeBladeContactPoint015(knifePos);
-  const bladeMid = {
-    x: (knifePos.x + bladeTip.x) / 2,
-    y: (knifePos.y + bladeTip.y) / 2,
-  };
-  const contactPoints = [bladeTip, bladeMid, knifePos];
+  const bladePoints = getKnifeBladeRegionPoints015(knifePos, transform);
   let minCurveDist = Infinity;
-  let bestSample = knifePos;
-  for (const pt of contactPoints) {
+  let bestSample = bladePoints[1];
+  for (const pt of bladePoints) {
     const hit = closestPointOnCordCurve015(pt, geo);
     if (hit.distance < minCurveDist) {
       minCurveDist = hit.distance;
       bestSample = pt;
     }
   }
-  // Must contact the curved cord fiber itself — not the cup rim or chair-leg knot directly
+  // Must contact the curved cord fiber itself with the cutting blade — not the handle, cup rim, or chair-leg knot
   const distToCup = Math.hypot(bestSample.x - cupPos.x, bestSample.y - cupPos.y);
   const distToAnchor = Math.hypot(
     bestSample.x - CORD_ANCHOR_015.x,
     bestSample.y - CORD_ANCHOR_015.y
   );
-  return minCurveDist <= 8.5 && distToCup >= 6 && distToAnchor >= 6;
+  return minCurveDist <= 8.2 && distToCup >= 6 && distToAnchor >= 6;
 }
 
 export interface RectRegion2D {
@@ -357,8 +426,8 @@ export function createInitialEncounter011State(): Encounter011State {
     waterLevel: 1,
     bowlSurface: 'table',
     clothSurface: 'table',
-    bowlTablePos: { x: 40, y: 74 },
-    clothTablePos: { x: 56, y: 76 },
+    bowlTablePos: { x: 42.5, y: 75 },
+    clothTablePos: { x: 68.5, y: 76 },
     bowlFloorPos: { x: 75, y: 74 },
     clothFloorPos: { x: 84, y: 76 },
     bowlPos: { x: 40, y: 74 },
@@ -1570,12 +1639,31 @@ export function placeWaterBowlIn011(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter011;
+  const alreadyDrank =
+    enc.animalState === 'drinking' || enc.stepId === 'm011_silencio_livre';
   if (dropPos) {
     const clamped = {
       x: Math.max(8, Math.min(92, Math.round(dropPos.x))),
       y: Math.max(20, Math.min(94, Math.round(dropPos.y))),
     };
     const inDoorView = Boolean(enc.doorPerspectiveActive);
+    if (alreadyDrank) {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Você ajusta a tigela sem pressa; o animal já bebeu e a calma atrás da fresta permanece intacta.',
+          encounter011: {
+            ...enc,
+            bowlSurface: inDoorView ? 'floor' : enc.bowlSurface ?? 'floor',
+            bowlPos: clamped,
+            ...(inDoorView ? { bowlFloorPos: clamped } : { bowlTablePos: clamped }),
+          },
+        },
+        audioCue: 'ceramic',
+        changed: true,
+      };
+    }
     if (!isValidDoorZone011(clamped)) {
       const wasPlaced = enc.bowlPlacedNearDoor;
       const nextStep =
@@ -1666,12 +1754,31 @@ export function placeCleanClothIn011(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter011;
+  const alreadyDrank =
+    enc.animalState === 'drinking' || enc.stepId === 'm011_silencio_livre';
   if (dropPos) {
     const clamped = {
       x: Math.max(8, Math.min(92, Math.round(dropPos.x))),
       y: Math.max(20, Math.min(94, Math.round(dropPos.y))),
     };
     const inDoorView = Boolean(enc.doorPerspectiveActive);
+    if (alreadyDrank) {
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'Você ajeita o pano dobrado com cuidado; o que já se acalmou atrás da porta não se perde.',
+          encounter011: {
+            ...enc,
+            clothSurface: inDoorView ? 'floor' : enc.clothSurface ?? 'floor',
+            clothPos: clamped,
+            ...(inDoorView ? { clothFloorPos: clamped } : { clothTablePos: clamped }),
+          },
+        },
+        audioCue: 'cloth',
+        changed: true,
+      };
+    }
     if (!isValidClothZone011(clamped, enc)) {
       const wasPlaced = enc.clothPlacedBesideBowl;
       const nextStep =
@@ -1973,10 +2080,10 @@ export function moveCupToSaltBoundaryIn012(
     (enc.cupStoppedAtBoundary && enc.flameStabilized) || enc.boundaryStage === 'stabilized';
 
   if (typeof targetX === 'number') {
-    const clampedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, Math.round(targetX)));
+    const clampedX = Math.max(16, Math.min(SALT_REST_CUP_X_012, Number(targetX.toFixed(1))));
     if (alreadyStabilized) {
-      // Once flame & boundary are stabilized, never repeat cup oscillation or re-trigger the manifestation
-      const movedPos = clampedX !== (enc.cupPositionX ?? 28);
+      // Once flame & boundary are stabilized, allow gentle free positioning left of salt without re-triggering manifestation
+      const movedPos = Math.abs(clampedX - (enc.cupPositionX ?? 28)) >= 0.4;
       return {
         world: movedPos
           ? {
@@ -1995,8 +2102,8 @@ export function moveCupToSaltBoundaryIn012(
     if (enc.boundaryStage === 'resistance' || enc.boundaryStage === 'oscillation') {
       return { world, audioCue: 'none', changed: false };
     }
-    if (targetX < SALT_BOUNDARY_X_012 - 8) {
-      const movedPos = clampedX !== (enc.cupPositionX ?? 28);
+    if (targetX < SALT_CONTACT_THRESHOLD_012) {
+      const movedPos = Math.abs(clampedX - (enc.cupPositionX ?? 28)) >= 0.4;
       return {
         world: {
           ...world,
@@ -2010,7 +2117,7 @@ export function moveCupToSaltBoundaryIn012(
       };
     }
     if (options?.staged) {
-      // Stage 1: cup encounters resistance at the salt line (coffee oscillation & flame stability follow sequentially)
+      // Stage 1: cup encounters resistance at the visible salt line (coffee surface surges; flame remains unmodified until after oscillation)
       return {
         world: {
           ...world,
@@ -2019,11 +2126,13 @@ export function moveCupToSaltBoundaryIn012(
             saltRingDrawn: true,
           },
           lastObservation:
-            'A base da xícara encontra resistência rente ao fio branco de sal e detém o avanço.',
+            'A base da xícara encontra resistência rente ao fio branco de sal e o café inclina-se breve contra a borda.',
           encounter012: {
             ...enc,
-            cupPositionX: SALT_BOUNDARY_X_012 - 3,
+            cupPositionX: SALT_REST_CUP_X_012,
             cupStoppedAtBoundary: true,
+            flameStabilized: false,
+            voiceSpokeCalmly: false,
             boundaryStage: 'resistance',
             matchesLitByBode: true,
             bodePose: 'olhar_xicara',
@@ -2046,7 +2155,7 @@ export function moveCupToSaltBoundaryIn012(
           ...enc,
           stepId:
             enc.stepId === 'm012_silencio_livre' ? 'm012_silencio_livre' : 'm012_xicara_fronteira',
-          cupPositionX: SALT_BOUNDARY_X_012 - 3,
+          cupPositionX: SALT_REST_CUP_X_012,
           cupOscillationNonce: (enc.cupOscillationNonce ?? 0) + 1,
           cupStoppedAtBoundary: true,
           flameStabilized: true,
@@ -2077,11 +2186,13 @@ export function moveCupToSaltBoundaryIn012(
           saltRingDrawn: true,
         },
         lastObservation:
-          'A base da xícara encontra resistência rente ao fio branco de sal e detém o avanço.',
+          'A base da xícara encontra resistência rente ao fio branco de sal e o café inclina-se breve contra a borda.',
         encounter012: {
           ...enc,
-          cupPositionX: SALT_BOUNDARY_X_012 - 3,
+          cupPositionX: SALT_REST_CUP_X_012,
           cupStoppedAtBoundary: true,
+          flameStabilized: false,
+          voiceSpokeCalmly: false,
           boundaryStage: 'resistance',
           matchesLitByBode: true,
           bodePose: 'olhar_xicara',
@@ -2320,11 +2431,22 @@ export function chooseSugarAfterNoIn013(
       bodePose: 'repouso',
     },
   };
-  const concluded = concludeEpisode(updated, '013', {
+  const committed = commitEpisodeConclusion(world, updated, '013', {
     variation: decision === 'set_down' ? 'acucareiro_pousado' : 'acucareiro_livre_depois',
     outcomeMode: 'realized',
+    missingObservation:
+      'Inicie o gesto do açucareiro e interrompa-o com a sineta antes de concluir a manhã.',
   });
-  return { world: concluded, audioCue: 'ceramic', changed: true };
+  if (!committed.accepted) {
+    return {
+      world: committed.world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'missing_013_material_events',
+    };
+  }
+  return { world: committed.world, audioCue: 'ceramic', changed: true };
 }
 
 export function testCupCordTensionIn015(
@@ -2482,14 +2604,12 @@ export function cutCordWithCleanKnifeIn015(
         cordStretchIntensity: 0,
         knifePos: knifeDropPos
           ? {
-              x: Math.max(10, Math.min(90, Math.round(knifeDropPos.x))),
-              y: Math.max(20, Math.min(88, Math.round(knifeDropPos.y))),
+              x: Math.max(10, Math.min(90, Number(knifeDropPos.x.toFixed(1)))),
+              y: Math.max(20, Math.min(88, Number(knifeDropPos.y.toFixed(1)))),
             }
-          : {
-              x: Math.round(cordGeo.curveMidpoint.x),
-              y: Math.round(cordGeo.curveMidpoint.y),
-            },
-        bodeKnifeStage: 'cleaning',
+          : getKnifeCenterForBladePoint015(cordGeo.curveMidpoint),
+        // Do NOT stow the knife before completing the material cup-freedom experience (Item 17)
+        bodeKnifeStage: enc.cupMovedFreelyAfterCut ? 'cleaning' : 'on_table',
         bodePose: 'olhar_xicara',
       },
     },
@@ -2531,6 +2651,9 @@ export function moveCupFreelyAfterCutIn015(
   if (!enc.cordCut) return testCupCordTensionIn015(world, targetPos);
   const nextX = targetPos ? Math.max(14, Math.min(84, Math.round(targetPos.x))) : 24;
   const nextY = targetPos ? Math.max(36, Math.min(82, Math.round(targetPos.y))) : 62;
+  const nextKnifeStage = enc.bodePutKnifeAway
+    ? 'put_away'
+    : 'cleaning';
   return {
     world: {
       ...world,
@@ -2544,7 +2667,7 @@ export function moveCupFreelyAfterCutIn015(
         cupY: nextY,
         cupMovedFreelyAfterCut: true,
         bodePutKnifeAway: Boolean(enc.bodePutKnifeAway),
-        bodeKnifeStage: enc.bodePutKnifeAway ? 'put_away' : 'cleaning',
+        bodeKnifeStage: nextKnifeStage,
         bodePose: 'inclinacao_cabeca',
       },
     },
@@ -3031,14 +3154,22 @@ export function advancePortal1LateMorning(
           bodePose: 'repouso',
         },
       };
-      return {
-        world: concludeEpisode(updated, '011', {
-          variation: enc.abruptApproachCount > 0 ? 'recuo_e_espaco' : 'espaco_imediato',
-          outcomeMode: 'realized',
-        }),
-        audioCue: 'none',
-        changed: true,
-      };
+      const committed = commitEpisodeConclusion(world, updated, '011', {
+        variation: enc.abruptApproachCount > 0 ? 'recuo_e_espaco' : 'espaco_imediato',
+        outcomeMode: 'realized',
+        missingObservation:
+          'Deixe a tigela de água, o pano limpo e espaço suficiente para o animal beber antes de encerrar a manhã.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_011_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'none', changed: true };
     }
   }
 
@@ -3085,14 +3216,22 @@ export function advancePortal1LateMorning(
           bodePose: 'repouso',
         },
       };
-      return {
-        world: concludeEpisode(updated, '012', {
-          variation: 'fronteira_de_sal',
-          outcomeMode: 'realized',
-        }),
-        audioCue: 'none',
-        changed: true,
-      };
+      const committed = commitEpisodeConclusion(world, updated, '012', {
+        variation: 'fronteira_de_sal',
+        outcomeMode: 'realized',
+        missingObservation:
+          'Teste a fronteira de sal e observe a chama firmar-se antes de encerrar a manhã.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_012_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'none', changed: true };
     }
   }
 
@@ -3153,14 +3292,22 @@ export function advancePortal1LateMorning(
           bodePose: 'repouso',
         },
       };
-      return {
-        world: concludeEpisode(updated, '015', {
-          variation: enc.cutBy === 'bode' ? 'corte_com_bode' : 'corte_direto',
-          outcomeMode: 'realized',
-        }),
-        audioCue: 'none',
-        changed: true,
-      };
+      const committed = commitEpisodeConclusion(world, updated, '015', {
+        variation: enc.cutBy === 'bode' ? 'corte_com_bode' : 'corte_direto',
+        outcomeMode: 'realized',
+        missingObservation:
+          'Corte a corda, experimente mover a xícara livre e aguarde o Bode guardar a faca antes de encerrar.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_015_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'none', changed: true };
     }
   }
 
@@ -3217,14 +3364,22 @@ export function advancePortal1LateMorning(
           bodePose: 'repouso',
         },
       };
-      return {
-        world: concludeEpisode(updated, '016', {
-          variation: 'luz_que_desce',
-          outcomeMode: 'realized',
-        }),
-        audioCue: 'none',
-        changed: true,
-      };
+      const committed = commitEpisodeConclusion(world, updated, '016', {
+        variation: 'luz_que_desce',
+        outcomeMode: 'realized',
+        missingObservation:
+          'Ilumine os degraus e observe ao menos um vestígio na prateleira do porão antes de encerrar.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_016_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'none', changed: true };
     }
   }
 
@@ -3318,14 +3473,22 @@ export function advancePortal1LateMorning(
           bodePose: 'direcionar_porta',
         },
       };
-      return {
-        world: concludeEpisode(updated, '017', {
-          variation: enc.reorganizedCount > 0 ? 'mesa_reorganizada' : 'mesa_mantida',
-          outcomeMode: 'realized',
-        }),
-        audioCue: 'ceramic',
-        changed: true,
-      };
+      const committed = commitEpisodeConclusion(world, updated, '017', {
+        variation: enc.reorganizedCount > 0 ? 'mesa_reorganizada' : 'mesa_mantida',
+        outcomeMode: 'realized',
+        missingObservation:
+          'Acompanhe os objetos dispostos sobre a mesa e a voz junto à porta antes de encerrar.',
+      });
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_017_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'ceramic', changed: true };
     }
   }
 

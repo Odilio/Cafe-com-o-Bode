@@ -909,11 +909,42 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                 )}
               </div>
 
-              {completedEpisodes.length > 0 && (
-                <div className="pt-4 border-t border-[#8e6b3e]/30 space-y-3">
+              <div
+                data-testid="caderno-lived-mornings-memory"
+                className="pt-4 border-t border-[#8e6b3e]/30 space-y-3"
+              >
+                <div className="flex items-baseline justify-between gap-2">
                   <h3 className="font-display text-xl font-semibold text-[#332113]">
-                    Fragmentos das Manhãs Vividas
+                    Memórias das Manhãs Vividas
                   </h3>
+                  <span className="text-[11px] italic text-[#6d5336] tabular-nums">
+                    {completedEpisodes.length > 0
+                      ? `${completedEpisodes.length} ${completedEpisodes.length === 1 ? 'manhã' : 'manhãs'}`
+                      : 'Nenhuma ainda'}
+                  </span>
+                </div>
+                <p className="text-xs italic text-[#5f4931] leading-relaxed">
+                  Registros factuais apenas das manhãs efetivamente atravessadas. Suas anotações
+                  particulares ficam separadas em{' '}
+                  <button
+                    type="button"
+                    data-testid="caderno-jump-personal-notes-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperRustle();
+                      setActiveSection('escritos');
+                    }}
+                    className="underline decoration-[#8e6b3e]/60 hover:text-[#24160c] cursor-pointer"
+                  >
+                    Escritos pessoais
+                  </button>{' '}
+                  e são sempre opcionais.
+                </p>
+                {completedEpisodes.length === 0 ? (
+                  <p className="text-xs text-[#5c4832] leading-relaxed">
+                    Assim que concluir sua primeira manhã na cafeteria, o vestígio vivido aparecerá
+                    aqui para consulta tranquila.
+                  </p>
+                ) : (
                   <ul className="space-y-2.5">
                     {completedEpisodes.map((epId) => {
                       const ep = getEpisode(epId);
@@ -921,6 +952,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                       return (
                         <li
                           key={epId}
+                          data-testid={`caderno-lived-morning-${epId}`}
                           className="pb-2.5 border-b border-[#8e6b3e]/20 last:border-b-0"
                         >
                           <div className="flex items-baseline justify-between gap-2">
@@ -938,8 +970,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                       );
                     })}
                   </ul>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* Right Page: Authorial Persistent House Objects (distinct from personal creations) */}

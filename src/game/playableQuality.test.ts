@@ -22,6 +22,8 @@ import {
   eraseChalkLineIn005,
   holdWarmCupIn006,
   moveBlackLidIn007,
+  orientMirrorIn006,
+  rotateContrastCupIn006,
   scoopSugarIntoCupIn008,
   stepSpatialStageIn007,
   stirCoffeeIn008,
@@ -125,7 +127,8 @@ test('§2 & §8: Cup 005 progressive napkin smear/tear & strict-order chalkboard
 test('§2 & §9: Cup 006 warm-cup hold directly triggers hairline crack and vinyl stylus lift fires ONLY on crack_stop', () => {
   const base = createIsolatedRevisitSession(createInitialWorldState(), '006').revisitWorld;
   const w1 = advancePortal1Morning(base, '006', 'observar_xicara_espelho_006').world;
-  const w2 = advancePortal1Morning(w1, '006', 'notar_mandibula_006').world;
+  const wMirror = orientMirrorIn006(rotateContrastCupIn006(w1, 160).world, 85).world;
+  const w2 = advancePortal1Morning(wMirror, '006', 'notar_mandibula_006').world;
   assert.equal(w2.encounter006.stepId, 'm006_rosto_mandibula');
   assert.equal(w2.encounter006.vinylScratchActive, true);
 

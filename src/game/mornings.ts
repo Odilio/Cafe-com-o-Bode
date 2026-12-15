@@ -1,4 +1,4 @@
-import { concludeEpisode } from './dramaturgia';
+import { commitEpisodeConclusion } from './dramaturgia';
 import {
   consumeCupLiquidWithReport,
   EncounterAudioCue,
@@ -1173,7 +1173,7 @@ export function advanceEncounter002(
           framing: 'plano_encontro',
         },
       };
-      const concluded = concludeEpisode(staged, '002', {
+      const committed = commitEpisodeConclusion(world, staged, '002', {
         variation:
           choiceId === 'devolver_pano_mesa_002'
             ? 'cloth_returned_after_flicker'
@@ -1181,8 +1181,19 @@ export function advanceEncounter002(
         customObservation:
           '“A luz verdadeira deixa você mais inteiro. A falsa deixa você mais aceitável.” A segunda manhã permanece tranquila.',
         outcomeMode: 'realized',
+        missingObservation:
+          'Observe a colher, filtre a luminária com o pano e compare os reflexos antes de encerrar a manhã.',
       });
-      return { world: concluded, audioCue: 'none', changed: true };
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_002_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'none', changed: true };
     }
 
     default:
@@ -2320,13 +2331,24 @@ export function advanceEncounter003(
           framing: 'plano_encontro',
         },
       };
-      const concluded = concludeEpisode(staged, '003', {
+      const committed = commitEpisodeConclusion(world, staged, '003', {
         variation: participated ? 'player_assisted_medo_label' : 'bode_placed_medo_jar',
         customObservation:
           'O frasco “Medo” retorna à prateleira entre os demais. Ao fundo, a porta estreita mostra seu contorno com mais clareza.',
         outcomeMode: 'realized',
+        missingObservation:
+          'A lousa, o nome do medo e o rótulo do frasco ainda aguardam conclusão antes de encerrar a manhã.',
       });
-      return { world: concluded, audioCue: 'glass', changed: true };
+      if (!committed.accepted) {
+        return {
+          world: committed.world,
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_003_material_events',
+        };
+      }
+      return { world: committed.world, audioCue: 'glass', changed: true };
     }
 
     default:
@@ -2669,13 +2691,24 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
     },
   });
 
-  const concluded = concludeEpisode(staged, '014', {
+  const committed = commitEpisodeConclusion(world, staged, '014', {
     variation: enc.orientationDecision,
     customObservation:
       '“A cicatriz tem memória. Não tem coroa.” O café desceu quente e a marca permanece íntegra na porcelana.',
     outcomeMode: 'realized',
+    missingObservation:
+      'Examine a marca na porcelana e escolha a orientação da xícara antes de encerrar a manhã.',
   });
-  return { world: concluded, audioCue: 'sip', changed: true };
+  if (!committed.accepted) {
+    return {
+      world: committed.world,
+      audioCue: 'none',
+      changed: false,
+      rejected: true,
+      reason: 'missing_014_material_events',
+    };
+  }
+  return { world: committed.world, audioCue: 'sip', changed: true };
 }
 
 export function advanceEncounter014(

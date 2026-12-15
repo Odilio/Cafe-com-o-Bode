@@ -308,32 +308,53 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     );
   }, [pourPhase]);
 
-  // Etapa 2 & §22: Three-stage emergent steam staircase (1: normal rising steam -> 2: gentle curving ledges -> 3: organic stair silhouette)
+  const onCompleteSteamFormationRef = useRef(onCompleteSteamFormation);
   useEffect(() => {
-    if (!enc.steamStaircaseActive && !step.showSteamStaircase) {
+    onCompleteSteamFormationRef.current = onCompleteSteamFormation;
+  }, [onCompleteSteamFormation]);
+  const confirmedSteamKeyRef = useRef<string | null>(null);
+
+  // Etapa 2 & §22: Three-stage emergent steam staircase bound to event identity (pause-safe, once-confirmed, immune to parent callback churn)
+  const steamSequenceActive = Boolean(enc.steamStaircaseActive || step.showSteamStaircase);
+  const steamEventKey = steamSequenceActive
+    ? `${world.dramaturgia.activeEpisodeId}:steam_staircase`
+    : null;
+
+  useEffect(() => {
+    if (!steamEventKey) {
       setSteamFormationRatio(0);
+      confirmedSteamKeyRef.current = null;
       return;
     }
-    if (world.reducedMotion || enc.steamManifestationPhase === 'formed') {
+    if (enc.steamManifestationPhase === 'formed') {
       setSteamFormationRatio(1);
+      confirmedSteamKeyRef.current = steamEventKey;
+      return;
+    }
+    const confirmOnce = () => {
+      if (confirmedSteamKeyRef.current === steamEventKey) return;
+      confirmedSteamKeyRef.current = steamEventKey;
+      onCompleteSteamFormationRef.current?.();
+    };
+    if (world.reducedMotion) {
+      setSteamFormationRatio(1);
+      confirmOnce();
       return;
     }
     setSteamFormationRatio(0.22);
     const t1 = experienceClock.setTimeout(() => setSteamFormationRatio(0.58), 520);
     const t2 = experienceClock.setTimeout(() => {
       setSteamFormationRatio(1);
-      onCompleteSteamFormation?.();
+      confirmOnce();
     }, 1280);
     return () => {
       t1();
       t2();
     };
   }, [
-    enc.steamStaircaseActive,
+    steamEventKey,
     enc.steamManifestationPhase,
-    step.showSteamStaircase,
     world.reducedMotion,
-    onCompleteSteamFormation,
   ]);
 
   const bodeRegime001 = resolveBodeBehavioralRegime(world, {

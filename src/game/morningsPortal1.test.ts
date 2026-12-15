@@ -508,9 +508,9 @@ test('Cup 006: vinyl scratch stops strictly on hairline crack, warmth checks rea
   assert.equal(w.encounter006.vinylScratchActive, true);
   assert.equal(w.encounter006.hairlineCrackHeard, false);
 
-  // Standalone tactile interactions never conclude
-  w = rotateContrastCupIn006(w, 30).world;
-  w = orientMirrorIn006(w, 20).world;
+  // Standalone tactile interactions (full contrast exterior->interior + jaw tilt) never conclude
+  w = rotateContrastCupIn006(w, 160).world;
+  w = orientMirrorIn006(w, 85).world;
   w = holdWarmCupIn006(w).world;
   assert.equal(w.dramaturgia.completedEpisodes.includes('006'), false);
 
@@ -922,15 +922,17 @@ test('§3 Cup 006 distinguishes object presentation from real observation (contr
   assert.equal(studyPresentedOnly.mirrorObserved, false);
   assert.equal(studyPresentedOnly.discoveredRelationsCount, 0);
 
-  // Rotating the contrast cup marks contrastObserved honestly
+  // Partial rotation (36°) does NOT count as full contrast inspection; rotating into interior_dark does
   w = rotateContrastCupIn006(w, 36).world;
+  assert.equal(evaluatePerspectiveStudy006(w).contrastObserved, false);
+  w = rotateContrastCupIn006(w, 124).world;
   const studyAfterCup = evaluatePerspectiveStudy006(w);
   assert.equal(studyAfterCup.contrastObserved, true);
   assert.equal(studyAfterCup.mirrorObserved, false);
   assert.equal(studyAfterCup.discoveredRelationsCount, 1);
 
-  // Tilting the smudged mirror marks mirrorObserved honestly
-  w = orientMirrorIn006(w, 24).world;
+  // Tilting the smudged mirror into the tense jaw angle marks mirrorObserved honestly
+  w = orientMirrorIn006(w, 85).world;
   const studyAfterMirror = evaluatePerspectiveStudy006(w);
   assert.equal(studyAfterMirror.contrastObserved, true);
   assert.equal(studyAfterMirror.mirrorObserved, true);
@@ -1068,8 +1070,8 @@ test('§4 Cup 006 porcelain-only inspection does not spoil the tense jaw in the 
   assert.equal(w.encounter006.cupInspected, false);
   assert.equal(w.encounter006.mirrorInspected, false);
 
-  // Inspect ONLY the porcelain cup (never touched the mirror yet)
-  w = rotateContrastCupIn006(w, 36).world;
+  // Inspect ONLY the porcelain cup (full exterior -> dark interior, never touched the mirror yet)
+  w = rotateContrastCupIn006(w, 160).world;
   assert.equal(w.encounter006.cupInspected, true);
   assert.equal(w.encounter006.mirrorInspected, false);
 
@@ -1081,8 +1083,8 @@ test('§4 Cup 006 porcelain-only inspection does not spoil the tense jaw in the 
     'Observing only the porcelain cup must NOT prematurely describe the tense jaw in the mirror'
   );
 
-  // Now inspect the mirror too -> jaw tension becomes honestly observed
-  w = orientMirrorIn006(w, 24).world;
+  // Now inspect the mirror too (reaching the tense jaw angle) -> jaw tension becomes honestly observed
+  w = orientMirrorIn006(w, 85).world;
   assert.equal(w.encounter006.mirrorInspected, true);
   const bothBeat = getPortal1MorningStep(w, '006');
   const bothText = `${bothBeat.sensoryProse} ${bothBeat.lines.join(' ')}`;

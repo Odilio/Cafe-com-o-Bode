@@ -92,6 +92,9 @@ export interface DialogueBandProps {
   onToggleOpticalAid002?: () => void;
   // Discreet in-scene investigation framing toggle (plano_detalhe <-> plano_encontro)
   canToggleDetailFraming?: boolean;
+  detailTargets?: ReadonlyArray<{ id: string; label: string }>;
+  activeDetailTargetId?: string;
+  onSelectDetailTarget?: (targetId: string) => void;
   // Unified contemplative accompaniment
   contemplativeSupported?: boolean;
   contemplativeActive?: boolean;
@@ -185,6 +188,9 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   showOpticalAid002 = false,
   onToggleOpticalAid002,
   canToggleDetailFraming = false,
+  detailTargets = [],
+  activeDetailTargetId,
+  onSelectDetailTarget,
   contemplativeSupported = false,
   contemplativeActive = false,
   onStartContemplative,
@@ -382,8 +388,23 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     }
   };
 
+  // Auto-expand retracted dialogue whenever a personal decision beat arrives so choices are never bypassed silently
+  const prevStepForCollapseRef = useRef<string>(`${episodeId}:${stepId}`);
+  const hasPendingPersonalDecision =
+    resolvedBeatKind === 'personal_decision' || choices.length >= 2;
+  useEffect(() => {
+    const key = `${episodeId}:${stepId}`;
+    if (key !== prevStepForCollapseRef.current) {
+      prevStepForCollapseRef.current = key;
+      if (hasPendingPersonalDecision) {
+        setInvestigationCollapsed(false);
+      }
+    }
+  }, [episodeId, stepId, hasPendingPersonalDecision]);
+
   // Optional auto-advance governed strictly by experienceClock (Etapa 1.2)
-  const overlayOpen = historyOpen || auxControlsOpen;
+  // Retracted dialogue explicitly blocks silent auto-advance & backdrop advance!
+  const overlayOpen = historyOpen || auxControlsOpen || investigationCollapsed;
   useEffect(() => {
     const allowed = canAutoAdvanceDialogueBeat({
       autoAdvanceEnabled: Boolean(world.autoAdvanceDialogue),
@@ -658,13 +679,14 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     return (
       <div
         data-testid="dialogue-retracted-bar"
+        data-pending-decision={hasPendingPersonalDecision ? 'true' : 'false'}
         className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-200 ${
           isManipulatingObject ? 'opacity-35 pointer-events-none' : 'opacity-100'
         }`}
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/86 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
+          className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/88 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
         >
           <button
             type="button"
@@ -673,7 +695,11 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             className="inline-flex items-center gap-1.5 text-[#D8B579] hover:text-[#F4E0B6] transition-colors cursor-pointer"
           >
             <ChevronUp className="w-3.5 h-3.5" />
-            <span>Ver fala · {currentUnit?.speakerLabel ?? 'Na mesa'}</span>
+            <span>
+              {hasPendingPersonalDecision
+                ? 'Responder · decisão aguardando'
+                : `Ver fala · ${currentUnit?.speakerLabel ?? 'Na mesa'}`}
+            </span>
           </button>
           {canToggleDetailFraming && (
             <button
@@ -686,6 +712,28 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             >
               {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
             </button>
+          )}
+          {currentFraming === 'plano_detalhe' && detailTargets.length > 1 && onSelectDetailTarget && (
+            <div className="flex items-center gap-1 border-l border-[#B17D43]/25 pl-2">
+              {detailTargets.map((target) => {
+                const active = target.id === activeDetailTargetId;
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    data-testid={`detail-target-${target.id}`}
+                    onClick={() => onSelectDetailTarget(target.id)}
+                    className={`px-1.5 py-0.5 text-[11px] rounded-sm transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#B17D43]/25 text-[#F6E3BE] border border-[#D8B579]/45'
+                        : 'text-[#B5A78F] hover:text-[#F0E2C8]'
+                    }`}
+                  >
+                    {target.label}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       </div>

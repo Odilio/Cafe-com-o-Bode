@@ -423,6 +423,215 @@ export const SHARED_BODE_POSE_MAP: Record<
   },
 };
 
+export interface ContextualDetailOption {
+  id: string;
+  label: string;
+}
+
+export interface ResolvedContextualCamera {
+  transform: string;
+  scale: number;
+  translateX: number;
+  translateY: number;
+  activeTargetId: string;
+  activeTargetLabel: string;
+  availableTargets: ContextualDetailOption[];
+}
+
+const DETAIL_OPTIONS_BY_EPISODE: Partial<Record<string, ContextualDetailOption[]>> = {
+  '002': [
+    { id: 'spoon', label: 'Colher e reflexo' },
+    { id: 'candle', label: 'Vela e chama' },
+    { id: 'lamp', label: 'Luminária e pano' },
+  ],
+  '003': [
+    { id: 'board', label: 'Lousa' },
+    { id: 'jar', label: 'Frasco escuro' },
+    { id: 'crack', label: 'Fissura na xícara' },
+  ],
+  '004': [
+    { id: 'both', label: 'Ambas as xícaras' },
+    { id: 'cup1', label: 'Primeira xícara' },
+    { id: 'cup2', label: 'Segunda xícara' },
+  ],
+  '006': [
+    { id: 'porcelain', label: 'Porcelana bicolor' },
+    { id: 'mirror', label: 'Espelho de latão' },
+  ],
+  '012': [{ id: 'salt', label: 'Linha de sal e chama' }],
+  '014': [{ id: 'mark', label: 'Borda e lasca' }],
+  '015': [
+    { id: 'cord', label: 'Corda e ancoragem' },
+    { id: 'blade', label: 'Faca limpa' },
+  ],
+};
+
+export function getContextualDetailOptionsForEpisode(episodeId: string): ContextualDetailOption[] {
+  return DETAIL_OPTIONS_BY_EPISODE[episodeId] ?? [];
+}
+
+/**
+ * Computes a stage-space camera transform targeting a specific focal point (x, y) within the 1600x900 stage.
+ * Translation is applied after `scale(s)` with center origin `(800, 450)`, clamped so edges never expose empty background.
+ */
+function buildFocalDetailTransform(
+  focalX: number,
+  focalY: number,
+  scale: number
+): { transform: string; scale: number; translateX: number; translateY: number } {
+  const maxTx = ((scale - 1) * STAGE_W) / (2 * scale);
+  const maxTy = ((scale - 1) * STAGE_H) / (2 * scale);
+  const rawTx = (STAGE_W / 2 - focalX) * 0.72;
+  const rawTy = (STAGE_H / 2 - focalY) * 0.72;
+  const translateX = Math.round(Math.max(-maxTx, Math.min(maxTx, rawTx)));
+  const translateY = Math.round(Math.max(-maxTy, Math.min(maxTy, rawTy)));
+  return {
+    transform: `scale(${scale.toFixed(3)}) translate3d(${translateX}px, ${translateY}px, 0)`,
+    scale,
+    translateX,
+    translateY,
+  };
+}
+
+/**
+ * Resolves the exact contextual camera transform and scale for any morning framing.
+ * For `plano_detalhe`, targets the selected object/region (e.g. spoon/candle/lamp in 002,
+ * board/jar/crack in 003, cup1/cup2/both in 004, porcelain/mirror in 006, cord/blade in 015)
+ * instead of applying a generic centered zoom.
+ */
+export function resolveContextualDetailCamera(params: {
+  episodeId: string;
+  framing: CameraFraming;
+  intimateZoomOffset?: number;
+  focusTarget?: NarrativeFocusTarget;
+  selectedDetailTarget?: string | null;
+  playerCupStagePos?: { x: number; y: number };
+  secondCupStagePos?: { x: number; y: number };
+}): ResolvedContextualCamera {
+  const {
+    episodeId,
+    framing,
+    intimateZoomOffset = 0,
+    focusTarget = 'default',
+    selectedDetailTarget = null,
+    playerCupStagePos = { x: 960, y: 650 },
+    secondCupStagePos = { x: 1105, y: 650 },
+  } = params;
+
+  const availableTargets = getContextualDetailOptionsForEpisode(episodeId);
+  const resolvedTarget =
+    availableTargets.find((t) => t.id === selectedDetailTarget) ??
+    availableTargets[0] ?? { id: 'default', label: 'Detalhes da mesa' };
+
+  if (framing !== 'plano_detalhe') {
+    const transform = getSharedCameraTransform(framing, intimateZoomOffset, focusTarget);
+    const scaleMatch = /scale\(([0-9.]+)\)/.exec(transform);
+    const scale = scaleMatch ? Number(scaleMatch[1]) : 1;
+    const txMatch = /translate3d\((-?[0-9.]+)px,\s*(-?[0-9.]+)px/.exec(transform);
+    return {
+      transform,
+      scale,
+      translateX: txMatch ? Number(txMatch[1]) : 0,
+      translateY: txMatch ? Number(txMatch[2]) : 0,
+      activeTargetId: resolvedTarget.id,
+      activeTargetLabel: resolvedTarget.label,
+      availableTargets,
+    };
+  }
+
+  let focalX = 940;
+  let focalY = 580;
+  let detailScale = 1.24 + intimateZoomOffset;
+
+  if (episodeId === '002') {
+    if (resolvedTarget.id === 'lamp') {
+      focalX = 800;
+      focalY = 235;
+      detailScale = 1.26;
+    } else if (resolvedTarget.id === 'candle') {
+      focalX = CANDLE_STAGE_POS.x + 12;
+      focalY = CANDLE_STAGE_POS.y - 10;
+      detailScale = 1.28;
+    } else {
+      focalX = 918;
+      focalY = 576;
+      detailScale = 1.3;
+    }
+  } else if (episodeId === '003') {
+    if (resolvedTarget.id === 'board') {
+      focalX = 1167;
+      focalY = 415;
+      detailScale = 1.3;
+    } else if (resolvedTarget.id === 'jar') {
+      focalX = 819;
+      focalY = 538;
+      detailScale = 1.3;
+    } else {
+      focalX = playerCupStagePos.x;
+      focalY = playerCupStagePos.y - 24;
+      detailScale = 1.3;
+    }
+  } else if (episodeId === '004') {
+    if (resolvedTarget.id === 'cup1') {
+      focalX = playerCupStagePos.x;
+      focalY = playerCupStagePos.y - 26;
+      detailScale = 1.32;
+    } else if (resolvedTarget.id === 'cup2') {
+      focalX = secondCupStagePos.x;
+      focalY = secondCupStagePos.y - 26;
+      detailScale = 1.32;
+    } else {
+      focalX = Math.round((playerCupStagePos.x + secondCupStagePos.x) / 2);
+      focalY = Math.round((playerCupStagePos.y + secondCupStagePos.y) / 2) - 24;
+      detailScale = 1.22;
+    }
+  } else if (episodeId === '006') {
+    if (resolvedTarget.id === 'mirror') {
+      focalX = 830;
+      focalY = 532;
+      detailScale = 1.32;
+    } else {
+      focalX = 1074;
+      focalY = 556;
+      detailScale = 1.32;
+    }
+  } else if (episodeId === '012') {
+    focalX = 820;
+    focalY = 588;
+    detailScale = 1.25;
+  } else if (episodeId === '014') {
+    focalX = 1060;
+    focalY = 595;
+    detailScale = 1.3;
+  } else if (episodeId === '015') {
+    if (resolvedTarget.id === 'blade') {
+      focalX = 1005;
+      focalY = 570;
+      detailScale = 1.28;
+    } else {
+      focalX = 845;
+      focalY = 585;
+      detailScale = 1.26;
+    }
+  } else if (focusTarget === 'door') {
+    focalX = 1230;
+    focalY = 420;
+    detailScale = 1.22;
+  } else if (focusTarget === 'shelf') {
+    focalX = 1120;
+    focalY = 340;
+    detailScale = 1.22;
+  }
+
+  const built = buildFocalDetailTransform(focalX, focalY, detailScale);
+  return {
+    ...built,
+    activeTargetId: resolvedTarget.id,
+    activeTargetLabel: resolvedTarget.label,
+    availableTargets,
+  };
+}
+
 /**
  * Narrative camera direction transform:
  * - plano_amplo: wide architectural establishing view (full room, rain window, lamp, door, Bode in space)
