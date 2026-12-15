@@ -1,4 +1,11 @@
-import { Encounter006State, WorldState } from './types';
+import {
+  Encounter006State,
+  Encounter010VoiceEventId,
+  EpisodeId,
+  PerspectiveId,
+  VisitPhase,
+  WorldState,
+} from './types';
 
 /**
  * Stage transform ratios matching `mapCupToStageCoords` (1000x750 logical -> 1600x900 stage):
@@ -11,6 +18,8 @@ export const CUP004_MIN_STAGE_RX = 104;
 export const CUP004_MIN_STAGE_RY = 40;
 /** Horizontal equivalent logical separation (~204 logical units = 104 stage px saucer clearance) */
 export const CUP004_MIN_SEPARATION_DIST = Math.ceil(CUP004_MIN_STAGE_RX / CUP004_STAGE_SCALE_X);
+/** Clear visual correspondence threshold (~0.72+ clarity, never ambiguous while comfortably outside saucer overlap >= 1.0) */
+export const CUP004_COMPARISON_MAX_STAGE_RATIO = 1.38;
 
 export function computeCup004StageSeparationRatio(
   a: { x: number; y: number },
@@ -118,8 +127,8 @@ export function evaluateCup004Correspondence(world: WorldState): {
     enc.stepId === 'm004_comparacao' ||
     enc.stepId === 'm004_silencio_livre';
 
-  // Side-by-side comparison range: within 1.48x saucer clearance (rim-to-rim up to ~50px gap)
-  const inComparisonRange = stageSeparationRatio <= 1.48;
+  // Side-by-side comparison range: within 1.38x saucer clearance so reflection match is visually clear (>= 0.72) before registering
+  const inComparisonRange = stageSeparationRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO;
   if (!canRevealFamiliarTrace) {
     return {
       canRevealFamiliarTrace: false,
@@ -261,3 +270,151 @@ export function getNextUnobservedMirrorAngleDelta006(enc: Encounter006State): nu
   }
   return 34;
 }
+
+/**
+ * Origin snapshot for an active progressive-help assisted sequence.
+ * Checked before every scheduled step so manual manipulation, episode transitions,
+ * visit phase changes, or incompatible perspective switches cancel stale steps cleanly.
+ */
+export interface AssistedSequenceOrigin {
+  runId: number;
+  episodeId: EpisodeId;
+  perspective: PerspectiveId;
+  visitPhase: VisitPhase;
+}
+
+export function shouldApplyAssistedStep(
+  origin: AssistedSequenceOrigin,
+  currentRunId: number,
+  world: WorldState,
+  options?: { allowPerspectiveChange?: boolean }
+): boolean {
+  if (origin.runId !== currentRunId) return false;
+  if (world.dramaturgia.activeEpisodeId !== origin.episodeId) return false;
+  if (world.visit.phase !== origin.visitPhase) return false;
+  if (!options?.allowPerspectiveChange && world.perspective !== origin.perspective) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Grab-offset preservation for direct pointer manipulation (§2):
+ * Records the offset between the object's anchor position and the pointer down coordinate,
+ * so dragging starts smoothly from where the player actually touched the object without jumping.
+ */
+export function computeGrabOffset(
+  objectPos: { x: number; y: number },
+  pointerPos: { x: number; y: number }
+): { dx: number; dy: number } {
+  return {
+    dx: objectPos.x - pointerPos.x,
+    dy: objectPos.y - pointerPos.y,
+  };
+}
+
+export function applyGrabOffset(
+  pointerPos: { x: number; y: number },
+  offset: { dx: number; dy: number },
+  bounds?: { xMin: number; xMax: number; yMin: number; yMax: number }
+): { x: number; y: number } {
+  const rawX = pointerPos.x + offset.dx;
+  const rawY = pointerPos.y + offset.dy;
+  if (!bounds) {
+    return { x: rawX, y: rawY };
+  }
+  return {
+    x: Math.max(bounds.xMin, Math.min(bounds.xMax, rawX)),
+    y: Math.max(bounds.yMin, Math.min(bounds.yMax, rawY)),
+  };
+}
+
+/**
+ * Progressive material wear stage for Cup 005's fine paper napkin (§26):
+ * Guarantees the napkin visibly stains, creases, and frays during wiping before tearing.
+ */
+export type Cup005NapkinWearStage = 'dry' | 'stained' | 'creased' | 'fraying' | 'torn';
+
+export function resolveCup005NapkinWearStage(
+  wipeProgress: number,
+  napkinState: 'intact' | 'torn_sticky'
+): Cup005NapkinWearStage {
+  if (napkinState === 'torn_sticky' || wipeProgress >= 0.88) return 'torn';
+  if (wipeProgress >= 0.6) return 'fraying';
+  if (wipeProgress >= 0.32) return 'creased';
+  if (wipeProgress >= 0.08) return 'stained';
+  return 'dry';
+}
+
+/**
+ * Accessible spatial & acoustic quality descriptor for Cup 010's 5 off-stage sound events (§31).
+ * Enables following origin, proximity, timbre, and sequence order without audio or stereo.
+ */
+export interface Cup010AccessibleSoundDescriptor {
+  originLabel: string;
+  qualityLabel: string;
+  sequenceLabel: string;
+  stepNumber: number;
+  totalSteps: 5;
+}
+
+const CUP010_EVENT_DESCRIPTORS: Record<
+  Encounter010VoiceEventId,
+  { stepNumber: number; qualityFar: string; qualityNear: string }
+> = {
+  scratch: {
+    stepNumber: 1,
+    qualityFar: 'Atrito seco e lento na madeira, abafado à distância',
+    qualityNear: 'Atrito lento de unha ou madeira rente ao painel baixo',
+  },
+  nao: {
+    stepNumber: 2,
+    qualityFar: 'Voz baixa e cansada atravessando a porta fechada',
+    qualityNear: 'Voz seca e exausta logo atrás da madeira',
+  },
+  chega: {
+    stepNumber: 3,
+    qualityFar: 'Sussurro contido e fatigado, vindo da soleira',
+    qualityNear: 'Fala breve e pesada, quase sem ar, atrás do batente',
+  },
+  eu_avisei: {
+    stepNumber: 4,
+    qualityFar: 'Timbre antigo e abafado, sem pressa nem grito',
+    qualityNear: 'Voz antiga e cansada encostada à porta baixa',
+  },
+  final_knock: {
+    stepNumber: 5,
+    qualityFar: 'Uma única batida surda na madeira, seguida de silêncio',
+    qualityNear: 'Impacto seco e único no painel baixo; depois, silêncio completo',
+  },
+};
+
+export function describeCup010SoundEvent(
+  eventId: Encounter010VoiceEventId | null,
+  spatialZone: 'table' | 'behind_chair_door'
+): Cup010AccessibleSoundDescriptor {
+  const isNear = spatialZone === 'behind_chair_door';
+  const originLabel = isNear
+    ? 'Próximo à madeira · atrás da porta baixa'
+    : 'Abafado à distância · atrás da porta baixa';
+  if (!eventId) {
+    return {
+      originLabel,
+      qualityLabel: isNear
+        ? 'Silêncio atento rente à porta fechada'
+        : 'Som contido atrás da cadeira vazia',
+      sequenceLabel: 'Escuta na soleira',
+      stepNumber: 0,
+      totalSteps: 5,
+    };
+  }
+  const meta = CUP010_EVENT_DESCRIPTORS[eventId];
+  return {
+    originLabel,
+    qualityLabel: isNear ? meta.qualityNear : meta.qualityFar,
+    sequenceLabel: `Sinal ${meta.stepNumber} de 5`,
+    stepNumber: meta.stepNumber,
+    totalSteps: 5,
+  };
+}
+

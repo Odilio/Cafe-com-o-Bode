@@ -21,6 +21,7 @@ import { ProgressiveHintTarget } from '../../game/progressiveHints';
 import {
   evaluateCup004Correspondence,
   resolveContrastCupPerspective006,
+  resolveCup005NapkinWearStage,
   resolveMirrorPerspective006,
 } from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
@@ -203,6 +204,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
   const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [stirRippleActive008, setStirRippleActive008] = useState(false);
+  const [sugarDissolveActive008, setSugarDissolveActive008] = useState(false);
+  // Staged visual release beat in Cup 006: hairline crack -> vinyl stops -> mirror softens (§27)
+  const [releaseBeat006, setReleaseBeat006] = useState<'idle' | 'crack' | 'vinyl_stopped' | 'mirror_softened'>(
+    () => (world.encounter006.hairlineCrackHeard ? 'mirror_softened' : 'idle')
+  );
 
   const secondCupDrag004Ref = useRef<{
     startX: number;
@@ -236,6 +242,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     loadedDuringDrag: boolean;
   } | null>(null);
   const prevStirCount008Ref = useRef<number>(world.encounter008.stirCount ?? 0);
+  const prevSugarScoops008Ref = useRef<number>(world.encounter008.sugarScoopsAdded ?? 0);
+  const prevCrackHeard006Ref = useRef<boolean>(world.encounter006.hairlineCrackHeard);
 
   useEffect(() => {
     if (episodeId !== '006') {
@@ -255,6 +263,34 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     };
   }, [episodeId, world.reducedMotion]);
 
+  // Brief 3-beat visual sequence on Cup 006 release: crack (0ms) -> vinyl halts (520ms) -> mirror softens (1050ms)
+  useEffect(() => {
+    const crackedNow = world.encounter006.hairlineCrackHeard;
+    const wasCracked = prevCrackHeard006Ref.current;
+    prevCrackHeard006Ref.current = crackedNow;
+
+    if (episodeId !== '006') {
+      setReleaseBeat006(crackedNow ? 'mirror_softened' : 'idle');
+      return;
+    }
+    if (!crackedNow) {
+      setReleaseBeat006('idle');
+      return;
+    }
+    if (wasCracked || world.reducedMotion) {
+      setReleaseBeat006('mirror_softened');
+      return;
+    }
+
+    setReleaseBeat006('crack');
+    const cancelVinyl = experienceClock.setTimeout(() => setReleaseBeat006('vinyl_stopped'), 520);
+    const cancelMirror = experienceClock.setTimeout(() => setReleaseBeat006('mirror_softened'), 1050);
+    return () => {
+      cancelVinyl();
+      cancelMirror();
+    };
+  }, [episodeId, world.encounter006.hairlineCrackHeard, world.reducedMotion]);
+
   useEffect(() => {
     const nextStir = world.encounter008.stirCount ?? 0;
     if (episodeId === '008' && nextStir > prevStirCount008Ref.current) {
@@ -266,6 +302,18 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     }
     prevStirCount008Ref.current = nextStir;
   }, [episodeId, world.encounter008.stirCount, world.reducedMotion]);
+
+  useEffect(() => {
+    const nextScoops = world.encounter008.sugarScoopsAdded ?? 0;
+    if (episodeId === '008' && nextScoops > prevSugarScoops008Ref.current) {
+      prevSugarScoops008Ref.current = nextScoops;
+      if (!world.reducedMotion) {
+        setSugarDissolveActive008(true);
+        return experienceClock.setTimeout(() => setSugarDissolveActive008(false), 1350);
+      }
+    }
+    prevSugarScoops008Ref.current = nextScoops;
+  }, [episodeId, world.encounter008.sugarScoopsAdded, world.reducedMotion]);
 
   if (isHallContemplation) return null;
 
@@ -873,45 +921,139 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             transition: napkinDragRef.current ? 'none' : 'transform 360ms ease-out',
           }}
         >
-          {napkinPlate ? (
-            <img src={napkinPlate} alt="Guardanapo de papel sobre a mesa" className="w-full h-full object-contain" />
-          ) : enc005.napkinState === 'torn_sticky' ? (
-            <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.8)]">
-              <path
-                d="M10 42 L38 18 L48 27 L43 37 L50 48 L35 61 L16 54 Z"
-                fill="#C4B59A"
-                stroke="#7B6A53"
-                strokeWidth="0.9"
-              />
-              <path
-                d="M55 24 L84 19 L92 47 L67 60 L58 46 L63 35 Z"
-                fill="#B8A88B"
-                stroke="#74634C"
-                strokeWidth="0.9"
-              />
-              <path d="M46 56 L57 52 L54 64 L44 63 Z" fill="#C9BA9E" stroke="#7B6A53" strokeWidth="0.7" />
-              <ellipse cx="52" cy="40" rx="22" ry="11" fill="rgba(128,84,42,0.46)" />
-              <ellipse cx="44" cy="44" rx="11" ry="6" fill="rgba(96,58,28,0.34)" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.82)]">
-              <path d="M14 42 L50 15 L90 38 L54 63 Z" fill="#EAE2D2" stroke="#ABA08B" strokeWidth="1" />
-              <path d="M18 42 L52 19 L86 38 L52 59 Z" fill="#F2ECE0" opacity="0.65" />
-              <path d="M32 28 L70 50" stroke="#BEB29C" strokeWidth="0.8" opacity="0.75" />
-              {(enc005.sugarWipeProgress ?? 0) > 0.08 && (
-                <ellipse
-                  cx="52"
-                  cy="41"
-                  rx={12 + (enc005.sugarWipeProgress ?? 0) * 14}
-                  ry={6 + (enc005.sugarWipeProgress ?? 0) * 7}
-                  fill={`rgba(132,88,46,${(0.2 + (enc005.sugarWipeProgress ?? 0) * 0.35).toFixed(2)})`}
-                />
+        {(() => {
+          const wipeProg005 = enc005.sugarWipeProgress ?? 0;
+          const napkinWearStage = resolveCup005NapkinWearStage(wipeProg005, enc005.napkinState);
+          const isTorn005 = napkinWearStage === 'torn';
+          return (
+            <div
+              data-napkin-wear={napkinWearStage}
+              className="relative w-full h-full"
+            >
+              {napkinPlate && !isTorn005 ? (
+                <>
+                  <img
+                    src={napkinPlate}
+                    alt="Guardanapo de papel sobre a mesa"
+                    className="w-full h-full object-contain transition-all duration-300"
+                    style={{
+                      filter:
+                        napkinWearStage === 'fraying'
+                          ? 'sepia(0.32) brightness(0.88) contrast(1.06)'
+                          : napkinWearStage === 'creased'
+                            ? 'sepia(0.18) brightness(0.94)'
+                            : 'none',
+                    }}
+                  />
+                  {napkinWearStage !== 'dry' && (
+                    <svg
+                      viewBox="0 0 104 78"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full"
+                    >
+                      <ellipse
+                        cx="52"
+                        cy="41"
+                        rx={12 + wipeProg005 * 16}
+                        ry={6 + wipeProg005 * 8}
+                        fill={`rgba(132,88,46,${(0.18 + wipeProg005 * 0.36).toFixed(2)})`}
+                      />
+                      {(napkinWearStage === 'creased' || napkinWearStage === 'fraying') && (
+                        <path
+                          d="M36 28 L52 40 L67 34 M42 52 L56 43 L68 50"
+                          fill="none"
+                          stroke="rgba(86,66,46,0.48)"
+                          strokeWidth="1.1"
+                          strokeLinecap="round"
+                        />
+                      )}
+                      {napkinWearStage === 'fraying' && (
+                        <path
+                          d="M49 26 L53 38 L47 49 L52 57"
+                          fill="none"
+                          stroke="rgba(54,36,22,0.72)"
+                          strokeWidth="1.5"
+                          strokeDasharray="4 2"
+                          strokeLinecap="round"
+                        />
+                      )}
+                    </svg>
+                  )}
+                </>
+              ) : isTorn005 ? (
+                <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_8px_12px_rgba(0,0,0,0.8)]">
+                  <path
+                    d="M10 42 L38 18 L48 27 L43 37 L50 48 L35 61 L16 54 Z"
+                    fill="#C4B59A"
+                    stroke="#7B6A53"
+                    strokeWidth="0.9"
+                  />
+                  <path
+                    d="M55 24 L84 19 L92 47 L67 60 L58 46 L63 35 Z"
+                    fill="#B8A88B"
+                    stroke="#74634C"
+                    strokeWidth="0.9"
+                  />
+                  <path d="M46 56 L57 52 L54 64 L44 63 Z" fill="#C9BA9E" stroke="#7B6A53" strokeWidth="0.7" />
+                  <ellipse cx="52" cy="40" rx="22" ry="11" fill="rgba(128,84,42,0.46)" />
+                  <ellipse cx="44" cy="44" rx="11" ry="6" fill="rgba(96,58,28,0.34)" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 104 78" className="w-full h-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.82)]">
+                  <path
+                    d={
+                      napkinWearStage === 'fraying'
+                        ? 'M14 42 L48 16 L51 24 L55 17 L90 38 L55 62 L51 54 L47 61 Z'
+                        : 'M14 42 L50 15 L90 38 L54 63 Z'
+                    }
+                    fill={napkinWearStage === 'fraying' ? '#DDD2BE' : '#EAE2D2'}
+                    stroke="#ABA08B"
+                    strokeWidth="1"
+                  />
+                  <path d="M18 42 L52 19 L86 38 L52 59 Z" fill="#F2ECE0" opacity="0.65" />
+                  <path d="M32 28 L70 50" stroke="#BEB29C" strokeWidth="0.8" opacity="0.75" />
+                  {napkinWearStage !== 'dry' && (
+                    <ellipse
+                      cx="52"
+                      cy="41"
+                      rx={12 + wipeProg005 * 15}
+                      ry={6 + wipeProg005 * 7.5}
+                      fill={`rgba(132,88,46,${(0.2 + wipeProg005 * 0.36).toFixed(2)})`}
+                    />
+                  )}
+                  {(napkinWearStage === 'creased' || napkinWearStage === 'fraying') && (
+                    <path
+                      d="M35 30 L51 42 L66 33 M40 50 L54 44 L68 51"
+                      fill="none"
+                      stroke="rgba(92,70,48,0.46)"
+                      strokeWidth="1.05"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {napkinWearStage === 'fraying' && (
+                    <path
+                      d="M50 23 L53 36 L48 47 L52 56"
+                      fill="none"
+                      stroke="rgba(64,44,28,0.72)"
+                      strokeWidth="1.45"
+                      strokeDasharray="4 2"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </svg>
               )}
-            </svg>
-          )}
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc005.napkinState === 'torn_sticky' ? 'Guardanapo rasgado' : 'Arrastar sobre o açúcar'}
-          </span>
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+                {isTorn005
+                  ? 'Guardanapo rasgado'
+                  : napkinWearStage === 'fraying'
+                    ? 'O papel cede sob o açúcar'
+                    : napkinWearStage === 'creased'
+                      ? 'Guardanapo úmido e enrugado'
+                      : 'Arrastar sobre o açúcar'}
+              </span>
+            </div>
+          );
+        })()}
         </button>
 
         {/* Sugar bowl — withdrawn early, returns smoothly to table after chalkboard truth */}
@@ -967,6 +1109,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       activeHintTarget === 'contrast_cup_006' || activeHintTarget === 'cup_hands_006';
     const hintMirror006 = activeHintTarget === 'mirror_006';
 
+    const visualVinylActive006 =
+      enc006.vinylScratchActive || (enc006.hairlineCrackHeard && releaseBeat006 === 'crack');
+    const visualMirrorSoftened006 =
+      enc006.mirrorExpression === 'softened_honest' &&
+      (!enc006.hairlineCrackHeard || releaseBeat006 === 'mirror_softened');
+
     return (
       <>
         {/* Painterly antique brass-horn gramophone on left console synced to audio vinyl groove ticks */}
@@ -977,10 +1125,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-testid="vinyl-scratch-indicator-006"
               data-art-slot="vitrola006"
               data-active={enc006.vinylScratchActive ? 'true' : 'false'}
+              data-release-beat={releaseBeat006}
               data-perspective-sound={study006.soundRelationObserved ? 'true' : 'false'}
               data-perspective-release={study006.releaseReached ? 'true' : 'false'}
               aria-label={
-                enc006.vinylScratchActive
+                visualVinylActive006
                   ? 'Vitrola antiga com disco preso no mesmo sulco ao fundo'
                   : 'Vitrola em silêncio após o estalo na porcelana'
               }
@@ -991,7 +1140,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   src={gramophoneSrc}
                   alt="Vitrola antiga de madeira escura e latão"
                   className={`w-full h-full object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.9)] transition-transform duration-150 ${
-                    vinylGroovePulse && enc006.vinylScratchActive ? 'translate-x-[1px] -rotate-[0.6deg]' : ''
+                    vinylGroovePulse && visualVinylActive006 ? 'translate-x-[1px] -rotate-[0.6deg]' : ''
                   }`}
                 />
                 {/* Spinning vinyl sheen + tonearm indicator synchronized with audio ticks */}
@@ -1006,22 +1155,23 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     rx="40"
                     ry="9"
                     fill="none"
-                    stroke={enc006.vinylScratchActive ? '#D8B579' : '#6A635A'}
+                    stroke={visualVinylActive006 ? '#D8B579' : '#6A635A'}
                     strokeWidth={vinylGroovePulse ? '1.8' : '0.9'}
                     strokeDasharray="12 10"
-                    opacity={enc006.vinylScratchActive ? 0.58 : 0.22}
-                    className={enc006.vinylScratchActive && !world.reducedMotion ? 'animate-pulse' : ''}
+                    opacity={visualVinylActive006 ? 0.58 : 0.22}
+                    className={visualVinylActive006 && !world.reducedMotion ? 'animate-pulse' : ''}
                   />
                   {/* Tonearm line: rests on record while scratching, lifts calmly once hairline crack stops it */}
                   <line
                     x1="120"
                     y1="142"
-                    x2={enc006.vinylScratchActive ? (vinylGroovePulse ? '91' : '94') : '116'}
-                    y2={enc006.vinylScratchActive ? '154' : '136'}
+                    x2={visualVinylActive006 ? (vinylGroovePulse ? '91' : '94') : '116'}
+                    y2={visualVinylActive006 ? '154' : '136'}
                     stroke="#D8B579"
                     strokeWidth="2"
                     strokeLinecap="round"
                     opacity="0.78"
+                    className="transition-all duration-500 ease-out"
                   />
                 </svg>
               </div>
@@ -1101,25 +1251,26 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="72" cy="60" rx="34" ry="42" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#mirrorOvalClip006)" opacity={enc006.mirrorExpression === 'softened_honest' ? 0.86 : 0.88}>
+              <g clipPath="url(#mirrorOvalClip006)" opacity={visualMirrorSoftened006 ? 0.86 : 0.88}>
                 <image
                   href={
                     resolveReflection002Asset(
                       'coffee',
                       undefined,
-                      enc006.mirrorExpression === 'softened_honest'
+                      visualMirrorSoftened006
                         ? 'settled_calm'
                         : 'tense_smile_exposed'
                     ).src
                   }
                   x={32 + mirrorSmudgeShiftX * 0.22}
-                  y={mirrorPerspective006 === 'tense_jaw' ? 10 : 20}
+                  y={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 10 : 20}
                   width="80"
                   height="84"
                   preserveAspectRatio="xMidYMid slice"
+                  className="transition-all duration-700 ease-out"
                   style={{
                     filter:
-                      enc006.mirrorExpression === 'softened_honest'
+                      visualMirrorSoftened006
                         ? 'sepia(0.18) brightness(0.92) contrast(1.04)'
                         : mirrorPerspective006 === 'tense_jaw'
                           ? 'brightness(1.04) contrast(1.18) saturate(0.82)'
@@ -1127,7 +1278,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   }}
                 />
                 {/* Complementary jaw tension shadow revealed specifically when mirror angle opens the lower face */}
-                {enc006.mirrorExpression !== 'softened_honest' && mirrorPerspective006 === 'tense_jaw' && (
+                {!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' && (
                   <path
                     d="M52 78 Q72 86 92 78"
                     fill="none"
@@ -1139,17 +1290,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 {/* Frosted smudge band shifts subtly with mirror angle */}
                 <ellipse
                   cx={62 + mirrorSmudgeShiftX}
-                  cy={mirrorPerspective006 === 'tense_jaw' ? 44 : 62}
+                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 44 : 62}
                   rx="26"
                   ry="11"
                   fill={`rgba(210,214,220,${mirrorSmudgeOpacity})`}
-                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' ? 44 : 62})`}
+                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 44 : 62})`}
                 />
               </g>
             </svg>
           </div>
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc006.mirrorExpression === 'softened_honest'
+            {visualMirrorSoftened006
               ? 'Espelho: rosto mais solto'
               : mirrorPerspective006 === 'tense_jaw'
                 ? 'Espelho: mandíbula tensa sob a calma'
@@ -1226,15 +1377,34 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               isSippingAnim ? '-translate-y-7 -rotate-6 scale-105' : 'hover:scale-[1.03]'
             }`}
           >
-            {/* Subtle real warmth halo proportional to world.tableObjects.xicara.heat */}
+            {/* Subtle real warmth halo & delicate condensation sheen when holding warm porcelain with both hands (§27) */}
             {study006.cupWarmNow && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-1 rounded-full blur-md"
+                className="pointer-events-none absolute inset-1 rounded-full blur-md transition-opacity duration-700"
                 style={{
-                  background: `radial-gradient(circle, rgba(224,162,92,${(warmthRatio * 0.32).toFixed(2)}) 0%, transparent 72%)`,
+                  background: `radial-gradient(circle, rgba(224,162,92,${(
+                    warmthRatio * (enc006.cupHeldBothHands ? 0.42 : 0.3)
+                  ).toFixed(2)}) 0%, transparent 72%)`,
                 }}
               />
+            )}
+            {enc006.cupHeldBothHands && study006.cupWarmNow && (
+              <svg
+                data-testid="cup006-warm-condensation"
+                viewBox="0 0 166 136"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 w-full h-full z-[3]"
+              >
+                <path
+                  d="M66 36 C64 26, 72 20, 70 11 M83 34 C81 23, 89 17, 86 7 M100 37 C98 27, 105 21, 102 12"
+                  fill="none"
+                  stroke="rgba(242,226,202,0.34)"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  className={world.reducedMotion ? '' : 'animate-pulse'}
+                />
+              </svg>
             )}
             {/* Coherent 3-view porcelain perspective of the SAME white-outside / dark-inside cup */}
             {(() => {
@@ -2053,10 +2223,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Visible concentric coffee ripples on the player's cup when stirred */}
-        {stirRippleActive008 && (
+        {/* Visible concentric coffee ripples & dissolving sugar crystals on the player's cup (§29) */}
+        {(stirRippleActive008 || sugarDissolveActive008) && (
           <svg
-            data-testid="coffee-stir-ripple-008"
+            data-testid={
+              sugarDissolveActive008 ? 'coffee-sugar-dissolve-008' : 'coffee-stir-ripple-008'
+            }
             viewBox="0 0 120 48"
             aria-hidden="true"
             className="pointer-events-none absolute z-[24]"
@@ -2088,6 +2260,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               strokeWidth="0.9"
               opacity="0.45"
             />
+            {sugarDissolveActive008 && (
+              <g fill="#FBF5E8" opacity="0.82">
+                <circle cx="54" cy="22" r="1.4" />
+                <circle cx="61" cy="25" r="1.2" />
+                <circle cx="66" cy="21" r="1.1" />
+                <circle cx="58" cy="27" r="1" opacity="0.65" />
+                <circle cx="64" cy="26" r="0.9" opacity="0.58" />
+              </g>
+            )}
           </svg>
         )}
       </>

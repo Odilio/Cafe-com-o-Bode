@@ -63,6 +63,7 @@ import {
   getAutonomousCafeIntervalMs,
   getBodeActingPhaseTransform,
   getDirectDoorListenChoiceFor010,
+  resolveBodeBehavioralRegime,
   getNextAutonomousListeningChoice010,
   getReplayEventFor010,
   isBlackCatPresentInCafe,
@@ -89,7 +90,10 @@ import {
   getPersistentObjectsAtLocation,
   isDoorPaper010VisibleAtDoor,
 } from '../../game/materialObjects';
-import { evaluateCup004Correspondence } from '../../game/progressiveHintsHelpers';
+import {
+  describeCup010SoundEvent,
+  evaluateCup004Correspondence,
+} from '../../game/progressiveHintsHelpers';
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import {
   BodePose,
@@ -452,11 +456,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const [autonomousCatBehavior, setAutonomousCatBehavior] = useState<AutonomousCatBehaviorId | null>(null);
   const [backdropAdvanceNonce, setBackdropAdvanceNonce] = useState(0);
   const [activeReadingUnit, setActiveReadingUnit] = useState<BodeReadingUnitCue | null>(null);
+  const [chalkWipeActive003, setChalkWipeActive003] = useState(false);
+  const [jarShelvingTransition003, setJarShelvingTransition003] = useState(false);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const steamCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
+  const bodeCupLiftedRef = useRef<boolean>(false);
+  const prevErasedCount003Ref = useRef<number>(world.encounter003.chalkErasedWords.length);
+  const prevJarShelved003Ref = useRef<boolean>(world.encounter003.jarPlacedOnShelf);
   const prevSipNonceRef = useRef<number>(encState.sipAnimationNonce);
   const currentPourCount = 'pourEventCount' in encState ? encState.pourEventCount : 0;
   const prevPourCountRef = useRef<number>(currentPourCount);
@@ -474,6 +483,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const prevActingPhaseRef = useRef<BodeActingPhase>('inicio');
   const lastCatBehaviorRef = useRef<AutonomousCatBehaviorId | null>(null);
   const prevServicePhaseRef = useRef<string | null>(null);
+
+  // §24 Material felt-eraser wipe pass across chalkboard-003 whenever a word is erased
+  useEffect(() => {
+    const count = world.encounter003.chalkErasedWords.length;
+    if (episodeId === '003' && count > prevErasedCount003Ref.current && !world.reducedMotion) {
+      prevErasedCount003Ref.current = count;
+      setChalkWipeActive003(true);
+      return experienceClock.setTimeout(() => setChalkWipeActive003(false), 540);
+    }
+    prevErasedCount003Ref.current = count;
+  }, [episodeId, world.encounter003.chalkErasedWords.length, world.reducedMotion]);
+
+  // §24 Visible glide of the labeled Medo jar from oak tabletop up to the apothecary shelf
+  useEffect(() => {
+    const shelved = world.encounter003.jarPlacedOnShelf;
+    if (episodeId === '003' && shelved && !prevJarShelved003Ref.current && !world.reducedMotion) {
+      prevJarShelved003Ref.current = true;
+      setJarShelvingTransition003(true);
+      return experienceClock.setTimeout(() => setJarShelvingTransition003(false), 820);
+    }
+    prevJarShelved003Ref.current = shelved;
+    if (!shelved) setJarShelvingTransition003(false);
+  }, [episodeId, world.encounter003.jarPlacedOnShelf, world.reducedMotion]);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -1179,9 +1211,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      // §14 Spatially localized rain: clipped strictly to the left arched window panes
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, 440, 740);
+      ctx.moveTo(42, 660);
+      ctx.lineTo(42, 232);
+      ctx.arc(204, 232, 162, Math.PI, 0);
+      ctx.lineTo(366, 660);
+      ctx.closePath();
       ctx.clip();
       ctx.lineCap = 'round';
       for (const d of drops) {
@@ -1228,6 +1265,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     let smoothedPlayerSteamX =
       fixedCupX ?? (targetPlayerSteamXRef.current || seatedCupStagePos.x);
     let smoothedCup009SteamX = targetSecondCup009SteamRef.current.x;
+    let smoothedBodeSteamX = BODE_CUP_STAGE_POS.x;
+    let smoothedBodeSteamY = BODE_CUP_STAGE_POS.y - 34;
     let rafId = 0;
     const start = performance.now();
     let lastNow = start;
@@ -1246,6 +1285,12 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       if (Math.abs(nextCup009Target.x - smoothedCup009SteamX) < 0.4) {
         smoothedCup009SteamX = nextCup009Target.x;
       }
+      // §16 Unified Bode cup steam: smoothly rises with his lifted cup and settles back onto the table
+      const bodeTargetX = bodeCupLiftedRef.current ? BODE_CUP_STAGE_POS.x + 114 : BODE_CUP_STAGE_POS.x;
+      const bodeTargetY = bodeCupLiftedRef.current ? BODE_CUP_STAGE_POS.y - 166 : BODE_CUP_STAGE_POS.y - 34;
+      const bodeFollow = 1 - Math.exp(-dt * 7.5);
+      smoothedBodeSteamX += (bodeTargetX - smoothedBodeSteamX) * bodeFollow;
+      smoothedBodeSteamY += (bodeTargetY - smoothedBodeSteamY) * bodeFollow;
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
       const drawWisps = (ox: number, oy: number, strength: number) => {
         for (let i = 0; i < 4; i++) {
@@ -1269,9 +1314,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       } else {
         if (cup.fill > 0.08 && cup.heat > 0.22) {
           drawWisps(smoothedPlayerSteamX, cupY - 46, Math.min(1, cup.heat));
-          if (episodeId !== '014') {
-            drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, 0.55);
-          }
+        }
+        if (episodeId !== '014') {
+          drawWisps(smoothedBodeSteamX, smoothedBodeSteamY, bodeCupLiftedRef.current ? 0.38 : 0.55);
         }
         // Second cup steam in 004 and ONLY AFTER pouring begins in 009, tracking effective cup position!
         if (episodeId === '004') {
@@ -1320,28 +1365,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const baseActivePose = isPouringAny
     ? 'servir_cafe'
     : encState.bodePose ?? step.bodePose;
-  const dramaticStillness = useMemo(() => {
-    const sid = encState.stepId;
-    if (episodeId === '007' && (sid.includes('porta') || sid.includes('limiar') || sid.includes('escada'))) {
-      return true;
-    }
-    if (episodeId === '010' && (sid.includes('voz') || sid.includes('silencio') || sid.includes('escuta'))) {
-      return true;
-    }
-    if (episodeId === '011' && (sid.includes('animal') || sid.includes('aproxima') || sid.includes('confia'))) {
-      return true;
-    }
-    if (episodeId === '012' && (sid.includes('sal') || sid.includes('linha') || sid.includes('limite'))) {
-      return true;
-    }
-    if (episodeId === '015' && (sid.includes('corte') || sid.includes('cortar') || sid.includes('corda'))) {
-      return true;
-    }
-    if (episodeId === '016' && (sid.includes('escada') || sid.includes('porao') || sid.includes('descer'))) {
-      return true;
-    }
-    return Boolean(isLampFlickering);
-  }, [episodeId, encState.stepId, isLampFlickering]);
+  // §15 & §17 Four living behavioral regimes driving meaningful stillness without text explanations
+  const bodeRegime = useMemo(
+    () =>
+      resolveBodeBehavioralRegime(world, {
+        isLampFlickering,
+        isSilentPourAnimating009,
+        isManipulating: isManipulatingAnyObject,
+        isFreeLingering: step.isFreeLingering,
+      }),
+    [world, isLampFlickering, isSilentPourAnimating009, isManipulatingAnyObject, step.isFreeLingering]
+  );
+  const dramaticStillness = bodeRegime === 'manifestacao';
 
   const { naturalCyclePose } = useNaturalBodeCupCycle({
     episodeId,
@@ -1349,7 +1384,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     coffeeServed: true,
     isDwellingInSilence: encState.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
-    canSipOwnCup: episodeId !== '014',
+    canSipOwnCup: episodeId !== '014' && (bodeRegime === 'cotidiano' || bodeRegime === 'retorno'),
     dramaticStillness,
     reducedMotion: world.reducedMotion,
   });
@@ -1605,6 +1640,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     () => isBodeCupLifted(activePose, !isPouringAny ? bodeLivingActivity : null, bodeActingPhase),
     [activePose, isPouringAny, bodeLivingActivity, bodeActingPhase]
   );
+  bodeCupLiftedRef.current = bodeCupLifted;
   const spoonSkewDeg002 = lightStudy002.spoonAngleNormalized - 180;
   const spoonReflectShiftX = lightStudy002.spoonReflectShiftPx;
   const spoonReflectSkew = Math.max(-9, Math.min(9, Math.cos((spoonSkewDeg002 * Math.PI) / 180) * 6));
@@ -1613,17 +1649,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       ? 'sepia(0.16) brightness(0.96) contrast(1.06) saturate(0.92)'
       : lightStudy002.contourClarity === 'settled_honest'
         ? 'sepia(0.12) brightness(0.92) contrast(1.04) saturate(0.88)'
-        : lightStudy002.contourClarity === 'glare_deflected'
-          ? 'brightness(1.08) contrast(1.12) saturate(0.82)'
-          : 'brightness(1.26) contrast(1.18) saturate(0.68)';
+        : lightStudy002.contourClarity === 'obscured_by_darkness'
+          ? 'brightness(0.42) contrast(0.86) saturate(0.55) blur(1.2px)'
+          : lightStudy002.contourClarity === 'glare_deflected'
+            ? 'brightness(1.08) contrast(1.12) saturate(0.82)'
+            : 'brightness(1.26) contrast(1.18) saturate(0.68)';
   const reflectionStateSummary002 =
     lightStudy002.contourClarity === 'filtered_legible'
       ? 'Luz filtrada · contornos legíveis'
       : lightStudy002.contourClarity === 'settled_honest'
         ? 'Após oscilação · expressão assentada'
-        : lightStudy002.contourClarity === 'glare_deflected'
-          ? 'Clarão desviado · prata legível'
-          : 'Clarão branco · contornos ofuscados';
+        : lightStudy002.contourClarity === 'obscured_by_darkness'
+          ? 'Escuridão excessiva · contraste perdido'
+          : lightStudy002.contourClarity === 'glare_deflected'
+            ? 'Clarão desviado · prata legível'
+            : 'Clarão branco · contornos ofuscados';
   const doorSharpened003 =
     episodeId === '003' &&
     (enc003.cafeBreathed ||
@@ -1834,6 +1874,23 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   </svg>
                 )}
 
+                {/* §24 Felt-eraser wipe motion across the slate when erasing each word */}
+                {chalkWipeActive003 && (
+                  <div
+                    data-testid="chalkboard-eraser-sweep-003"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-4 left-2 right-2 z-[3] flex items-center"
+                  >
+                    <div
+                      className="w-10 h-14 rounded-sm bg-[#2c2520]/88 border border-[#6f5d4b]/55 shadow-[0_0_24px_rgba(228,232,238,0.42)] animate-pulse"
+                      style={{
+                        transform: 'translateX(68px) rotate(-6deg)',
+                        transition: 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    />
+                  </div>
+                )}
+
                 {chalkPhase003 === 'written' && (
                   <div
                     data-testid="chalkboard-written-003"
@@ -2024,6 +2081,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             <div
               data-testid="bode-stage-actor"
               data-pose={activePose}
+              data-bode-regime={bodeRegime}
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
               data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
               data-coffee-service-phase={bodeCoffeeService?.phase ?? 'idle'}
@@ -2809,16 +2867,20 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             </>
           )}
 
-          {/* §6: 003 MATERIAL TABLETOP OBJECT — Painterly Dark Glass Apothecary Jar + Separately Draggable Cork + Rotation + Cool Mist + Kraft Label */}
-          {episodeId === '003' && !isHallContemplation && enc003.jarOfferedOnTable && !enc003.jarPlacedOnShelf && (
+          {/* §6 & §24: 003 MATERIAL TABLETOP OBJECT — Painterly Dark Glass Apothecary Jar + Separately Draggable Cork + Rotation + Cool Mist + Kraft Label + Shelf Glide */}
+          {episodeId === '003' &&
+            !isHallContemplation &&
+            enc003.jarOfferedOnTable &&
+            (!enc003.jarPlacedOnShelf || jarShelvingTransition003) && (
             <div
               data-testid="tabletop-jar-003"
               data-art-slot={jarSlotKey003}
               data-uncorked={enc003.openedJars.includes('medo_escuro') ? 'true' : 'false'}
               data-labeled={enc003.labelWrittenByBode ? 'true' : 'false'}
+              data-shelving={jarShelvingTransition003 ? 'true' : 'false'}
               data-jar-angle={Math.round(enc003.jarAngle ?? 0)}
               onPointerDown={(e) => {
-                if (paused) return;
+                if (paused || jarShelvingTransition003) return;
                 jarDragRef.current = { pointerId: e.pointerId, lastX: e.clientX, moved: false };
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -2829,7 +2891,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               }}
               onPointerMove={(e) => {
                 const drag = jarDragRef.current;
-                if (!drag || drag.pointerId !== e.pointerId || !onRotateJar003) return;
+                if (!drag || drag.pointerId !== e.pointerId || !onRotateJar003 || jarShelvingTransition003) return;
                 const dx = e.clientX - drag.lastX;
                 if (Math.abs(dx) >= 4) {
                   drag.moved = true;
@@ -2845,7 +2907,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 } catch {
                   // Ignore
                 }
-                if (drag && !drag.moved) {
+                if (drag && !drag.moved && !jarShelvingTransition003) {
                   // Clicking the glass body examines / gently rotates the jar — ONLY the cork uncorks (§4)!
                   onObserveElement003?.('jar');
                   onRotateJar003?.(18);
@@ -2859,6 +2921,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
+                if (jarShelvingTransition003) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onRotateJar003?.(20);
@@ -2877,8 +2940,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     ? 'Frasco escuro destampado sobre a mesa (arraste para girar)'
                     : 'Corpo do frasco escuro (arraste para girar; puxe a rolha no topo para abrir)'
               }
+              style={{
+                transform: jarShelvingTransition003
+                  ? 'translate(-112px, -142px) scale(0.58)'
+                  : 'translate(0px, 0px) scale(1)',
+                opacity: jarShelvingTransition003 ? 0 : 1,
+                transition: world.reducedMotion
+                  ? 'none'
+                  : 'transform 780ms cubic-bezier(0.22, 1, 0.36, 1), opacity 760ms ease-in',
+              }}
               className={`group absolute left-[765px] top-[462px] w-[108px] h-[152px] touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
-                isDraggingJar003 ? 'cursor-grabbing' : 'cursor-grab'
+                jarShelvingTransition003
+                  ? 'pointer-events-none'
+                  : isDraggingJar003
+                    ? 'cursor-grabbing'
+                    : 'cursor-grab'
               } ${activeHintTarget === 'jar_cork_003' ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''}`}
             >
               {/* Soft oak tabletop shadow */}
@@ -3348,10 +3424,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 top: `${seatedCupStagePos.y - 68}px`,
                 opacity: bodeCoffeeService?.phase === 'drinking' ? 0 : 1,
                 pointerEvents: bodeCoffeeService ? 'none' : 'auto',
+                transform: isDraggingCup
+                  ? `translateY(-4px) scale(1.03) rotate(${cup.fill > 0.15 ? -1.4 : 0}deg)`
+                  : 'translateY(0) scale(1)',
+                filter: isDraggingCup
+                  ? 'drop-shadow(0 18px 20px rgba(0,0,0,0.78))'
+                  : 'drop-shadow(0 8px 10px rgba(0,0,0,0.62))',
                 transition:
                   isDraggingCup || world.reducedMotion
-                    ? 'none'
-                    : 'left 430ms cubic-bezier(0.22, 1, 0.36, 1), top 430ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+                    ? 'transform 120ms ease-out, filter 120ms ease-out'
+                    : 'left 430ms cubic-bezier(0.22, 1, 0.36, 1), top 430ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease, transform 240ms ease-out, filter 240ms ease-out',
               }}
             >
               <button
@@ -4135,51 +4217,66 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 — anchored right above the low door, clear of Bode's horns */}
-      {subtitlesEnabled &&
+      {/* Quiet Diegetic Acoustic Caption for Off-Stage Sound/Voice Events in Cup 010 — always readable without sound or stereo (§31) */}
+      {(subtitlesEnabled || world.muted) &&
         episodeId === '010' &&
         !isHallContemplation &&
-        world.encounter010.lastHeardCaption && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="voice-caption-010"
-          data-events-heard={world.encounter010.heardEvents.length}
-          data-proximity={world.encounter010.spatialZone}
-          className={`fixed ${isSandbox ? 'top-28' : 'top-16'} right-4 sm:right-6 z-[31] w-[min(86vw,340px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#C8A772]/85">
-              Atrás da porta baixa
-            </p>
-            <div className="flex items-center gap-2.5 shrink-0">
-              {onToggleDoorBehindChairFocus010 && (
-                <button
-                  type="button"
-                  data-testid="toggle-proximity-010"
-                  onClick={onToggleDoorBehindChairFocus010}
-                  className="text-[11px] text-[#BEB098] hover:text-[#F0E2C8] underline-offset-4 hover:underline cursor-pointer"
-                >
-                  {world.encounter010.spatialZone === 'behind_chair_door'
-                    ? 'Afastar-se'
-                    : 'Aproximar'}
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="replay-event-010"
-                onClick={handleReplayEvent010}
-                className="text-[11px] text-[#D8B579] hover:text-[#F4DFB4] underline-offset-4 hover:underline cursor-pointer"
+        world.encounter010.lastHeardCaption && (() => {
+          const latestEvent010 =
+            world.encounter010.heardEvents[world.encounter010.heardEvents.length - 1] ?? null;
+          const soundDesc010 = describeCup010SoundEvent(
+            latestEvent010,
+            world.encounter010.spatialZone
+          );
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="voice-caption-010"
+              data-events-heard={world.encounter010.heardEvents.length}
+              data-proximity={world.encounter010.spatialZone}
+              data-sound-step={soundDesc010.stepNumber}
+              className={`fixed ${isSandbox ? 'top-28' : 'top-16'} right-4 sm:right-6 z-[31] w-[min(86vw,356px)] px-4 py-2.5 bg-[#12141A]/88 border border-[#B17D43]/32 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-[2px]`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-serif-editorial text-[10px] uppercase tracking-[0.18em] text-[#C8A772]/88">
+                  {soundDesc010.originLabel}
+                </p>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {onToggleDoorBehindChairFocus010 && (
+                    <button
+                      type="button"
+                      data-testid="toggle-proximity-010"
+                      onClick={onToggleDoorBehindChairFocus010}
+                      className="text-[11px] text-[#BEB098] hover:text-[#F0E2C8] underline-offset-4 hover:underline cursor-pointer"
+                    >
+                      {world.encounter010.spatialZone === 'behind_chair_door'
+                        ? 'Afastar-se'
+                        : 'Aproximar'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="replay-event-010"
+                    onClick={handleReplayEvent010}
+                    className="text-[11px] text-[#D8B579] hover:text-[#F4DFB4] underline-offset-4 hover:underline cursor-pointer"
+                  >
+                    Ouvir de novo
+                  </button>
+                </div>
+              </div>
+              <p className="mt-1 font-serif-editorial italic text-[13.5px] leading-snug text-[#F0E3CD]">
+                {world.encounter010.lastHeardCaption}
+              </p>
+              <p
+                data-testid="voice-quality-010"
+                className="mt-1 text-[11px] leading-snug text-[#B9A78D]/90"
               >
-                Ouvir de novo
-              </button>
+                {soundDesc010.sequenceLabel} · {soundDesc010.qualityLabel}
+              </p>
             </div>
-          </div>
-          <p className="mt-1 font-serif-editorial italic text-[13.5px] leading-snug text-[#F0E3CD]">
-            {world.encounter010.lastHeardCaption}
-          </p>
-        </div>
-      )}
+          );
+        })()}
 
       {/* Fleeting Non-Blocking Tabletop Material Sensory Whisper (Mesa Viva tactile impression) */}
       {!hudHidden && subtitlesEnabled && materialWhisper && !isHallContemplation && (
@@ -4363,6 +4460,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         canToggleOpticalAid002={canToggleOpticalAid002}
         showOpticalAid002={showOpticalAid002}
         onToggleOpticalAid002={() => setShowOpticalAid002((v) => !v)}
+        canToggleDetailFraming={
+          !isHallContemplation &&
+          !isAwayFromTable007 &&
+          ['002', '003', '004', '006', '012', '014', '015'].includes(episodeId)
+        }
         contemplativeSupported={isUnifiedContemplativeEpisode(episodeId) && Boolean(onStartContemplative)}
         contemplativeActive={contemplativeActive}
         onStartContemplative={onStartContemplative}
@@ -4381,6 +4483,113 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       />
       )}
+
+      {/* Accessible objective description of live visual/optical/reflection changes (§12) */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="visual-manifestation-announcer"
+        className="sr-only"
+      >
+        {(() => {
+          if (episodeId === '002') {
+            if (enc002.reflectionSmileState === 'settled_true') {
+              return 'Na colher e no café, o sorriso forçado cedeu lugar ao seu rosto tranquilo sob luz suave.';
+            }
+            if (lightStudy002.contourClarity === 'obscured_by_darkness') {
+              return 'A escuridão excessiva apagou o contraste na colher; é preciso luz baixa equilibrada para distinguir o reflexo.';
+            }
+            if (lightStudy002.anomalousElementClarity >= 0.72) {
+              return 'Com a luz branca filtrada pelo pano, o reflexo anômalo na colher aparece nítido enquanto a sombra comum acompanha a orientação do metal.';
+            }
+            if (lightStudy002.anomalousElementClarity >= 0.35) {
+              return 'O clarão branco diminui parcialmente e começa a revelar um contorno diferente na concha da colher.';
+            }
+            return 'A luz branca forte ofusca a concha da colher de prata e lava o reflexo sobre a mesa.';
+          }
+          if (episodeId === '003' && threeElement003) {
+            const parts: string[] = [];
+            if (threeElement003.corkState === 'removed') parts.push('Frasco destampado com névoa fria.');
+            if (threeElement003.medoChalkIntensity > 0.45) parts.push('A palavra Medo recompõe-se na lousa.');
+            if (threeElement003.cupCrackState === 'leaking_thread') parts.push('Uma gota de café escorre pela fissura da xícara.');
+            if (threeElement003.cupCrackState === 'dry_crackled_empty') parts.push('A fissura estala seca na xícara vazia.');
+            if (threeElement003.cupCrackState === 'leak_ceased') parts.push('O vazamento na porcelana cessou.');
+            if (threeElement003.jarLabelVisible) parts.push('O frasco recebeu o rótulo Medo.');
+            return parts.join(' ');
+          }
+          if (episodeId === '004') {
+            if (world.encounter004.cupsCompared) {
+              return 'As duas xícaras repousam em correspondência lado a lado, refletindo seu rosto habitual e o traço projetado.';
+            }
+            if (world.encounter004.reflectionPhase >= 2) {
+              return 'O reflexo na segunda xícara aprofundou-se ao ser observado de perto.';
+            }
+            return '';
+          }
+          if (episodeId === '006') {
+            const enc6 = world.encounter006;
+            if (enc6.hairlineCrackHeard) {
+              return 'A porcelana guarda uma trinca fina sem partir; o vinil silenciou e o reflexo no espelho relaxou.';
+            }
+            const cupTxt = enc6.cupInspected
+              ? 'Xícara bicolor girada mostrando o fundo escuro.'
+              : '';
+            const mirTxt = enc6.mirrorInspected
+              ? 'Espelho inclinado mostrando a tensão na mandíbula.'
+              : '';
+            return [cupTxt, mirTxt].filter(Boolean).join(' ');
+          }
+          if (episodeId === '012') {
+            if (world.encounter012.flameStabilized) {
+              return 'A xícara repousa diante da linha de sal e a chama firmou-se tranquila.';
+            }
+            if (world.encounter012.boundaryStage === 'resistance') {
+              return 'A porcelana encontrou resistência firme diante da linha fina de sal.';
+            }
+            return '';
+          }
+          if (episodeId === '014') {
+            const enc14 = world.encounter014;
+            if (enc14.orientationDecision === 'intact_rim' || enc14.intactRimFound) {
+              return 'A borda íntegra da xícara está voltada para você, com a marca antiga mantida à vista do outro lado.';
+            }
+            if (enc14.orientationDecision === 'mark_visible') {
+              return 'A lasca na borda da xícara permanece voltada para você, sem ser escondida.';
+            }
+            if (enc14.orientationDecision === 'other_cup') {
+              return 'Uma segunda xícara repousa à mesa ao lado da xícara lascada.';
+            }
+            return enc14.markExamined
+              ? 'A lasca e a mancha discreta na borda da xícara foram examinadas sob a luz.'
+              : 'A xícara antiga traz uma lasca visível na borda.';
+          }
+          if (episodeId === '015') {
+            if (world.encounter015.cordCut) {
+              return 'A corda de cânhamo está cortada em duas pontas soltas; a xícara desliza livremente.';
+            }
+            if (world.encounter015.pullTestedAgainstCord) {
+              return 'A corda de cânhamo estica-se tensa entre a alça da xícara e a cadeira vazia.';
+            }
+            return '';
+          }
+          if (episodeId === '016') {
+            const enc16 = world.encounter016;
+            const viewLabel =
+              enc16.descentView === 'cellar_steps'
+                ? 'Nos degraus do porão.'
+                : enc16.descentView === 'door_threshold'
+                  ? 'Na soleira da porta do porão.'
+                  : 'À mesa da cafeteria.';
+            const beamParts = [viewLabel];
+            if (enc16.lanternLit) beamParts.push('Lampião aceso.');
+            if (enc16.stepsIlluminated) beamParts.push('Degraus de pedra iluminados.');
+            if (enc16.shelfIlluminated) beamParts.push('Prateleira do porão iluminada.');
+            return beamParts.join(' ');
+          }
+          return '';
+        })()}
+      </div>
     </section>
   );
 };

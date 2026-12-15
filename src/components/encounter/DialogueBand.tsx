@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronRight, Coffee, Eye, Feather, History, MoreHorizontal, X } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Coffee,
+  Eye,
+  Feather,
+  History,
+  MoreHorizontal,
+  X,
+} from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
 import {
   canAdvanceByBackdropClick,
@@ -79,6 +90,8 @@ export interface DialogueBandProps {
   canToggleOpticalAid002?: boolean;
   showOpticalAid002?: boolean;
   onToggleOpticalAid002?: () => void;
+  // Discreet in-scene investigation framing toggle (plano_detalhe <-> plano_encontro)
+  canToggleDetailFraming?: boolean;
   // Unified contemplative accompaniment
   contemplativeSupported?: boolean;
   contemplativeActive?: boolean;
@@ -171,6 +184,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   canToggleOpticalAid002 = false,
   showOpticalAid002 = false,
   onToggleOpticalAid002,
+  canToggleDetailFraming = false,
   contemplativeSupported = false,
   contemplativeActive = false,
   onStartContemplative,
@@ -216,6 +230,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   const [revealedChars, setRevealedChars] = useState<number>(0);
   const [auxControlsOpen, setAuxControlsOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [investigationCollapsed, setInvestigationCollapsed] = useState<boolean>(false);
   const [conversationHistory, setConversationHistory] = useState<DialogueReadingUnit[]>([]);
   const prevEpisodeRef = useRef<string>(episodeId);
   const prevStepKeyRef = useRef<string>(`${episodeId}:${stepId}`);
@@ -237,6 +252,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setConversationHistory([]);
       setHistoryOpen(false);
       setAuxControlsOpen(false);
+      setInvestigationCollapsed(false);
       return;
     }
 
@@ -250,6 +266,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setUnits(merged);
       setUnitIndex(0);
       setAuxControlsOpen(false);
+      setInvestigationCollapsed(false);
       return;
     }
 
@@ -636,8 +653,51 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     );
   };
 
+  // Compact retracted bar when player explicitly collapses dialogue to investigate the stage freely (§7)
+  if (investigationCollapsed) {
+    return (
+      <div
+        data-testid="dialogue-retracted-bar"
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-200 ${
+          isManipulatingObject ? 'opacity-35 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex items-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/86 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
+        >
+          <button
+            type="button"
+            data-testid="expand-dialogue-btn"
+            onClick={() => setInvestigationCollapsed(false)}
+            className="inline-flex items-center gap-1.5 text-[#D8B579] hover:text-[#F4E0B6] transition-colors cursor-pointer"
+          >
+            <ChevronUp className="w-3.5 h-3.5" />
+            <span>Ver fala · {currentUnit?.speakerLabel ?? 'Na mesa'}</span>
+          </button>
+          {canToggleDetailFraming && (
+            <button
+              type="button"
+              data-testid="toggle-detail-framing-btn"
+              onClick={() =>
+                onChangeFraming(currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe')
+              }
+              className="px-1.5 py-0.5 text-[#BEB098] hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
+            >
+              {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,664px)]">
+    <div
+      className={`fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,664px)] transition-opacity duration-200 ${
+        isManipulatingObject ? 'opacity-35 pointer-events-none' : 'opacity-100'
+      }`}
+    >
       {renderHistoryDrawer()}
 
       <div
@@ -677,6 +737,24 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             className="flex items-center gap-2 text-[11px] text-[#BEB098]"
             onClick={(e) => e.stopPropagation()}
           >
+            {canToggleDetailFraming && (
+              <button
+                type="button"
+                data-testid="toggle-detail-framing-btn"
+                onClick={() =>
+                  onChangeFraming(
+                    currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe'
+                  )
+                }
+                className={`px-1.5 py-0.5 transition-colors cursor-pointer ${
+                  currentFraming === 'plano_detalhe'
+                    ? 'text-[#D8B579] underline underline-offset-4 decoration-[#B17D43]/60'
+                    : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
+                }`}
+              >
+                {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
+              </button>
+            )}
             {canToggleOpticalAid002 && onToggleOpticalAid002 && (
               <button
                 type="button"
@@ -687,6 +765,21 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 {showOpticalAid002 ? 'Ocultar detalhe' : 'Reflexo'}
               </button>
             )}
+            <button
+              type="button"
+              data-testid="retract-dialogue-btn"
+              onClick={() => {
+                setAuxControlsOpen(false);
+                setHistoryOpen(false);
+                setInvestigationCollapsed(true);
+              }}
+              aria-label="Recolher faixa de diálogo para observar a cena"
+              title="Recolher fala para observar a cena"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
+            >
+              <ChevronDown className="w-3 h-3 opacity-80" />
+              <span className="hidden sm:inline">Recolher</span>
+            </button>
             {conversationHistory.length > 1 && (
               <button
                 type="button"

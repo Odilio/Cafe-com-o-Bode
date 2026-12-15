@@ -29,6 +29,7 @@ import {
   ProgressiveHintLevel,
   resolveProgressiveHintForWorld,
 } from '../game/progressiveHints';
+import { applyGrabOffset, computeGrabOffset } from '../game/progressiveHintsHelpers';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
 
@@ -935,6 +936,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     pointerId: number;
     startX: number;
     startY: number;
+    offsetX: number;
+    offsetY: number;
     x: number;
     y: number;
     moved: boolean;
@@ -1143,7 +1146,13 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       setVestigeDrag((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.6;
-        return { ...prev, x: pos.x, y: pos.y, moved };
+        const nextPos = applyGrabOffset(pos, { dx: prev.offsetX, dy: prev.offsetY }, {
+          xMin: 6,
+          xMax: 94,
+          yMin: 8,
+          yMax: 94,
+        });
+        return { ...prev, x: nextPos.x, y: nextPos.y, moved };
       });
     };
 
@@ -1413,13 +1422,17 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                           16 / 9
                         )
                       : null;
+                    const ptr = pos ?? basePos;
+                    const off = computeGrabOffset(basePos, ptr);
                     setVestigeDrag({
                       objectId: item.id,
                       pointerId: e.pointerId,
-                      startX: pos?.x ?? basePos.x,
-                      startY: pos?.y ?? basePos.y,
-                      x: pos?.x ?? basePos.x,
-                      y: pos?.y ?? basePos.y,
+                      startX: ptr.x,
+                      startY: ptr.y,
+                      offsetX: off.dx,
+                      offsetY: off.dy,
+                      x: basePos.x,
+                      y: basePos.y,
                       moved: false,
                     });
                   }}

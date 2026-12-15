@@ -28,6 +28,7 @@ import {
 import { updateNarrativeObject } from './narrativeObjects';
 import {
   computeCup004StageSeparationRatio,
+  CUP004_COMPARISON_MAX_STAGE_RATIO,
   CUP004_MIN_SEPARATION_DIST,
   resolveContrastCupPerspective006,
   resolveMirrorPerspective006,
@@ -872,7 +873,7 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
         choices: [
           {
             id: 'observar_xicara_espelho_006',
-            label: 'Girar devagar a xícara bicolor e ajustar o espelho manchado',
+            label: 'Aproximar o olhar da xícara bicolor e do espelho manchado',
             kind: 'action',
           },
           {
@@ -932,6 +933,24 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
         bodePose: 'olhar_xicara',
         recommendedFraming: 'plano_detalhe',
         choices: [
+          ...(!enc.cupInspected
+            ? [
+                {
+                  id: 'acompanhar_giro_porcelana_006',
+                  label: 'Girar a porcelana bicolor até mostrar o interior escuro',
+                  kind: 'action' as const,
+                },
+              ]
+            : []),
+          ...(!enc.mirrorInspected
+            ? [
+                {
+                  id: 'acompanhar_espelho_006',
+                  label: 'Inclinar o espelho manchado para observar o reflexo inteiro',
+                  kind: 'action' as const,
+                },
+              ]
+            : []),
           {
             id: 'notar_mandibula_006',
             label: '— Eu tento manter a calma, mas o corpo não relaxa.',
@@ -1053,6 +1072,24 @@ function getEncounter006Step(world: WorldState): EncounterBeatView<Encounter006S
         bodePose: 'sorriso_discreto',
         recommendedFraming: 'plano_encontro',
         choices: [
+          ...(!enc.cupInspected
+            ? [
+                {
+                  id: 'acompanhar_giro_porcelana_006',
+                  label: 'Girar antes a xícara bicolor até ver o fundo escuro',
+                  kind: 'action' as const,
+                },
+              ]
+            : []),
+          ...(!enc.mirrorInspected
+            ? [
+                {
+                  id: 'acompanhar_espelho_006',
+                  label: 'Inclinar antes o espelho manchado para ver o reflexo inteiro',
+                  kind: 'action' as const,
+                },
+              ]
+            : []),
           {
             id: 'encerrar_conversa_006',
             label: 'Pousar a xícara trincada com cuidado sobre o carvalho',
@@ -2223,18 +2260,9 @@ function advanceEncounter004(world: WorldState, choiceId: string): EncounterTran
         dramaturgia: {
           ...world.dramaturgia,
           adultChairPlaced: true,
-          sceneRuntime: {
-            ...world.dramaturgia.sceneRuntime,
-            scene004CatArrived: true,
-            scene004SecondCupInspected: true,
-            scene004ReflectionPhase: 3,
-            scene004CupsCompared: true,
-          },
         },
         encounter004: {
           ...base,
-          reflectionPhase: 3,
-          cupsCompared: true,
           conversationFinished: true,
           stepId: 'm004_silencio_livre',
           bodePose: 'beber',
@@ -2401,15 +2429,11 @@ function advanceEncounter005(world: WorldState, choiceId: string): EncounterTran
           sugarSweetenedAfter: choice === 'sweetened',
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
-            scene005NapkinTorn: true,
-            scene005ChalkSimsErased: true,
             scene005SweetenerChoice: choice,
           },
         },
         encounter005: {
           ...base,
-          chalkStage: 'erased',
-          sugarBowlPosition: 'returned',
           sweetenerChoice: choice,
           conversationFinished: true,
           stepId: 'm005_silencio_livre',
@@ -2450,28 +2474,15 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
   switch (choiceId) {
     case 'observar_xicara_espelho_006':
     case 'comentar_disco_006': {
-      const inspectedObjectsNow = choiceId === 'observar_xicara_espelho_006';
       return {
         world: {
           ...world,
-          lastObservation: inspectedObjectsNow
-            ? 'No espelho manchado, o rosto parece tranquilo — mas a linha da mandíbula está rigidamente tensionada.'
-            : 'A agulha continua riscando o último sulco ao fundo. A xícara bicolor e o espelho manchado ainda aguardam seu olhar de perto.',
-          dramaturgia: {
-            ...world.dramaturgia,
-            sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
-              scene006ContrastCupRotated:
-                world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || inspectedObjectsNow,
-              scene006MirrorSmudgeAligned:
-                world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || inspectedObjectsNow,
-            },
-          },
+          lastObservation:
+            choiceId === 'observar_xicara_espelho_006'
+              ? 'Você aproxima o olhar da xícara branca por fora e do espelho de latão manchado; gire a porcelana e incline o vidro para ver o que escondem.'
+              : 'A agulha continua riscando o último sulco ao fundo. A xícara bicolor e o espelho manchado ainda aguardam seu olhar de perto.',
           encounter006: {
             ...base,
-            cupInspected: base.cupInspected || inspectedObjectsNow,
-            mirrorInspected: base.mirrorInspected || inspectedObjectsNow,
-            cupAngle: inspectedObjectsNow ? normalizeAngle(base.cupAngle + 34) : base.cupAngle,
             contextualLeadLine:
               choiceId === 'comentar_disco_006'
                 ? '— Repete, porque ninguém ainda soltou a mão para deixá-la terminar.'
@@ -2481,9 +2492,21 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
             framing: 'plano_detalhe',
           },
         },
-        audioCue: inspectedObjectsNow ? 'ceramic' : 'none',
+        audioCue: 'none',
         changed: true,
       };
+    }
+
+    case 'acompanhar_giro_porcelana_006': {
+      const targetAngle = 180;
+      const delta = ((targetAngle - base.cupAngle) % 360 + 360) % 360 || 160;
+      return rotateContrastCupIn006(world, delta);
+    }
+
+    case 'acompanhar_espelho_006': {
+      const targetAngle = 95;
+      const delta = ((targetAngle - base.mirrorAngle) % 360 + 360) % 360 || 85;
+      return orientMirrorIn006(world, delta);
     }
 
     case 'notar_mandibula_006':
@@ -2614,6 +2637,30 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
 
     case 'encerrar_conversa_006':
     case 'falar_fecho_006': {
+      const rt = world.dramaturgia.sceneRuntime;
+      if (
+        !rt.scene006ContrastCupRotated ||
+        !rt.scene006MirrorSmudgeAligned ||
+        !rt.scene006CupHeldBothHands ||
+        !rt.scene006HairlineCrackHeard ||
+        !rt.scene006VinylScratchStopped
+      ) {
+        const observation = !rt.scene006ContrastCupRotated
+          ? 'A xícara bicolor ainda aguarda ser girada até mostrar o interior escuro sob o esmalte branco.'
+          : !rt.scene006MirrorSmudgeAligned
+            ? 'O espelho manchado ainda aguarda ser inclinado para revelar a tensão guardada na mandíbula.'
+            : 'Sustente a porcelana com as duas mãos antes de encerrar a manhã.';
+        return {
+          world: {
+            ...world,
+            lastObservation: observation,
+          },
+          audioCue: 'none',
+          changed: false,
+          rejected: true,
+          reason: 'missing_006_material_events',
+        };
+      }
       const staged: WorldState = {
         ...world,
         visit: {
@@ -2622,20 +2669,8 @@ function advanceEncounter006(world: WorldState, choiceId: string): EncounterTran
           phase: 'lingering',
           lingeredAfterConclusion: true,
         },
-        dramaturgia: {
-          ...world.dramaturgia,
-          sceneRuntime: {
-            ...world.dramaturgia.sceneRuntime,
-            scene006ContrastCupRotated: true,
-            scene006MirrorSmudgeAligned: true,
-            scene006CupHeldBothHands: true,
-            scene006HairlineCrackHeard: true,
-            scene006VinylScratchStopped: true,
-          },
-        },
         encounter006: {
           ...base,
-          vinylScratchActive: false,
           conversationFinished: true,
           stepId: 'm006_silencio_livre',
           bodePose: 'beber',
@@ -2846,10 +2881,6 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
             cellarDoorDiscovered: true,
-            scene007BlackLidRemoved: true,
-            scene007DarkSteamObserved: true,
-            scene007RustyKeyTaken: true,
-            scene007DoorApproached: true,
             scene007DoorOutcome: testedLatch ? 'turned_latch' : 'stepped_back',
           },
         },
@@ -3364,17 +3395,10 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
         dramaturgia: {
           ...world.dramaturgia,
           adultChairPlaced: true,
-          sceneRuntime: {
-            ...world.dramaturgia.sceneRuntime,
-            scene009SilentPourDone: true,
-            scene009ChairCreaked: true,
-            scene009ThroneDistinguished: true,
-          },
         },
         encounter009: {
           ...base,
           secondCupUntouched: true,
-          throneDistinguished: true,
           conversationFinished: true,
           stepId: 'm009_silencio_livre',
           bodePose: 'repouso',
@@ -3691,7 +3715,6 @@ function advanceEncounter010(world: WorldState, choiceId: string): EncounterTran
           ...world.dramaturgia,
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
-            scene010DoorBehindChairNoticed: true,
             scene010NapkinChoice: napkinOption,
           },
         },
@@ -3892,7 +3915,7 @@ export function moveSecondCupIn004(
     enc.stepId === 'm004_reflexo_traco' ||
     enc.stepId === 'm004_comparacao' ||
     enc.stepId === 'm004_silencio_livre';
-  const inComparisonRange = stageRatio <= 1.48;
+  const inComparisonRange = stageRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO;
   const comparedNow = canCompareNow && !enc.cupsCompared && inComparisonRange;
   if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3 && !comparedNow) {
     return { world, audioCue: 'none', changed: false };
@@ -4103,7 +4126,7 @@ export function wipeChalkRegionIn005(
       world: {
         ...world,
         lastObservation:
-          'Passe o apagador primeiro sobre a linha menor (“mesmo quando queria dizer não.”).',
+          'O giz de “Sim.” resiste sob o feltro; o olhar do Bode desce em silêncio para a linha menor escrita logo abaixo.',
       },
       audioCue: 'none',
       changed: false,
@@ -5178,15 +5201,24 @@ export function getObservantChoiceForPortal1Morning(
       return map[step] ?? null;
     }
     case '006': {
-      const step = world.encounter006.stepId;
+      const enc006 = world.encounter006;
+      const step = enc006.stepId;
       const cupIsWarm =
         world.tableObjects.xicara.heat > 0.25 && world.tableObjects.xicara.fill > 0.05;
+      if (step === 'm006_porcelana_espelho') {
+        if (!enc006.cupInspected) return 'acompanhar_giro_porcelana_006';
+        if (!enc006.mirrorInspected) return 'acompanhar_espelho_006';
+        return 'aproximar_maos_006';
+      }
+      if (step === 'm006_calor_lareira') {
+        if (!enc006.cupInspected) return 'acompanhar_giro_porcelana_006';
+        if (!enc006.mirrorInspected) return 'acompanhar_espelho_006';
+        return 'encerrar_conversa_006';
+      }
       const map: Partial<Record<Encounter006StepId, string>> = {
         m006_chegada: 'observar_xicara_espelho_006',
-        m006_porcelana_espelho: 'aproximar_maos_006',
         m006_rosto_mandibula: 'pedir_bode_tocar_006',
         m006_estalo_silencio: cupIsWarm ? 'sentir_calor_real_006' : 'reconhecer_frio_006',
-        m006_calor_lareira: 'encerrar_conversa_006',
       };
       return map[step] ?? null;
     }

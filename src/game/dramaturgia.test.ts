@@ -232,6 +232,8 @@ test('Full lived progression 001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 with 
   w = beginNextVisitFromInterval(enterHomeReflection(completeFarewellToInterval(departCurrentVisit(w))));
   assert.equal(w.dramaturgia.activeEpisodeId, '006');
   w = advancePortal1Morning(w, '006', 'observar_xicara_espelho_006').world;
+  w = advancePortal1Morning(w, '006', 'acompanhar_giro_porcelana_006').world;
+  w = advancePortal1Morning(w, '006', 'acompanhar_espelho_006').world;
   w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
   w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
   w = advancePortal1Morning(w, '006', 'sentir_calor_real_006').world;

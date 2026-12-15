@@ -231,9 +231,11 @@ import {
 } from './game/morningsPortal1Late';
 import type { ProgressiveAssistedActionId } from './game/progressiveHints';
 import {
+  AssistedSequenceOrigin,
   CUP004_MIN_SEPARATION_DIST,
   getNextUnobservedCupAngleDelta006,
   getNextUnobservedMirrorAngleDelta006,
+  shouldApplyAssistedStep,
 } from './game/progressiveHintsHelpers';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
 import {
@@ -781,11 +783,51 @@ export default function App() {
     }
   }, [hasMandatoryNarrativeChoice, contemplationHudHidden]);
 
+  // Interruptible assisted-help scheduler authority (§11):
+  // Any manual manipulation, choice, perspective switch, departure, restart, or save load
+  // bumps assistedRunIdRef and clears all scheduled timers immediately.
+  const assistedHintCancelsRef = useRef<Array<() => void>>([]);
+  const assistedRunIdRef = useRef<number>(0);
+  const clearAssistedHintSequence = useCallback(() => {
+    assistedRunIdRef.current += 1;
+    for (const cancel of assistedHintCancelsRef.current) {
+      cancel();
+    }
+    assistedHintCancelsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    clearAssistedHintSequence();
+  }, [world.dramaturgia.activeEpisodeId, clearAssistedHintSequence]);
+
+  useEffect(() => {
+    return () => clearAssistedHintSequence();
+  }, [clearAssistedHintSequence]);
+
+  // Smooth continuous-space transition cue when moving attention between cafeteria perspectives (§1)
+  const [perspectiveShiftActive, setPerspectiveShiftActive] = useState(false);
+  const perspectiveShiftCancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      perspectiveShiftCancelRef.current?.();
+      perspectiveShiftCancelRef.current = null;
+    };
+  }, []);
+
   // Centralized navigation used by TopNav, Views, Dialogue Effects, and keyboard shortcuts 1–4
   // STRICT VISIT RULE: Changing perspective NEVER automatically advances to another episode!
   const handleSelectPerspective = useCallback(
     (perspective: PerspectiveId) => {
+      clearAssistedHintSequence();
       cafeAudio.playMaterialTouch('copper');
+      if (!world.reducedMotion && perspective !== world.perspective) {
+        perspectiveShiftCancelRef.current?.();
+        setPerspectiveShiftActive(true);
+        perspectiveShiftCancelRef.current = experienceClock.setTimeout(() => {
+          setPerspectiveShiftActive(false);
+          perspectiveShiftCancelRef.current = null;
+        }, 210);
+      }
       setWorld((prev) => {
         const next = navigateToPerspective(prev, perspective, { isSandbox });
         if (prev.dramaturgia.activeEpisodeId === '001') {
@@ -805,7 +847,7 @@ export default function App() {
         return next;
       });
     },
-    [isSandbox]
+    [isSandbox, clearAssistedHintSequence, world.reducedMotion, world.perspective]
   );
 
   // Unified global Escape hierarchy & keyboard shortcuts across ALL screens
@@ -1050,6 +1092,7 @@ export default function App() {
   // Starts a fresh journey in a verified target slot (strictly obeying MAX_SAVE_SLOTS §2)
   const startFreshGameInSlot = useCallback(
     (targetSlotId: string) => {
+      clearAssistedHintSequence();
       cancelActiveBodeCoffeeService(true);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -1109,6 +1152,7 @@ export default function App() {
 
   const handleLoadSlot = useCallback(
     (slotId: string) => {
+      clearAssistedHintSequence();
       const res = loadWorldFromSlot(slotId);
       if (!res.ok || !res.state) {
         setSaveErrorMessage(res.error ?? 'Não foi possível carregar o caderno selecionado.');
@@ -1117,7 +1161,7 @@ export default function App() {
       setSaveErrorMessage(null);
       enterLoadedWorld(res.state, slotId);
     },
-    [enterLoadedWorld]
+    [enterLoadedWorld, clearAssistedHintSequence]
   );
 
   const handleQuickSave = useCallback(() => {
@@ -1256,6 +1300,7 @@ export default function App() {
   const handleDepartVisit = useCallback(() => {
     if (isSandbox) return;
     if (!canDepartCurrentVisit(world)) return;
+    clearAssistedHintSequence();
     const coordinator = getBodeCoordinator();
     setJournalOpen(false);
     setPortalMapOpen(false);
@@ -1306,6 +1351,7 @@ export default function App() {
     if (next === world) {
       return;
     }
+    clearAssistedHintSequence();
     cancelActiveBodeCoffeeService(true);
     setFreeCafeExplore(false);
     setJournalOpen(false);
@@ -1385,6 +1431,7 @@ export default function App() {
   }, []);
 
   const handleEncounterMoveCup = useCallback((logicalX: number, logicalY: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       if (prev.bodeCoffeeService?.active) return prev;
       const res = moveCupInEncounter001(prev, logicalX, logicalY);
@@ -1393,7 +1440,7 @@ export default function App() {
       }
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleEncounterRefillCup = useCallback(() => {
     setWorld((prev) => {
@@ -1452,6 +1499,7 @@ export default function App() {
 
   // Shared morning encounter handlers (002–017)
   const handleMorningAdvance = useCallback((choiceId: string) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const id = prev.dramaturgia.activeEpisodeId;
       const res = isPortal1MorningId(id)
@@ -1472,7 +1520,7 @@ export default function App() {
       }
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleMorningFraming = useCallback((framing: CameraFraming) => {
     setWorld((prev) =>
@@ -1512,6 +1560,7 @@ export default function App() {
 
   const lastSpoonSoundAtRef = useRef<number>(0);
   const handleRotateSpoon002 = useCallback((delta = 32) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateSpoonIn002(prev, delta);
       if (res.changed && res.audioCue !== 'none') {
@@ -1523,31 +1572,34 @@ export default function App() {
       }
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleToggleClothFilter002 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = toggleClothFilterIn002(prev, false, true);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleSetClothCoverage002 = useCallback((coverage: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = setClothCoverageIn002(prev, coverage, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleDemonstrateLight002 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = demonstrateLightRelationIn002(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleAutonomousSilentPour009 = useCallback(() => {
     setWorld((prev) => {
@@ -1558,69 +1610,77 @@ export default function App() {
   }, []);
 
   const handleOpenJarInMorning003 = useCallback((jarId: JarId) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = openJarIn003(prev, jarId, true);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handlePullCork003 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = pullCorkIn003(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleRotateJar003 = useCallback((deltaDeg: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateJarIn003(prev, deltaDeg);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleTouchCrackInMorning003 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = touchCrackIn003(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleAdvanceChalkboardErase003 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = advanceChalkboardEraseIn003(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleRotateCup014 = useCallback((deltaDeg: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateCupIn014(prev, deltaDeg);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   // Portal I (004–010) tactile interaction handlers (direct manipulation unified with narrative!)
   const handleInspectSecondCup004 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = inspectSecondCupIn004(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleMoveSecondCup004 = useCallback((logicalX: number, logicalY: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveSecondCupIn004(prev, logicalX, logicalY, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleAdvanceCatTrajectory004 = useCallback(() => {
     setWorld((prev) => {
@@ -1631,6 +1691,7 @@ export default function App() {
 
   const handleWipeStickySugar005 = useCallback(
     (arg?: number | { napkinPos: { x: number; y: number } }) => {
+      clearAssistedHintSequence();
       setWorld((prev) => {
         const opts =
           typeof arg === 'object' && arg !== null
@@ -1641,109 +1702,121 @@ export default function App() {
         return res.world;
       });
     },
-    []
+    [clearAssistedHintSequence]
   );
 
   const handleEraseChalkLine005 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = eraseChalkLineIn005(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleWipeChalkRegion005 = useCallback(
     (line: 'minor' | 'main', segmentIndex: number) => {
+      clearAssistedHintSequence();
       setWorld((prev) => {
         const res = wipeChalkRegionIn005(prev, line, segmentIndex, { allowStepAdvance: true });
         if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
         return res.world;
       });
     },
-    []
+    [clearAssistedHintSequence]
   );
 
   const handleNoticeSmallNapkin005 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = noticeSmallNapkinIn005(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleRotateContrastCup006 = useCallback((deltaDeg: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateContrastCupIn006(prev, deltaDeg);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleOrientMirror006 = useCallback((deltaDeg: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = orientMirrorIn006(prev, deltaDeg);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleHoldWarmCup006 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = holdWarmCupIn006(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleToggleBlackLid007 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = toggleBlackLidIn007(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleMoveBlackLid007 = useCallback((logicalX: number, logicalY: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveBlackLidIn007(prev, logicalX, logicalY, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleTouchRustyKey007 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = touchRustyKeyIn007(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleUseKeyOnCellarDoor007 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = useKeyOnCellarDoorIn007(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleToggleSpatialZone007 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = toggleSpatialZoneIn007(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleStepSpatialStage007 = useCallback(
     (stage: 'table' | 'hall_mid' | 'cellar_threshold') => {
+      clearAssistedHintSequence();
       setWorld((prev) => {
         const res = stepSpatialStageIn007(prev, stage);
         if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
         return res.world;
       });
     },
-    []
+    [clearAssistedHintSequence]
   );
 
   const handleAdvanceSpatialWalk007 = useCallback(() => {
@@ -1755,14 +1828,16 @@ export default function App() {
   }, []);
 
   const handleScoopSugar008 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = scoopSugarIntoCupIn008(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleStirCoffee008 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = stirCoffeeIn008(prev);
       if (res.changed) {
@@ -1770,7 +1845,7 @@ export default function App() {
       }
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleLoadSugarOntoSpoon = useCallback(() => {
     setWorld((prev) => {
@@ -1825,6 +1900,7 @@ export default function App() {
 
   const lastCupSlideSoundAtRef = useRef<number>(0);
   const handleMoveTabletopCupFreely = useCallback((logicalX: number, logicalY: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       if (prev.bodeCoffeeService?.active) return prev;
       const res = moveTabletopCupFreely(prev, logicalX, logicalY);
@@ -1837,7 +1913,7 @@ export default function App() {
       }
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleSettleTabletopCup = useCallback(() => {
     setWorld((prev) => settleTabletopCup(prev));
@@ -1944,28 +2020,31 @@ export default function App() {
 
   // Portal I late cups (011-013, 015-017) tactile interaction handlers
   const handlePlaceWaterBowl011 = useCallback((pos?: { x: number; y: number }) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = placeWaterBowlIn011(prev, pos);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handlePlaceCleanCloth011 = useCallback((pos?: { x: number; y: number }) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = placeCleanClothIn011(prev, pos);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleToggleDoorPerspective011 = useCallback((active: boolean) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = toggleDoorPerspectiveIn011(prev, active);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleAdvanceAnimalDrinking011 = useCallback(() => {
     setWorld((prev) => {
@@ -1976,20 +2055,22 @@ export default function App() {
   }, []);
 
   const handleTraceSaltSegment012 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = traceSaltSegmentIn012(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleMoveCupToSaltBoundary012 = useCallback((targetX?: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveCupToSaltBoundaryIn012(prev, targetX, { staged: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleAdvanceBoundaryStage012 = useCallback(() => {
     setWorld((prev) => {
@@ -2000,40 +2081,32 @@ export default function App() {
   }, []);
 
   const handleObserveElement003 = useCallback((element: 'chalkboard' | 'jar' | 'cup') => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = observeElementIn003(prev, element);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleObserveCellarDoorFromTable007 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = observeCellarDoorFromTableIn007(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
-
-  const assistedHintCancelsRef = useRef<Array<() => void>>([]);
-  const clearAssistedHintSequence = useCallback(() => {
-    for (const cancel of assistedHintCancelsRef.current) {
-      cancel();
-    }
-    assistedHintCancelsRef.current = [];
-  }, []);
-
-  useEffect(() => {
-    clearAssistedHintSequence();
-  }, [world.dramaturgia.activeEpisodeId, clearAssistedHintSequence]);
-
-  useEffect(() => {
-    return () => clearAssistedHintSequence();
   }, [clearAssistedHintSequence]);
 
   const handleTriggerAssistedHint = useCallback(
     (actionId: ProgressiveAssistedActionId) => {
       clearAssistedHintSequence();
+      const origin: AssistedSequenceOrigin = {
+        runId: assistedRunIdRef.current,
+        episodeId: world.dramaturgia.activeEpisodeId,
+        perspective: world.perspective,
+        visitPhase: world.visit.phase,
+      };
 
       const applyStep = (
         stepFn: (
@@ -2041,6 +2114,9 @@ export default function App() {
         ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null
       ) => {
         setWorld((prev) => {
+          if (!shouldApplyAssistedStep(origin, assistedRunIdRef.current, prev)) {
+            return prev;
+          }
           const res = stepFn(prev);
           if (res && res.audioCue !== 'none') {
             playEncounterAudioCue(res.audioCue);
@@ -2066,6 +2142,7 @@ export default function App() {
           }
           elapsed += reduced ? Math.min(80, step.delayMs) : step.delayMs;
           const cancel = experienceClock.setTimeout(() => {
+            if (origin.runId !== assistedRunIdRef.current) return;
             applyStep(step.run);
           }, elapsed);
           assistedHintCancelsRef.current.push(cancel);
@@ -2081,10 +2158,24 @@ export default function App() {
           break;
         case 'assist_002_filter_lamp':
           scheduleSteps([
-            { delayMs: 0, run: (prev) => setClothCoverageIn002(prev, 0.38) },
-            { delayMs: 280, run: (prev) => setClothCoverageIn002(prev, 0.72) },
             {
-              delayMs: 280,
+              delayMs: 0,
+              run: (prev) => {
+                const withCandle = prev.tableObjects.vela.active
+                  ? prev
+                  : {
+                      ...prev,
+                      tableObjects: {
+                        ...prev.tableObjects,
+                        vela: { ...prev.tableObjects.vela, active: true },
+                      },
+                    };
+                return setClothCoverageIn002(withCandle, 0.38);
+              },
+            },
+            { delayMs: 380, run: (prev) => setClothCoverageIn002(prev, 0.72) },
+            {
+              delayMs: 380,
               run: (prev) => setClothCoverageIn002(prev, 1, { allowStepAdvance: true }),
             },
           ]);
@@ -2303,6 +2394,9 @@ export default function App() {
     [
       clearAssistedHintSequence,
       world.reducedMotion,
+      world.dramaturgia.activeEpisodeId,
+      world.perspective,
+      world.visit.phase,
       world.encounter006,
       world.encounter007.spatialStage,
       world.encounter007.spatialZone,
@@ -2311,28 +2405,31 @@ export default function App() {
   );
 
   const handleStartSugarAction013 = useCallback((spoonPos?: { x: number; y: number }) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = startSugarActionIn013(prev, spoonPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleRingBrassBell013 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = ringBrassBellIn013(prev);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleTestCupCordTension015 = useCallback((dragPos?: { x: number; y: number }) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = testCupCordTensionIn015(prev, dragPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleCutCord015 = useCallback(
     (
@@ -2340,13 +2437,14 @@ export default function App() {
       knifePos?: { x: number; y: number },
       options?: { accessibleShortcut?: boolean }
     ) => {
+      clearAssistedHintSequence();
       setWorld((prev) => {
         const res = cutCordWithCleanKnifeIn015(prev, actor, knifePos, options);
         if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
         return res.world;
       });
     },
-    []
+    [clearAssistedHintSequence]
   );
 
   const handleFinishBodeKnifeCleanup015 = useCallback(() => {
@@ -2358,74 +2456,83 @@ export default function App() {
   }, []);
 
   const handleMoveCupFreely015 = useCallback((targetPos?: { x: number; y: number }) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveCupFreelyAfterCutIn015(prev, targetPos);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleLightLantern016 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = lightLanternIn016(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleSetCellarDescentView016 = useCallback(
     (view: 'table' | 'door_threshold' | 'cellar_steps') => {
+      clearAssistedHintSequence();
       setWorld((prev) => {
         const res = setCellarDescentViewIn016(prev, view);
         if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
         return res.world;
       });
     },
-    []
+    [clearAssistedHintSequence]
   );
 
   const handleMoveLanternBeam016 = useCallback((x: number, y: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveLanternBeamIn016(prev, x, y);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleInspectShelfItem016 = useCallback((item: CellarShelfItemId016) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = inspectCellarShelfItemIn016(prev, item);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleMoveTableObject017 = useCallback((obj: Portal1ObjectId017, x: number, y: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = moveTableObjectIn017(prev, obj, x, y);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleRotateMarkedCup017 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateMarkedCupIn017(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   const handleInspectSmallChair017 = useCallback(() => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const res = inspectSmallChairIn017(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   // Unified executable Scene Engine dispatcher (for episodes 011..036 & optional companion)
   const handleSceneAction = useCallback((episodeId: EpisodeId, actionId: string, payload?: unknown) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       const result = executeSceneAction(prev, episodeId, actionId, payload);
       if (result.sensory?.audio) {
@@ -2433,10 +2540,11 @@ export default function App() {
       }
       return result.world;
     });
-  }, []);
+  }, [clearAssistedHintSequence]);
 
   // Explicit visit conclusion -> next morning transition (001–010 MUST always go through unified Farewell -> Interval!)
   const handleAdvanceCampaignEpisode = useCallback(() => {
+    clearAssistedHintSequence();
     const activeId = world.dramaturgia.activeEpisodeId;
     if (!isSandbox && requiresVisitDepartureCycle(activeId)) {
       handleDepartVisit();
@@ -2454,9 +2562,10 @@ export default function App() {
       }
       return next;
     });
-  }, [isSandbox, world.dramaturgia.activeEpisodeId, handleDepartVisit, cancelActiveBodeCoffeeService]);
+  }, [isSandbox, world.dramaturgia.activeEpisodeId, handleDepartVisit, cancelActiveBodeCoffeeService, clearAssistedHintSequence]);
 
   const handleMoveObject = useCallback((id: TableObjectId, x: number, y: number) => {
+    clearAssistedHintSequence();
     setWorld((prev) => {
       if (id === 'xicara' && prev.bodeCoffeeService?.active) {
         return prev;
@@ -2766,6 +2875,7 @@ export default function App() {
   }, [sandboxCampaignBackup, world, settings, cancelActiveBodeCoffeeService]);
 
   const handleRestartCurrentScene = useCallback(() => {
+    clearAssistedHintSequence();
     cancelActiveBodeCoffeeService(true);
     cafeAudio.playMaterialTouch('paper');
     const snapshot = applySettingsToWorld(cloneWorldState(sceneEntrySnapshotRef.current), settings);
@@ -2774,10 +2884,11 @@ export default function App() {
     setIsPaused(false);
     setPauseLeaveTarget(null);
     setScreen('playing');
-  }, [settings, cancelActiveBodeCoffeeService]);
+  }, [settings, cancelActiveBodeCoffeeService, clearAssistedHintSequence]);
 
   const handleReturnToMainMenu = useCallback(
     (saveFirst: boolean) => {
+      clearAssistedHintSequence();
       const coordinator = getBodeCoordinator();
       if (saveFirst && !isSandbox && (screen === 'playing' || screen === 'interval')) {
         const snapshotToSave = coordinator.prepareCleanSnapshotForSave(world);
@@ -3995,6 +4106,15 @@ export default function App() {
                   />
                 )}
               </Suspense>
+            )}
+            {/* Subtle spatial displacement veil when changing cafeteria perspective (§1) */}
+            {!world.reducedMotion && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none fixed inset-0 z-30 bg-[#0d0906] transition-opacity duration-200 ${
+                  perspectiveShiftActive ? 'opacity-28' : 'opacity-0'
+                }`}
+              />
             )}
           </main>
 

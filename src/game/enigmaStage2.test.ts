@@ -4,8 +4,14 @@ import {
   applyEpisodeAction,
   canEnterRuptura1Chamber,
   enterEpisode,
+  isEpisodeLegitimatelyConcludable,
 } from './dramaturgia';
-import { evaluateLightReflectionStudy002, moveTabletopCupFreely } from './livingWorld';
+import {
+  evaluateLightReflectionStudy002,
+  isBodeCupLifted,
+  moveTabletopCupFreely,
+  resolveBodeBehavioralRegime,
+} from './livingWorld';
 import {
   advanceEncounter002,
   advanceEncounter003,
@@ -20,6 +26,7 @@ import {
   advancePortal1Morning,
   CUP004_MIN_SEPARATION_DIST,
   evaluateCup007SpatialState,
+  getObservantChoiceForPortal1Morning,
   inspectSecondCupIn004,
   moveSecondCupIn004,
   observeCellarDoorFromTableIn007,
@@ -28,6 +35,7 @@ import {
   stepSpatialStageIn007,
   toggleBlackLidIn007,
   useKeyOnCellarDoorIn007,
+  wipeChalkRegionIn005,
 } from './morningsPortal1';
 import {
   advanceBoundaryCausalityStageIn012,
@@ -54,13 +62,18 @@ import {
 import { PORTAL1_CUPS, isCupGestureSatisfiedByWorld } from './portal1';
 import { resolveProgressiveHintForWorld } from './progressiveHints';
 import {
+  applyGrabOffset,
   computeCup004StageSeparationRatio,
+  computeGrabOffset,
+  describeCup010SoundEvent,
   evaluateCup004Correspondence,
   getNextUnobservedCupAngleDelta006,
   isCup006FullInspectionReady,
   resolveContrastCupPerspective006,
+  resolveCup005NapkinWearStage,
   resolveMirrorPerspective006,
   resolveNonOverlappingCupPosition004,
+  shouldApplyAssistedStep,
 } from './progressiveHintsHelpers';
 import { evaluateTableSimulation } from './simulation';
 import { createInitialWorldState } from './storage';
@@ -551,3 +564,306 @@ test('Refinement 12: Ruptura I assisted hint preserves player vestige choice wit
   assert.equal(hint.level3ActionId, 'assist_r1_approach_vestige');
   assert.doesNotMatch(hint.level3Label, /xícara|rachada/i);
 });
+
+test('Gameplay Spec §6: Cup 006 observation never fabricates inspection flags and closures enforce real events', () => {
+  let w = enterEpisode(createInitialWorldState(), '006');
+  const obs = advancePortal1Morning(w, '006', 'observar_xicara_espelho_006');
+  w = obs.world;
+
+  // Observing from arrival MUST NOT fabricate cupInspected, mirrorInspected, or runtime flags
+  assert.equal(w.encounter006.cupInspected, false);
+  assert.equal(w.encounter006.mirrorInspected, false);
+  assert.equal(w.dramaturgia.sceneRuntime.scene006ContrastCupRotated, false);
+  assert.equal(w.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, false);
+
+  // Skipping inspection and advancing to m006_calor_lareira: closure MUST be rejected honestly
+  w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
+  w = advancePortal1Morning(w, '006', 'falar_silencio_006').world;
+  assert.equal(w.encounter006.stepId, 'm006_calor_lareira');
+  assert.equal(isEpisodeLegitimatelyConcludable(w, '006'), false);
+
+  const rejectedClose = advancePortal1Morning(w, '006', 'encerrar_conversa_006');
+  assert.equal(rejectedClose.rejected, true);
+  assert.equal(rejectedClose.reason, 'missing_006_material_events');
+  assert.equal(rejectedClose.world.dramaturgia.completedEpisodes.includes('006'), false);
+  assert.equal(rejectedClose.world.dramaturgia.sceneRuntime.scene006ContrastCupRotated, false);
+  assert.equal(rejectedClose.world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, false);
+
+  // Performing real rotation & mirror orientation genuinely enables legitimate closure
+  w = rotateContrastCupIn006(rejectedClose.world, 160).world;
+  w = orientMirrorIn006(w, 85).world;
+  assert.equal(w.dramaturgia.sceneRuntime.scene006ContrastCupRotated, true);
+  assert.equal(w.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned, true);
+  const honestClose = advancePortal1Morning(w, '006', 'falar_fecho_006');
+  assert.equal(honestClose.rejected, undefined);
+  assert.equal(isEpisodeLegitimatelyConcludable(honestClose.world, '006'), true);
+  assert.equal(honestClose.world.dramaturgia.completedEpisodes.includes('006'), true);
+
+  // Contemplative observant path also completes 006 honestly via explicit real-execution choices
+  let wObs = enterEpisode(createInitialWorldState(), '006');
+  for (let i = 0; i < 12 && !wObs.dramaturgia.completedEpisodes.includes('006'); i++) {
+    const nextChoice = getObservantChoiceForPortal1Morning(wObs, '006');
+    assert.ok(nextChoice, `expected observant choice at step ${wObs.encounter006.stepId}`);
+    wObs = advancePortal1Morning(wObs, '006', nextChoice).world;
+  }
+  assert.equal(wObs.dramaturgia.completedEpisodes.includes('006'), true);
+  assert.equal(wObs.encounter006.cupInspected, true);
+  assert.equal(wObs.encounter006.mirrorInspected, true);
+});
+
+test('Gameplay Spec §6: Portal I closures (004, 005, 007, 009) never fabricate missing runtime prerequisites', () => {
+  // Cup 004 closure without cup reflection comparison stays incomplete
+  let w004 = enterEpisode(createInitialWorldState(), '004');
+  w004 = { ...w004, encounter004: { ...w004.encounter004, stepId: 'm004_comparacao' } };
+  const close004 = advancePortal1Morning(w004, '004', 'falar_fecho_004');
+  assert.equal(close004.world.dramaturgia.sceneRuntime.scene004CupsCompared, false);
+  assert.equal(close004.world.dramaturgia.completedEpisodes.includes('004'), false);
+
+  // Cup 005 closure without table spill / sugar bowl / chalk prerequisites stays incomplete
+  let w005 = enterEpisode(createInitialWorldState(), '005');
+  w005 = { ...w005, encounter005: { ...w005.encounter005, stepId: 'm005_acucareiro_volta' } };
+  const close005 = advancePortal1Morning(w005, '005', 'escolher_puro_005');
+  assert.equal(close005.world.dramaturgia.sceneRuntime.scene005ChalkSimsErased, false);
+  assert.equal(close005.world.dramaturgia.completedEpisodes.includes('005'), false);
+
+  // Cup 007 closure without lid removal / door / key prerequisites stays incomplete
+  let w007 = enterEpisode(createInitialWorldState(), '007');
+  w007 = { ...w007, encounter007: { ...w007.encounter007, stepId: 'm007_decisao_limiar' } };
+  const close007 = advancePortal1Morning(w007, '007', 'testar_trinco_007');
+  assert.equal(close007.world.dramaturgia.sceneRuntime.scene007BlackLidRemoved, false);
+  assert.equal(close007.world.dramaturgia.completedEpisodes.includes('007'), false);
+
+  // Cup 009 closure without silent pour & chair creak prerequisites stays incomplete
+  let w009 = enterEpisode(createInitialWorldState(), '009');
+  w009 = { ...w009, encounter009: { ...w009.encounter009, stepId: 'm009_trono_cadeira' } };
+  const close009 = advancePortal1Morning(w009, '009', 'falar_fecho_009');
+  assert.equal(close009.world.dramaturgia.sceneRuntime.scene009SilentPourDone, false);
+  assert.equal(close009.world.dramaturgia.completedEpisodes.includes('009'), false);
+});
+
+test('Gameplay Spec §11: shouldApplyAssistedStep cancels on manual intervention, episode shift, phase change, or perspective shift', () => {
+  const w = enterEpisode(createInitialWorldState(), '004');
+  const origin = {
+    runId: 7,
+    episodeId: w.dramaturgia.activeEpisodeId,
+    perspective: w.perspective,
+    visitPhase: w.visit.phase,
+  };
+
+  assert.equal(shouldApplyAssistedStep(origin, 7, w), true);
+  // Manual manipulation bumps runId -> immediate cancellation
+  assert.equal(shouldApplyAssistedStep(origin, 8, w), false);
+  // Changing episode -> timers from 004 can NEVER mutate 005
+  const w005 = enterEpisode(w, '005');
+  assert.equal(shouldApplyAssistedStep(origin, 7, w005), false);
+  // Leaving the café (visit phase change) -> cancels immediately
+  const wDeparted = { ...w, visit: { ...w.visit, phase: 'departed' as const } };
+  assert.equal(shouldApplyAssistedStep(origin, 7, wDeparted), false);
+  // Changing perspective -> cancels unless explicitly allowed
+  const wCounter = { ...w, perspective: 'bancada' as const };
+  assert.equal(shouldApplyAssistedStep(origin, 7, wCounter), false);
+  assert.equal(shouldApplyAssistedStep(origin, 7, wCounter, { allowPerspectiveChange: true }), true);
+});
+
+test('Gameplay Spec §2: grab-offset helpers prevent center-snapping jumps on off-center pointer touch', () => {
+  const objStart = { x: 44, y: 62 };
+  const touchOffCenter = { x: 49.5, y: 58.25 };
+  const offset = computeGrabOffset(objStart, touchOffCenter);
+
+  // Immediately on pointerdown, applying offset yields the exact original object position (zero snap)
+  const atGrab = applyGrabOffset(touchOffCenter, offset, { xMin: 10, xMax: 90, yMin: 20, yMax: 85 });
+  assert.equal(atGrab.x, objStart.x);
+  assert.equal(atGrab.y, objStart.y);
+
+  // Moving pointer by (+6, -4) moves object smoothly by (+6, -4)
+  const afterMove = applyGrabOffset(
+    { x: touchOffCenter.x + 6, y: touchOffCenter.y - 4 },
+    offset,
+    { xMin: 10, xMax: 90, yMin: 20, yMax: 85 }
+  );
+  assert.equal(afterMove.x, 50);
+  assert.equal(afterMove.y, 58);
+
+  // Clamps gracefully at stage boundaries
+  const atEdge = applyGrabOffset(
+    { x: 120, y: 5 },
+    offset,
+    { xMin: 10, xMax: 90, yMin: 20, yMax: 85 }
+  );
+  assert.equal(atEdge.x, 90);
+  assert.equal(atEdge.y, 20);
+});
+
+test('Gameplay Spec §15 & §17: resolveBodeBehavioralRegime transitions cleanly across cotidiano, atencao, manifestacao, and retorno', () => {
+  // Cup 002: arrival = cotidiano -> spoon/partial cloth = atencao -> full filtered contrast = manifestacao -> settled = retorno
+  let w002 = enterEpisode(createInitialWorldState(), '002');
+  assert.equal(resolveBodeBehavioralRegime(w002), 'cotidiano');
+
+  w002 = rotateSpoonIn002(w002, 55).world;
+  assert.equal(resolveBodeBehavioralRegime(w002), 'atencao');
+
+  w002 = setClothCoverageIn002(w002, 0.92).world;
+  assert.equal(resolveBodeBehavioralRegime(w002), 'manifestacao');
+
+  const w002Settled = {
+    ...w002,
+    encounter002: { ...w002.encounter002, reflectionSmileState: 'settled_true' as const },
+  };
+  assert.equal(resolveBodeBehavioralRegime(w002Settled), 'retorno');
+
+  // Cup 003: uncorked Medo reappearance triggers manifestacao stillness; shelving jar returns to retorno
+  let w003 = enterEpisode(createInitialWorldState(), '003');
+  assert.equal(resolveBodeBehavioralRegime(w003), 'cotidiano');
+  const w003Medo = {
+    ...w003,
+    encounter003: { ...w003.encounter003, medoReappeared: true, medoSpokenByProtagonist: false },
+  };
+  assert.equal(resolveBodeBehavioralRegime(w003Medo), 'manifestacao');
+  const w003Shelved = {
+    ...w003Medo,
+    encounter003: { ...w003Medo.encounter003, jarPlacedOnShelf: true },
+  };
+  assert.equal(resolveBodeBehavioralRegime(w003Shelved), 'retorno');
+});
+
+test('Gameplay Spec §16: isBodeCupLifted unifies rendered drinking pose with tabletop cup visibility', () => {
+  assert.equal(isBodeCupLifted('beber', null, 'inicio'), true);
+  assert.equal(isBodeCupLifted('repouso', null, 'inicio'), false);
+  assert.equal(isBodeCupLifted('escuta', null, 'inicio'), false);
+});
+
+test('Gameplay Spec §23: Cup 002 optical contrast is non-monotonic (excessive glare and excessive darkness both reduce clarity)', () => {
+  let w = enterEpisode(createInitialWorldState(), '002');
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'girar_colher_002').world;
+
+  // 1. Excessive direct glare (unfiltered overhead lamp) obscures anomaly
+  const harsh = evaluateLightReflectionStudy002(w);
+  assert.equal(harsh.contourClarity, 'obscured_by_glare');
+
+  // 2. Balanced contrast (cloth filters overhead lamp while warm candle stays lit) reveals anomaly clearly
+  const balancedW = setClothCoverageIn002(w, 0.92).world;
+  const balanced = evaluateLightReflectionStudy002(balancedW);
+  assert.equal(balanced.contourClarity, 'filtered_legible');
+  assert.ok(balanced.anomalousElementClarity >= 0.78);
+
+  // 3. Excessive darkness (candle extinguished AND overhead smothered/off) also loses contrast & reduces clarity
+  const darkW = {
+    ...balancedW,
+    tableObjects: {
+      ...balancedW.tableObjects,
+      vela: { ...balancedW.tableObjects.vela, active: false },
+    },
+  };
+  const dark = evaluateLightReflectionStudy002(darkW);
+  assert.equal(dark.contourClarity, 'obscured_by_darkness');
+  assert.ok(
+    dark.anomalousElementClarity < balanced.anomalousElementClarity - 0.4,
+    'excessive darkness must reduce anomalous contour clarity compared to balanced contrast'
+  );
+});
+
+test('§25 Cup 004: does not register comparison while visually ambiguous, registers clearly side-by-side, and reverses cleanly', () => {
+  let w = enterEpisode(createInitialWorldState(), '004');
+  w = {
+    ...w,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, x: 380, y: 455 },
+    },
+    encounter004: {
+      ...w.encounter004,
+      stepId: 'm004_reflexo_traco',
+      reflectionPhase: 3,
+      secondCupPos: { x: 820, y: 455 },
+      cupsCompared: false,
+    },
+  };
+
+  // Ambiguous mid-distance (~1.44x saucer clearance) should NOT prematurely register cupsCompared
+  const ambiguous = moveSecondCupIn004(w, 675, 455);
+  const ambiguousEval = evaluateCup004Correspondence(ambiguous.world);
+  assert.ok(ambiguousEval.stageSeparationRatio > 1.38);
+  assert.equal(ambiguous.world.encounter004.cupsCompared, false);
+
+  // Clear side-by-side proximity (<= 1.38x, correspondenceStrength >= 0.72) registers comparison cleanly
+  const clear = moveSecondCupIn004(ambiguous.world, 620, 455);
+  const clearEval = evaluateCup004Correspondence(clear.world);
+  assert.ok(clearEval.stageSeparationRatio <= 1.38);
+  assert.ok(clearEval.correspondenceStrength >= 0.72);
+  assert.equal(clear.world.encounter004.cupsCompared, true);
+
+  // Separating cups again reduces live visual correspondence while preserving narrative discovery memory
+  const separated = moveSecondCupIn004(clear.world, 830, 455);
+  const sepEval = evaluateCup004Correspondence(separated.world);
+  assert.ok(sepEval.correspondenceStrength < 0.25);
+  assert.equal(separated.world.encounter004.cupsCompared, true);
+});
+
+test('§26 Cup 005: napkin degrades progressively before tearing and out-of-order chalk erasing guides calmly', () => {
+  assert.equal(resolveCup005NapkinWearStage(0, 'intact'), 'dry');
+  assert.equal(resolveCup005NapkinWearStage(0.2, 'intact'), 'stained');
+  assert.equal(resolveCup005NapkinWearStage(0.45, 'intact'), 'creased');
+  assert.equal(resolveCup005NapkinWearStage(0.75, 'intact'), 'fraying');
+  assert.equal(resolveCup005NapkinWearStage(0.9, 'intact'), 'torn');
+  assert.equal(resolveCup005NapkinWearStage(0.1, 'torn_sticky'), 'torn');
+
+  let w = enterEpisode(createInitialWorldState(), '005');
+  w = {
+    ...w,
+    encounter005: {
+      ...w.encounter005,
+      stepId: 'm005_quadro_sim',
+      chalkStage: 'full_inscription',
+    },
+  };
+  const outOfOrder = wipeChalkRegionIn005(w, 'main', 2);
+  assert.equal(outOfOrder.changed, false);
+  assert.match(outOfOrder.world.lastObservation, /olhar do Bode|linha menor/i);
+  assert.doesNotMatch(outOfOrder.world.lastObservation, /erro|inválid|proibid/i);
+});
+
+test('§28 & §31 Catalog Authority: PORTAL1_CUPS 007 does not claim free cellar access and 010 reflects closed low door', () => {
+  const c007 = PORTAL1_CUPS.find((c) => c.id === '007');
+  const c010 = PORTAL1_CUPS.find((c) => c.id === '010');
+  assert.ok(c007 && c010);
+
+  const c007Text = `${c007.situation} ${c007.gesturePrompt} ${c007.transformation} ${c007.vestigeNote}`;
+  assert.doesNotMatch(c007Text, /acesso livre|deixou de estar trancada|trinco cede/i);
+  assert.match(c007Text, /tampa preta|vapor escuro|chave enferrujada|sem se abrir|permaneceu fechada/i);
+
+  const c010Text = `${c010.situation} ${c010.gesturePrompt} ${c010.transformation} ${c010.vestigeNote}`;
+  assert.doesNotMatch(c010Text, /entreaberta|Não fui guardado por maldade/i);
+  assert.match(c010Text, /porta baixa fechada|cinco sinais|soleira/i);
+
+  // Honest completion recognition for 007 (stepped_back or latchTested) and 008 (observedWithoutDrinking)
+  let w007 = enterEpisode(createInitialWorldState(), '007');
+  const snap007 = evaluateTableSimulation(w007.tableObjects, 0);
+  assert.equal(isCupGestureSatisfiedByWorld('007', w007, snap007), false);
+  w007 = { ...w007, encounter007: { ...w007.encounter007, outcome: 'stepped_back' } };
+  assert.equal(isCupGestureSatisfiedByWorld('007', w007, snap007), true);
+
+  let w008 = enterEpisode(createInitialWorldState(), '008');
+  const snap008 = evaluateTableSimulation(w008.tableObjects, 0);
+  assert.equal(isCupGestureSatisfiedByWorld('008', w008, snap008), false);
+  w008 = { ...w008, encounter008: { ...w008.encounter008, observedWithoutDrinking: true } };
+  assert.equal(isCupGestureSatisfiedByWorld('008', w008, snap008), true);
+});
+
+test('§31 Cup 010: accessible sound descriptor exposes origin, distance, quality, and sequence for all 5 events', () => {
+  const events = ['scratch', 'nao', 'chega', 'eu_avisei', 'final_knock'] as const;
+  events.forEach((ev, idx) => {
+    const far = describeCup010SoundEvent(ev, 'table');
+    const near = describeCup010SoundEvent(ev, 'behind_chair_door');
+    assert.equal(far.stepNumber, idx + 1);
+    assert.equal(near.stepNumber, idx + 1);
+    assert.equal(far.sequenceLabel, `Sinal ${idx + 1} de 5`);
+    assert.match(far.originLabel, /distância/i);
+    assert.match(near.originLabel, /Próximo/i);
+    assert.notEqual(far.qualityLabel, near.qualityLabel);
+  });
+});
+
+
+

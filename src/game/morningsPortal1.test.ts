@@ -152,6 +152,8 @@ function finish005(w005: WorldState, sweetener: 'pure' | 'sweetened' = 'pure'): 
 
 function finish006(w006: WorldState): WorldState {
   let w = advancePortal1Morning(w006, '006', 'observar_xicara_espelho_006').world;
+  w = rotateContrastCupIn006(w, 160).world;
+  w = orientMirrorIn006(w, 85).world;
   w = advancePortal1Morning(w, '006', 'aproximar_maos_006').world;
   w = advancePortal1Morning(w, '006', 'segurar_duas_maos_006').world;
   w = advancePortal1Morning(w, '006', 'sentir_calor_real_006').world;

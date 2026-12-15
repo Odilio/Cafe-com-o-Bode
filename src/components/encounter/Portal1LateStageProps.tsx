@@ -15,6 +15,7 @@ import {
   SHELF_ITEM_POSITIONS_016,
 } from '../../game/morningsPortal1Late';
 import { ProgressiveHintTarget } from '../../game/progressiveHints';
+import { applyGrabOffset, computeGrabOffset } from '../../game/progressiveHintsHelpers';
 import {
   CellarShelfItemId016,
   Encounter016DescentView,
@@ -139,6 +140,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     pointerId: number;
     startX: number;
     startY: number;
+    offsetX: number;
+    offsetY: number;
     x: number;
     y: number;
     moved: boolean;
@@ -147,6 +150,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   const [dragCup012, setDragCup012] = useState<{
     pointerId: number;
     startX: number;
+    offsetX: number;
     rawX: number;
     visualX: number;
     moved: boolean;
@@ -156,6 +160,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     pointerId: number;
     startX: number;
     startY: number;
+    offsetX: number;
+    offsetY: number;
     x: number;
     y: number;
     moved: boolean;
@@ -166,6 +172,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     pointerId: number;
     startX: number;
     startY: number;
+    offsetX: number;
+    offsetY: number;
     rawX: number;
     rawY: number;
     visualX: number;
@@ -174,10 +182,43 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   } | null>(null);
 
   const [draggingLantern016, setDraggingLantern016] = useState<number | null>(null);
+  const lanternSweepCancelsRef = useRef<Array<() => void>>([]);
+  const cancelLanternSweep016 = () => {
+    for (const cancel of lanternSweepCancelsRef.current) {
+      cancel();
+    }
+    lanternSweepCancelsRef.current = [];
+  };
+  const sweepLanternBeamTo016 = (targetX: number, targetY: number, afterReach?: () => void) => {
+    cancelLanternSweep016();
+    const startX = world.encounter016.lanternX ?? 34;
+    const startY = world.encounter016.lanternY ?? 48;
+    const dist = Math.hypot(targetX - startX, targetY - startY);
+    if (world.reducedMotion || dist < 4) {
+      onMoveLanternBeam016?.(targetX, targetY);
+      afterReach?.();
+      return;
+    }
+    const steps = [0.36, 0.72, 1];
+    steps.forEach((t, idx) => {
+      const delay = idx * 85;
+      const cancel = experienceClock.setTimeout(() => {
+        const nx = Math.round(startX + (targetX - startX) * t);
+        const ny = Math.round(startY + (targetY - startY) * t);
+        onMoveLanternBeam016?.(nx, ny);
+        if (idx === steps.length - 1) {
+          afterReach?.();
+        }
+      }, delay);
+      lanternSweepCancelsRef.current.push(cancel);
+    });
+  };
 
   const [drag017, setDrag017] = useState<{
     objId: Portal1ObjectId017;
     pointerId: number;
+    offsetX: number;
+    offsetY: number;
     moved: boolean;
   } | null>(null);
 
@@ -192,6 +233,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
 
   // Cancel all transient drag states cleanly on pause, episode change, perspective change, or unmount
   const clearAllDrags = () => {
+    cancelLanternSweep016();
     setDrag011(null);
     setDragCup012(null);
     setDragSpoon013(null);
@@ -326,7 +368,13 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       setDrag011((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.4;
-        return { ...prev, x: pos.x, y: pos.y, moved };
+        const nextPos = applyGrabOffset(pos, { dx: prev.offsetX, dy: prev.offsetY }, {
+          xMin: 6,
+          xMax: 94,
+          yMin: 12,
+          yMax: 92,
+        });
+        return { ...prev, x: nextPos.x, y: nextPos.y, moved };
       });
     };
 
@@ -650,14 +698,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     e.stopPropagation();
                     e.currentTarget.setPointerCapture(e.pointerId);
                     const pos = read011Pointer(e.clientX, e.clientY);
+                    const ptr = pos ?? activeBowlPos;
+                    const off = computeGrabOffset(activeBowlPos, ptr);
                     setDrag011({
                       kind: 'bowl',
                       surface: 'floor',
                       pointerId: e.pointerId,
-                      startX: pos?.x ?? activeBowlPos.x,
-                      startY: pos?.y ?? activeBowlPos.y,
-                      x: pos?.x ?? activeBowlPos.x,
-                      y: pos?.y ?? activeBowlPos.y,
+                      startX: ptr.x,
+                      startY: ptr.y,
+                      offsetX: off.dx,
+                      offsetY: off.dy,
+                      x: activeBowlPos.x,
+                      y: activeBowlPos.y,
                       moved: false,
                     });
                   }}
@@ -699,14 +751,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     e.stopPropagation();
                     e.currentTarget.setPointerCapture(e.pointerId);
                     const pos = read011Pointer(e.clientX, e.clientY);
+                    const ptr = pos ?? activeClothPos;
+                    const off = computeGrabOffset(activeClothPos, ptr);
                     setDrag011({
                       kind: 'cloth',
                       surface: 'floor',
                       pointerId: e.pointerId,
-                      startX: pos?.x ?? activeClothPos.x,
-                      startY: pos?.y ?? activeClothPos.y,
-                      x: pos?.x ?? activeClothPos.x,
-                      y: pos?.y ?? activeClothPos.y,
+                      startX: ptr.x,
+                      startY: ptr.y,
+                      offsetX: off.dx,
+                      offsetY: off.dy,
+                      x: activeClothPos.x,
+                      y: activeClothPos.y,
                       moved: false,
                     });
                   }}
@@ -760,14 +816,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       e.stopPropagation();
                       e.currentTarget.setPointerCapture(e.pointerId);
                       const pos = read011Pointer(e.clientX, e.clientY);
+                      const ptr = pos ?? { x: 20, y: 78 };
                       setDrag011({
                         kind: 'bowl',
                         surface: 'table',
                         pointerId: e.pointerId,
-                        startX: pos?.x ?? 20,
-                        startY: pos?.y ?? 78,
-                        x: pos?.x ?? 20,
-                        y: pos?.y ?? 78,
+                        startX: ptr.x,
+                        startY: ptr.y,
+                        offsetX: 0,
+                        offsetY: 0,
+                        x: ptr.x,
+                        y: ptr.y,
                         moved: false,
                       });
                     }}
@@ -800,14 +859,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       e.stopPropagation();
                       e.currentTarget.setPointerCapture(e.pointerId);
                       const pos = read011Pointer(e.clientX, e.clientY);
+                      const ptr = pos ?? { x: 26, y: 78 };
                       setDrag011({
                         kind: 'cloth',
                         surface: 'table',
                         pointerId: e.pointerId,
-                        startX: pos?.x ?? 26,
-                        startY: pos?.y ?? 78,
-                        x: pos?.x ?? 26,
-                        y: pos?.y ?? 78,
+                        startX: ptr.x,
+                        startY: ptr.y,
+                        offsetX: 0,
+                        offsetY: 0,
+                        x: ptr.x,
+                        y: ptr.y,
                         moved: false,
                       });
                     }}
@@ -904,14 +966,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   e.stopPropagation();
                   e.currentTarget.setPointerCapture(e.pointerId);
                   const pos = read011Pointer(e.clientX, e.clientY);
+                  const ptr = pos ?? bowlTablePos;
+                  const off = computeGrabOffset(bowlTablePos, ptr);
                   setDrag011({
                     kind: 'bowl',
                     surface: 'table',
                     pointerId: e.pointerId,
-                    startX: pos?.x ?? bowlTablePos.x,
-                    startY: pos?.y ?? bowlTablePos.y,
-                    x: pos?.x ?? bowlTablePos.x,
-                    y: pos?.y ?? bowlTablePos.y,
+                    startX: ptr.x,
+                    startY: ptr.y,
+                    offsetX: off.dx,
+                    offsetY: off.dy,
+                    x: bowlTablePos.x,
+                    y: bowlTablePos.y,
                     moved: false,
                   });
                 }}
@@ -948,14 +1014,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   e.stopPropagation();
                   e.currentTarget.setPointerCapture(e.pointerId);
                   const pos = read011Pointer(e.clientX, e.clientY);
+                  const ptr = pos ?? clothTablePos;
+                  const off = computeGrabOffset(clothTablePos, ptr);
                   setDrag011({
                     kind: 'cloth',
                     surface: 'table',
                     pointerId: e.pointerId,
-                    startX: pos?.x ?? clothTablePos.x,
-                    startY: pos?.y ?? clothTablePos.y,
-                    x: pos?.x ?? clothTablePos.x,
-                    y: pos?.y ?? clothTablePos.y,
+                    startX: ptr.x,
+                    startY: ptr.y,
+                    offsetX: off.dx,
+                    offsetY: off.dy,
+                    x: clothTablePos.x,
+                    y: clothTablePos.y,
                     moved: false,
                   });
                 }}
@@ -1005,13 +1075,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       if (paused || !dragCup012 || e.pointerId !== dragCup012.pointerId) return;
       const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
       if (!pos) return;
-      const boundedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, pos.x));
       setDragCup012((prev) => {
         if (!prev) return null;
+        const shiftedX = pos.x + prev.offsetX;
+        const boundedX = Math.max(16, Math.min(SALT_BOUNDARY_X_012 - 3, shiftedX));
         const moved = prev.moved || Math.abs(pos.x - prev.startX) > 1.2;
         return {
           ...prev,
-          rawX: pos.x,
+          rawX: shiftedX,
           visualX: boundedX,
           moved,
         };
@@ -1138,7 +1209,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             setDragCup012({
               pointerId: e.pointerId,
               startX,
-              rawX: startX,
+              offsetX: cupX - startX,
+              rawX: cupX,
               visualX: cupX,
               moved: false,
             });
@@ -1224,7 +1296,13 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       setDragSpoon013((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 2.2;
-        return { ...prev, x: pos.x, y: pos.y, moved };
+        const nextPos = applyGrabOffset(pos, { dx: prev.offsetX, dy: prev.offsetY }, {
+          xMin: 12,
+          xMax: 88,
+          yMin: 20,
+          yMax: 88,
+        });
+        return { ...prev, x: nextPos.x, y: nextPos.y, moved };
       });
     };
 
@@ -1343,12 +1421,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
             const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+            const ptr = pos ?? spoonPos;
+            const off = computeGrabOffset(spoonPos, ptr);
             setDragSpoon013({
               pointerId: e.pointerId,
-              startX: pos?.x ?? spoonPos.x,
-              startY: pos?.y ?? spoonPos.y,
-              x: pos?.x ?? spoonPos.x,
-              y: pos?.y ?? spoonPos.y,
+              startX: ptr.x,
+              startY: ptr.y,
+              offsetX: off.dx,
+              offsetY: off.dy,
+              x: spoonPos.x,
+              y: spoonPos.y,
               moved: false,
             });
           }}
@@ -1427,15 +1509,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       setDrag015((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.5;
+        const shifted = applyGrabOffset(pos, { dx: prev.offsetX, dy: prev.offsetY });
         if (prev.kind === 'cup' && !enc.cordCut) {
-          const dx = pos.x - CORD_ANCHOR_015.x;
-          const dy = pos.y - CORD_ANCHOR_015.y;
+          const dx = shifted.x - CORD_ANCHOR_015.x;
+          const dy = shifted.y - CORD_ANCHOR_015.y;
           const dist = Math.hypot(dx, dy);
           const s = dist > CORD_MAX_LENGTH_015 ? CORD_MAX_LENGTH_015 / dist : 1;
           return {
             ...prev,
-            rawX: pos.x,
-            rawY: pos.y,
+            rawX: shifted.x,
+            rawY: shifted.y,
             visualX: Math.max(14, Math.min(72, CORD_ANCHOR_015.x + dx * s)),
             visualY: Math.max(38, Math.min(82, CORD_ANCHOR_015.y + dy * s)),
             moved,
@@ -1444,19 +1527,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         if (prev.kind === 'cup' && enc.cordCut) {
           return {
             ...prev,
-            rawX: pos.x,
-            rawY: pos.y,
-            visualX: Math.max(12, Math.min(86, pos.x)),
-            visualY: Math.max(34, Math.min(84, pos.y)),
+            rawX: shifted.x,
+            rawY: shifted.y,
+            visualX: Math.max(12, Math.min(86, shifted.x)),
+            visualY: Math.max(34, Math.min(84, shifted.y)),
             moved,
           };
         }
         return {
           ...prev,
-          rawX: pos.x,
-          rawY: pos.y,
-          visualX: pos.x,
-          visualY: pos.y,
+          rawX: shifted.x,
+          rawY: shifted.y,
+          visualX: Math.max(8, Math.min(92, shifted.x)),
+          visualY: Math.max(14, Math.min(90, shifted.y)),
           moved,
         };
       });
@@ -1634,13 +1717,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
             const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+            const ptr = pos ?? { x: cupX, y: cupY };
+            const off = computeGrabOffset({ x: cupX, y: cupY }, ptr);
             setDrag015({
               kind: 'cup',
               pointerId: e.pointerId,
-              startX: pos?.x ?? cupX,
-              startY: pos?.y ?? cupY,
-              rawX: pos?.x ?? cupX,
-              rawY: pos?.y ?? cupY,
+              startX: ptr.x,
+              startY: ptr.y,
+              offsetX: off.dx,
+              offsetY: off.dy,
+              rawX: cupX,
+              rawY: cupY,
               visualX: cupX,
               visualY: cupY,
               moved: false,
@@ -1687,13 +1774,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               e.stopPropagation();
               e.currentTarget.setPointerCapture(e.pointerId);
               const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
+              const ptr = pos ?? knifePos;
+              const off = computeGrabOffset(knifePos, ptr);
               setDrag015({
                 kind: 'knife',
                 pointerId: e.pointerId,
-                startX: pos?.x ?? knifePos.x,
-                startY: pos?.y ?? knifePos.y,
-                rawX: pos?.x ?? knifePos.x,
-                rawY: pos?.y ?? knifePos.y,
+                startX: ptr.x,
+                startY: ptr.y,
+                offsetX: off.dx,
+                offsetY: off.dy,
+                rawX: knifePos.x,
+                rawY: knifePos.y,
                 visualX: knifePos.x,
                 visualY: knifePos.y,
                 moved: false,
@@ -1833,6 +1924,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         onPointerDown={(e) => {
           if (paused || !enc.lanternLit) return;
           if ((e.target as HTMLElement | null)?.closest('button')) return;
+          cancelLanternSweep016();
           e.currentTarget.setPointerCapture(e.pointerId);
           setDraggingLantern016(e.pointerId);
           updateLanternFromPointer(e);
@@ -1887,13 +1979,13 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 data-steps-illuminated={enc.stepsIlluminated ? 'true' : 'false'}
                 aria-label={
                   inDeepCellar
-                    ? 'Degraus úmidos de pedra do porão'
-                    : 'Primeiro degrau de pedra visível na soleira entreaberta'
+                    ? 'Degraus úmidos de pedra do porão (ativar para conduzir o lampião até os degraus)'
+                    : 'Primeiro degrau de pedra visível na soleira entreaberta (ativar para conduzir o lampião até o degrau)'
                 }
                 onClick={(e) => {
                   e.stopPropagation();
                   if (paused) return;
-                  onMoveLanternBeam016?.(stepTarget.x, stepTarget.y);
+                  sweepLanternBeamTo016(stepTarget.x, stepTarget.y);
                 }}
                 style={{
                   left: `${stepRegion.xMin}%`,
@@ -1938,7 +2030,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     onClick={(e) => {
                       e.stopPropagation();
                       if (paused) return;
-                      onInspectShelfItem016?.(item.id);
+                      if (!reveal.inBeamRange) {
+                        sweepLanternBeamTo016(pos.x, pos.y, () => onInspectShelfItem016?.(item.id));
+                      } else {
+                        onInspectShelfItem016?.(item.id);
+                      }
                     }}
                     style={{
                       left: `${pos.x}%`,
@@ -2065,8 +2161,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     if (paused || !drag017 || e.pointerId !== drag017.pointerId || !table017Ref.current) return;
     const pos = toContainerPercent(table017Ref.current, e.clientX, e.clientY);
     if (!pos) return;
+    const nextPos = applyGrabOffset(pos, { dx: drag017.offsetX, dy: drag017.offsetY }, {
+      xMin: 8,
+      xMax: 92,
+      yMin: 10,
+      yMax: 90,
+    });
     setDrag017((prev) => (prev ? { ...prev, moved: true } : null));
-    onMoveTableObject017?.(drag017.objId, pos.x, pos.y);
+    onMoveTableObject017?.(drag017.objId, nextPos.x, nextPos.y);
   };
 
   const finish017Drag = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
@@ -2178,7 +2280,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 if (paused) return;
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                setDrag017({ objId, pointerId: e.pointerId, moved: false });
+                const ptr = toContainerPercent(table017Ref.current, e.clientX, e.clientY) ?? pos;
+                const off = computeGrabOffset(pos, ptr);
+                setDrag017({
+                  objId,
+                  pointerId: e.pointerId,
+                  offsetX: off.dx,
+                  offsetY: off.dy,
+                  moved: false,
+                });
               }}
               onLostPointerCapture={(e) => finish017Drag(e, true)}
               onKeyDown={(e) => {

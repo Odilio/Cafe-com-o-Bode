@@ -18,6 +18,7 @@ import {
 } from './coffeeWorkshop';
 import {
   computeCup004StageSeparationRatio,
+  CUP004_COMPARISON_MAX_STAGE_RATIO,
   resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
 
@@ -448,6 +449,220 @@ export function resolveSynchronizedBodePose(input: SynchronizedBodePoseInput): B
 
   // 5. Base / rest
   return input.basePose ?? 'repouso';
+}
+
+/**
+ * Four living behavioral regimes for O Bode (§15 & §17):
+ * - `cotidiano`: ordinary breathing, resting, sipping, gazing out the window
+ * - `atencao`: quiet shift of attention following a player's material change or nearing discovery
+ * - `manifestacao`: meaningful stillness suspending competing everyday gestures during key events
+ * - `retorno`: calm resumption of ordinary presence once a manifestation has settled
+ */
+export type BodeBehavioralRegime = 'cotidiano' | 'atencao' | 'manifestacao' | 'retorno';
+
+export interface BodeBehavioralRegimeOptions {
+  isLampFlickering?: boolean;
+  isSilentPourAnimating009?: boolean;
+  isManipulating?: boolean;
+  isFreeLingering?: boolean;
+}
+
+export function resolveBodeBehavioralRegime(
+  world: WorldState,
+  options: BodeBehavioralRegimeOptions = {}
+): BodeBehavioralRegime {
+  const ep = world.dramaturgia.activeEpisodeId;
+
+  if (options.isLampFlickering || options.isSilentPourAnimating009) {
+    return 'manifestacao';
+  }
+
+  if (ep === '001') {
+    const enc = world.encounter001;
+    if (
+      enc.stepId === 'mov7_vapor_escada' ||
+      enc.stepId === 'mov7_olhar_porta' ||
+      enc.steamManifestationPhase === 'hesitating'
+    ) {
+      return 'manifestacao';
+    }
+    if (enc.stepId === 'mov8_silencio_livre' || options.isFreeLingering) {
+      return 'retorno';
+    }
+    if (
+      enc.stepId === 'mov2_limiar' ||
+      enc.stepId === 'mov6_escutar_trono' ||
+      options.isManipulating
+    ) {
+      return 'atencao';
+    }
+    return 'cotidiano';
+  }
+
+  if (ep === '002') {
+    const enc = world.encounter002;
+    const rawCoverage = enc.clothCoverage ?? (enc.clothOnLamp ? 1 : 0);
+    if (enc.reflectionSmileState === 'settled_true' || enc.stepId === 'm002_silencio_livre' || options.isFreeLingering) {
+      return 'retorno';
+    }
+    if (
+      enc.lampFlickered ||
+      (rawCoverage >= 0.78 && world.tableObjects.vela.active) ||
+      enc.stepId === 'm002_comparacao'
+    ) {
+      return 'manifestacao';
+    }
+    if (rawCoverage >= 0.25 || enc.spoonObserved || options.isManipulating) {
+      return 'atencao';
+    }
+    return 'cotidiano';
+  }
+
+  if (ep === '003') {
+    const enc = world.encounter003;
+    if (enc.jarPlacedOnShelf || enc.stepId === 'm003_silencio_livre' || options.isFreeLingering) {
+      return 'retorno';
+    }
+    if (
+      (enc.medoReappeared && !enc.medoSpokenByProtagonist) ||
+      enc.cupLeaking ||
+      enc.stepId === 'm003_resistencia_xicara'
+    ) {
+      return 'manifestacao';
+    }
+    if (
+      enc.openedJars.includes('medo_escuro') ||
+      enc.chalkErasedWords.length > 0 ||
+      enc.boardObservedIndependently ||
+      options.isManipulating
+    ) {
+      return 'atencao';
+    }
+    return 'cotidiano';
+  }
+
+  if (ep === '004') {
+    const enc = world.encounter004;
+    if (enc.stepId === 'm004_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (enc.cupsCompared || enc.reflectionPhase >= 3) return 'manifestacao';
+    if (enc.reflectionPhase >= 1 || options.isManipulating) return 'atencao';
+    return 'cotidiano';
+  }
+
+  if (ep === '006') {
+    const enc = world.encounter006;
+    if (enc.stepId === 'm006_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (enc.stepId === 'm006_estalo_silencio') return 'manifestacao';
+    if (enc.cupInspected || enc.mirrorInspected || options.isManipulating) return 'atencao';
+    return 'cotidiano';
+  }
+
+  if (ep === '007') {
+    const enc = world.encounter007;
+    if (enc.stepId === 'm007_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      enc.spatialStage === 'cellar_threshold' ||
+      enc.stepId === 'm007_limiar_porta' ||
+      enc.stepId === 'm007_decisao_limiar'
+    ) {
+      return 'manifestacao';
+    }
+    if (!enc.blackLidOnCup || enc.doorRecognized || options.isManipulating) return 'atencao';
+    return 'cotidiano';
+  }
+
+  if (ep === '009') {
+    const enc = world.encounter009;
+    if (enc.stepId === 'm009_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (enc.stepId === 'm009_silencio_rangido' || enc.chairCreaked) return 'manifestacao';
+    if (enc.secondCupServed || options.isManipulating) return 'atencao';
+    return 'cotidiano';
+  }
+
+  if (ep === '010') {
+    const enc = world.encounter010;
+    if (enc.stepId === 'm010_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      enc.listeningSessionActive ||
+      enc.stepId.includes('voz') ||
+      enc.stepId.includes('escuta') ||
+      enc.stepId.includes('porta')
+    ) {
+      return 'manifestacao';
+    }
+    return options.isManipulating ? 'atencao' : 'cotidiano';
+  }
+
+  if (ep === '011') {
+    const enc = world.encounter011;
+    if (enc.stepId === 'm011_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      enc.animalState === 'sniffing' ||
+      enc.animalState === 'drinking' ||
+      enc.animalState === 'retreated' ||
+      enc.stepId.includes('animal') ||
+      enc.stepId.includes('aproxima')
+    ) {
+      return 'manifestacao';
+    }
+    if (enc.bowlPlacedNearDoor || enc.clothPlacedBesideBowl || options.isManipulating) {
+      return 'atencao';
+    }
+    return 'cotidiano';
+  }
+
+  if (ep === '012') {
+    const enc = world.encounter012;
+    if (enc.stepId === 'm012_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      enc.boundaryStage === 'resistance' ||
+      enc.boundaryStage === 'oscillation' ||
+      enc.stepId.includes('sal') ||
+      enc.stepId.includes('limite') ||
+      enc.stepId.includes('fronteira')
+    ) {
+      return 'manifestacao';
+    }
+    return options.isManipulating ? 'atencao' : 'cotidiano';
+  }
+
+  if (ep === '015') {
+    const enc = world.encounter015;
+    if (enc.stepId === 'm015_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      (enc.pullTestedAgainstCord && !enc.cordCut) ||
+      enc.stepId.includes('corte') ||
+      enc.stepId.includes('corda')
+    ) {
+      return 'manifestacao';
+    }
+    return options.isManipulating ? 'atencao' : 'cotidiano';
+  }
+
+  if (ep === '016') {
+    const enc = world.encounter016;
+    if (enc.stepId === 'm016_silencio_livre' || options.isFreeLingering) return 'retorno';
+    if (
+      enc.descentView !== 'table' ||
+      enc.stepId.includes('escada') ||
+      enc.stepId.includes('porao') ||
+      enc.stepId.includes('descer')
+    ) {
+      return 'manifestacao';
+    }
+    if (enc.lanternLit || options.isManipulating) return 'atencao';
+    return 'cotidiano';
+  }
+
+  if (ep === 'ruptura_1') {
+    if (world.dramaturgia.ruptura1Stage === 'manifested' || world.dramaturgia.ruptura1Stage === 'concluded') {
+      return 'retorno';
+    }
+    return 'manifestacao';
+  }
+
+  if (options.isFreeLingering) return 'retorno';
+  return options.isManipulating ? 'atencao' : 'cotidiano';
 }
 
 export const BODE_ACTING_TIMING = {
@@ -887,6 +1102,7 @@ export function shouldTriggerAutonomousChairCreakIn009(world: WorldState): boole
 
 export type OpticalContourClarity002 =
   | 'obscured_by_glare'
+  | 'obscured_by_darkness'
   | 'glare_deflected'
   | 'filtered_legible'
   | 'settled_honest';
@@ -997,6 +1213,37 @@ export function evaluateLightReflectionStudy002(
       opticalObservation: isCoffeeRippling
         ? 'A superfície escura ondula de leve e volta a assentar o mesmo rosto sem pose.'
         : 'Após a oscilação da lâmpada, o café e a prata devolvem um rosto calmo e sem esforço.',
+    };
+  }
+
+  // §23 Non-monotonic optical contrast: excessive darkness (candle out + lamp off or heavily smothered)
+  // conceals the contour just as harsh direct glare does — discovery requires balanced contrast, not extinguishing all light.
+  const candleLit = Boolean(world.tableObjects.vela.active);
+  const overheadOff = world.opticalControls?.overheadOn === false;
+  const excessiveDarkness = !candleLit && (overheadOff || rawCoverage >= 0.85);
+  if (excessiveDarkness) {
+    return {
+      glareLevel: 0.08,
+      glareOnCoffee: 0.06,
+      glareOnSpoon: 0.08,
+      surfaceStillness,
+      spoonDeflectsGlare: false,
+      contourClarity: 'obscured_by_darkness',
+      expressionRead: 'serene_glare',
+      coffeeExpressionPlate: 'serene_glare',
+      spoonExpressionPlate: 'serene_glare',
+      spoonAngleNormalized: angle,
+      spoonReflectShiftPx: shiftPx,
+      commonShadowAngleDeg,
+      commonShadowLengthPx: Number((commonShadowLengthPx * 0.72).toFixed(1)),
+      commonShadowBlurPx: Number((commonShadowBlurPx + 6).toFixed(1)),
+      commonShadowOpacity: 0.14,
+      commonShadowOffsetX,
+      commonShadowOffsetY,
+      anomalousElementClarity: 0.2,
+      comparisonPhase,
+      opticalObservation:
+        'Sem a chama baixa e com a luminária coberta, o escuro apaga o contraste na prata quase tanto quanto o clarão direto.',
     };
   }
 
@@ -1435,7 +1682,11 @@ export function moveTabletopCupFreely(
       world.encounter004.stepId === 'm004_reflexo_traco' ||
       world.encounter004.stepId === 'm004_comparacao' ||
       world.encounter004.stepId === 'm004_silencio_livre';
-    if (canCompareNow && !world.encounter004.cupsCompared && stageRatio <= 1.48) {
+    if (
+      canCompareNow &&
+      !world.encounter004.cupsCompared &&
+      stageRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO
+    ) {
       nextEncounter004 = {
         ...world.encounter004,
         cupsCompared: true,

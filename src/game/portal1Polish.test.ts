@@ -465,6 +465,8 @@ test('Continuous Portal I Campaign (001 -> 017 -> Ruptura I -> Desvelamento I) v
 
   for (const choice of [
     'observar_xicara_espelho_006',
+    'acompanhar_giro_porcelana_006',
+    'acompanhar_espelho_006',
     'aproximar_maos_006',
     'segurar_duas_maos_006',
     'sentir_calor_real_006',

@@ -203,18 +203,19 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     title: 'A Porta do Porão',
     movementId: 'presenca_oculto',
     perspective: 'limiar',
-    capacity: 'Conter, abrir e estabelecer acesso',
+    capacity: 'Aproximar-se do limiar sem forçar a entrada',
     literaryExcerpt:
-      'Fechar protege durante um tempo; abrir exige reconhecer que a chave sempre esteve do lado de dentro.',
+      'Algumas portas não pedem para ser abertas na primeira visita; basta reconhecer que existem e sentir o peso do ferro nas mãos.',
     situation:
-      'No Limiar, a porta pesada de madeira guarda um ferrolho antigo e a chave de ferro fria ao toque.',
+      'Sob uma tampa preta de porcelana, o vapor escuro inclina-se para os fundos da cafeteria enquanto uma chave enferrujada repousa sobre a madeira.',
     gesturePrompt:
-      'Vá ao Limiar e gire a chave antiga na Porta do Porão para estabelecer acesso livre aos degraus.',
-    actionLabel: 'Girar a chave e abrir acesso',
+      'Destampe a xícara, acompanhe o vapor escuro até a porta do porão e teste o trinco ou permaneça no limiar sem forçar a descida.',
+    actionLabel: 'Aproximar-se da porta do porão',
     transformation:
-      'O trinco cede com um clique grave de ferro. O ar mineral da escadaria circula livremente pela cafeteria.',
-    vestigeTitle: 'Acesso ao Limiar',
-    vestigeNote: 'A passagem do porão deixou de estar trancada — permanece aberta à sua escolha.',
+      'O ferro da chave e do trinco responde com peso firme sem se abrir. A porta do porão passa a ser reconhecida sem pressa de descer.',
+    vestigeTitle: 'Limiar Reconhecido',
+    vestigeNote:
+      'A porta do porão permaneceu fechada nesta manhã, reconhecida pela presença do vapor escuro e pelo peso da chave enferrujada.',
   },
   {
     id: '008',
@@ -259,18 +260,19 @@ export const PORTAL1_CUPS: PortalCupDefinition[] = [
     title: 'A Voz Atrás da Porta',
     movementId: 'presenca_oculto',
     perspective: 'limiar',
-    capacity: 'Escutar e preservar informação',
+    capacity: 'Escutar sem abrir nem obedecer',
     literaryExcerpt:
-      'Quando o ruído diminui, aquilo que vivia no porão fala baixo — não para acusar, mas para ser ouvido.',
+      'Escutar o que fala atrás da madeira não exige abrir a porta nem obedecer ao susto — exige distinguir o cansaço do comando.',
     situation:
-      'No Limiar, por trás da porta entreaberta, um murmúrio calmo se mistura ao som da chuva distante.',
+      'Atrás da cadeira vazia, uma porta baixa fechada deixa escapar cinco sinais contidos enquanto a xícara pousada na soleira diminui em silêncio.',
     gesturePrompt:
-      'No Limiar, pare junto à soleira para escutar a voz atrás da porta e registrar seu fragmento no Caderno.',
-    actionLabel: 'Escutar e registrar o fragmento',
+      'Aproxime-se da porta baixa atrás da cadeira para acompanhar os cinco sinais sem forçar a tranca.',
+    actionLabel: 'Escutar junto à porta baixa',
     transformation:
-      'As palavras ecoam com serenidade: "Não fui guardado por maldade; esperei até que houvesse mãos firmes."',
-    vestigeTitle: 'Fragmento Escutado',
-    vestigeNote: '"Não fui guardado por maldade; esperei até que houvesse mãos firmes."',
+      'Entre o arranhão, as três falas cansadas e a última batida na madeira, a escuta sustenta a porta fechada sem confundir dor com ordem.',
+    vestigeTitle: 'Escuta na Soleira',
+    vestigeNote:
+      'Cinco sinais foram ouvidos atrás da porta baixa fechada; a xícara na soleira baixou sem contato visível.',
   },
   {
     id: '011',
@@ -472,13 +474,18 @@ export function isCupGestureSatisfiedByWorld(
         snap.manifestations.inscricao_vapor.active
       );
     case '007':
-      return p.cellarKeyTurned || world.limiarMirrorAwakened;
+      return (
+        world.encounter007.outcome !== 'none' ||
+        world.encounter007.latchTested ||
+        p.cellarKeyTurned ||
+        world.limiarMirrorAwakened
+      );
     case '008':
-      return p.tastedBitterCoffee;
+      return p.tastedBitterCoffee || world.encounter008.observedWithoutDrinking;
     case '009':
       return world.dramaturgia.adultChairPlaced;
     case '010':
-      return p.heardDoorVoice;
+      return p.heardDoorVoice || world.encounter010.heardEvents.length >= 5;
     case '011': {
       const clothNearCupOrPlant =
         distanceBetween(objs.pano, objs.xicara) < 175 ||

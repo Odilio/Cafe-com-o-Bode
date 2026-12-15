@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import { experienceClock } from '../game/experienceClock';
 
 interface ArrivalViewProps {
   reducedMotion?: boolean;
@@ -26,10 +27,19 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
 }) => {
   const rainRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
+  const [isCrossingDoor, setIsCrossingDoor] = useState(false);
+  const crossCancelRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    return () => {
+      crossCancelRef.current?.();
+      crossCancelRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     // Establish exterior rainy street acoustics as soon as arrival view mounts
@@ -115,13 +125,25 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
   }, [reducedMotion]);
 
   const handleEnter = () => {
+    if (isCrossingDoor) return;
     cafeAudio.playThresholdEntry();
-    onEnterDoor();
+    cafeAudio.setAcousticEnvironment('interior');
+    if (reducedMotion) {
+      onEnterDoor();
+      return;
+    }
+    setIsCrossingDoor(true);
+    crossCancelRef.current?.();
+    crossCancelRef.current = experienceClock.setTimeout(() => {
+      crossCancelRef.current = null;
+      onEnterDoor();
+    }, 360);
   };
 
   return (
     <main
       aria-label="Chegada pela rua chuvosa"
+      data-crossing-door={isCrossingDoor ? 'true' : 'false'}
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] flex flex-col justify-end select-none"
     >
       {/* Layer 1: Backdrop — Dark rainy early morning street outside the unmarked café */}
@@ -129,7 +151,12 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
         src={ASSETS.ruaChuvosa}
         alt="Rua sob chuva numa manhã escura diante de uma cafeteria antiga sem placa, com porta de madeira entreaberta e luz âmbar baixa"
         referrerPolicy="no-referrer"
-        className="absolute inset-0 h-full w-full object-cover object-center"
+        className="absolute inset-0 h-full w-full object-cover object-center transition-all duration-500 ease-out"
+        style={{
+          transformOrigin: '24% 52%',
+          transform: isCrossingDoor ? 'scale(1.12)' : 'scale(1)',
+          filter: isCrossingDoor ? 'brightness(0.72) contrast(1.06)' : undefined,
+        }}
       />
 
       {/* Layer 2: Nigredo Atmospheric Cold-Exterior / Warm-Threshold Contrast */}

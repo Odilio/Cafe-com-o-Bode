@@ -13,6 +13,7 @@ import { getEncounter001Step } from '../game/encounter001';
 import {
   BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
+  resolveBodeBehavioralRegime,
   resolveMusicalMoodForEncounter,
   resolveSynchronizedBodePose,
 } from '../game/livingWorld';
@@ -307,7 +308,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     );
   }, [pourPhase]);
 
-  // Etapa 2: Staged visual transition (normal steam -> hesitation -> staircase) via experienceClock
+  // Etapa 2 & §22: Three-stage emergent steam staircase (1: normal rising steam -> 2: gentle curving ledges -> 3: organic stair silhouette)
   useEffect(() => {
     if (!enc.steamStaircaseActive && !step.showSteamStaircase) {
       setSteamFormationRatio(0);
@@ -317,12 +318,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       setSteamFormationRatio(1);
       return;
     }
-    setSteamFormationRatio(0.28);
-    const t1 = experienceClock.setTimeout(() => setSteamFormationRatio(0.62), 360);
+    setSteamFormationRatio(0.22);
+    const t1 = experienceClock.setTimeout(() => setSteamFormationRatio(0.58), 520);
     const t2 = experienceClock.setTimeout(() => {
       setSteamFormationRatio(1);
       onCompleteSteamFormation?.();
-    }, 920);
+    }, 1280);
     return () => {
       t1();
       t2();
@@ -335,10 +336,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     onCompleteSteamFormation,
   ]);
 
-  const dramaticStillness001 =
-    enc.stepId === 'mov7_vapor_escada' ||
-    enc.stepId === 'mov7_olhar_porta' ||
-    enc.steamManifestationPhase === 'hesitating';
+  const bodeRegime001 = resolveBodeBehavioralRegime(world, {
+    isManipulating: draggingCup || Boolean(world.kettleService && world.kettleService.phase !== 'resting'),
+    isFreeLingering: step.isFreeLingering,
+  });
+  const dramaticStillness001 = bodeRegime001 === 'manifestacao';
 
   // Calm, click-independent natural cup-phase cycle for O Bode (14–20s organic rhythm)
   const { naturalCyclePose } = useNaturalBodeCupCycle({
@@ -347,7 +349,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     coffeeServed: enc.coffeeServedInEncounter,
     isDwellingInSilence: enc.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
-    canSipOwnCup: true,
+    canSipOwnCup: bodeRegime001 === 'cotidiano' || bodeRegime001 === 'retorno',
     dramaticStillness: dramaticStillness001,
     reducedMotion: world.reducedMotion,
   });
@@ -388,6 +390,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         }
       }
 
+      // §14 Spatially localized rain: strictly behind the left arched window panes
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(42, 660);
+      ctx.lineTo(42, 232);
+      ctx.arc(204, 232, 162, Math.PI, 0);
+      ctx.lineTo(366, 660);
+      ctx.closePath();
+      ctx.clip();
+
       ctx.lineWidth = 1.2;
       for (const d of drops) {
         ctx.strokeStyle = `rgba(176, 206, 224, ${d.alpha})`;
@@ -396,6 +408,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         ctx.lineTo(d.x - 2.5, d.y + d.len);
         ctx.stroke();
       }
+      ctx.restore();
 
       if (!world.reducedMotion) {
         rafId = requestAnimationFrame(render);
@@ -408,6 +421,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
   const cupStagePos = useMemo(() => mapCupToStageCoords(cup.x, cup.y), [cup.x, cup.y]);
   const effectivePlayerSteamXRef = useRef<number>(cupStagePos.x);
+  const bodeCupLiftedRef = useRef<boolean>(false);
   const showPlayerCup =
     enc.coffeeServedInEncounter ||
     enc.coffeeOfferStatus !== 'unoffered' ||
@@ -432,6 +446,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     let phase = 0;
     let last = performance.now();
     let smoothedCupSteamX = effectivePlayerSteamXRef.current;
+    let smoothedBodeSteamX = BODE_CUP_STAGE_POS.x;
+    let smoothedBodeSteamY = BODE_CUP_STAGE_POS.y - 34;
 
     const drawWisps = (ox: number, oy: number, heatAlpha: number, scale = 1) => {
       for (let i = 0; i < 4; i++) {
@@ -552,6 +568,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     const drawFrame = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      const targetBodeX = bodeCupLiftedRef.current ? BODE_CUP_STAGE_POS.x + 114 : BODE_CUP_STAGE_POS.x;
+      const targetBodeY = bodeCupLiftedRef.current ? BODE_CUP_STAGE_POS.y - 166 : BODE_CUP_STAGE_POS.y - 34;
       if (!paused && !world.reducedMotion) {
         phase += dt;
         const targetSteamX = effectivePlayerSteamXRef.current;
@@ -560,8 +578,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         if (Math.abs(targetSteamX - smoothedCupSteamX) < 0.4) {
           smoothedCupSteamX = targetSteamX;
         }
+        const bodeFollow = 1 - Math.exp(-dt * 7.5);
+        smoothedBodeSteamX += (targetBodeX - smoothedBodeSteamX) * bodeFollow;
+        smoothedBodeSteamY += (targetBodeY - smoothedBodeSteamY) * bodeFollow;
       } else {
         smoothedCupSteamX = effectivePlayerSteamXRef.current;
+        smoothedBodeSteamX = targetBodeX;
+        smoothedBodeSteamY = targetBodeY;
       }
 
       ctx.clearRect(0, 0, STAGE_W, STAGE_H);
@@ -575,15 +598,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         drawWisps(1210, 420, 0.48, 0.68);
         drawWisps(392, 610, 0.32, 0.56);
       } else {
-        // 1. Subtle steady warmth rising from Bode's own cup on the left across the oak table (reacts to Bode sipping/acting)
-        const bodeSippingNow =
-          world.bodeCoffeeService?.phase === 'drinking' ||
-          enc.bodeIdleBehavior === 'beber' ||
-          enc.bodePose === 'beber';
+        // 1. §16 Unified Bode cup steam — smoothly rises with his held cup when sipping (including naturalCyclePose) and returns to the table
+        const bodeSippingNow = bodeCupLiftedRef.current;
         const bodeLookingAtCup =
           enc.bodeIdleBehavior === 'olhar_xicara' || enc.bodePose === 'olhar_xicara';
-        const bodeSteamBoost = bodeSippingNow ? 0.24 : bodeLookingAtCup ? 0.68 : 0.52;
-        drawWisps(BODE_CUP_STAGE_POS.x, BODE_CUP_STAGE_POS.y - 34, bodeSteamBoost, 0.72);
+        const bodeSteamBoost = bodeSippingNow ? 0.38 : bodeLookingAtCup ? 0.68 : 0.52;
+        drawWisps(smoothedBodeSteamX, smoothedBodeSteamY, bodeSteamBoost, bodeSippingNow ? 0.62 : 0.72);
 
         // 2. Early brief vapor staircase foreshadowing during Movimento III while Bode prepares coffee (BEFORE devil question!)
         if (step.steamForeshadowPulse) {
@@ -601,26 +621,36 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         if (enc.stepId === 'mov6_escutar_trono' && !enc.steamStaircaseActive) {
           const playerCupHot =
             enc.coffeeServedInEncounter && cup.fill >= 0.14 && cup.heat >= 0.3;
-          const rx = playerCupHot ? smoothedCupSteamX : BODE_CUP_STAGE_POS.x + 8;
-          const ry = playerCupHot ? cupStagePos.y - 54 : BODE_CUP_STAGE_POS.y - 38;
+          const rx = playerCupHot ? smoothedCupSteamX : smoothedBodeSteamX + 8;
+          const ry = playerCupHot ? cupStagePos.y - 54 : smoothedBodeSteamY - 4;
           const readyPulse = 0.22 + 0.18 * Math.max(0, Math.sin(phase * 1.1));
           drawStaircase(rx, ry, readyPulse, 3);
         }
 
-        // 4. Movimento VII & VIII extraordinary vapor staircase (staged hesitation -> formed, from player's cup OR Bode's cup)
+        // 4. §22 Three-stage emergent vapor staircase:
+        // Stage 1 (< 0.38): ordinary rising vapor begins bending/hesitating
+        // Stage 2 (0.38..0.78): soft horizontal vapor ledges suggest structure without rigid geometry
+        // Stage 3 (>= 0.78): recognizable cellar-matched staircase silhouette emerges from the vapor plume itself
         if (step.showSteamStaircase || enc.steamStaircaseActive) {
-          const stageSteps = steamFormationRatio < 0.5 ? 3 : steamFormationRatio < 0.9 ? 5 : 7;
-          const stageIntensity = Math.max(0.38, steamFormationRatio);
-          if (
+          const playerOriginReady =
             enc.steamSource === 'player_cup' &&
             enc.coffeeServedInEncounter &&
             cup.fill > 0.08 &&
-            cup.heat > 0.22
-          ) {
-            const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45) * stageIntensity;
-            drawStaircase(smoothedCupSteamX, cupStagePos.y - 54, heatAlpha, stageSteps);
-          } else if (enc.steamSource === 'bode_cup' || enc.steamStaircaseActive) {
-            drawStaircase(BODE_CUP_STAGE_POS.x + 8, BODE_CUP_STAGE_POS.y - 38, 0.86 * stageIntensity, stageSteps);
+            cup.heat > 0.22;
+          const ox = playerOriginReady ? smoothedCupSteamX : smoothedBodeSteamX + 8;
+          const oy = playerOriginReady ? cupStagePos.y - 54 : smoothedBodeSteamY - 4;
+          const baseHeatAlpha = playerOriginReady
+            ? Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45)
+            : 0.86;
+
+          if (steamFormationRatio < 0.38) {
+            drawWisps(ox, oy, baseHeatAlpha * 1.1, 1.15);
+            drawStaircase(ox, oy, baseHeatAlpha * 0.22, 2);
+          } else if (steamFormationRatio < 0.78) {
+            drawWisps(ox, oy, baseHeatAlpha * 0.72, 1.05);
+            drawStaircase(ox, oy, baseHeatAlpha * 0.64, 4);
+          } else {
+            drawStaircase(ox, oy, baseHeatAlpha * Math.max(0.75, steamFormationRatio), 7);
           }
         }
       }
@@ -730,6 +760,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     isDwellingInSilence: enc.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
   });
+  bodeCupLiftedRef.current = effectiveBodePose === 'beber';
 
   const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
@@ -936,6 +967,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         <div
           key={showWideHallScene ? 'bode-wide-hall' : 'bode-seated-table'}
           data-testid="bode-stage-actor-001"
+          data-bode-regime={bodeRegime001}
           role={!showWideHallScene && enc.isDwellingInSilence ? 'button' : undefined}
           tabIndex={!showWideHallScene && enc.isDwellingInSilence ? 0 : undefined}
           aria-label={

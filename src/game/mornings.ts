@@ -1157,10 +1157,7 @@ export function advanceEncounter002(
           sceneRuntime: {
             ...world.dramaturgia.sceneRuntime,
             scene002GlareActive: false,
-            scene002SpoonInspected: true,
-            scene002GlareFiltered: true,
-            scene002ReflectionsCompared: true,
-            clothStained: true,
+            clothStained: world.dramaturgia.sceneRuntime.clothStained || baseEnc.hadFilteredLamp,
           },
         },
         encounter002: {
@@ -1169,9 +1166,6 @@ export function advanceEncounter002(
           clothPosition: 'table',
           affectedLightSource: 'none',
           clothReturnedToTable: true,
-          hadFilteredLamp: true,
-          lampFlickered: true,
-          reflectionSmileState: 'settled_true',
           lampHarshness: 0.52,
           conversationFinished: true,
           stepId: 'm002_silencio_livre',
@@ -2314,19 +2308,10 @@ export function advanceEncounter003(
         }),
         dramaturgia: {
           ...world.dramaturgia,
-          medoLabeled: true,
-          sceneRuntime: {
-            ...world.dramaturgia.sceneRuntime,
-            scene003OpenedJars: baseEnc.openedJars.includes('medo_escuro')
-              ? baseEnc.openedJars
-              : [...baseEnc.openedJars, 'medo_escuro'],
-            scene003ChalkMedoVisible: true,
-            scene003MedoNamed: true,
-          },
+          medoLabeled: world.dramaturgia.medoLabeled || baseEnc.labelWrittenByBode,
         },
         encounter003: {
           ...baseEnc,
-          labelWrittenByBode: true,
           playerParticipatedLabel: participated,
           jarPlacedOnShelf: true,
           conversationFinished: true,
