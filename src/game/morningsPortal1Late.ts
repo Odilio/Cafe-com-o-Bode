@@ -85,18 +85,33 @@ export const SALT_CONTACT_THRESHOLD_012 = SALT_BOUNDARY_X_012 - 8; // Leftmost v
 export const SALT_REST_CUP_X_012 = SALT_BOUNDARY_X_012 - 4.8; // Flush against the dense visible salt ridge
 
 export const KNIFE_SPRITE_GEOMETRY_015 = {
-  widthPct: 9.6,
-  heightPct: 7.0,
+  /** Unified 1600x900 stage reference dimensions matching MorningEncounterView */
+  stageWidthPx: 1600,
+  stageHeightPx: 900,
+  /** Rendered knife sprite dimensions in stage pixels (used identically by Portal1LateStageProps) */
+  spriteWidthPx: 142,
+  spriteHeightPx: 58,
+  /** Equivalent stage percentage dimensions (142/1600 = 8.875%, 58/900 = 6.444%) */
+  widthPct: 8.875,
+  heightPct: 6.444,
   restAngleDeg: -8,
   dragAngleDeg: -24,
-  cleaningAngleDeg: 16,
+  cleaningAngleDeg: 14,
   restScale: 1,
   dragScale: 1.08,
-  cleaningScale: 0.92,
-  /** Normalized local sprite coordinates (-0.5..+0.5 from center) along the painted steel cutting edge */
-  bladeTipLocal: { u: -0.44, v: 0.01 },
-  bladeEdgeLocal: { u: -0.355, v: -0.02 },
-  bladeHeelLocal: { u: -0.16, v: 0.04 },
+  cleaningScale: 0.94,
+  /** Tight contact tolerance in stage % units matching visible steel blade width + hemp cord thickness */
+  cordContactTolerancePct: 5.0,
+  /**
+   * Normalized local sprite coordinates (-0.5..+0.5 from sprite center) along the painted steel cutting edge
+   * of `faca_limpa_015.webp` rendered horizontally mirrored (`scaleX(-1)`) so the handle sits on the right
+   * and the steel blade points left directly toward the cord.
+   */
+  bladeTipLocal: { u: -0.45, v: -0.26 },
+  bladeUpperEdgeLocal: { u: -0.36, v: -0.12 },
+  bladeEdgeLocal: { u: -0.26, v: 0.03 },
+  bladeLowerEdgeLocal: { u: -0.16, v: 0.11 },
+  bladeHeelLocal: { u: -0.07, v: 0.15 },
 } as const;
 
 export const CORD_ANCHOR_015 = { x: 74, y: 42 } as const;
@@ -203,7 +218,8 @@ export interface KnifeTransform015 {
 
 /**
  * Transforms a normalized local point on `faca_limpa_015.webp` (-0.5..+0.5 from sprite center)
- * into stage-container percentage coordinates using the exact angle & scale rendered in Portal1LateStageProps.
+ * into stage-container percentage coordinates by rotating in true square pixel coordinates
+ * (142×58 px on the 1600×900 stage) before projecting back to stage %, matching CSS `rotate()` 1:1.
  */
 export function getKnifeBladeContactPoint015(
   knifeCenter: { x: number; y: number },
@@ -212,13 +228,15 @@ export function getKnifeBladeContactPoint015(
   const angleDeg = transform.angleDeg ?? KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg;
   const scale = transform.scale ?? KNIFE_SPRITE_GEOMETRY_015.dragScale;
   const local = transform.localPoint ?? KNIFE_SPRITE_GEOMETRY_015.bladeEdgeLocal;
-  const lx = local.u * KNIFE_SPRITE_GEOMETRY_015.widthPct * scale;
-  const ly = local.v * KNIFE_SPRITE_GEOMETRY_015.heightPct * scale;
+  const px = local.u * KNIFE_SPRITE_GEOMETRY_015.spriteWidthPx * scale;
+  const py = local.v * KNIFE_SPRITE_GEOMETRY_015.spriteHeightPx * scale;
   const rad = (angleDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  const dx = lx * cos - ly * sin;
-  const dy = lx * sin + ly * cos;
+  const rxPx = px * cos - py * sin;
+  const ryPx = px * sin + py * cos;
+  const dx = (rxPx / KNIFE_SPRITE_GEOMETRY_015.stageWidthPx) * 100;
+  const dy = (ryPx / KNIFE_SPRITE_GEOMETRY_015.stageHeightPx) * 100;
   return {
     x: Number((knifeCenter.x + dx).toFixed(2)),
     y: Number((knifeCenter.y + dy).toFixed(2)),
@@ -241,8 +259,8 @@ export function getKnifeCenterForBladePoint015(
 }
 
 /**
- * Returns sample points spanning the actual painted blade edge (tip, primary edge, heel)
- * in stage-container percentage coordinates.
+ * Returns 5 sample points spanning the actual painted steel blade edge (tip to heel)
+ * in unified 1600×900 stage percentage coordinates.
  */
 export function getKnifeBladeRegionPoints015(
   knifeCenter: { x: number; y: number },
@@ -255,7 +273,15 @@ export function getKnifeBladeRegionPoints015(
     }),
     getKnifeBladeContactPoint015(knifeCenter, {
       ...transform,
+      localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeUpperEdgeLocal,
+    }),
+    getKnifeBladeContactPoint015(knifeCenter, {
+      ...transform,
       localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeEdgeLocal,
+    }),
+    getKnifeBladeContactPoint015(knifeCenter, {
+      ...transform,
+      localPoint: KNIFE_SPRITE_GEOMETRY_015.bladeLowerEdgeLocal,
     }),
     getKnifeBladeContactPoint015(knifeCenter, {
       ...transform,
@@ -274,7 +300,7 @@ export function closestPointOnCordCurve015(
   let bestT = 0.5;
   let bestPoint = sampleCordCurvePoint015(geo, 0.5);
   let bestDist = Infinity;
-  const steps = 28;
+  const steps = 32;
   for (let i = 0; i <= steps; i++) {
     const t = 0.16 + (0.68 * i) / steps;
     const sample = sampleCordCurvePoint015(geo, t);
@@ -296,7 +322,7 @@ export function isKnifeOnCordZone015(
   const geo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
   const bladePoints = getKnifeBladeRegionPoints015(knifePos, transform);
   let minCurveDist = Infinity;
-  let bestSample = bladePoints[1];
+  let bestSample = bladePoints[2];
   for (const pt of bladePoints) {
     const hit = closestPointOnCordCurve015(pt, geo);
     if (hit.distance < minCurveDist) {
@@ -304,13 +330,17 @@ export function isKnifeOnCordZone015(
       bestSample = pt;
     }
   }
-  // Must contact the curved cord fiber itself with the cutting blade — not the handle, cup rim, or chair-leg knot
+  // Must contact the visible curved cord fiber itself with the cutting blade — tightened to 4.2% tolerance
   const distToCup = Math.hypot(bestSample.x - cupPos.x, bestSample.y - cupPos.y);
   const distToAnchor = Math.hypot(
     bestSample.x - CORD_ANCHOR_015.x,
     bestSample.y - CORD_ANCHOR_015.y
   );
-  return minCurveDist <= 8.2 && distToCup >= 6 && distToAnchor >= 6;
+  return (
+    minCurveDist <= KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePct &&
+    distToCup >= 6 &&
+    distToAnchor >= 6
+  );
 }
 
 export interface RectRegion2D {
@@ -2608,6 +2638,8 @@ export function cutCordWithCleanKnifeIn015(
               y: Math.max(20, Math.min(88, Number(knifeDropPos.y.toFixed(1)))),
             }
           : getKnifeCenterForBladePoint015(cordGeo.curveMidpoint),
+        knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.restAngleDeg,
+        knifeAssistedCutting: false,
         // Do NOT stow the knife before completing the material cup-freedom experience (Item 17)
         bodeKnifeStage: enc.cupMovedFreelyAfterCut ? 'cleaning' : 'on_table',
         bodePose: 'olhar_xicara',
@@ -2623,7 +2655,7 @@ export function finishBodeKnifeCleanupIn015(world: WorldState): EncounterTransit
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter015;
-  if (!enc.cordCut || enc.bodeKnifeStage !== 'cleaning') {
+  if (!enc.cordCut || !enc.cupMovedFreelyAfterCut || enc.bodeKnifeStage !== 'cleaning') {
     return { world, audioCue: 'none', changed: false };
   }
   return {
@@ -2633,6 +2665,8 @@ export function finishBodeKnifeCleanupIn015(world: WorldState): EncounterTransit
         ...enc,
         bodePutKnifeAway: true,
         bodeKnifeStage: 'put_away',
+        knifeAssistedCutting: false,
+        bodePose: 'repouso',
       },
     },
     audioCue: 'cloth',
@@ -2668,7 +2702,7 @@ export function moveCupFreelyAfterCutIn015(
         cupMovedFreelyAfterCut: true,
         bodePutKnifeAway: Boolean(enc.bodePutKnifeAway),
         bodeKnifeStage: nextKnifeStage,
-        bodePose: 'inclinacao_cabeca',
+        bodePose: nextKnifeStage === 'cleaning' ? 'manipular_objeto' : 'inclinacao_cabeca',
       },
     },
     audioCue: 'ceramic',

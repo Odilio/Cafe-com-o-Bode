@@ -124,8 +124,12 @@ export const ASSETS = {
   acucarDerramado005: null as string | null,
   guardanapoMesa005: null as string | null,
   guardanapoPequenoMesaBaixa005: null as string | null,
-  xicaraContraste006: null as string | null,
-  espelhoManchado006: null as string | null,
+  xicaraContraste006: '/assets/runtime/objetos/xicara_006_borda.webp',
+  xicara006Exterior: '/assets/runtime/objetos/xicara_006_exterior.webp',
+  xicara006Borda: '/assets/runtime/objetos/xicara_006_borda.webp',
+  xicara006Interior: '/assets/runtime/objetos/xicara_006_interior.webp',
+  espelhoManchado006: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
+  reflexo006MandibulaTensa: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
   vitrola006: '/assets/runtime/objetos/vitrola_006.png',
   tampaPreta007: null as string | null,
   chaveEnferrujada007: null as string | null,
@@ -146,14 +150,29 @@ export const ASSETS = {
 
   // Portal I Late Mornings (011–017) & Ruptura I bespoke painted plates and cutout props
   portaBaixaAnimal011: '/assets/runtime/cenarios/porta_baixa_animal_011.webp',
+  animal011Sombra: '/assets/runtime/objetos/animal_011_sombra.webp',
+  animal011Defesa: '/assets/runtime/objetos/animal_011_defesa.webp',
+  animal011Observando: '/assets/runtime/objetos/animal_011_observando.webp',
+  animal011Aproximando: '/assets/runtime/objetos/animal_011_aproximando.webp',
+  animal011Bebendo: '/assets/runtime/objetos/animal_011_bebendo.webp',
   tigelaAgua011: '/assets/runtime/objetos/tigela_agua_011.webp',
   xicara014Intacta: '/assets/runtime/objetos/xicara_014_intacta.webp',
+  xicara014Obliqua: '/assets/runtime/objetos/xicara_014_obliqua.webp',
+  xicara014VersoParcial: '/assets/runtime/objetos/xicara_014_verso_parcial.webp',
   facaLimpa015: '/assets/runtime/objetos/faca_limpa_015.webp',
   lamparina016: '/assets/runtime/objetos/lamparina_016.webp',
   lamparina016Apagada: '/assets/runtime/objetos/lamparina_016_apagada.webp',
   poraoDegraus016: '/assets/runtime/cenarios/porao_degraus_016.webp',
   espelhoPoraoR1: '/assets/runtime/cenarios/espelho_porao_r1.webp',
   espelhoPanoR1: '/assets/runtime/objetos/espelho_pano_r1.webp',
+
+  // BLOCO IV — Ruptura I Mirror Memory Pictorial Compositions (oil chiaroscuro plates clipped inside espelho_porao_r1.webp)
+  memoria015CordaMesa: '/assets/runtime/memorias/memoria_015_corda_mesa.webp',
+  memoria003FrascoLousa: '/assets/runtime/memorias/memoria_003_frasco_lousa.webp',
+  memoria002LuzColher: '/assets/runtime/memorias/memoria_002_luz_colher.webp',
+  memoria009CadeiraVapor: '/assets/runtime/memorias/memoria_009_cadeira_vapor.webp',
+  memoria016PoraoPedra: '/assets/runtime/memorias/memoria_016_porao_pedra.webp',
+  memoria014PorcelanaMarca: '/assets/runtime/memorias/memoria_014_porcelana_marca.webp',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;
@@ -679,7 +698,18 @@ export function preloadSceneAssets(
   } else if (context === 'sala') {
     urls.push(ASSETS.sala, ASSETS.bodeRepouso);
   } else if (context === 'limiar' || context === 'ruptura_1') {
-    urls.push(ASSETS.porao, ASSETS.espelhoPoraoR1, ASSETS.bodePorta);
+    urls.push(
+      ASSETS.porao,
+      ASSETS.espelhoPoraoR1,
+      ASSETS.espelhoPanoR1,
+      ASSETS.bodePorta,
+      ASSETS.memoria015CordaMesa,
+      ASSETS.memoria003FrascoLousa,
+      ASSETS.memoria002LuzColher,
+      ASSETS.memoria009CadeiraVapor,
+      ASSETS.memoria016PoraoPedra,
+      ASSETS.memoria014PorcelanaMarca
+    );
   } else if (context === '011') {
     urls.push(
       ASSETS.cafeteriaHabitada,
@@ -687,6 +717,11 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoRepouso,
       ASSETS.bodeSentadoRepousoFrente,
       ASSETS.portaBaixaAnimal011,
+      ASSETS.animal011Sombra,
+      ASSETS.animal011Defesa,
+      ASSETS.animal011Observando,
+      ASSETS.animal011Aproximando,
+      ASSETS.animal011Bebendo,
       ASSETS.tigelaAgua011,
       ASSETS.panoSprite
     );
@@ -763,7 +798,22 @@ export function preloadSceneAssets(
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
       ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.xicara006Exterior,
+      ASSETS.xicara006Borda,
+      ASSETS.xicara006Interior,
+      ASSETS.reflexo006MandibulaTensa,
       ASSETS.vitrola006
+    );
+  } else if (context === '014') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.xicara014Marcada,
+      ASSETS.xicara014Obliqua,
+      ASSETS.xicara014Intacta,
+      ASSETS.xicara014VersoParcial
     );
   } else if (context === '009') {
     urls.push(

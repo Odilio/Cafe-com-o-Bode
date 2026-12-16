@@ -208,13 +208,14 @@ export function resolveRuptura1ManifestRhythm(
       moment1Ms: 0,
       moment2Ms: 0,
       confirmMs: 0,
-      transitionMs: 120,
+      transitionMs: 0,
       abbreviatable: false,
     };
   }
   return {
     objectId,
     ...chosen,
+    confirmMs: Math.max(chosen.confirmMs, chosen.moment2Ms + chosen.transitionMs),
     abbreviatable: true,
   };
 }
@@ -363,3 +364,84 @@ export const RUPTURA1_STONE_GROUNDING: Record<string, Ruptura1StoneGrounding> = 
     shadowWidthPx: 42,
   },
 };
+
+export interface Ruptura1MirrorMemorySpec {
+  objectId: string;
+  compositionId: string;
+  usesPaintedPlate: boolean;
+  momentStages: readonly [string, string, string];
+  /** Guarantees no human apparition is ever depicted for cadeira_vazia (Item 24) and no porcelain repair for xicara_rachada (Item 25) */
+  preservesAuthorialConstraint: boolean;
+}
+
+const MIRROR_MEMORY_SPECS: Record<string, Omit<Ruptura1MirrorMemorySpec, 'objectId'>> = {
+  faca_limpa: {
+    compositionId: 'cord_cut_and_recovered_space',
+    usesPaintedPlate: true,
+    momentStages: ['cord_taut_to_chair', 'blade_meets_fiber', 'freed_cup_in_open_space'],
+    preservesAuthorialConstraint: true,
+  },
+  frasco_medo: {
+    compositionId: 'jar_chalkboard_and_settled_porcelain',
+    usesPaintedPlate: true,
+    momentStages: ['unlabeled_jar_and_mist', 'medo_emerges_on_slate_and_label', 'porcelain_settled_in_warmth'],
+    preservesAuthorialConstraint: true,
+  },
+  pano_escuro: {
+    compositionId: 'glare_filtered_into_reflection_and_stain',
+    usesPaintedPlate: true,
+    momentStages: ['blinding_glare_surface', 'cloth_filters_beam_reveals_face', 'reflection_clear_stain_kept'],
+    preservesAuthorialConstraint: true,
+  },
+  cadeira_vazia: {
+    compositionId: 'empty_chair_served_cup_and_steam',
+    usesPaintedPlate: true,
+    momentStages: ['empty_chair_in_shadow', 'second_cup_served_beside', 'rising_steam_settled_place'],
+    preservesAuthorialConstraint: true,
+  },
+  xicara_rachada: {
+    compositionId: 'marked_porcelain_intact_continuity',
+    usesPaintedPlate: true,
+    momentStages: ['close_on_rim_mark', 'reframe_whole_vessel', 'intact_serving_warm_coffee'],
+    preservesAuthorialConstraint: true,
+  },
+  lamparina: {
+    compositionId: 'lantern_reveals_cellar_stone_and_shelf',
+    usesPaintedPlate: true,
+    momentStages: ['dark_subterranean_stone', 'lantern_reveals_stone_and_wood', 'known_vestiges_grounded_on_shelf'],
+    preservesAuthorialConstraint: true,
+  },
+  silencio: {
+    compositionId: 'contemplative_silence_fragments_sequence',
+    usesPaintedPlate: true,
+    momentStages: ['darkness_and_warm_spark', 'lived_fragments_dissolve', 'shared_contemplative_stillness'],
+    preservesAuthorialConstraint: true,
+  },
+  guardanapo_rasgado: {
+    compositionId: 'torn_napkin_matter_and_boundary',
+    usesPaintedPlate: true,
+    momentStages: ['folded_paper_and_sugar', 'soaked_fibers_tear_with_nao', 'torn_matter_beside_bell'],
+    preservesAuthorialConstraint: true,
+  },
+  sal: {
+    compositionId: 'salt_boundary_and_flame_stabilization',
+    usesPaintedPlate: true,
+    momentStages: ['rippled_coffee_tilted_flame', 'matte_mineral_salt_ridge', 'still_surface_upright_flame'],
+    preservesAuthorialConstraint: true,
+  },
+  gota_cafe: {
+    compositionId: 'paired_cups_coffee_surface_recognition',
+    usesPaintedPlate: true,
+    momentStages: ['two_distant_dark_cups', 'cups_draw_into_shared_light', 'recognizable_trace_in_coffee'],
+    preservesAuthorialConstraint: true,
+  },
+};
+
+export function resolveRuptura1MirrorMemorySpec(objectId: string): Ruptura1MirrorMemorySpec {
+  const key = objectId in MIRROR_MEMORY_SPECS ? objectId : 'silencio';
+  return {
+    objectId: key,
+    ...MIRROR_MEMORY_SPECS[key],
+  };
+}
+

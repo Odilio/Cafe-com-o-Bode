@@ -479,6 +479,15 @@ export function resolveMarkedCupPerspective014(angleDeg: number): {
 
 export type PerspectiveTransitionDirection = 'forward' | 'back' | 'left' | 'right' | 'down' | 'up';
 
+export type ArchitecturalAnchorKey =
+  | 'ruaChuvosa'
+  | 'sala'
+  | 'cafeteriaHabitada'
+  | 'bancada'
+  | 'porao'
+  | 'poraoDegraus016'
+  | 'espelhoPoraoR1';
+
 export interface PerspectiveTransitionSpec {
   from: string;
   to: string;
@@ -487,40 +496,112 @@ export interface PerspectiveTransitionSpec {
   gradientAngle: string;
   /** Subtle parallax offset applied briefly during displacement */
   shiftTransform: string;
+  /** Painted architectural room plate being departed so the transition conveys real spatial displacement */
+  sourceAnchorAsset: ArchitecturalAnchorKey;
+  /** Shared architectural focal point (doorway, table, counter, cellar steps) used as CSS transform-origin */
+  focalOrigin: string;
+  /** Directional camera travel transform on the departing architectural layer */
+  departTransform: string;
+  /** Architectural corridor descriptor connecting the two views */
+  architecturalBridge: string;
   /** Duration in ms */
   durationMs: number;
 }
 
+function resolveAnchorAssetForPerspective(perspective: string): ArchitecturalAnchorKey {
+  switch (perspective) {
+    case 'rua':
+      return 'ruaChuvosa';
+    case 'sala':
+      return 'sala';
+    case 'bancada':
+      return 'bancada';
+    case 'limiar':
+      return 'porao';
+    case 'porao':
+      return 'poraoDegraus016';
+    case 'camara':
+      return 'espelhoPoraoR1';
+    case 'mesa':
+    default:
+      return 'cafeteriaHabitada';
+  }
+}
+
 /**
- * Maps architectural transitions between café perspectives to directional spatial sweeps (BLOCO C #12),
- * distinct from object close-ups and never collapsing into a generic flat dark fade.
+ * Maps architectural transitions between café perspectives to real spatial displacement
+ * anchored on shared architectural landmarks (doorway, table, counter, cellar door, steps),
+ * never collapsing into a generic flat dark fade (BLOCO III #16).
  */
 export function resolvePerspectiveTransition(
   from: string,
   to: string
 ): PerspectiveTransitionSpec {
   let direction: PerspectiveTransitionDirection = 'forward';
+  let focalOrigin = '50% 50%';
+  let departTransform = 'scale(1.06) translate3d(0, -4px, 0)';
+  let architecturalBridge = 'salao_mesa';
 
   if (from === 'rua' && to !== 'rua') {
     direction = 'forward';
+    focalOrigin = '54% 56%';
+    departTransform = 'scale(1.09) translate3d(-10px, -4px, 0)';
+    architecturalBridge = 'entrada_salao';
   } else if (to === 'rua' && from !== 'rua') {
     direction = 'back';
+    focalOrigin = '52% 54%';
+    departTransform = 'scale(0.95) translate3d(8px, 4px, 0)';
+    architecturalBridge = 'salao_entrada';
+  } else if (from === 'limiar' && to === 'porao') {
+    direction = 'down';
+    focalOrigin = '62% 68%';
+    departTransform = 'scale(1.08) translate3d(-8px, -24px, 0)';
+    architecturalBridge = 'soleira_escadaria';
+  } else if (from === 'porao' && to === 'camara') {
+    direction = 'down';
+    focalOrigin = '50% 54%';
+    departTransform = 'scale(1.08) translate3d(0, -22px, 0)';
+    architecturalBridge = 'escadaria_camara';
   } else if (to === 'limiar' || to === 'porao') {
-    direction = from === 'limiar' && to === 'porao' ? 'down' : 'forward';
+    direction = 'forward';
+    focalOrigin = '82% 54%';
+    departTransform = 'scale(1.09) translate3d(-26px, -6px, 0)';
+    architecturalBridge = 'salao_porta_porao';
   } else if (from === 'limiar' || from === 'porao') {
     direction = 'back';
+    focalOrigin = '50% 42%';
+    departTransform = 'scale(0.95) translate3d(18px, 12px, 0)';
+    architecturalBridge = 'porta_porao_salao';
   } else if (from === 'mesa' && to === 'bancada') {
     direction = 'left';
+    focalOrigin = '18% 50%';
+    departTransform = 'translate3d(44px, 0, 0) scale(1.02)';
+    architecturalBridge = 'mesa_bancada';
   } else if (from === 'bancada' && to === 'mesa') {
     direction = 'right';
+    focalOrigin = '82% 52%';
+    departTransform = 'translate3d(-44px, 0, 0) scale(1.02)';
+    architecturalBridge = 'bancada_mesa';
   } else if (from === 'sala' && to === 'bancada') {
     direction = 'left';
+    focalOrigin = '24% 48%';
+    departTransform = 'translate3d(38px, 0, 0) scale(1.03)';
+    architecturalBridge = 'salao_bancada';
   } else if (from === 'bancada' && to === 'sala') {
     direction = 'right';
+    focalOrigin = '78% 48%';
+    departTransform = 'translate3d(-38px, 0, 0) scale(1.03)';
+    architecturalBridge = 'bancada_salao';
   } else if (from === 'sala' && to === 'mesa') {
     direction = 'forward';
+    focalOrigin = '48% 58%';
+    departTransform = 'scale(1.08) translate3d(0, -8px, 0)';
+    architecturalBridge = 'salao_mesa';
   } else if (from === 'mesa' && to === 'sala') {
     direction = 'back';
+    focalOrigin = '50% 56%';
+    departTransform = 'scale(0.95) translate3d(0, 8px, 0)';
+    architecturalBridge = 'mesa_salao';
   }
 
   const map: Record<
@@ -530,32 +611,32 @@ export function resolvePerspectiveTransition(
     forward: {
       gradientAngle: '180deg',
       shiftTransform: 'scale(1.018)',
-      durationMs: 260,
+      durationMs: 300,
     },
     back: {
       gradientAngle: '0deg',
       shiftTransform: 'scale(0.986)',
-      durationMs: 250,
+      durationMs: 280,
     },
     left: {
       gradientAngle: '90deg',
       shiftTransform: 'translateX(14px)',
-      durationMs: 240,
+      durationMs: 270,
     },
     right: {
       gradientAngle: '270deg',
       shiftTransform: 'translateX(-14px)',
-      durationMs: 240,
+      durationMs: 270,
     },
     down: {
       gradientAngle: '180deg',
       shiftTransform: 'translateY(-12px) scale(1.015)',
-      durationMs: 280,
+      durationMs: 320,
     },
     up: {
       gradientAngle: '0deg',
       shiftTransform: 'translateY(12px) scale(0.99)',
-      durationMs: 260,
+      durationMs: 290,
     },
   };
 
@@ -563,9 +644,78 @@ export function resolvePerspectiveTransition(
     from,
     to,
     direction,
+    sourceAnchorAsset: resolveAnchorAssetForPerspective(from),
+    focalOrigin,
+    departTransform,
+    architecturalBridge,
     ...map[direction],
   };
 }
+
+export interface PersistentCafePOIState {
+  showMedoShelfJar: boolean;
+  medoShelfWhisper: string;
+  showAdultChair: boolean;
+  adultChairWhisper: string;
+  showCellarDoorRegion: boolean;
+  cellarDoorWhisper: string;
+}
+
+/**
+ * Resolves optional, non-blocking persistent environmental Points of Interest (BLOCO III #17)
+ * so previously encountered objects and regions remain quietly observable inside the café
+ * without mutating progression or creating secondary quests.
+ */
+export function resolvePersistentCafePOIs(
+  world: WorldState,
+  episodeId: EpisodeId
+): PersistentCafePOIState {
+  const completed = new Set(world.dramaturgia.completedEpisodes);
+
+  const showMedoShelfJar =
+    episodeId !== '003' && Boolean(world.dramaturgia.medoLabeled);
+
+  const medoShelfWhisper =
+    completed.has('016')
+      ? 'Na estante ao fundo, o frasco escuro conserva o rótulo manuscrito “Medo” — o mesmo gesto guardado também lá embaixo.'
+      : 'Na estante ao fundo, o frasco escuro conserva o rótulo manuscrito “Medo” em seu lugar.';
+
+  // Adult chair is narratively authorized once Cup 004 or Cup 009 has established it;
+  // omitted on mornings where a scripted interactive adult chair already occupies the scene (004, 009, 010, 015, 017)
+  const scriptedChairEpisodes = new Set<EpisodeId>(['004', '009', '010', '015', '017']);
+  const showAdultChair =
+    !scriptedChairEpisodes.has(episodeId) &&
+    (completed.has('004') || completed.has('009'));
+
+  const adultChairWhisper = completed.has('009')
+    ? 'A cadeira adulta permanece posta junto à mesa, com o lugar aberto e sem pressa de ser ocupado.'
+    : 'A cadeira adulta vazia continua encostada junto à mesa, intacta desde a manhã das duas xícaras.';
+
+  // Cellar door region becomes quietly observable once noticed (after 001/003 or medoLabeled);
+  // omitted on mornings whose own interactive door stage controls occupy DOOR_STAGE_RECT (007, 016, 017)
+  const scriptedDoorEpisodes = new Set<EpisodeId>(['007', '016', '017']);
+  const showCellarDoorRegion =
+    !scriptedDoorEpisodes.has(episodeId) &&
+    (completed.has('001') || completed.has('003') || Boolean(world.dramaturgia.medoLabeled));
+
+  const cellarDoorWhisper = completed.has('016')
+    ? 'A porta arqueada do porão permanece fechada no fundo do salão; atrás dela, os degraus de pedra ainda guardam o cheiro de umidade.'
+    : completed.has('007')
+      ? 'A porta arqueada do porão continua ali, imóvel no fundo da sala, com a fechadura silenciosa desde a manhã da chave.'
+      : world.dramaturgia.medoLabeled
+        ? 'A porta arqueada ao fundo parece mais nítida na penumbra desde que o nome “Medo” foi escrito.'
+        : 'Ao fundo do salão, uma porta arqueada de madeira escura permanece fechada na sombra.';
+
+  return {
+    showMedoShelfJar,
+    medoShelfWhisper,
+    showAdultChair,
+    adultChairWhisper,
+    showCellarDoorRegion,
+    cellarDoorWhisper,
+  };
+}
+
 
 
 

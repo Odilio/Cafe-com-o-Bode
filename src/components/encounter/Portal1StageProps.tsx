@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSETS, resolveArtSlot, resolveReflection002Asset } from '../../game/assets';
+import { ASSETS, resolveArtSlot } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
@@ -27,6 +27,7 @@ import {
 import { WorldState } from '../../game/types';
 import {
   CUP_009_STAGE_GEOMETRY,
+  DOOR_STAGE_RECT,
   getCup009EffectivePositions,
   mapCupToStageCoords,
   POUR_SEQUENCE_TIMINGS_MS,
@@ -1133,7 +1134,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   if (episodeId === '006') {
     const enc006 = world.encounter006;
     const study006 = evaluatePerspectiveStudy006(world);
-    const contrastCupPlate = resolveArtSlot('xicaraContraste006');
     const mirrorPlate = resolveArtSlot('espelhoManchado006');
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
     const mirrorRad = (enc006.mirrorAngle * Math.PI) / 180;
@@ -1289,88 +1289,64 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               alt="Espelho manchado de latão sobre a mesa"
               className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
             />
-            {/* Reflected serene-yet-tense-jaw -> softened protagonist portrait inside mirror oval */}
+            {/* Reflected serene brow -> bespoke candid tense jaw -> softened portrait inside brass mirror oval (Item 10) */}
             <svg viewBox="0 0 144 132" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
               <defs>
                 <clipPath id="mirrorOvalClip006">
                   <ellipse cx="72" cy="60" rx="34" ry="42" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#mirrorOvalClip006)" opacity={visualMirrorSoftened006 ? 0.88 : 0.9}>
+              <g clipPath="url(#mirrorOvalClip006)">
+                {/* Serene upper reflection plate when viewing upper brow before release */}
                 <image
-                  href={
-                    resolveReflection002Asset(
-                      'coffee',
-                      undefined,
-                      visualMirrorSoftened006
-                        ? 'settled_calm'
-                        : 'tense_smile_exposed'
-                    ).src
-                  }
-                  x={32 + mirrorSmudgeShiftX * 0.22}
-                  y={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 6 : 22}
+                  href={ASSETS.reflexoCafe002}
+                  x={32 + mirrorSmudgeShiftX * 0.2}
+                  y={16}
                   width="80"
-                  height="86"
+                  height="88"
                   preserveAspectRatio="xMidYMid slice"
-                  className="transition-all duration-700 ease-out"
+                  className="transition-opacity duration-500 ease-out"
+                  opacity={!visualMirrorSoftened006 && mirrorPerspective006 === 'serene_forehead' ? 0.9 : 0}
                   style={{
-                    filter:
-                      visualMirrorSoftened006
-                        ? 'sepia(0.2) brightness(0.95) contrast(1.03)'
-                        : mirrorPerspective006 === 'tense_jaw'
-                          ? 'brightness(1.02) contrast(1.24) saturate(0.78)'
-                          : 'brightness(1.14) contrast(1.08) saturate(0.78)',
+                    filter: 'brightness(1.06) contrast(1.06) saturate(0.82)',
                   }}
                 />
-                {/* Serene upper-forehead angle: soft mist settles lower across the jaw while brow stays calm */}
-                {!visualMirrorSoftened006 && mirrorPerspective006 === 'serene_forehead' && (
-                  <ellipse
-                    cx="72"
-                    cy="82"
-                    rx="30"
-                    ry="16"
-                    fill="rgba(196,200,208,0.34)"
-                  />
-                )}
-                {/* Complementary jaw tension contour & masseter shadow revealed specifically when tilted to lower face */}
-                {!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' && (
-                  <>
-                    <path
-                      d="M48 66 Q56 80 72 84 Q88 80 96 66"
-                      fill="none"
-                      stroke="rgba(26,18,14,0.62)"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M55 72 Q72 78 89 72"
-                      fill="none"
-                      stroke="rgba(22,16,12,0.5)"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                    />
-                    <ellipse cx="55" cy="70" rx="5.5" ry="3.5" fill="rgba(24,16,12,0.34)" />
-                    <ellipse cx="89" cy="70" rx="5.5" ry="3.5" fill="rgba(24,16,12,0.34)" />
-                  </>
-                )}
-                {/* Softened post-release warmth */}
-                {visualMirrorSoftened006 && (
-                  <ellipse
-                    cx="72"
-                    cy="62"
-                    rx="34"
-                    ry="40"
-                    fill="rgba(228,176,108,0.14)"
-                  />
-                )}
-                {/* Frosted smudge band shifts upward when lower jaw is examined */}
+                {/* Dedicated painted tense-jaw reflection plate revealed when tilting mirror down (no opacity trick!) */}
+                <image
+                  href={ASSETS.reflexo006MandibulaTensa}
+                  x={30 + mirrorSmudgeShiftX * 0.18}
+                  y={14}
+                  width="84"
+                  height="92"
+                  preserveAspectRatio="xMidYMid slice"
+                  className="transition-opacity duration-500 ease-out"
+                  opacity={!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' ? 0.94 : 0}
+                  style={{
+                    filter: 'brightness(0.98) contrast(1.12) saturate(0.86)',
+                  }}
+                />
+                {/* Softened calm reflection after emotional release */}
+                <image
+                  href={ASSETS.reflexoAssentado002}
+                  x={32 + mirrorSmudgeShiftX * 0.18}
+                  y={16}
+                  width="80"
+                  height="88"
+                  preserveAspectRatio="xMidYMid slice"
+                  className="transition-opacity duration-700 ease-out"
+                  opacity={visualMirrorSoftened006 ? 0.92 : 0}
+                  style={{
+                    filter: 'sepia(0.16) brightness(0.96) contrast(1.03)',
+                  }}
+                />
+                {/* Subtle glass mist band that shifts with mirror inclination */}
                 <ellipse
                   cx={62 + mirrorSmudgeShiftX}
-                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 34 : 68}
-                  rx="27"
-                  ry="11"
-                  fill={`rgba(210,214,220,${mirrorSmudgeOpacity})`}
-                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 34 : 68})`}
+                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 32 : 70}
+                  rx="26"
+                  ry="10"
+                  fill={`rgba(210,214,220,${(mirrorSmudgeOpacity * 0.72).toFixed(2)})`}
+                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 32 : 70})`}
                 />
               </g>
             </svg>
@@ -1483,16 +1459,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 />
               </svg>
             )}
-            {/* Coherent 3-view porcelain perspective of the SAME white-outside / dark-inside cup */}
+            {/* Coherent 3-view painted porcelain turnaround of the SAME white-outside / dark-inside cup (Item 10) */}
             {(() => {
               const normAngle = ((enc006.cupAngle % 360) + 360) % 360;
               // Smooth continuous 0..1 depth tilt (0 at 0° exterior_white -> 0.5 at 90°/270° rim_contrast -> 1 at 180° interior_dark)
               const depthTilt = Number(((1 - Math.cos((normAngle * Math.PI) / 180)) / 2).toFixed(3));
-              const mouthRy = Number((10.5 + depthTilt * 14.5).toFixed(1));
-              const mouthCy = Number((44 + depthTilt * 6).toFixed(1));
-              const bodyHeightShift = Number((depthTilt * 5.5).toFixed(1));
-              const interiorVisibleOpacity = Number((0.45 + depthTilt * 0.55).toFixed(2));
-              const rimContrastWidth = cupPerspective006 === 'rim_contrast' ? 3.2 : 2.2;
+              const wExterior = Number(Math.max(0, 1 - depthTilt * 2).toFixed(3));
+              const wRim = Number(Math.max(0, 1 - Math.abs(depthTilt * 2 - 1)).toFixed(3));
+              const wInterior = Number(Math.max(0, depthTilt * 2 - 1).toFixed(3));
+              const handleFlip = cupHandleFlipped ? -1 : 1;
               return (
                 <div
                   data-testid="cup006-perspective-view"
@@ -1500,151 +1475,62 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   data-depth-tilt={depthTilt.toFixed(2)}
                   className="relative w-full h-full"
                 >
-                  {/* Painted porcelain plate subtly crossfades & tilts when facing exterior_white so texture feels unified */}
-                  {contrastCupPlate && (
-                    <img
-                      src={contrastCupPlate}
-                      alt="Xícara branca por fora e escura por dentro"
-                      className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-all duration-500 ease-out"
-                      style={{
-                        opacity: Number((0.78 - depthTilt * 0.62).toFixed(2)),
-                        transform: `scaleX(${cupHandleFlipped ? -1 : 1}) scaleY(${(1 - depthTilt * 0.1).toFixed(3)}) translateY(${(depthTilt * 4).toFixed(1)}px)`,
-                      }}
-                    />
-                  )}
-                  <svg
-                    viewBox="0 0 166 136"
-                    className="relative w-full h-full drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)] transition-opacity duration-500 ease-out"
-                    style={{ opacity: contrastCupPlate ? Number((0.42 + depthTilt * 0.58).toFixed(2)) : 1 }}
-                  >
-                    <defs>
-                      <linearGradient id="porcelainBody006" x1="0%" y1="15%" x2="100%" y2="85%">
-                        <stop offset="0%" stopColor="#9B907E" />
-                        <stop offset="32%" stopColor="#D7CEBC" />
-                        <stop offset="70%" stopColor="#EBE2D1" />
-                        <stop offset="100%" stopColor="#B8AC97" />
-                      </linearGradient>
-                      <radialGradient id="porcelainSaucer006" cx="56%" cy="46%" r="58%">
-                        <stop offset="0%" stopColor="#DDD4C3" />
-                        <stop offset="68%" stopColor="#B4AA98" />
-                        <stop offset="100%" stopColor="#7C7364" />
-                      </radialGradient>
-                      <radialGradient id="porcelainInterior006" cx="50%" cy="48%" r="54%">
-                        <stop offset="0%" stopColor="#0E0806" />
-                        <stop offset="56%" stopColor="#1D120C" />
-                        <stop offset="86%" stopColor="#2D1D14" />
-                        <stop offset="100%" stopColor="#120B08" />
-                      </radialGradient>
-                    </defs>
-                    {/* Grounded tabletop contact shadow */}
-                    <ellipse cx="83" cy="116" rx="60" ry="13" fill="rgba(0,0,0,0.68)" />
-                    {/* Candle-lit antique white porcelain saucer */}
-                    <ellipse cx="83" cy="108" rx="64" ry="18" fill="url(#porcelainSaucer006)" stroke="#756C5D" strokeWidth="1.1" />
-                    <ellipse cx="83" cy="106" rx="36" ry="9.5" fill="#928878" opacity="0.65" />
-                    {/* Ambient occlusion under cup base */}
-                    <ellipse cx="83" cy="104" rx="28" ry="6.5" fill="rgba(18,12,8,0.52)" />
-                    {/* Handle swings naturally around the porcelain body */}
-                    <path
-                      d={
-                        cupHandleFlipped
-                          ? `M46 ${56 + bodyHeightShift * 0.4} C24 ${56 + bodyHeightShift * 0.4}, 22 ${82 + bodyHeightShift * 0.3}, 48 ${88 + bodyHeightShift * 0.3}`
-                          : `M120 ${56 + bodyHeightShift * 0.4} C142 ${56 + bodyHeightShift * 0.4}, 144 ${82 + bodyHeightShift * 0.3}, 118 ${88 + bodyHeightShift * 0.3}`
-                      }
-                      fill="none"
-                      stroke="#CEC4B1"
-                      strokeWidth="7"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d={
-                        cupHandleFlipped
-                          ? `M45 ${56 + bodyHeightShift * 0.4} C26 ${57 + bodyHeightShift * 0.4}, 25 ${80 + bodyHeightShift * 0.3}, 47 ${86 + bodyHeightShift * 0.3}`
-                          : `M121 ${56 + bodyHeightShift * 0.4} C140 ${57 + bodyHeightShift * 0.4}, 141 ${80 + bodyHeightShift * 0.3}, 119 ${86 + bodyHeightShift * 0.3}`
-                      }
-                      fill="none"
-                      stroke="#EFE7D8"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      opacity="0.55"
-                    />
-                    {/* Shaded ivory-white porcelain exterior (foreshortens slightly as interior opens) */}
-                    <path
-                      d={`M42 ${mouthCy} C42 ${86 + bodyHeightShift}, 56 105, 83 105 C110 105, 124 ${86 + bodyHeightShift}, 124 ${mouthCy} Z`}
-                      fill="url(#porcelainBody006)"
-                      stroke="#827868"
-                      strokeWidth="1.1"
-                    />
-                    {/* Subtle porcelain specular sheen sweeping along outer white wall */}
-                    <path
-                      d={`M${68 + cupRimShiftX} ${54 + bodyHeightShift * 0.5} C${65 + cupRimShiftX} 72, ${68 + cupRimShiftX} 88, ${74 + cupRimShiftX} 98`}
-                      fill="none"
-                      stroke="rgba(255,248,236,0.46)"
-                      strokeWidth="3.2"
-                      strokeLinecap="round"
-                    />
-                    {/* Deep dark interior basin — expands smoothly from narrow rim lip (exterior_white) to contrast lip (rim_contrast) to deep dark well (interior_dark) */}
-                    <ellipse
-                      cx="83"
-                      cy={mouthCy}
-                      rx="41"
-                      ry={mouthRy}
-                      fill="url(#porcelainInterior006)"
-                      stroke="#EAE0CD"
-                      strokeWidth={rimContrastWidth}
-                    />
-                    {/* Inner dark ceramic wall ring highlighted specifically in rim_contrast & interior_dark */}
-                    <ellipse
-                      cx="83"
-                      cy={mouthCy + depthTilt * 2.2}
-                      rx="36.5"
-                      ry={Math.max(6.5, mouthRy - 2.6)}
-                      fill="none"
-                      stroke={`rgba(74,52,36,${interiorVisibleOpacity})`}
-                      strokeWidth={cupPerspective006 === 'interior_dark' ? '2.2' : '1.3'}
-                    />
-                    {/* Inner coffee meniscus / dark porcelain floor */}
-                    <ellipse
-                      cx="83"
-                      cy={mouthCy + 2.4 + depthTilt * 2.6}
-                      rx="32"
-                      ry={Math.max(5.5, mouthRy - 5.2)}
-                      fill={cup.fill > 0.08 ? '#23130B' : '#120D0B'}
-                    />
-                    {/* Subtle aged-interior stain ring visible inside the dark well */}
-                    {depthTilt > 0.35 && (
-                      <ellipse
-                        cx="83"
-                        cy={mouthCy + 3.4 + depthTilt * 2.8}
-                        rx="24"
-                        ry={Math.max(3.8, (mouthRy - 7.5) * 0.72)}
-                        fill="none"
-                        stroke="rgba(164,126,88,0.22)"
-                        strokeWidth="1.2"
-                        strokeDasharray="6 4"
-                      />
-                    )}
-                    {cup.fill > 0.08 && (
-                      <path
-                        d={`M64 ${mouthCy + 1.5} Q83 ${mouthCy - 2.5} 102 ${mouthCy + 1.5}`}
-                        fill="none"
-                        stroke="rgba(216,174,118,0.28)"
-                        strokeWidth="1.1"
-                        strokeLinecap="round"
-                      />
-                    )}
-                    {/* Fine hairline crack appearing strictly after estalo (without breaking cup!) */}
-                    {enc006.hairlineCrackHeard && (
+                  {/* Grounded oak table shadow */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 bottom-1.5 w-[124px] h-[22px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
+                  />
+                  {/* View 1: Immaculate white porcelain exterior (0° zone) */}
+                  <img
+                    src={ASSETS.xicara006Exterior}
+                    alt="Exterior branco impecável da xícara de porcelana"
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
+                    style={{
+                      opacity: wExterior,
+                      transform: `scaleX(${handleFlip})`,
+                    }}
+                  />
+                  {/* View 2: Oblique rim contrast showing white outer lip meeting dark matte interior (90°/270° zone) */}
+                  <img
+                    src={ASSETS.xicara006Borda}
+                    alt="Borda oblíqua revelando o contraste entre a porcelana branca externa e o interior escuro"
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
+                    style={{
+                      opacity: wRim,
+                      transform: `scaleX(${handleFlip})`,
+                    }}
+                  />
+                  {/* View 3: High-angle deep dark matte porcelain interior (180° zone) */}
+                  <img
+                    src={ASSETS.xicara006Interior}
+                    alt="Interior escuro e profundo da mesma xícara de porcelana"
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
+                    style={{
+                      opacity: wInterior,
+                      transform: `scaleX(${handleFlip})`,
+                    }}
+                  />
+                  {/* Fine hairline crack appearing strictly after estalo (without breaking the cup!) */}
+                  {enc006.hairlineCrackHeard && (
+                    <svg
+                      viewBox="0 0 166 136"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full z-[2]"
+                    >
                       <path
                         data-testid="hairline-crack-006"
-                        d={`M${96 + cupRimShiftX * 0.65} ${56 + bodyHeightShift * 0.4} L${93 + cupRimShiftX * 0.65} 69 L${97 + cupRimShiftX * 0.65} 81 L${94 + cupRimShiftX * 0.65} 92`}
+                        d={`M${96 + cupRimShiftX * 0.65} 54 L${93 + cupRimShiftX * 0.65} 67 L${97 + cupRimShiftX * 0.65} 79 L${94 + cupRimShiftX * 0.65} 90`}
                         fill="none"
-                        stroke="#483B30"
-                        strokeWidth="1.35"
+                        stroke="#3F3227"
+                        strokeWidth="1.4"
                         strokeLinecap="round"
-                        opacity="0.86"
+                        opacity="0.88"
                       />
-                    )}
-                  </svg>
+                    </svg>
+                  )}
                 </div>
               );
             })()}
@@ -1653,7 +1539,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             <button
               type="button"
               data-testid="rotate-cup-006"
-              onClick={() => onRotateContrastCup006(36)}
+              onClick={() => onRotateContrastCup006(45)}
               className="px-2 py-0.5 text-[10px] bg-[#16181E]/92 hover:bg-[#232630] text-[#E5D5BA] rounded-sm cursor-pointer"
             >
               Girar
@@ -2117,21 +2003,32 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           </svg>
         )}
 
-        {/* Observe the back cellar door directly from the table once steam leans toward it */}
+        {/* Item 11: Real architectural cellar door hotspot integrated directly over DOOR_STAGE_RECT (zero pasted card) */}
         {spatial007.canObserveDoorFromTable && !enc007.doorRecognized && onObserveCellarDoorFromTable007 && (
           <button
             type="button"
             data-testid="observe-door-from-table-007"
             onClick={onObserveCellarDoorFromTable007}
-            className={`absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/84 hover:bg-[#232630] border border-[#B17D43]/34 rounded-sm cursor-pointer z-[20] ${
-              activeHintTarget === 'cellar_door_007' ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_20px_rgba(216,181,121,0.38)]' : ''
+            style={{
+              left: `${DOOR_STAGE_RECT.left}px`,
+              top: `${DOOR_STAGE_RECT.top}px`,
+              width: `${DOOR_STAGE_RECT.width}px`,
+              height: `${DOOR_STAGE_RECT.height}px`,
+            }}
+            aria-label="Observar a porta do porão nos fundos do salão"
+            className={`group absolute rounded-t-[130px] cursor-pointer z-[20] transition-all duration-300 focus-visible:outline-2 ${
+              activeHintTarget === 'cellar_door_007'
+                ? 'ring-1 ring-[#D8B579]/80 shadow-[inset_0_0_28px_rgba(216,181,121,0.28)]'
+                : 'hover:bg-[#D8B579]/8'
             }`}
           >
-            Observar a porta nos fundos
+            <span className="absolute left-1/2 top-4 -translate-x-1/2 px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/86 group-hover:bg-[#232630] border border-[#B17D43]/38 rounded-sm whitespace-nowrap shadow-[0_8px_20px_rgba(0,0,0,0.75)]">
+              Observar a porta nos fundos
+            </span>
           </button>
         )}
 
-        {/* Connected walk toward cellar door once recognized (table -> hall_mid -> cellar_threshold) */}
+        {/* Item 11: Connected architectural walk directly on DOOR_STAGE_RECT once recognized (table -> hall_mid -> cellar_threshold) */}
         {enc007.doorRecognized && (
           <button
             type="button"
@@ -2139,11 +2036,22 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             onClick={() =>
               onStepSpatialStage007 ? onStepSpatialStage007('hall_mid') : onToggleSpatialZone007()
             }
-            className={`absolute left-[1184px] top-[248px] px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm cursor-pointer z-[20] ${
-              activeHintTarget === 'cellar_door_007' ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_20px_rgba(216,181,121,0.38)]' : ''
+            style={{
+              left: `${DOOR_STAGE_RECT.left}px`,
+              top: `${DOOR_STAGE_RECT.top}px`,
+              width: `${DOOR_STAGE_RECT.width}px`,
+              height: `${DOOR_STAGE_RECT.height}px`,
+            }}
+            aria-label="Caminhar pelo salão até a porta do porão"
+            className={`group absolute rounded-t-[130px] cursor-pointer z-[20] transition-all duration-300 focus-visible:outline-2 ${
+              activeHintTarget === 'cellar_door_007'
+                ? 'ring-1 ring-[#D8B579]/80 shadow-[inset_0_0_28px_rgba(216,181,121,0.3)]'
+                : 'hover:bg-[#D8B579]/8'
             }`}
           >
-            Caminhar até a porta do porão
+            <span className="absolute left-1/2 top-4 -translate-x-1/2 px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 group-hover:bg-[#232630] border border-[#B17D43]/42 rounded-sm whitespace-nowrap shadow-[0_8px_20px_rgba(0,0,0,0.75)]">
+              Caminhar até a porta do porão
+            </span>
           </button>
         )}
       </>

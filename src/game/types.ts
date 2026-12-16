@@ -887,8 +887,10 @@ export interface Encounter015State {
   /** Physical cup drag coordinates (0..100) constrained by cord length until cut */
   cupX?: number;
   cupY?: number;
-  /** Clean knife position & Bode cleanup stage ('on_table' | 'cleaning' | 'put_away') */
+  /** Clean knife position, rendered angle & Bode cleanup stage ('on_table' | 'cleaning' | 'put_away') */
   knifePos?: { x: number; y: number };
+  knifeAngleDeg?: number;
+  knifeAssistedCutting?: boolean;
   bodeKnifeStage?: 'on_table' | 'cleaning' | 'put_away';
   cordStretchIntensity?: number;
   sipsTaken: number;

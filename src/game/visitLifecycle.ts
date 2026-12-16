@@ -1272,6 +1272,84 @@ export function briefPassageToNextMorning(world: WorldState): WorldState {
   return beginNextVisitFromInterval(atHome);
 }
 
+export interface Ruptura1TraversalResult {
+  world: WorldState;
+  entered: boolean;
+  reason?: string;
+}
+
+/**
+ * Dedicated spatial traversal from a legitimately concluded Xícara 017 straight through
+ * the café's cellar door into Ruptura I (O Espelho do Porão).
+ * - Uses canonical progression authorities (`canEnterRuptura1Chamber`, `enterEpisode`).
+ * - Preserves full visit history, narrative objects, and material traces.
+ * - Activates `activeEpisodeId = 'ruptura_1'`, updates `visit`, and positions perspective at `'limiar'`.
+ * - Never allows premature access before 017 concludes, and keeps ordinary `navigateToPerspective` untouched.
+ */
+export function beginRuptura1TraversalFrom017(
+  world: WorldState,
+  options?: { isSandbox?: boolean }
+): Ruptura1TraversalResult {
+  if (!canEnterRuptura1Chamber(world, options)) {
+    return {
+      world,
+      entered: false,
+      reason: 'A passagem para a câmara do espelho só se abre após concluir legitimamente a Xícara 017.',
+    };
+  }
+  const has017OrR1 =
+    world.dramaturgia.completedEpisodes.includes('017') ||
+    world.dramaturgia.completedEpisodes.includes('ruptura_1') ||
+    Boolean(options?.isSandbox && world.dramaturgia.activeEpisodeId === 'ruptura_1');
+  if (!has017OrR1) {
+    return {
+      world,
+      entered: false,
+      reason: 'Conclua legitimamente a Xícara 017 antes de atravessar à câmara do espelho.',
+    };
+  }
+
+  const normalized = cancelBodeCoffeeService(world);
+  const entered = enterEpisode(normalized, 'ruptura_1');
+  const nextVisitNumber =
+    normalized.dramaturgia.activeEpisodeId === 'ruptura_1'
+      ? Math.max(1, normalized.visit.visitNumber)
+      : Math.max(normalized.visit.visitNumber + 1, 18);
+
+  const traversedWorld: WorldState = {
+    ...entered,
+    perspective: 'limiar',
+    visit: {
+      visitNumber: nextVisitNumber,
+      episodeId: 'ruptura_1',
+      phase: 'active',
+      lingeredAfterConclusion: false,
+      pendingNextEpisodeId: null,
+      farewellCompleted: false,
+      intervalStage: undefined,
+      homeMoment: undefined,
+    },
+    dramaturgia: {
+      ...entered.dramaturgia,
+      activeEpisodeId: 'ruptura_1',
+      sceneRuntime: {
+        ...entered.dramaturgia.sceneRuntime,
+        cellarDoorDiscovered: true,
+        contemplativeActive: false,
+        contemplativeEpisodeId: null,
+        contemplativeBeatIndex: 0,
+      },
+    },
+    lastObservation:
+      'Você atravessa a porta antiga do porão e desce até a câmara onde o espelho aguarda sob o pano escuro.',
+  };
+
+  return {
+    world: traversedWorld,
+    entered: true,
+  };
+}
+
 /**
  * Unified advance router for the optional PortalCupCompanion panel.
  * - For the ten consolidated mornings (001–010), routes into the shared farewell -> interval -> return visit lifecycle.

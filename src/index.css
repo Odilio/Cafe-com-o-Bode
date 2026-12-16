@@ -254,3 +254,12 @@ textarea:focus-visible {
     animation: none !important;
   }
 }
+
+/* Global pause freeze: stops CSS animations and transitions in sync with experienceClock */
+[data-stage-paused="true"] *,
+[data-stage-paused="true"] *::before,
+[data-stage-paused="true"] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0ms !important;
+}
+

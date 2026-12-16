@@ -672,10 +672,38 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...base.encounter005,
       ...(parsed.encounter005 ?? {}),
     },
-    encounter006: {
-      ...base.encounter006,
-      ...(parsed.encounter006 ?? {}),
-    },
+    encounter006: (() => {
+      const raw006 = parsed.encounter006 as Partial<WorldState['encounter006']> | undefined;
+      const merged006 = {
+        ...base.encounter006,
+        ...(raw006 ?? {}),
+      };
+      if (!raw006) return merged006;
+
+      // Bloco I #3: Detect legacy pre-perspective saves BEFORE base defaults populate observedCupPerspectives / mirrorJawObserved.
+      // Preserves legitimate completed inspections from old saves while never letting cupInspected alone bypass perspectives in new games.
+      const isLegacyCupSave = raw006.observedCupPerspectives === undefined;
+      const isLegacyMirrorSave = raw006.mirrorJawObserved === undefined;
+
+      const observedCupPerspectives: WorldState['encounter006']['observedCupPerspectives'] =
+        isLegacyCupSave
+          ? raw006.cupInspected
+            ? ['exterior_white', 'rim_contrast', 'interior_dark']
+            : [...(base.encounter006.observedCupPerspectives ?? ['exterior_white'])]
+          : Array.isArray(raw006.observedCupPerspectives)
+            ? raw006.observedCupPerspectives
+            : [...(base.encounter006.observedCupPerspectives ?? ['exterior_white'])];
+
+      const mirrorJawObserved = isLegacyMirrorSave
+        ? Boolean(raw006.mirrorInspected)
+        : Boolean(raw006.mirrorJawObserved);
+
+      return {
+        ...merged006,
+        observedCupPerspectives,
+        mirrorJawObserved,
+      };
+    })(),
     encounter007: (() => {
       const merged007 = {
         ...base.encounter007,
@@ -758,16 +786,23 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         ...base.encounter015,
         ...(parsed.encounter015 ?? {}),
       };
-      // Bloco G #29: If reload interrupted the Bode cleaning animation, settle to coherent resting knife stage
-      const sanitizedKnifeStage =
-        merged015.bodeKnifeStage === 'cleaning'
-          ? merged015.cupMovedFreelyAfterCut
-            ? ('put_away' as const)
-            : ('on_table' as const)
-          : merged015.bodeKnifeStage;
+      // Bloco I #2: Preserve cordCut and cupMovedFreelyAfterCut across reloads without ever hiding
+      // the knife ('put_away') while bodePutKnifeAway is still false.
+      let sanitizedKnifeStage: WorldState['encounter015']['bodeKnifeStage'];
+      if (merged015.bodePutKnifeAway) {
+        sanitizedKnifeStage = 'put_away';
+      } else if (merged015.bodeKnifeStage === 'cleaning' || merged015.bodeKnifeStage === 'put_away') {
+        // If cut & free movement were already legitimately accomplished, safely re-enter 'cleaning'
+        // so the cleaning presentation replays and completes legitimately via finishBodeKnifeCleanupIn015.
+        sanitizedKnifeStage =
+          merged015.cordCut && merged015.cupMovedFreelyAfterCut ? 'cleaning' : 'on_table';
+      } else {
+        sanitizedKnifeStage = 'on_table';
+      }
       return {
         ...merged015,
         bodeKnifeStage: sanitizedKnifeStage,
+        knifeAssistedCutting: false,
       };
     })(),
     encounter016: {

@@ -46,9 +46,11 @@ import {
   cutCordWithCleanKnifeIn015,
   evaluateAnimalPresence011,
   evaluateCellarObjectReveal016,
+  finishBodeKnifeCleanupIn015,
   getKnifeBladeContactPoint015,
   getKnifeCenterForBladePoint015,
   isKnifeOnCordZone015,
+  KNIFE_SPRITE_GEOMETRY_015,
   lightLanternIn016,
   moveCupFreelyAfterCutIn015,
   moveCupToSaltBoundaryIn012,
@@ -85,12 +87,14 @@ import {
   resolveMarkedCupPerspective014,
   resolveMirrorPerspective006,
   resolveNonOverlappingCupPosition004,
+  resolvePersistentCafePOIs,
   resolvePerspectiveTransition,
   shouldApplyAssistedStep,
 } from './progressiveHintsHelpers';
 import {
   resolveRuptura1ClothState,
   resolveRuptura1ManifestRhythm,
+  resolveRuptura1MirrorMemorySpec,
   resolveSilenceMirrorSequence,
   RUPTURA1_STONE_GROUNDING,
 } from './ruptura1Helpers';
@@ -100,7 +104,9 @@ import {
 } from '../components/encounter/encounterStageAssets';
 import { evaluateTableSimulation } from './simulation';
 import { createInitialWorldState, hydrateWorldState } from './storage';
+import { navigateToPerspective } from './scenes';
 import {
+  beginRuptura1TraversalFrom017,
   briefPassageToNextMorning,
   completeFarewellToInterval,
   departCurrentVisit,
@@ -561,14 +567,23 @@ test('Refinement 8: Cup 015 curved cord geometry exposes true curveMidpoint and 
     geo.curveMidpoint.y > geo.midpoint.y,
     'slack cord curveMidpoint should sit below the straight chord midpoint'
   );
-  // Knife whose blade contact sits on the curved midpoint hits the cord
-  const bladeAtMid = {
-    x: geo.curveMidpoint.x + 3.4,
-    y: geo.curveMidpoint.y - 1.2,
-  };
-  const contact = getKnifeBladeContactPoint015(bladeAtMid);
-  assert.ok(Math.hypot(contact.x - geo.curveMidpoint.x, contact.y - geo.curveMidpoint.y) < 1);
-  assert.equal(isKnifeOnCordZone015(bladeAtMid, cupPos), true);
+  // Knife whose blade contact sits on the curved midpoint hits the cord (derived from unified 1600x900 sprite geometry)
+  const bladeAtMid = getKnifeCenterForBladePoint015(geo.curveMidpoint, {
+    angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+    scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+  });
+  const contact = getKnifeBladeContactPoint015(bladeAtMid, {
+    angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+    scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+  });
+  assert.ok(Math.hypot(contact.x - geo.curveMidpoint.x, contact.y - geo.curveMidpoint.y) < 0.25);
+  assert.equal(
+    isKnifeOnCordZone015(bladeAtMid, cupPos, {
+      angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+      scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+    }),
+    true
+  );
   // Knife far away from curve does NOT hit the cord
   assert.equal(isKnifeOnCordZone015({ x: 15, y: 20 }, cupPos), false);
 });
@@ -1209,6 +1224,216 @@ test('Consolidation Bloco G #27–#30: O Exílio verbatim prose & scroll persist
   assert.equal(isPortal1Complete(completedP1), true);
   assert.equal(getEpisodeImplementationStatus('018'), 'reference_only');
 });
+
+test('Bloco I Item 1: Direct traversal from Cup 017 activates ruptura_1 without mutating navigateToPerspective', () => {
+  const base = enterEpisode(createInitialWorldState(), '017');
+  // Before 017 is concluded, traversal to Ruptura I must be refused
+  const blocked = beginRuptura1TraversalFrom017(base);
+  assert.equal(blocked.entered, false);
+  assert.equal(blocked.world.dramaturgia.activeEpisodeId, '017');
+
+  // After all 001..017 mornings are concluded, navigateToPerspective still preserves activeEpisodeId,
+  // while beginRuptura1TraversalFrom017 legitimately enters ruptura_1 at limiar
+  const all17Completed = {
+    ...base,
+    dramaturgia: {
+      ...base.dramaturgia,
+      completedEpisodes: [
+        '001', '002', '003', '004', '005', '006', '007', '008', '009',
+        '010', '011', '012', '013', '014', '015', '016', '017',
+      ] as typeof base.dramaturgia.completedEpisodes,
+    },
+  };
+  const onlyNav = navigateToPerspective(all17Completed, 'limiar');
+  assert.equal(onlyNav.dramaturgia.activeEpisodeId, '017');
+
+  const traversed = beginRuptura1TraversalFrom017(all17Completed);
+  assert.equal(traversed.entered, true);
+  assert.equal(traversed.world.dramaturgia.activeEpisodeId, 'ruptura_1');
+  assert.equal(traversed.world.perspective, 'limiar');
+  assert.equal(traversed.world.visit.phase, 'active');
+
+  // Mirror cloth pull works immediately inside ruptura_1
+  const uncovered = applyEpisodeAction(traversed.world, 'ruptura_1', 'ruptura1_uncover');
+  assert.equal(uncovered.dramaturgia.ruptura1Uncovered, true);
+});
+
+test('Bloco I Items 2 & 3: Safe hydration for Cup 015 cleaning resume and Cup 006 legacy vs new saves', () => {
+  const w0 = createInitialWorldState();
+  const w015 = enterEpisode(w0, '015');
+
+  // Item 2: Interrupted Cup 015 cleaning (cord cut + cup moved freely + knife NOT yet put away) resumes in cleaning
+  const resumed015 = hydrateWorldState({
+    ...w015,
+    encounter015: {
+      ...w015.encounter015,
+      cordCut: true,
+      cupMovedFreelyAfterCut: true,
+      bodePutKnifeAway: false,
+      bodeKnifeStage: 'cleaning',
+    },
+  });
+  assert.equal(resumed015.encounter015.bodeKnifeStage, 'cleaning');
+  assert.equal(resumed015.encounter015.bodePutKnifeAway, false);
+
+  // Corrupted save with bodeKnifeStage='put_away' while bodePutKnifeAway=false self-heals to 'cleaning'
+  const healed015 = hydrateWorldState({
+    ...w015,
+    encounter015: {
+      ...w015.encounter015,
+      cordCut: true,
+      cupMovedFreelyAfterCut: true,
+      bodePutKnifeAway: false,
+      bodeKnifeStage: 'put_away',
+    },
+  });
+  assert.equal(healed015.encounter015.bodeKnifeStage, 'cleaning');
+
+  // Completing cleanup sets bodePutKnifeAway=true and bodePose='repouso'
+  const finished015 = finishBodeKnifeCleanupIn015(healed015);
+  assert.equal(finished015.world.encounter015.bodePutKnifeAway, true);
+  assert.equal(finished015.world.encounter015.bodeKnifeStage, 'put_away');
+  assert.equal(finished015.world.encounter015.bodePose, 'repouso');
+
+  // Item 3: Legacy Cup 006 save (without new observedCupPerspectives/mirrorJawObserved fields) hydrates from legacy flags,
+  // whereas new save explicitly preserving partial observations NEVER auto-fills interior_dark or mirrorJawObserved
+  const legacy006 = hydrateWorldState({
+    ...w0,
+    encounter006: {
+      stepId: 'm006_porcelana_espelho',
+      cupInspected: true,
+      mirrorInspected: true,
+      cupAngle: 0,
+      mirrorAngle: 0,
+    } as unknown as typeof w0.encounter006,
+  });
+  assert.ok(legacy006.encounter006.observedCupPerspectives?.includes('exterior_white'));
+  assert.ok(legacy006.encounter006.observedCupPerspectives?.includes('interior_dark'));
+  assert.equal(legacy006.encounter006.mirrorJawObserved, true);
+
+  const partialNew006 = hydrateWorldState({
+    ...w0,
+    encounter006: {
+      ...w0.encounter006,
+      cupInspected: true,
+      observedCupPerspectives: ['exterior_white'],
+      mirrorInspected: true,
+      mirrorJawObserved: false,
+    },
+  });
+  assert.deepEqual(partialNew006.encounter006.observedCupPerspectives, ['exterior_white']);
+  assert.equal(partialNew006.encounter006.mirrorJawObserved, false);
+});
+
+test('Bloco I Items 4 & 5: Cup 015 blade-edge contact rejects handle/wide misses & Ruptura I rhythm guarantees Moment 2 visibility', () => {
+  const w15 = enterEpisode(createInitialWorldState(), '015');
+  const geo = computeCordGeometry015(w15.encounter015);
+  const cupPos = { x: w15.encounter015.cupX ?? 38, y: w15.encounter015.cupY ?? 58 };
+
+  // Center positioned so blade touches curve midpoint hits cleanly
+  const exactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint, {
+    angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+    scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+  });
+  assert.equal(
+    isKnifeOnCordZone015(exactCenter, cupPos, {
+      angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+      scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+    }),
+    true
+  );
+
+  // Knife shifted 8% above the cord must miss with tightened 4.2% tolerance
+  assert.equal(
+    isKnifeOnCordZone015({ x: exactCenter.x, y: exactCenter.y - 8 }, cupPos, {
+      angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+      scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+    }),
+    false
+  );
+
+  // Item 5: Ruptura I manifest rhythm enforces confirmMs >= moment2Ms + transitionMs for all vestiges & motion prefs
+  for (const vestigeId of ['faca_limpa', 'cadeira_vazia', 'lampiao', 'silencio'] as const) {
+    for (const reducedMotion of [false, true]) {
+      const r = resolveRuptura1ManifestRhythm(vestigeId, reducedMotion);
+      assert.ok(
+        r.confirmMs >= r.moment2Ms + r.transitionMs,
+        `vestige=${vestigeId} reduced=${reducedMotion}: confirmMs (${r.confirmMs}) must be >= moment2Ms (${r.moment2Ms}) + transitionMs (${r.transitionMs})`
+      );
+    }
+  }
+});
+
+test('Bloco III #16–#17 & Bloco IV #20–#29: Architectural continuity anchors, persistent POIs, and all 10 pictorial mirror memory specs', () => {
+  // #16: Architectural transitions bind departing room paintings & shared focal origins across every corridor
+  const corridors: Array<[string, string, string]> = [
+    ['rua', 'sala', 'entrada_salao'],
+    ['sala', 'mesa', 'salao_mesa'],
+    ['mesa', 'bancada', 'mesa_bancada'],
+    ['bancada', 'mesa', 'bancada_mesa'],
+    ['sala', 'limiar', 'salao_porta_porao'],
+    ['limiar', 'porao', 'soleira_escadaria'],
+    ['porao', 'camara', 'escadaria_camara'],
+  ];
+  for (const [from, to, expectedBridge] of corridors) {
+    const spec = resolvePerspectiveTransition(from, to);
+    assert.equal(spec.architecturalBridge, expectedBridge);
+    assert.ok(spec.sourceAnchorAsset.length > 0);
+    assert.ok(spec.focalOrigin.includes('%'));
+    assert.ok(spec.departTransform.length > 0);
+  }
+
+  // #17: Persistent POIs activate strictly when narratively authorized and never collide with scripted rooms
+  const fresh = createInitialWorldState();
+  const earlyPois = resolvePersistentCafePOIs(fresh, '002');
+  assert.equal(earlyPois.showMedoShelfJar, false);
+  assert.equal(earlyPois.showAdultChair, false);
+  assert.equal(earlyPois.showCellarDoorRegion, false);
+
+  const midWorld: typeof fresh = {
+    ...fresh,
+    dramaturgia: {
+      ...fresh.dramaturgia,
+      medoLabeled: true,
+      completedEpisodes: ['001', '002', '003', '004', '005'],
+    },
+  };
+  const midPois006 = resolvePersistentCafePOIs(midWorld, '006');
+  assert.equal(midPois006.showMedoShelfJar, true);
+  assert.equal(midPois006.showAdultChair, true);
+  assert.equal(midPois006.showCellarDoorRegion, true);
+
+  // Scripted chair/door mornings suppress redundant POI duplicates
+  const midPois009 = resolvePersistentCafePOIs(midWorld, '009');
+  assert.equal(midPois009.showAdultChair, false);
+  const midPois007 = resolvePersistentCafePOIs(midWorld, '007');
+  assert.equal(midPois007.showCellarDoorRegion, false);
+
+  // #20–#29: All 10 Ruptura I vestiges resolve bespoke 3-moment pictorial mirror compositions
+  const all10Vestiges = [
+    'faca_limpa',
+    'frasco_medo',
+    'pano_escuro',
+    'cadeira_vazia',
+    'xicara_rachada',
+    'lamparina',
+    'silencio',
+    'guardanapo_rasgado',
+    'sal',
+    'gota_cafe',
+  ];
+  const seenCompositions = new Set<string>();
+  for (const id of all10Vestiges) {
+    const mem = resolveRuptura1MirrorMemorySpec(id);
+    assert.equal(mem.objectId, id);
+    assert.equal(mem.usesPaintedPlate, true);
+    assert.equal(mem.momentStages.length, 3);
+    assert.equal(mem.preservesAuthorialConstraint, true);
+    seenCompositions.add(mem.compositionId);
+  }
+  assert.equal(seenCompositions.size, 10);
+});
+
 
 
 

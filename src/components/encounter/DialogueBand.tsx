@@ -95,6 +95,8 @@ export interface DialogueBandProps {
   detailTargets?: ReadonlyArray<{ id: string; label: string }>;
   activeDetailTargetId?: string;
   onSelectDetailTarget?: (targetId: string) => void;
+  /** True during open tactile/optical experimentation beats so player can retract/switch focus effortlessly */
+  isOpenInvestigationStep?: boolean;
   // Unified contemplative accompaniment
   contemplativeSupported?: boolean;
   contemplativeActive?: boolean;
@@ -191,6 +193,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   detailTargets = [],
   activeDetailTargetId,
   onSelectDetailTarget,
+  isOpenInvestigationStep = false,
   contemplativeSupported = false,
   contemplativeActive = false,
   onStartContemplative,
@@ -701,22 +704,25 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 : `Ver fala · ${currentUnit?.speakerLabel ?? 'Na mesa'}`}
             </span>
           </button>
-          {canToggleDetailFraming && (
-            <button
-              type="button"
-              data-testid="toggle-detail-framing-btn"
-              onClick={() =>
-                onChangeFraming(currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe')
-              }
-              className="px-1.5 py-0.5 text-[#BEB098] hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
+          {canToggleDetailFraming && detailTargets.length > 1 && onSelectDetailTarget ? (
+            <div
+              data-testid="investigation-focus-bar"
+              className="flex flex-wrap items-center gap-1 border-l border-[#B17D43]/25 pl-2"
             >
-              {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
-            </button>
-          )}
-          {currentFraming === 'plano_detalhe' && detailTargets.length > 1 && onSelectDetailTarget && (
-            <div className="flex items-center gap-1 border-l border-[#B17D43]/25 pl-2">
+              <button
+                type="button"
+                data-testid="detail-target-table"
+                onClick={() => onChangeFraming('plano_encontro')}
+                className={`px-1.5 py-0.5 text-[11px] rounded-sm transition-colors cursor-pointer ${
+                  currentFraming !== 'plano_detalhe'
+                    ? 'bg-[#B17D43]/25 text-[#F6E3BE] border border-[#D8B579]/45'
+                    : 'text-[#B5A78F] hover:text-[#F0E2C8]'
+                }`}
+              >
+                Mesa
+              </button>
               {detailTargets.map((target) => {
-                const active = target.id === activeDetailTargetId;
+                const active = currentFraming === 'plano_detalhe' && target.id === activeDetailTargetId;
                 return (
                   <button
                     key={target.id}
@@ -734,6 +740,19 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 );
               })}
             </div>
+          ) : (
+            canToggleDetailFraming && (
+              <button
+                type="button"
+                data-testid="toggle-detail-framing-btn"
+                onClick={() =>
+                  onChangeFraming(currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe')
+                }
+                className="px-1.5 py-0.5 text-[#BEB098] hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
+              >
+                {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
+              </button>
+            )
           )}
         </div>
       </div>
@@ -821,12 +840,26 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 setHistoryOpen(false);
                 setInvestigationCollapsed(true);
               }}
-              aria-label="Recolher faixa de diálogo para observar a cena"
-              title="Recolher fala para observar a cena"
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
+              aria-label={
+                isOpenInvestigationStep
+                  ? 'Recolher fala para experimentar livremente a mesa'
+                  : 'Recolher faixa de diálogo para observar a cena'
+              }
+              title={
+                isOpenInvestigationStep
+                  ? 'Recolher fala para investigar livremente'
+                  : 'Recolher fala para observar a cena'
+              }
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 transition-colors cursor-pointer ${
+                isOpenInvestigationStep
+                  ? 'text-[#D8B579] hover:text-[#F5E0B4] underline underline-offset-4 decoration-[#B17D43]/55'
+                  : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
+              }`}
             >
               <ChevronDown className="w-3 h-3 opacity-80" />
-              <span className="hidden sm:inline">Recolher</span>
+              <span className="hidden sm:inline">
+                {isOpenInvestigationStep ? 'Investigar' : 'Recolher'}
+              </span>
             </button>
             {conversationHistory.length > 1 && (
               <button
@@ -947,6 +980,52 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             )}
           </div>
         )}
+
+        {/* Non-modal contextual focus switcher during active multi-focus investigation or detail framing */}
+        {canToggleDetailFraming &&
+          detailTargets.length > 1 &&
+          onSelectDetailTarget &&
+          (isOpenInvestigationStep || currentFraming === 'plano_detalhe') && (
+            <div
+              data-testid="investigation-focus-bar"
+              onClick={(e) => e.stopPropagation()}
+              className="mb-2 pb-1.5 border-b border-[#B17D43]/18 flex flex-wrap items-center gap-1.5 text-[11px]"
+            >
+              <span className="text-[10px] uppercase tracking-[0.16em] text-[#9E8F79] mr-1">
+                Foco
+              </span>
+              <button
+                type="button"
+                data-testid="detail-target-table"
+                onClick={() => onChangeFraming('plano_encontro')}
+                className={`px-2 py-0.5 rounded-sm transition-colors cursor-pointer ${
+                  currentFraming !== 'plano_detalhe'
+                    ? 'bg-[#B17D43]/22 text-[#F5E1BA] border border-[#D8B579]/42'
+                    : 'text-[#B5A78F] hover:text-[#F0E2C8]'
+                }`}
+              >
+                Mesa
+              </button>
+              {detailTargets.map((target) => {
+                const active = currentFraming === 'plano_detalhe' && target.id === activeDetailTargetId;
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    data-testid={`detail-target-${target.id}`}
+                    onClick={() => onSelectDetailTarget(target.id)}
+                    className={`px-2 py-0.5 rounded-sm transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#B17D43]/22 text-[#F5E1BA] border border-[#D8B579]/42'
+                        : 'text-[#B5A78F] hover:text-[#F0E2C8]'
+                    }`}
+                  >
+                    {target.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
         {/* Active Single Reading Unit Text Body */}
         <div

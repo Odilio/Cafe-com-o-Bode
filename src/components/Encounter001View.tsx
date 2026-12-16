@@ -878,6 +878,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       data-steam-phase={enc.steamManifestationPhase ?? (enc.steamStaircaseActive ? 'formed' : 'idle')}
       data-steam-foreshadow={step.steamForeshadowPulse ? 'true' : 'false'}
       data-door-discovered={enc.doorDiscovered ? 'true' : 'false'}
+      data-stage-paused={paused ? 'true' : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] select-none"
       onClick={(e) => {
         if (cupMenuOpen) {

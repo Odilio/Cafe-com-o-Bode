@@ -11,7 +11,7 @@ import type { SharedMorningEpisodeId } from './components/encounter/MorningEncou
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { preloadSceneAssets } from './game/assets';
+import { ASSETS, preloadSceneAssets } from './game/assets';
 import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
@@ -213,6 +213,7 @@ import {
   inspectCellarShelfItemIn016,
   inspectSmallChairIn017,
   isPortal1LateMorningId,
+  KNIFE_SPRITE_GEOMETRY_015,
   lightLanternIn016,
   moveCupFreelyAfterCutIn015,
   moveCupToSaltBoundaryIn012,
@@ -313,6 +314,7 @@ import {
 } from './game/storage';
 import {
   beginNextVisitFromInterval,
+  beginRuptura1TraversalFrom017,
   briefPassageToNextMorning,
   canDepartCurrentVisit,
   completeFarewellToInterval,
@@ -865,6 +867,25 @@ export default function App() {
     },
     [isSandbox, clearAssistedHintSequence, world.reducedMotion, world.perspective]
   );
+
+  // Dedicated traversal from concluded Cup 017 through the cellar door directly into Ruptura I
+  const handleEnterRuptura1Passage = useCallback(() => {
+    clearAssistedHintSequence();
+    cafeAudio.playWoodCreak();
+    if (!world.reducedMotion && world.perspective !== 'limiar') {
+      const spec = resolvePerspectiveTransition(world.perspective, 'limiar');
+      perspectiveShiftCancelRef.current?.();
+      setPerspectiveTransition(spec);
+      perspectiveShiftCancelRef.current = experienceClock.setTimeout(() => {
+        setPerspectiveTransition(null);
+        perspectiveShiftCancelRef.current = null;
+      }, spec.durationMs);
+    }
+    setWorld((prev) => {
+      const res = beginRuptura1TraversalFrom017(prev, { isSandbox });
+      return res.entered ? res.world : prev;
+    });
+  }, [clearAssistedHintSequence, isSandbox, world.reducedMotion, world.perspective]);
 
   // Unified global Escape hierarchy & keyboard shortcuts across ALL screens
   useEffect(() => {
@@ -2390,16 +2411,24 @@ export default function App() {
               delayMs: 0,
               run: (prev) => {
                 const geo = computeCordGeometry015(prev.encounter015);
-                const targetCenter = getKnifeCenterForBladePoint015({
-                  x: geo.curveMidpoint.x + 7,
-                  y: geo.curveMidpoint.y - 5,
-                });
+                const targetCenter = getKnifeCenterForBladePoint015(
+                  {
+                    x: geo.curveMidpoint.x + 6.5,
+                    y: geo.curveMidpoint.y - 4.5,
+                  },
+                  {
+                    angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+                    scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+                  }
+                );
                 return {
                   world: {
                     ...prev,
                     encounter015: {
                       ...prev.encounter015,
                       knifePos: targetCenter,
+                      knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+                      knifeAssistedCutting: true,
                     },
                   },
                   audioCue: 'none',
@@ -2411,13 +2440,18 @@ export default function App() {
               delayMs: 260,
               run: (prev) => {
                 const geo = computeCordGeometry015(prev.encounter015);
-                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint);
+                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint, {
+                  angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+                  scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+                });
                 return {
                   world: {
                     ...prev,
                     encounter015: {
                       ...prev.encounter015,
                       knifePos: exactContactCenter,
+                      knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+                      knifeAssistedCutting: true,
                     },
                   },
                   audioCue: 'none',
@@ -2429,8 +2463,22 @@ export default function App() {
               delayMs: 280,
               run: (prev) => {
                 const geo = computeCordGeometry015(prev.encounter015);
-                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint);
-                return cutCordWithCleanKnifeIn015(prev, 'player', exactContactCenter);
+                const exactContactCenter = getKnifeCenterForBladePoint015(geo.curveMidpoint, {
+                  angleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+                  scale: KNIFE_SPRITE_GEOMETRY_015.dragScale,
+                });
+                const cutRes = cutCordWithCleanKnifeIn015(prev, 'player', exactContactCenter);
+                return {
+                  ...cutRes,
+                  world: {
+                    ...cutRes.world,
+                    encounter015: {
+                      ...cutRes.world.encounter015,
+                      knifeAssistedCutting: false,
+                      knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.restAngleDeg,
+                    },
+                  },
+                };
               },
             },
           ]);
@@ -4121,7 +4169,7 @@ export default function App() {
                 onInspectSmallChair017={handleInspectSmallChair017}
                 onEnterRuptura1Passage={
                   canEnterRuptura1Chamber(world, { isSandbox })
-                    ? () => handleSelectPerspective('limiar')
+                    ? handleEnterRuptura1Passage
                     : undefined
                 }
                 onObserveElement003={handleObserveElement003}
@@ -4264,7 +4312,7 @@ export default function App() {
                 )}
               </Suspense>
             )}
-            {/* Directional architectural displacement sweep when traversing café perspectives (BLOCO C #12) */}
+            {/* Real architectural spatial displacement layer when traversing café perspectives (BLOCO III #16) */}
             {!world.reducedMotion && (
               <div
                 aria-hidden="true"
@@ -4272,15 +4320,35 @@ export default function App() {
                 data-direction={perspectiveTransition?.direction ?? 'idle'}
                 data-from={perspectiveTransition?.from ?? ''}
                 data-to={perspectiveTransition?.to ?? ''}
-                className="pointer-events-none fixed inset-0 z-30 transition-all duration-250 ease-out"
+                data-bridge={perspectiveTransition?.architecturalBridge ?? ''}
+                className="pointer-events-none fixed inset-0 z-30 overflow-hidden transition-opacity duration-300 ease-out"
                 style={{
-                  opacity: perspectiveTransition ? 0.38 : 0,
-                  transform: perspectiveTransition ? perspectiveTransition.shiftTransform : 'none',
-                  background: perspectiveTransition
-                    ? `linear-gradient(${perspectiveTransition.gradientAngle}, rgba(9,7,5,0.88) 0%, rgba(18,13,9,0.28) 48%, rgba(9,7,5,0.08) 100%)`
-                    : 'transparent',
+                  opacity: perspectiveTransition ? 1 : 0,
                 }}
-              />
+              >
+                {perspectiveTransition && (
+                  <>
+                    <img
+                      src={ASSETS[perspectiveTransition.sourceAnchorAsset]}
+                      alt=""
+                      draggable={false}
+                      className="h-full w-full object-cover opacity-34 transition-transform duration-300 ease-out"
+                      style={{
+                        transformOrigin: perspectiveTransition.focalOrigin,
+                        transform: perspectiveTransition.departTransform,
+                        filter: 'brightness(0.72) contrast(1.05)',
+                      }}
+                    />
+                    <div
+                      className="absolute inset-0 transition-transform duration-300 ease-out"
+                      style={{
+                        transform: perspectiveTransition.shiftTransform,
+                        background: `linear-gradient(${perspectiveTransition.gradientAngle}, rgba(9,7,5,0.68) 0%, rgba(18,13,9,0.20) 52%, rgba(9,7,5,0.06) 100%)`,
+                      }}
+                    />
+                  </>
+                )}
+              </div>
             )}
           </main>
 
