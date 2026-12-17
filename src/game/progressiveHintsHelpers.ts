@@ -170,6 +170,108 @@ export function resolveContrastCupPerspective006(angleDeg: number): ContrastCupP
   return 'exterior_white';
 }
 
+/**
+ * Common transparent RGBA canvas shared by all 3 normalized Cup 006 porcelain sprites
+ * (`xicara_006_{exterior,borda,interior}.webp`), preserving invariant saucer diameter (440px)
+ * and central axis (x=256) across perspectives (BLOCO II — Item 4).
+ */
+export const CUP006_CANVAS = {
+  width: 512,
+  height: 512,
+  saucerDiameterPx: 440,
+  centerAxisX: 256,
+} as const;
+
+export interface Cup006CrackViewSpec {
+  /** Strict porcelain clip ellipse in 512×512 normalized coordinates (never overflows onto saucer or background) */
+  clipEllipse: { cx: number; cy: number; rx: number; ry: number };
+  /** Primary hairline path aligned to the physical upper-right inner glaze wall (12:45 -> 2:15) */
+  primaryPath: string;
+  /** Subtle secondary branch strictly inside the same porcelain surface */
+  branchPath: string | null;
+  /** True when the crack is mostly occluded from this angle (exterior side-on view shows only a subtle rim hint) */
+  occludedToRimHint: boolean;
+  /** Maximum stroke opacity for this perspective once `hairlineCrackHeard` is true */
+  maxOpacity: number;
+}
+
+/**
+ * Per-perspective surface-mapped hairline crack geometry in 512×512 canvas space (BLOCO II — Item 5).
+ * Keeps the fissure anchored to the exact physical upper-right inner wall across all 3 views.
+ */
+export const CUP006_CRACK_GEOMETRY: Record<ContrastCupPerspective006, Cup006CrackViewSpec> = {
+  exterior_white: {
+    clipEllipse: { cx: 256, cy: 266, rx: 138, ry: 88 },
+    // Occluded by outer white wall: only a delicate hairline rim-lip nick at upper-right lip (x≈298, y≈183..197)
+    primaryPath: 'M294 183 L297 190 L295 196',
+    branchPath: null,
+    occludedToRimHint: true,
+    maxOpacity: 0.44,
+  },
+  rim_contrast: {
+    clipEllipse: { cx: 256, cy: 166, rx: 135, ry: 74 },
+    // Aligned along the upper-right dark inner glaze wall descending from the 12:45 rim lip
+    primaryPath: 'M290 94 L301 117 L312 139 L333 158 L354 175',
+    branchPath: 'M312 139 L302 156 L296 168',
+    occludedToRimHint: false,
+    maxOpacity: 0.92,
+  },
+  interior_dark: {
+    clipEllipse: { cx: 256, cy: 256, rx: 136, ry: 136 },
+    // Top-down inner cavity: same physical 12:45 -> 2:15 upper-right quadrant fissure
+    primaryPath: 'M284 123 L297 146 L318 164 L344 182 L370 206',
+    branchPath: 'M297 146 L278 156 L262 161',
+    occludedToRimHint: false,
+    maxOpacity: 0.94,
+  },
+};
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Resolves crisp 3-view turnaround opacities for Cup 006 (BLOCO II — Item 4).
+ * Restricts cross-blending to narrow transition bands so canonical angles display a single
+ * crisp porcelain silhouette with zero prolonged double handles or double saucers.
+ */
+export function resolveContrastCup006RenderState(angleDeg: number): {
+  perspective: ContrastCupPerspective006;
+  depthTilt: number;
+  wExterior: number;
+  wRim: number;
+  wInterior: number;
+  /** Subtle perspective foreshortening feedback during transition */
+  tiltScaleY: number;
+} {
+  const norm = ((angleDeg % 360) + 360) % 360;
+  const perspective = resolveContrastCupPerspective006(norm);
+  const depthTilt = Number(((1 - Math.cos((norm * Math.PI) / 180)) / 2).toFixed(3));
+
+  // Narrow smoothstep windows around depthTilt = 0.25 (exterior <-> rim) and 0.75 (rim <-> interior)
+  const extToRim = smoothstep01(0.18, 0.32, depthTilt);
+  const rimToInt = smoothstep01(0.68, 0.82, depthTilt);
+
+  const wExterior = Number((1 - extToRim).toFixed(3));
+  const wInterior = Number(rimToInt.toFixed(3));
+  const wRim = Number(Math.max(0, extToRim - rimToInt).toFixed(3));
+
+  // Brief subtle vertical compression peak right at transition midpoints for physical tilt feel
+  const midBump =
+    Math.sin(extToRim * Math.PI) * 0.025 + Math.sin(rimToInt * Math.PI) * 0.025;
+  const tiltScaleY = Number((1 - midBump).toFixed(4));
+
+  return {
+    perspective,
+    depthTilt,
+    wExterior,
+    wRim,
+    wInterior,
+    tiltScaleY,
+  };
+}
+
 export type MirrorPerspective006 = 'serene_forehead' | 'tense_jaw' | 'softened_whole';
 
 export function resolveMirrorPerspective006(
@@ -183,6 +285,59 @@ export function resolveMirrorPerspective006(
     return 'tense_jaw';
   }
   return 'serene_forehead';
+}
+
+/**
+ * Resolves the localized lower-jaw tension transition inside the SAME portrait face for Cup 006's
+ * smudged brass mirror (BLOCO II — Item 6). Forehead, eyes, and identity remain continuous while
+ * tilting exposes clenched jaw/masseter tension and emotional release smoothly relaxes it.
+ */
+export function resolveMirror006JawReveal(
+  angleDeg: number,
+  expression: Encounter006State['mirrorExpression'],
+  visualSoftened = expression === 'softened_honest'
+): {
+  perspective: MirrorPerspective006;
+  /** 0..1 localized opacity of the clenched lower-jaw/mouth layer over the serene base face */
+  jawTensionOpacity: number;
+  /** Subtle vertical pan inside the oval glass (+px favors serene upper brow, -px favors lower jaw) */
+  verticalPanPx: number;
+  /** Vertical center of the subtle glass mist veil inside the oval (normalized 0..1 of oval height) */
+  smudgeVerticalRatio: number;
+  /** 0..1 warm softness after emotional release */
+  releaseWarmth: number;
+} {
+  if (visualSoftened) {
+    return {
+      perspective: 'softened_whole',
+      jawTensionOpacity: 0,
+      verticalPanPx: 0,
+      smudgeVerticalRatio: 0.72,
+      releaseWarmth: 1,
+    };
+  }
+
+  const norm = ((angleDeg % 360) + 360) % 360;
+  const perspective = resolveMirrorPerspective006(norm, expression);
+
+  // Smooth continuous angular reveal peaking in the two candid tilt arcs (55..175° and 210..320°)
+  const arcA =
+    smoothstep01(38, 66, norm) * (1 - smoothstep01(164, 192, norm));
+  const arcB =
+    smoothstep01(194, 222, norm) * (1 - smoothstep01(308, 336, norm));
+  const revealFactor = Math.max(arcA, arcB);
+
+  const jawTensionOpacity = Number((0.08 + revealFactor * 0.9).toFixed(3));
+  const verticalPanPx = Number((3.6 - revealFactor * 8.4).toFixed(2));
+  const smudgeVerticalRatio = Number((0.76 - revealFactor * 0.44).toFixed(2));
+
+  return {
+    perspective,
+    jawTensionOpacity,
+    verticalPanPx,
+    smudgeVerticalRatio,
+    releaseWarmth: 0,
+  };
 }
 
 /**
@@ -477,6 +632,76 @@ export function resolveMarkedCupPerspective014(angleDeg: number): {
   };
 }
 
+/**
+ * Common transparent RGBA canvas shared by all 4 normalized Cup 014 porcelain sprites
+ * (`xicara_014_{marcada,obliqua,intacta,verso_parcial}.webp`), locking saucer diameter (580px)
+ * and base seat (y=532) across the full 360° turnaround (BLOCO II — Item 7).
+ */
+export const CUP014_CANVAS = {
+  width: 640,
+  height: 560,
+  saucerDiameterPx: 580,
+  baseSeatY: 532,
+} as const;
+
+function angularDistanceDeg(a: number, b: number): number {
+  const d = Math.abs(((a - b + 540) % 360) - 180);
+  return d;
+}
+
+/**
+ * Resolves sharpened 4-view turnaround weights and physical 3D rim-ellipse chip coordinates
+ * for Cup 014's marked porcelain (BLOCO II — Item 7).
+ * - Eliminates prolonged double handles by holding 100% single-view dominance around each
+ *   canonical angle (0°, 90°, 180°, 270°) with a brief smoothstep handoff only in the mid-arc.
+ * - Orbits the rim chip physically along the porcelain rim ellipse and hides it behind the
+ *   far lip when the intact side faces the viewer.
+ */
+export function resolveMarkedCup014RenderState(angleDeg: number): ReturnType<
+  typeof resolveMarkedCupPerspective014
+> & {
+  wMarked: number;
+  wOblique: number;
+  wIntact: number;
+  wBack: number;
+  /** Physical rim-ellipse horizontal % inside the 640×560 canvas */
+  chipRimXPct: number;
+  /** Physical rim-ellipse vertical % inside the 640×560 canvas */
+  chipRimYPct: number;
+} {
+  const base = resolveMarkedCupPerspective014(angleDeg);
+  const norm = base.normAngle;
+
+  // Sharpened dominance: 1.0 within ±26° of each canonical quadrant, smooth handoff only between 26°..64°
+  const weightFor = (centerDeg: number): number => {
+    const dist = angularDistanceDeg(norm, centerDeg);
+    if (dist <= 26) return 1;
+    if (dist >= 64) return 0;
+    return 1 - smoothstep01(26, 64, dist);
+  };
+
+  const r0 = weightFor(0);
+  const r90 = weightFor(90);
+  const r180 = weightFor(180);
+  const r270 = weightFor(270);
+  const sum = r0 + r90 + r180 + r270 || 1;
+
+  // Physical rim ellipse matching normalized 640×560 plates (chip sits at +28° front-right at 0°)
+  const rimTheta = ((norm + 28) * Math.PI) / 180;
+  const chipRimXPct = Number((49.0 + Math.sin(rimTheta) * 26.2).toFixed(2));
+  const chipRimYPct = Number((24.6 + Math.cos(rimTheta) * 10.6).toFixed(2));
+
+  return {
+    ...base,
+    wMarked: Number((r0 / sum).toFixed(3)),
+    wOblique: Number((r90 / sum).toFixed(3)),
+    wIntact: Number((r180 / sum).toFixed(3)),
+    wBack: Number((r270 / sum).toFixed(3)),
+    chipRimXPct,
+    chipRimYPct,
+  };
+}
+
 export type PerspectiveTransitionDirection = 'forward' | 'back' | 'left' | 'right' | 'down' | 'up';
 
 export type ArchitecturalAnchorKey =
@@ -715,6 +940,91 @@ export function resolvePersistentCafePOIs(
     cellarDoorWhisper,
   };
 }
+
+export type PersistentCafePOIId = 'medo_jar' | 'adult_chair' | 'cellar_door';
+
+export interface PersistentCafePOIInspection {
+  id: PersistentCafePOIId;
+  title: string;
+  subtitle: string;
+  observationNote: string;
+  continuityNote: string;
+  /** Canonical 1600x900 architectural stage focal point for camera close-up */
+  focalX: number;
+  focalY: number;
+  cameraScale: number;
+  /** Preserves physical label on the Medo jar when inspected */
+  preservedLabel?: string;
+}
+
+/**
+ * BLOCO VI (Item 27): Resolves a camera-focused, non-blocking environmental inspection
+ * for persistent café POIs (Medo jar, empty adult chair, arched cellar door) so the player
+ * can genuinely approach and observe each object's lived identity without altering progression
+ * or introducing secondary quests.
+ */
+export function resolvePersistentCafePOIInspection(
+  world: WorldState,
+  episodeId: EpisodeId,
+  poiId: PersistentCafePOIId
+): PersistentCafePOIInspection | null {
+  const pois = resolvePersistentCafePOIs(world, episodeId);
+  const completed = new Set(world.dramaturgia.completedEpisodes);
+
+  if (poiId === 'medo_jar') {
+    if (!pois.showMedoShelfJar) return null;
+    return {
+      id: 'medo_jar',
+      title: 'Frasco “Medo” na estante',
+      subtitle: 'Estante de madeira ao fundo',
+      observationNote: pois.medoShelfWhisper,
+      continuityNote: completed.has('016')
+        ? 'O papel claro ainda traz a palavra manuscrita sobre o vidro escuro, guardada entre as outras garrafas.'
+        : 'O rótulo escrito à mão permanece firme no vidro âmbar, sem se apagar entre uma manhã e outra.',
+      focalX: 561,
+      focalY: 349,
+      cameraScale: 1.44,
+      preservedLabel: 'Medo',
+    };
+  }
+
+  if (poiId === 'adult_chair') {
+    if (!pois.showAdultChair) return null;
+    return {
+      id: 'adult_chair',
+      title: 'Cadeira adulta vazia',
+      subtitle: 'Junto à mesa de carvalho',
+      observationNote: pois.adultChairWhisper,
+      continuityNote: completed.has('009')
+        ? 'A madeira escura conserva o lugar aberto junto à mesa — presença de uma espera que não força resposta.'
+        : 'Os entalhes escuros da cadeira permanecem no mesmo ponto desde a manhã em que as duas xícaras se aproximaram.',
+      focalX: 239,
+      focalY: 550,
+      cameraScale: 1.36,
+    };
+  }
+
+  if (poiId === 'cellar_door') {
+    if (!pois.showCellarDoorRegion) return null;
+    return {
+      id: 'cellar_door',
+      title: 'Porta do porão',
+      subtitle: 'Fundo do salão',
+      observationNote: pois.cellarDoorWhisper,
+      continuityNote: completed.has('016')
+        ? 'O arco de carvalho e o ferrolho escuro guardam a passagem até os degraus de pedra lá embaixo.'
+        : completed.has('007')
+          ? 'A fechadura escura continua reconhecível sob o arco da parede, imóvel desde a manhã da chave.'
+          : 'A moldura arqueada na parede escura recorta o fundo do salão sem se confundir com a sombra.',
+      focalX: 1342,
+      focalY: 465,
+      cameraScale: 1.36,
+    };
+  }
+
+  return null;
+}
+
 
 
 

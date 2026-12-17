@@ -427,7 +427,7 @@ test('Etapa 9: Complete Portal I progression (011 -> 017 -> Ruptura I -> Desvela
   w = prepareMorningVisitState(w, '015');
   w = testCupCordTensionIn015(w).world;
   assert.equal(w.encounter015.pullTestedAgainstCord, true);
-  w = cutCordWithCleanKnifeIn015(w, 'player', { x: 64, y: 50 }).world;
+  w = cutCordWithCleanKnifeIn015(w, 'player', { x: 57, y: 47 }).world;
   assert.equal(w.encounter015.cordCut, true);
   w = moveCupFreelyAfterCutIn015(w).world;
   assert.equal(w.encounter015.cupMovedFreelyAfterCut, true);

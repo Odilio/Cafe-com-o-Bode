@@ -200,7 +200,9 @@ import {
   advanceAnimalDrinkingIn011,
   advanceBoundaryCausalityStageIn012,
   advancePortal1LateMorning,
+  approachAnimalAbruptlyIn011,
   askEverydayTopicInPortal1LateMorning,
+  clearTemporaryAssistedStates,
   computeCordGeometry015,
   cutCordWithCleanKnifeIn015,
   cycleBodeIdleInPortal1LateMorning,
@@ -244,9 +246,12 @@ import {
   shouldApplyAssistedStep,
 } from './game/progressiveHintsHelpers';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
+import { Ruptura1TraversalOverlay } from './components/encounter/Ruptura1TraversalOverlay';
 import {
   getAnatomiaUnveiling,
   markAnatomiaUnveilingRead,
+  resolveAnatomiaReadingAnchor,
+  saveAnatomiaReadingAnchor,
   saveAnatomiaReadingProgress,
   updateAnatomiaReaderPrefs,
 } from './game/anatomiaInvisivel';
@@ -804,6 +809,9 @@ export default function App() {
       cancel();
     }
     assistedHintCancelsRef.current = [];
+    // BLOCO IV (#18): Reset any transient assisted flags (e.g. knifeAssistedCutting & angle)
+    // without touching legitimate object coordinates or reverting irreversible actions.
+    setWorld((prev) => clearTemporaryAssistedStates(prev));
   }, []);
 
   useEffect(() => {
@@ -868,24 +876,21 @@ export default function App() {
     [isSandbox, clearAssistedHintSequence, world.reducedMotion, world.perspective]
   );
 
+  // Dedicated spatial traversal overlay from concluded Cup 017 through the cellar stairs into Ruptura I (BLOCO IV #20)
+  const [ruptura1TraversalActive, setRuptura1TraversalActive] = useState<boolean>(false);
+
   // Dedicated traversal from concluded Cup 017 through the cellar door directly into Ruptura I
   const handleEnterRuptura1Passage = useCallback(() => {
     clearAssistedHintSequence();
     cafeAudio.playWoodCreak();
-    if (!world.reducedMotion && world.perspective !== 'limiar') {
-      const spec = resolvePerspectiveTransition(world.perspective, 'limiar');
-      perspectiveShiftCancelRef.current?.();
-      setPerspectiveTransition(spec);
-      perspectiveShiftCancelRef.current = experienceClock.setTimeout(() => {
-        setPerspectiveTransition(null);
-        perspectiveShiftCancelRef.current = null;
-      }, spec.durationMs);
-    }
     setWorld((prev) => {
       const res = beginRuptura1TraversalFrom017(prev, { isSandbox });
+      if (res.entered && !prev.reducedMotion) {
+        setRuptura1TraversalActive(true);
+      }
       return res.entered ? res.world : prev;
     });
-  }, [clearAssistedHintSequence, isSandbox, world.reducedMotion, world.perspective]);
+  }, [clearAssistedHintSequence, isSandbox]);
 
   // Unified global Escape hierarchy & keyboard shortcuts across ALL screens
   useEffect(() => {
@@ -2097,6 +2102,15 @@ export default function App() {
     clearAssistedHintSequence();
     setWorld((prev) => {
       const res = toggleDoorPerspectiveIn011(prev, active);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, [clearAssistedHintSequence]);
+
+  const handleAbruptApproach011 = useCallback(() => {
+    clearAssistedHintSequence();
+    setWorld((prev) => {
+      const res = approachAnimalAbruptlyIn011(prev);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -3633,6 +3647,22 @@ export default function App() {
     [isSandbox, activeSlotId, persistWorldToSlot]
   );
 
+  const handleSaveAnatomiaReadingAnchor = useCallback(
+    (
+      unveilingId: string,
+      anchor: { blockIndex: number; offsetRatio: number; scrollRatio: number }
+    ) => {
+      setWorld((prev) => {
+        const next = saveAnatomiaReadingAnchor(prev, unveilingId, anchor);
+        if (!isSandbox && next !== prev) {
+          persistWorldToSlot(next, activeSlotId);
+        }
+        return next;
+      });
+    },
+    [isSandbox, activeSlotId, persistWorldToSlot]
+  );
+
   const handleChangeAnatomiaReaderPrefs = useCallback(
     (prefs: {
       readerFontScale?: 'normal' | 'comfortable' | 'large';
@@ -4151,6 +4181,7 @@ export default function App() {
                 onPlaceWaterBowl011={handlePlaceWaterBowl011}
                 onPlaceCleanCloth011={handlePlaceCleanCloth011}
                 onToggleDoorPerspective011={handleToggleDoorPerspective011}
+                onAbruptApproach011={handleAbruptApproach011}
                 onAdvanceAnimalDrinking011={handleAdvanceAnimalDrinking011}
                 onTraceSaltSegment012={handleTraceSaltSegment012}
                 onMoveCupToSaltBoundary012={handleMoveCupToSaltBoundary012}
@@ -4350,6 +4381,13 @@ export default function App() {
                 )}
               </div>
             )}
+            {/* Dedicated 4-stage architectural passage from concluded Cup 017 into Ruptura I (BLOCO IV #20) */}
+            <Ruptura1TraversalOverlay
+              active={ruptura1TraversalActive}
+              paused={isPaused}
+              reducedMotion={world.reducedMotion}
+              onComplete={() => setRuptura1TraversalActive(false)}
+            />
           </main>
 
           {/* Character-Enacted Contemplative Vignette Overlay for 004+ & Rupturas (001–003 run inline on main encounters) */}
@@ -4505,6 +4543,13 @@ export default function App() {
             initialScrollRatio={
               world.personalNotebook.anatomiaReadingPositions?.[activeAnatomiaSpec.id] ?? 0
             }
+            initialReadingAnchor={resolveAnatomiaReadingAnchor(
+              world,
+              activeAnatomiaSpec.id,
+              activeAnatomiaSpec.manuscriptBlocks?.length ??
+                activeAnatomiaSpec.manuscriptParagraphs?.length ??
+                0
+            )}
             fontScale={world.personalNotebook.readerFontScale}
             lineSpacing={world.personalNotebook.readerLineSpacing}
             returnLabel={
@@ -4515,6 +4560,7 @@ export default function App() {
                   : 'Voltar'
             }
             onSaveScrollRatio={handleSaveAnatomiaScrollRatio}
+            onSaveReadingAnchor={handleSaveAnatomiaReadingAnchor}
             onChangeReaderPrefs={handleChangeAnatomiaReaderPrefs}
             onMarkRead={handleMarkAnatomiaRead}
             onOpenPause={openPauseMenu}

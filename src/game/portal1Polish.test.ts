@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { getAnatomiaUnveiling, isAnatomiaUnveilingUnlocked } from './anatomiaInvisivel';
 import { ASSETS } from './assets';
@@ -26,7 +28,10 @@ import { advancePortal1Morning } from './morningsPortal1';
 import {
   advanceAnimalDrinkingIn011,
   advancePortal1LateMorning,
+  ANIMAL_011_ANCHORS,
+  ANIMAL_011_CANVAS,
   chooseSugarAfterNoIn013,
+  computeAnimal011StagePlacement,
   cutCordWithCleanKnifeIn015,
   finishBodeKnifeCleanupIn015,
   getPortal1LateMorningStep,
@@ -573,7 +578,7 @@ test('Continuous Portal I Campaign (001 -> 017 -> Ruptura I -> Desvelamento I) v
 
   // --- 015: A Faca Limpa ---
   w = testCupCordTensionIn015(w, { x: 20, y: 60 }).world;
-  w = cutCordWithCleanKnifeIn015(w, 'player', { x: 64, y: 50 }).world;
+  w = cutCordWithCleanKnifeIn015(w, 'player', { x: 57, y: 47 }).world;
   w = moveCupFreelyAfterCutIn015(w, { x: 25, y: 60 }).world;
   w = finishBodeKnifeCleanupIn015(w).world;
   w = advancePortal1LateMorning(w, '015', 'c015_concluir').world;
@@ -676,7 +681,7 @@ test('Finalização Portal I: hardened manifestation completion rules for Cups 0
   // 015: Cannot conclude before bodePutKnifeAway === true; succeeds once knife is put away
   let w15 = enterEpisode(createInitialWorldState(), '015');
   w15 = testCupCordTensionIn015(w15, { x: 20, y: 60 }).world;
-  w15 = cutCordWithCleanKnifeIn015(w15, 'player', { x: 64, y: 50 }).world;
+  w15 = cutCordWithCleanKnifeIn015(w15, 'player', { x: 57, y: 47 }).world;
   w15 = moveCupFreelyAfterCutIn015(w15, { x: 25, y: 60 }).world;
   assert.equal(w15.encounter015.bodePutKnifeAway, false);
   const premature15 = advancePortal1LateMorning(w15, '015', 'c015_concluir');
@@ -718,4 +723,605 @@ test('Finalização Portal I: hardened manifestation completion rules for Cups 0
   assert.equal(w16c.dramaturgia.completedEpisodes.includes('016'), true);
   assert.ok(w16c.encounter016.inspectedShelfItems.length >= 1);
 });
+
+function readWebpDimensions(relPublicPath: string): { width: number; height: number; hasAlpha: boolean } {
+  const fullPath = path.join(process.cwd(), 'public', relPublicPath.replace(/^\//, ''));
+  const buf = fs.readFileSync(fullPath);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+  const chunk = buf.toString('ascii', 12, 16);
+  if (chunk === 'VP8X') {
+    const flags = buf.readUInt8(20);
+    const width = 1 + (buf.readUInt8(24) | (buf.readUInt8(25) << 8) | (buf.readUInt8(26) << 16));
+    const height = 1 + (buf.readUInt8(27) | (buf.readUInt8(28) << 8) | (buf.readUInt8(29) << 16));
+    return { width, height, hasAlpha: Boolean(flags & 0x10) };
+  }
+  if (chunk === 'VP8L') {
+    const b0 = buf.readUInt8(21);
+    const b1 = buf.readUInt8(22);
+    const b2 = buf.readUInt8(23);
+    const b3 = buf.readUInt8(24);
+    const width = 1 + (((b1 & 0x3f) << 8) | b0);
+    const height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
+    const hasAlpha = Boolean(b3 & 0x10);
+    return { width, height, hasAlpha };
+  }
+  if (chunk === 'VP8 ') {
+    const width = buf.readUInt16LE(26) & 0x3fff;
+    const height = buf.readUInt16LE(28) & 0x3fff;
+    return { width, height, hasAlpha: false };
+  }
+  throw new Error(`Unsupported WebP chunk: ${chunk}`);
+}
+
+test('v46 BLOCO I (Items 1–3): normalized 640×480 undefined animal sprites and bowl-anchored Cup 011 consumption', () => {
+  const animalSprites = [
+    ASSETS.animal011Sombra,
+    ASSETS.animal011Defesa,
+    ASSETS.animal011Observando,
+    ASSETS.animal011Aproximando,
+    ASSETS.animal011Bebendo,
+  ];
+  for (const sprite of animalSprites) {
+    const dim = readWebpDimensions(sprite);
+    assert.equal(dim.width, ANIMAL_011_CANVAS.width, `${sprite} width`);
+    assert.equal(dim.height, ANIMAL_011_CANVAS.height, `${sprite} height`);
+    assert.equal(dim.hasAlpha, true, `${sprite} must preserve transparent RGBA channel`);
+  }
+
+  // Locked pawSupport baseline across all 5 normalized postures
+  for (const [key, anchor] of Object.entries(ANIMAL_011_ANCHORS)) {
+    assert.ok(
+      Math.abs(anchor.pawSupport.y - 0.855) <= 0.01,
+      `${key} pawSupport.y must stay locked on common floorboard line`
+    );
+  }
+
+  // Consumption placement dynamically derives position from activeBowlPos so muzzle meets water meniscus
+  const bowlA = { x: 56, y: 80 };
+  const bowlB = { x: 74, y: 72 };
+  const drinkA = computeAnimal011StagePlacement('consumption', bowlA);
+  const drinkB = computeAnimal011StagePlacement('consumption', bowlB);
+
+  assert.equal(drinkA.isBowlAnchored, true);
+  assert.equal(drinkB.isBowlAnchored, true);
+  assert.notEqual(drinkA.leftPct, drinkB.leftPct, 'Animal drinking X must track moved bowl');
+  assert.notEqual(drinkA.topPct, drinkB.topPct, 'Animal drinking Y must track moved bowl');
+  assert.ok(
+    Math.hypot(
+      drinkA.muzzleStagePos.x - drinkA.bowlWaterSurfacePos.x,
+      drinkA.muzzleStagePos.y - drinkA.bowlWaterSurfacePos.y
+    ) < 0.25,
+    'Drinking muzzle must land on bowl A water meniscus'
+  );
+  assert.ok(
+    Math.hypot(
+      drinkB.muzzleStagePos.x - drinkB.bowlWaterSurfacePos.x,
+      drinkB.muzzleStagePos.y - drinkB.bowlWaterSurfacePos.y
+    ) < 0.25,
+    'Drinking muzzle must land on bowl B water meniscus'
+  );
+
+  // Approaching interpolates along the vector toward the real bowl; observing stays anchored in doorway jamb
+  const approachA = computeAnimal011StagePlacement('approaching', bowlA);
+  const approachB = computeAnimal011StagePlacement('approaching', bowlB);
+  assert.equal(approachA.isBowlAnchored, true);
+  assert.ok(approachA.leftPct < approachB.leftPct, 'Approaching must track leftward bowl placement');
+
+  const observeA = computeAnimal011StagePlacement('observing', bowlA);
+  const observeB = computeAnimal011StagePlacement('observing', bowlB);
+  assert.equal(observeA.isBowlAnchored, false);
+  assert.equal(observeA.leftPct, observeB.leftPct, 'Observing remains concealed in doorway shadow');
+});
+
+test('v46 BLOCO II (Items 4–7): normalized Cup 006 porcelain, surface crack, localized mirror jaw, and Cup 014 turnaround', async () => {
+  const {
+    CUP006_CANVAS,
+    CUP006_CRACK_GEOMETRY,
+    CUP014_CANVAS,
+    resolveContrastCup006RenderState,
+    resolveMarkedCup014RenderState,
+    resolveMirror006JawReveal,
+  } = await import('./progressiveHintsHelpers');
+
+  // Cup 006 normalized 512×512 transparent porcelain sprites
+  for (const sprite of [ASSETS.xicara006Exterior, ASSETS.xicara006Borda, ASSETS.xicara006Interior]) {
+    const dim = readWebpDimensions(sprite);
+    assert.equal(dim.width, CUP006_CANVAS.width, `${sprite} width`);
+    assert.equal(dim.height, CUP006_CANVAS.height, `${sprite} height`);
+    assert.equal(dim.hasAlpha, true, `${sprite} RGBA alpha`);
+  }
+
+  // Canonical Cup 006 views must have crisp 1.0 single-view dominance (zero ghosted double handles)
+  const ext006 = resolveContrastCup006RenderState(0);
+  assert.equal(ext006.wExterior, 1);
+  assert.equal(ext006.wRim, 0);
+  assert.equal(ext006.wInterior, 0);
+  const rim006 = resolveContrastCup006RenderState(90);
+  assert.equal(rim006.wRim, 1);
+  assert.equal(rim006.wExterior, 0);
+  assert.equal(rim006.wInterior, 0);
+  const int006 = resolveContrastCup006RenderState(180);
+  assert.equal(int006.wInterior, 1);
+  assert.equal(int006.wRim, 0);
+  assert.equal(int006.wExterior, 0);
+
+  // Crack geometry: occluded rim-hint only on exterior, visible inner glaze crack on rim & interior
+  assert.equal(CUP006_CRACK_GEOMETRY.exterior_white.occludedToRimHint, true);
+  assert.equal(CUP006_CRACK_GEOMETRY.rim_contrast.occludedToRimHint, false);
+  assert.equal(CUP006_CRACK_GEOMETRY.interior_dark.occludedToRimHint, false);
+  assert.ok(CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity < CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity);
+
+  // Mirror 006 same-face pair & localized lower-jaw tension transition
+  const sereneMirrorDim = readWebpDimensions(ASSETS.reflexo006Sereno);
+  const tenseMirrorDim = readWebpDimensions(ASSETS.reflexo006MandibulaTensa);
+  assert.equal(sereneMirrorDim.width, tenseMirrorDim.width);
+  assert.equal(sereneMirrorDim.height, tenseMirrorDim.height);
+
+  const mirrorUp = resolveMirror006JawReveal(12, 'serene_tense_jaw', false);
+  const mirrorTilted = resolveMirror006JawReveal(108, 'serene_tense_jaw', false);
+  const mirrorReleased = resolveMirror006JawReveal(108, 'softened_honest', true);
+  assert.equal(mirrorUp.perspective, 'serene_forehead');
+  assert.equal(mirrorTilted.perspective, 'tense_jaw');
+  assert.ok(mirrorTilted.jawTensionOpacity > 0.9, 'Tilted mirror must reveal localized jaw tension');
+  assert.ok(mirrorUp.jawTensionOpacity < 0.2, 'Upright mirror must keep jaw veiled');
+  assert.equal(mirrorReleased.jawTensionOpacity, 0, 'Softened honest release relaxes jaw completely');
+
+  // Cup 014 normalized 640×560 transparent porcelain sprites & sharpened turnaround
+  for (const sprite of [
+    ASSETS.xicara014Marcada,
+    ASSETS.xicara014Obliqua,
+    ASSETS.xicara014Intacta,
+    ASSETS.xicara014VersoParcial,
+  ]) {
+    const dim = readWebpDimensions(sprite);
+    assert.equal(dim.width, CUP014_CANVAS.width, `${sprite} width`);
+    assert.equal(dim.height, CUP014_CANVAS.height, `${sprite} height`);
+    assert.equal(dim.hasAlpha, true, `${sprite} RGBA alpha`);
+  }
+
+  const c14Marked = resolveMarkedCup014RenderState(0);
+  const c14Oblique = resolveMarkedCup014RenderState(90);
+  const c14Intact = resolveMarkedCup014RenderState(180);
+  const c14Back = resolveMarkedCup014RenderState(270);
+  assert.equal(c14Marked.wMarked, 1);
+  assert.equal(c14Oblique.wOblique, 1);
+  assert.equal(c14Intact.wIntact, 1);
+  assert.equal(c14Back.wBack, 1);
+  assert.equal(c14Marked.chipOnFrontArc, true);
+  assert.equal(c14Intact.chipOnFrontArc, false);
+  assert.ok(
+    c14Oblique.chipRimXPct > c14Marked.chipRimXPct,
+    'Rim chip must travel rightward along the rim ellipse from 0° to 90°'
+  );
+  assert.ok(
+    c14Back.chipRimXPct < c14Marked.chipRimXPct,
+    'Rim chip must emerge on the left rim ellipse at 270°'
+  );
+});
+
+test('v46 BLOCO III (Items 8–16): 8 new 600×800 memory plates, all 10 decomposed mirror specs, and 7-fragment sequential silence montage', async () => {
+  const {
+    evaluateSilenceMontageTimeline,
+    resolveRuptura1MirrorMemorySpec,
+    SILENCE_MONTAGE_FRAGMENTS,
+  } = await import('./ruptura1Helpers');
+
+  // Verify all 8 new decomposed base plates & bespoke paintings exist on disk at exact 600×800 canvas
+  const newMemoryPlates = [
+    ASSETS.memoria015FundoLimpo,
+    ASSETS.memoria002FundoLimpo,
+    ASSETS.memoria009FundoLimpo,
+    ASSETS.memoria014FundoLimpo,
+    ASSETS.memoria016PrateleiraLimpa,
+    ASSETS.memoria005GuardanapoRasgado,
+    ASSETS.memoria012SalFronteira,
+    ASSETS.memoria004GotaCafe,
+  ];
+  for (const plate of newMemoryPlates) {
+    const dim = readWebpDimensions(plate);
+    assert.equal(dim.width, 600, `${plate} width must be 600`);
+    assert.equal(dim.height, 800, `${plate} height must be 800`);
+  }
+
+  // All 10 mirror objects must declare decomposed layers + authorial constraints
+  const all10Objects = [
+    'faca_limpa',
+    'frasco_medo',
+    'pano_escuro',
+    'cadeira_vazia',
+    'xicara_rachada',
+    'lamparina',
+    'silencio',
+    'guardanapo_rasgado',
+    'sal',
+    'gota_cafe',
+  ];
+  for (const objId of all10Objects) {
+    const spec = resolveRuptura1MirrorMemorySpec(objId);
+    assert.equal(spec.objectId, objId);
+    assert.equal(spec.usesPaintedPlate, true, `${objId} must use painted plate`);
+    assert.equal(spec.usesDecomposedLayers, true, `${objId} must use decomposed layers`);
+    assert.equal(spec.preservesAuthorialConstraint, true, `${objId} must preserve authorial constraint`);
+  }
+
+  // Silence montage: 7 canonical fragments visited in order, strictly <= 2 simultaneous visible
+  assert.deepEqual(
+    SILENCE_MONTAGE_FRAGMENTS.map((f) => f.id),
+    ['escada', 'contencao', 'nome', 'marca', 'ausencia', 'possibilidade', 'luz']
+  );
+  const visitedOrder: string[] = [];
+  for (let step = 0; step <= 200; step++) {
+    const p = step / 200;
+    const frame = evaluateSilenceMontageTimeline(p);
+    assert.ok(
+      frame.simultaneousVisibleCount <= 2,
+      `At p=${p}, simultaneousVisibleCount=${frame.simultaneousVisibleCount} exceeded 2 (must never be a 6-painting collage)`
+    );
+    if (visitedOrder[visitedOrder.length - 1] !== frame.activeFragmentId) {
+      visitedOrder.push(frame.activeFragmentId);
+    }
+  }
+  assert.deepEqual(visitedOrder, [
+    'escada',
+    'contencao',
+    'nome',
+    'marca',
+    'ausencia',
+    'possibilidade',
+    'luz',
+  ]);
+  const settled = evaluateSilenceMontageTimeline(1);
+  assert.equal(settled.activeFragmentId, 'luz');
+  assert.equal(settled.isSettled, true);
+  assert.equal(settled.fragments.luz.opacity, 1);
+});
+
+test('v46 BLOCO IV (Items 17–20): Cup 015 isotropic 1600×900 blade geometry, interrupted assistance cleanup, and continuous pause-safe timelines', async () => {
+  const {
+    approachAnimalAbruptlyIn011,
+    clearTemporaryAssistedStates,
+    closestPointOnCordCurve015,
+    computeCordGeometry015,
+    getKnifeBladeContactPoint015,
+    getKnifeCenterForBladePoint015,
+    isKnifeOnCordZone015,
+    KNIFE_SPRITE_GEOMETRY_015,
+  } = await import('./morningsPortal1Late');
+  const {
+    evaluateRuptura1ClothTimeline,
+    evaluateRuptura1ManifestTimeline,
+    evaluateRuptura1TraversalTimeline,
+    RUPTURA1_ASSISTED_CLOTH_DURATION_MS,
+    RUPTURA1_TRAVERSAL_TOTAL_MS,
+  } = await import('./ruptura1Helpers');
+
+  // Item 17: Real 1600×900 pixel-space tolerance & object-contain sprite dimensions
+  assert.equal(KNIFE_SPRITE_GEOMETRY_015.renderedImageWidthPx, 142);
+  assert.equal(KNIFE_SPRITE_GEOMETRY_015.renderedImageHeightPx, 54.91);
+  assert.equal(KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePx, 34);
+
+  const cupPos = { x: 38, y: 58 };
+  const cordGeo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
+  const exactKnifeCenter = getKnifeCenterForBladePoint015(cordGeo.curveMidpoint);
+  const bladeEdgeOnCord = getKnifeBladeContactPoint015(exactKnifeCenter);
+  const hitOnCord = closestPointOnCordCurve015(bladeEdgeOnCord, cordGeo);
+  assert.ok(hitOnCord.distancePx <= 2, `Blade edge should land directly on cord curve (got ${hitOnCord.distancePx}px)`);
+  assert.equal(isKnifeOnCordZone015(exactKnifeCenter, cupPos), true);
+
+  // Horizontal offset of ~4.2% (~67px in 1600px stage) used to pass old 5% check, MUST fail under 34px isotropic check
+  const farSidewaysKnife = { x: exactKnifeCenter.x + 6.5, y: exactKnifeCenter.y + 4.5 };
+  assert.equal(isKnifeOnCordZone015(farSidewaysKnife, cupPos), false);
+
+  // Placing blade on cup handle knot (< 52px) must also be rejected
+  const onCupHandleKnife = getKnifeCenterForBladePoint015(cupPos);
+  assert.equal(isKnifeOnCordZone015(onCupHandleKnife, cupPos), false);
+
+  // Item 18: clearTemporaryAssistedStates clears transient assisted cut state without reverting cordCut or coordinates
+  let w15 = enterEpisode(createInitialWorldState(), '015');
+  w15 = {
+    ...w15,
+    encounter015: {
+      ...w15.encounter015,
+      knifeAssistedCutting: true,
+      knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+      knifePos: { x: 61, y: 51 },
+      cordCut: true,
+    },
+  };
+  const cleaned15 = clearTemporaryAssistedStates(w15);
+  assert.equal(cleaned15.encounter015.knifeAssistedCutting, false);
+  assert.equal(cleaned15.encounter015.knifeAngleDeg, KNIFE_SPRITE_GEOMETRY_015.restAngleDeg);
+  assert.deepEqual(cleaned15.encounter015.knifePos, { x: 61, y: 51 });
+  assert.equal(cleaned15.encounter015.cordCut, true, 'Must never revert irreversible cordCut');
+
+  // Item 19: Continuous pause-safe manifest & cloth timelines
+  const m0 = evaluateRuptura1ManifestTimeline('faca_limpa', 0, false);
+  const mMidA = evaluateRuptura1ManifestTimeline('faca_limpa', 720, false);
+  const mMidB = evaluateRuptura1ManifestTimeline('faca_limpa', 720, false);
+  const mEnd = evaluateRuptura1ManifestTimeline('faca_limpa', 5000, false);
+  const mReduced = evaluateRuptura1ManifestTimeline('faca_limpa', 0, true);
+  assert.equal(m0.progress, 0);
+  assert.equal(m0.isConfirmed, false);
+  assert.deepEqual(mMidA, mMidB, 'Frozen elapsedMs during pause must reproduce identical interpolated frame');
+  assert.ok(mMidA.progress > 0 && mMidA.progress < 1);
+  assert.equal(mEnd.isConfirmed, true);
+  assert.equal(mEnd.moment, 2);
+  assert.equal(mReduced.isConfirmed, true);
+  assert.equal(mReduced.progress, 1);
+
+  const cMid = evaluateRuptura1ClothTimeline(RUPTURA1_ASSISTED_CLOTH_DURATION_MS / 2, false);
+  const cEnd = evaluateRuptura1ClothTimeline(RUPTURA1_ASSISTED_CLOTH_DURATION_MS, false);
+  const cReduced = evaluateRuptura1ClothTimeline(0, true);
+  assert.ok(cMid.pullRatio > 0.2 && cMid.pullRatio < 0.9);
+  assert.equal(cMid.isUncovered, false);
+  assert.equal(cEnd.isUncovered, true);
+  assert.equal(cReduced.isUncovered, true);
+
+  // Item 20: 4-stage pause-safe spatial traversal from Cup 017 -> Ruptura I
+  const seenStages: string[] = [];
+  for (let ms = 0; ms <= RUPTURA1_TRAVERSAL_TOTAL_MS; ms += 120) {
+    const t = evaluateRuptura1TraversalTimeline(ms, false);
+    if (seenStages[seenStages.length - 1] !== t.stageId) {
+      seenStages.push(t.stageId);
+    }
+  }
+  assert.deepEqual(seenStages, ['approach_door', 'cellar_threshold', 'stair_descent', 'chamber_entry']);
+  const tStart = evaluateRuptura1TraversalTimeline(0, false);
+  const tDone = evaluateRuptura1TraversalTimeline(RUPTURA1_TRAVERSAL_TOTAL_MS, false);
+  const tReduced = evaluateRuptura1TraversalTimeline(0, true);
+  assert.ok(tStart.cafeAudioGain > tDone.cafeAudioGain);
+  assert.ok(tDone.cellarAudioGain > tStart.cellarAudioGain);
+  assert.equal(tDone.isComplete, true);
+  assert.equal(tReduced.isComplete, true);
+
+  // BLOCO V (Item 25): Cup 011 direct doorway abrupt approach triggers defensive retreat without erasing bowl placement
+  let w11 = enterEpisode(createInitialWorldState(), '011');
+  w11 = placeWaterBowlIn011(w11, { x: 66, y: 78 }).world;
+  const abrupt = approachAnimalAbruptlyIn011(w11);
+  assert.equal(abrupt.changed, true);
+  assert.equal(abrupt.world.encounter011.animalState, 'retreated');
+  assert.equal(abrupt.world.encounter011.bowlPlacedNearDoor, true);
+});
+
+test('v46 BLOCO V (Items 21–26): contextual detail focus options cover 002–015 with discreet perceptual cues and zero numeric spoilers', async () => {
+  const {
+    getContextualDetailOptionsForEpisode,
+    resolveContextualDetailCamera,
+  } = await import('../components/encounter/encounterStageAssets');
+
+  for (const epId of ['002', '003', '004', '006', '011', '012', '014', '015'] as const) {
+    const opts = getContextualDetailOptionsForEpisode(epId);
+    assert.ok(opts.length >= 1, `Episode ${epId} must expose contextual detail options`);
+    for (const opt of opts) {
+      assert.ok(opt.observationCue && opt.observationCue.length > 10, `${epId}:${opt.id} must have observationCue`);
+      assert.equal(/[%°]|\d+/.test(opt.observationCue!), false, `${epId}:${opt.id} cue must not expose raw numbers/angles/%`);
+      const resolved = resolveContextualDetailCamera({
+        episodeId: epId,
+        framing: 'plano_detalhe',
+        selectedDetailTarget: opt.id,
+      });
+      assert.equal(resolved.activeTargetId, opt.id);
+      assert.equal(resolved.activeObservationCue, opt.observationCue);
+    }
+  }
+
+  // Cup 011 door detail must pan rightward (negative translateX) toward the right-side low doorway
+  const cam011Door = resolveContextualDetailCamera({
+    episodeId: '011',
+    framing: 'plano_detalhe',
+    selectedDetailTarget: 'door',
+  });
+  assert.ok(cam011Door.translateX < 0, 'Cup 011 door detail camera must pan toward the right doorway');
+});
+
+test('v46 BLOCO VI Item 27: persistent cafe POIs support close-up observation with preserved identity and zero progression mutation', async () => {
+  const { resolvePersistentCafePOIInspection, resolvePersistentCafePOIs } = await import(
+    './progressiveHintsHelpers'
+  );
+  const { buildStageFocalCameraTransform } = await import(
+    '../components/encounter/encounterStageAssets'
+  );
+
+  // Before Cup 003/004 completion: shelf Medo jar and adult chair are not authorized yet
+  const w002 = enterEpisode(createInitialWorldState(), '002');
+  const pois002 = resolvePersistentCafePOIs(w002, '002');
+  assert.equal(pois002.showMedoShelfJar, false);
+  assert.equal(pois002.showAdultChair, false);
+  assert.equal(resolvePersistentCafePOIInspection(w002, '002', 'medo_jar'), null);
+  assert.equal(resolvePersistentCafePOIInspection(w002, '002', 'adult_chair'), null);
+
+  // After Cups 003 and 004 completed, during Cup 006: all 3 persistent POIs are observable
+  let w006 = enterEpisode(createInitialWorldState(), '006');
+  w006 = {
+    ...w006,
+    dramaturgia: {
+      ...w006.dramaturgia,
+      completedEpisodes: ['001', '002', '003', '004', '005'],
+      medoLabeled: true,
+    },
+  };
+  const beforeSnapshot = JSON.stringify(w006);
+
+  const pois006 = resolvePersistentCafePOIs(w006, '006');
+  assert.equal(pois006.showMedoShelfJar, true);
+  assert.equal(pois006.showAdultChair, true);
+  assert.equal(pois006.showCellarDoorRegion, true);
+
+  const medoInspection = resolvePersistentCafePOIInspection(w006, '006', 'medo_jar');
+  assert.ok(medoInspection, 'Medo jar close-up spec must resolve after Cup 003');
+  assert.equal(medoInspection.preservedLabel, 'Medo');
+  assert.ok(medoInspection.cameraScale > 1.2);
+  const medoCam = buildStageFocalCameraTransform(
+    medoInspection.focalX,
+    medoInspection.focalY,
+    medoInspection.cameraScale
+  );
+  assert.equal(medoCam.scale, medoInspection.cameraScale);
+
+  const chairInspection = resolvePersistentCafePOIInspection(w006, '006', 'adult_chair');
+  assert.ok(chairInspection, 'Adult chair close-up spec must resolve after Cup 004');
+  assert.equal(chairInspection.id, 'adult_chair');
+  assert.ok(chairInspection.continuityNote.length > 12);
+
+  const doorInspection = resolvePersistentCafePOIInspection(w006, '006', 'cellar_door');
+  assert.ok(doorInspection, 'Cellar door close-up spec must resolve on ambient mornings');
+  assert.equal(doorInspection.id, 'cellar_door');
+
+  // Observing POIs must never mutate world progression or create side quests
+  assert.equal(JSON.stringify(w006), beforeSnapshot);
+});
+
+test('v46 BLOCO VI Item 28: Cup 016 shelf holds strictly the 4 canonical vestiges, responds smoothly to lantern light, and concludes with >= 1 recognized vestige', async () => {
+  const { evaluateCellarObjectReveal016 } = await import('./morningsPortal1Late');
+
+  // Strictly the 4 canonical vestiges — zero extra decorative objects
+  const shelfIds = Object.keys(SHELF_ITEM_POSITIONS_016).sort();
+  assert.deepEqual(shelfIds, ['faca_limpa', 'frasco_medo', 'guardanapo_nao', 'pano_manchado']);
+
+  // Lantern proximity monotonically increases chiaroscuro illumination
+  const medoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
+  const nearLit = evaluateCellarObjectReveal016(
+    { lanternLit: true, descentView: 'cellar_steps', lanternX: medoPos.x, lanternY: medoPos.y, inspectedShelfItems: [] },
+    'frasco_medo'
+  );
+  const midLit = evaluateCellarObjectReveal016(
+    { lanternLit: true, descentView: 'cellar_steps', lanternX: medoPos.x + 14, lanternY: medoPos.y, inspectedShelfItems: [] },
+    'frasco_medo'
+  );
+  const farLit = evaluateCellarObjectReveal016(
+    { lanternLit: true, descentView: 'cellar_steps', lanternX: 10, lanternY: 90, inspectedShelfItems: [] },
+    'frasco_medo'
+  );
+  assert.ok(nearLit.revealClarity > midLit.revealClarity);
+  assert.ok(midLit.revealClarity > farLit.revealClarity);
+  assert.equal(nearLit.inBeamRange, true);
+  assert.equal(farLit.inBeamRange, false);
+
+  // Full legitimate path recognizing strictly 1 vestige (never requiring all 4)
+  let w = enterEpisode(createInitialWorldState(), '016');
+  w = lightLanternIn016(w).world;
+  w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+  w = moveLanternBeamIn016(w, medoPos.x, medoPos.y).world;
+  w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
+  assert.deepEqual(w.encounter016.inspectedShelfItems, ['frasco_medo']);
+
+  const done = advancePortal1LateMorning(w, '016', 'c016_concluir');
+  assert.equal(done.changed, true);
+  assert.equal(done.world.dramaturgia.completedEpisodes.includes('016'), true);
+});
+
+test('v46 BLOCO VI Item 29: all 10 Ruptura I paths conclude identically and immediately unlock verbatim O Exílio with zero extra gate', () => {
+  const all10Paths = [
+    'faca_limpa',
+    'frasco_medo',
+    'pano_escuro',
+    'cadeira_vazia',
+    'xicara_rachada',
+    'lamparina',
+    'silencio',
+    'guardanapo_rasgado',
+    'sal',
+    'gota_cafe',
+  ] as const;
+
+  const expectedExilio = getAnatomiaUnveiling('nigredo_1_exilio');
+  assert.ok(expectedExilio?.manuscriptParagraphs && expectedExilio.manuscriptParagraphs.length > 50);
+
+  for (const pathObj of all10Paths) {
+    let w = createInitialWorldState();
+    w = {
+      ...w,
+      dramaturgia: {
+        ...w.dramaturgia,
+        completedEpisodes: [
+          '001', '002', '003', '004', '005', '006', '007', '008',
+          '009', '010', '011', '012', '013', '014', '015', '016', '017',
+        ],
+      },
+    };
+    w = enterEpisode(w, 'ruptura_1');
+    assert.equal(isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'), false);
+
+    w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_uncover');
+    w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_approach', pathObj);
+    w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_confirm_manifest');
+    w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_seal');
+    w = applyEpisodeAction(w, 'ruptura_1', 'ruptura1_conclude');
+
+    assert.equal(w.dramaturgia.completedEpisodes.includes('ruptura_1'), true, `${pathObj} must conclude ruptura_1`);
+    assert.equal(
+      isAnatomiaUnveilingUnlocked(w, 'nigredo_1_exilio'),
+      true,
+      `${pathObj} must immediately unlock O Exílio without any extra step`
+    );
+    const exilio = getAnatomiaUnveiling('nigredo_1_exilio');
+    assert.deepEqual(exilio?.manuscriptParagraphs, expectedExilio.manuscriptParagraphs);
+  }
+});
+
+test('v46 BLOCO VI Item 30: literary reader persists block anchors across save/load, migrates legacy ratios, and resumes narration from the last started paragraph', async () => {
+  const {
+    buildNarrationParagraphQueue,
+    DESVELAMENTO_I_EXILIO_BLOCKS,
+    resolveAnatomiaReadingAnchor,
+    resolveNarrationResumeIndex,
+    resolveStartingNarrationSegmentForBlock,
+    saveAnatomiaReadingAnchor,
+    saveAnatomiaReadingProgress,
+  } = await import('./anatomiaInvisivel');
+
+  const exilio = getAnatomiaUnveiling('nigredo_1_exilio');
+  assert.ok(exilio, 'O Exílio spec must exist');
+  const totalBlocks = DESVELAMENTO_I_EXILIO_BLOCKS.length;
+
+  // 1. Verbatim preservation: narration queue includes opening lead + every non-separator block unchanged
+  const queue = buildNarrationParagraphQueue(exilio);
+  const nonSepBlocks = DESVELAMENTO_I_EXILIO_BLOCKS.filter((b) => b.kind !== 'separator');
+  assert.equal(queue.length, nonSepBlocks.length + 1);
+  assert.equal(queue[0].blockIndex, -1);
+  assert.equal(queue[1].text, nonSepBlocks[0].text);
+  assert.equal(queue[queue.length - 1].text, nonSepBlocks[nonSepBlocks.length - 1].text);
+  assert.equal(
+    queue[queue.length - 1].text,
+    'Uma prisão também pode ser muito bem arrumada.'
+  );
+
+  // 2. Saving a block anchor persists both blockIndex/offsetRatio and legacy scrollRatio across save/load
+  const storage = createMemoryStorage();
+  let w = createInitialWorldState();
+  w = saveAnatomiaReadingAnchor(w, 'nigredo_1_exilio', {
+    blockIndex: 27,
+    offsetRatio: 0.34,
+    scrollRatio: 0.412,
+  });
+  saveWorldToSlot('slot_1', w, { label: 'Reader anchor test', storage });
+  const reloaded = loadWorldFromSlot('slot_1', storage);
+  assert.equal(reloaded.ok, true);
+  assert.ok(reloaded.state);
+
+  const resolvedAnchor = resolveAnatomiaReadingAnchor(reloaded.state, 'nigredo_1_exilio', totalBlocks);
+  assert.equal(resolvedAnchor.blockIndex, 27);
+  assert.equal(resolvedAnchor.offsetRatio, 0.34);
+  assert.equal(resolvedAnchor.scrollRatio, 0.412);
+  assert.equal(reloaded.state.personalNotebook.anatomiaReadingPositions?.nigredo_1_exilio, 0.412);
+
+  // 3. Legacy scrollRatio-only save gracefully infers a proportional blockIndex
+  const legacyWorld = saveAnatomiaReadingProgress(createInitialWorldState(), 'nigredo_1_exilio', 0.5);
+  const migratedAnchor = resolveAnatomiaReadingAnchor(legacyWorld, 'nigredo_1_exilio', totalBlocks);
+  assert.equal(migratedAnchor.scrollRatio, 0.5);
+  assert.ok(migratedAnchor.blockIndex > 20 && migratedAnchor.blockIndex < totalBlocks - 10);
+
+  // 4. Narration resume stays on the last started paragraph instead of restarting at segment 0
+  assert.equal(resolveNarrationResumeIndex(14, queue.length), 14);
+  assert.equal(resolveNarrationResumeIndex(queue.length + 50, queue.length), queue.length - 1);
+  assert.equal(resolveNarrationResumeIndex(null, queue.length), 0);
+  const segForBlock27 = resolveStartingNarrationSegmentForBlock(queue, 27);
+  assert.ok(segForBlock27 > 0 && queue[segForBlock27].blockIndex >= 27);
+});
+
+
+
 

@@ -31,14 +31,16 @@ import {
 } from '../game/progressiveHints';
 import { applyGrabOffset, computeGrabOffset } from '../game/progressiveHintsHelpers';
 import {
+  evaluateRuptura1ClothTimeline,
+  evaluateRuptura1ManifestTimeline,
   resolveRuptura1ClothState,
   resolveRuptura1ManifestRhythm,
-  RUPTURA1_ASSISTED_CLOTH_STAGES,
+  RUPTURA1_ASSISTED_CLOTH_DURATION_MS,
   RUPTURA1_STONE_GROUNDING,
 } from '../game/ruptura1Helpers';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
-import { MirrorVisualMoment, Ruptura1MirrorMemory } from './Ruptura1MirrorMemory';
+import { Ruptura1MirrorMemory } from './Ruptura1MirrorMemory';
 
 interface LimiarViewProps {
   world: WorldState;
@@ -190,7 +192,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     dy: number;
   } | null>(null);
   const [clothPeeling, setClothPeeling] = useState<boolean>(false);
-  const [assistedClothRatio, setAssistedClothRatio] = useState<number>(0);
+  const [clothPeelElapsedMs, setClothPeelElapsedMs] = useState<number>(0);
   const [postUncoverBeat, setPostUncoverBeat] = useState<boolean>(false);
 
   // Brief architectural arrival veil when descending beyond the cellar staircase into the mirror chamber (Item 20)
@@ -206,8 +208,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   // Choice-preserving assisted approach: highlights all vestiges so the player chooses WHICH vestige glides to the mirror
   const [assistedVestigeChooserOpen, setAssistedVestigeChooserOpen] = useState<boolean>(false);
   const [assistedGlidingVestigeId, setAssistedGlidingVestigeId] = useState<string | null>(null);
-  // Multi-moment visual transformation sub-stage (0 -> 1 -> 2) during `object_approached`
-  const [mirrorVisualMoment, setMirrorVisualMoment] = useState<MirrorVisualMoment>(0);
+  // Continuous pause-safe elapsed milliseconds during `object_approached` (Item 19)
+  const [manifestElapsedMs, setManifestElapsedMs] = useState<number>(0);
+  // BLOCO VI (#29): Allows the player to linger quietly in the resting cellar chamber after Ruptura I concludes
+  const [lingeringInChamber, setLingeringInChamber] = useState<boolean>(false);
 
   // Draggable physical vestige state (floor -> painted mirror glass)
   const [vestigeDrag, setVestigeDrag] = useState<{
@@ -267,8 +271,11 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     }
     if (ruptura1Stage !== 'covered') {
       setClothPeeling(false);
-      setAssistedClothRatio(0);
+      setClothPeelElapsedMs(0);
       setChamberArrivalVeil(false);
+    }
+    if (ruptura1Stage !== 'concluded') {
+      setLingeringInChamber(false);
     }
   }, [ruptura1Stage]);
 
@@ -307,56 +314,90 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     onConfirmRuptura1ManifestRef.current?.();
   };
 
-  // Genuine `object_approached` multi-moment visual sequence (0 -> 1 -> 2) with per-vestige rhythm (Item 25)
+  // Continuous `experienceClock`-driven manifest timeline (Item 19):
+  // freezes cleanly at the exact interpolated frame on pause and resumes without jumping.
   useEffect(() => {
     if (!ruptura1EventKey || !chosenReflection) {
       if (ruptura1Stage === 'manifested' || ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded') {
-        setMirrorVisualMoment(2);
+        const rhythm = chosenReflection
+          ? resolveRuptura1ManifestRhythm(chosenReflection.id, false)
+          : null;
+        setManifestElapsedMs(rhythm?.confirmMs ?? 2400);
       } else {
-        setMirrorVisualMoment(0);
+        setManifestElapsedMs(0);
         confirmedRupturaKeyRef.current = null;
       }
       return;
     }
+
     const rhythm = resolveRuptura1ManifestRhythm(chosenReflection.id, world.reducedMotion);
-    const confirmOnce = () => {
-      if (confirmedRupturaKeyRef.current === ruptura1EventKey) return;
-      confirmedRupturaKeyRef.current = ruptura1EventKey;
-      cafeAudio.playManifestationChime();
-      onConfirmRuptura1ManifestRef.current?.();
-    };
     if (world.reducedMotion || rhythm.confirmMs <= 0) {
-      setMirrorVisualMoment(2);
-      confirmOnce();
+      setManifestElapsedMs(rhythm.confirmMs);
+      confirmManifestOnce();
       return;
     }
-    setMirrorVisualMoment(0);
-    const cancelMoment1 = experienceClock.setTimeout(() => {
-      setMirrorVisualMoment(1);
-    }, rhythm.moment1Ms);
-    const cancelMoment2 = experienceClock.setTimeout(() => {
-      setMirrorVisualMoment(2);
-    }, rhythm.moment2Ms);
-    const cancelConfirm = experienceClock.setTimeout(() => {
-      confirmOnce();
-    }, rhythm.confirmMs);
+
+    setManifestElapsedMs(0);
+    const startClockMs = experienceClock.nowMs();
+    const cancelTick = experienceClock.setInterval(() => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startClockMs);
+      if (elapsed >= rhythm.confirmMs) {
+        setManifestElapsedMs(rhythm.confirmMs);
+        cancelTick();
+        confirmManifestOnce();
+      } else {
+        setManifestElapsedMs(elapsed);
+      }
+    }, 32);
+
     return () => {
-      cancelMoment1();
-      cancelMoment2();
-      cancelConfirm();
+      cancelTick();
     };
-  }, [
-    ruptura1EventKey,
-    ruptura1Stage,
-    chosenReflection,
-    world.reducedMotion,
-  ]);
+  }, [ruptura1EventKey, ruptura1Stage, chosenReflection, world.reducedMotion]);
+
+  // Continuous `experienceClock`-driven heavy cloth peel timeline (Item 19)
+  const onUncoverRuptura1MirrorRef = useRef(onUncoverRuptura1Mirror);
+  useEffect(() => {
+    onUncoverRuptura1MirrorRef.current = onUncoverRuptura1Mirror;
+  }, [onUncoverRuptura1Mirror]);
+
+  useEffect(() => {
+    if (!clothPeeling || ruptura1Stage !== 'covered') return;
+    if (world.reducedMotion) {
+      setClothPeelElapsedMs(RUPTURA1_ASSISTED_CLOTH_DURATION_MS);
+      setClothPeeling(false);
+      onUncoverRuptura1MirrorRef.current();
+      return;
+    }
+    const startClockMs = experienceClock.nowMs();
+    const cancelTick = experienceClock.setInterval(() => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startClockMs);
+      if (elapsed >= RUPTURA1_ASSISTED_CLOTH_DURATION_MS) {
+        setClothPeelElapsedMs(RUPTURA1_ASSISTED_CLOTH_DURATION_MS);
+        cancelTick();
+        onUncoverRuptura1MirrorRef.current();
+        setPostUncoverBeat(true);
+        const cancelBeat = experienceClock.setTimeout(() => {
+          setPostUncoverBeat(false);
+        }, 540);
+        clothTimersRef.current.push(cancelBeat);
+      } else {
+        setClothPeelElapsedMs(elapsed);
+      }
+    }, 24);
+    return () => {
+      cancelTick();
+    };
+  }, [clothPeeling, ruptura1Stage, world.reducedMotion]);
 
   const clothTimersRef = useRef<Array<() => void>>([]);
+  const cancelAuxTimers = () => {
+    for (const cancel of clothTimersRef.current) cancel();
+    clothTimersRef.current = [];
+  };
   useEffect(() => {
     return () => {
-      for (const cancel of clothTimersRef.current) cancel();
-      clothTimersRef.current = [];
+      cancelAuxTimers();
     };
   }, []);
 
@@ -385,31 +426,15 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
         onUncoverRuptura1Mirror();
         return;
       }
+      setClothPeelElapsedMs(0);
       setClothPeeling(true);
-      // Step through the exact same 5-stage physical transformation (first_fold -> partial_shift -> partially_revealed -> uncovered)
-      for (const step of RUPTURA1_ASSISTED_CLOTH_STAGES) {
-        if (step.ratio < 1) {
-          const cancelStep = experienceClock.setTimeout(() => {
-            setAssistedClothRatio(step.ratio);
-          }, step.delayMs);
-          clothTimersRef.current.push(cancelStep);
-        } else {
-          const cancelFinal = experienceClock.setTimeout(() => {
-            setAssistedClothRatio(1);
-            onUncoverRuptura1Mirror();
-            setPostUncoverBeat(true);
-            const cancelBeat = experienceClock.setTimeout(() => {
-              setPostUncoverBeat(false);
-            }, 540);
-            clothTimersRef.current.push(cancelBeat);
-          }, step.delayMs);
-          clothTimersRef.current.push(cancelFinal);
-        }
-      }
     };
 
     const triggerApproachVestige = (objectId: string) => {
       if (paused) return;
+      cancelAuxTimers();
+      setAssistedGlidingVestigeId(null);
+      setAssistedVestigeChooserOpen(false);
       setInspectedVestigeId(null);
       if (objectId === 'silencio') {
         cafeAudio.playMaterialTouch('cloth');
@@ -510,12 +535,23 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       }
     };
 
+    const clothTimeline = evaluateRuptura1ClothTimeline(clothPeelElapsedMs, world.reducedMotion);
     const rawClothPullRatio = clothPeeling
-      ? Math.max(0.22, assistedClothRatio)
+      ? clothTimeline.pullRatio
       : clothDrag
         ? Math.min(0.96, Math.hypot(clothDrag.dx, clothDrag.dy) / 145)
         : 0;
     const clothState = resolveRuptura1ClothState(rawClothPullRatio, mirrorUncovered);
+
+    const activeManifestTimeline = chosenReflection
+      ? evaluateRuptura1ManifestTimeline(
+          chosenReflection.id,
+          ruptura1Stage === 'object_approached'
+            ? manifestElapsedMs
+            : (activeManifestRhythm?.confirmMs ?? 2400),
+          world.reducedMotion || ruptura1Stage !== 'object_approached'
+        )
+      : null;
 
     return (
       <section
@@ -586,6 +622,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
           <div
             data-testid="ruptura1-mirror-glass"
             data-stage={ruptura1Stage}
+            data-mirror-resting={ruptura1Concluded ? 'true' : 'false'}
             data-drop-active={isHoveringMirror ? 'true' : 'false'}
             style={{
               left: '40.0%',
@@ -593,7 +630,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               width: '23.8%',
               height: '61.0%',
             }}
-            className="pointer-events-none absolute overflow-hidden rounded-[2px] transition-all duration-500"
+            className="pointer-events-none absolute overflow-hidden rounded-[2px] transition-all duration-700"
           >
             {/* Subtle warm highlight when a vestige is held directly in front of the glass or Level 1 hint requested */}
             <div
@@ -609,42 +646,65 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               }}
             />
 
-            {/* Bespoke multi-moment visual reflection inside the painted glass — unfolds smoothly during object_approached */}
-            {mirrorUncovered && chosenReflection && (
+            {/* Bespoke continuous multi-moment visual reflection inside the painted glass (Item 19 & Item 29 rest) */}
+            {mirrorUncovered && chosenReflection && activeManifestTimeline && (
               <div
-                className="h-full w-full transition-all ease-out"
+                className="relative h-full w-full transition-[opacity,filter] duration-700"
                 style={{
-                  transitionDuration:
-                    paused || world.reducedMotion
-                      ? '0ms'
-                      : `${activeManifestRhythm?.transitionMs ?? 700}ms`,
                   opacity:
                     ruptura1Stage === 'object_approached'
-                      ? mirrorVisualMoment === 0
-                        ? 0.64
-                        : mirrorVisualMoment === 1
-                          ? 0.86
-                          : 0.98
-                      : 1,
+                      ? (0.72 + activeManifestTimeline.progress * 0.28).toFixed(3)
+                      : ruptura1Concluded
+                        ? '0.72'
+                        : '1',
                   filter:
-                    ruptura1Stage === 'object_approached' && mirrorVisualMoment === 0
-                      ? 'blur(1.2px) brightness(0.86)'
-                      : 'blur(0px) brightness(1)',
-                  transform:
-                    ruptura1Stage === 'object_approached' && mirrorVisualMoment === 0
-                      ? 'scale(0.975)'
-                      : 'scale(1)',
+                    ruptura1Stage === 'object_approached' && activeManifestTimeline.progress < 0.22
+                      ? `blur(${((1 - activeManifestTimeline.progress / 0.22) * 1.1).toFixed(2)}px)`
+                      : ruptura1Concluded
+                        ? 'saturate(0.84) brightness(0.86)'
+                        : 'none',
                 }}
               >
                 <Ruptura1MirrorMemory
                   objectId={chosenReflection.id}
                   sealed={ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded'}
-                  moment={ruptura1Stage === 'object_approached' ? mirrorVisualMoment : 2}
+                  moment={
+                    ruptura1Stage === 'object_approached'
+                      ? activeManifestTimeline.moment
+                      : 2
+                  }
+                  progress={
+                    ruptura1Stage === 'object_approached'
+                      ? activeManifestTimeline.progress
+                      : 1
+                  }
+                  moment0To1={
+                    ruptura1Stage === 'object_approached'
+                      ? activeManifestTimeline.moment0To1
+                      : 1
+                  }
+                  moment1To2={
+                    ruptura1Stage === 'object_approached'
+                      ? activeManifestTimeline.moment1To2
+                      : 1
+                  }
                   transitionMs={
                     world.reducedMotion ? 0 : (activeManifestRhythm?.transitionMs ?? 700)
                   }
                   paused={paused}
                 />
+                {/* Serene dark resting sheen over the glass once Ruptura I concludes (Item 29) */}
+                {ruptura1Concluded && (
+                  <div
+                    aria-hidden="true"
+                    data-testid="ruptura1-mirror-rest-veil"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(ellipse 68% 72% at 50% 48%, rgba(18, 14, 10, 0.14) 0%, rgba(10, 8, 6, 0.44) 76%, rgba(6, 5, 4, 0.68) 100%)',
+                    }}
+                  />
+                )}
               </div>
             )}
 
@@ -735,9 +795,9 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   : `translate(${clothState.translateXPx}px, ${clothState.translateYPx}px) rotate(${clothState.rotateDeg}deg) scaleY(${clothState.scaleY})`,
                 opacity: clothState.stage === 'uncovered' ? 0.32 : 1 - clothState.pullRatio * 0.12,
                 transition:
-                  clothDrag || world.reducedMotion
+                  clothDrag || clothPeeling || world.reducedMotion
                     ? 'none'
-                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out',
+                    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
               }}
               className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
             >
@@ -1246,16 +1306,9 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                     data-testid="ruptura1-abbreviate-manifest-btn"
                     onClick={() => {
                       if (paused) return;
-                      if (mirrorVisualMoment < 2 && !world.reducedMotion) {
-                        setMirrorVisualMoment(2);
-                        const cancelSettle = experienceClock.setTimeout(() => {
-                          confirmManifestOnce();
-                        }, 110);
-                        clothTimersRef.current.push(cancelSettle);
-                      } else {
-                        setMirrorVisualMoment(2);
-                        confirmManifestOnce();
-                      }
+                      const finalMs = activeManifestRhythm?.confirmMs ?? 2400;
+                      setManifestElapsedMs(finalMs);
+                      confirmManifestOnce();
                     }}
                     className="px-2.5 py-1 text-[10.5px] tracking-wide text-[#cbb898] hover:text-[#f5e7cf] bg-[#18110c]/85 hover:bg-[#261a12] border border-[#c8964e]/25 rounded-sm cursor-pointer"
                   >
@@ -1348,16 +1401,56 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             </div>
           )}
 
-          {ruptura1Stage === 'concluded' && (
-            <div data-testid="ruptura1-resolution" className="space-y-2.5">
-              {chosenReflection && (
-                <p className="text-[11px] text-[#d7c6ab] leading-relaxed">
-                  <span className="uppercase tracking-[0.18em] text-[#d49b4b] mr-2">
-                    {chosenReflection.label}:
-                  </span>
-                  {chosenReflection.reflection}
-                </p>
-              )}
+          {ruptura1Stage === 'concluded' && lingeringInChamber && (
+            <div
+              data-testid="ruptura1-chamber-lingering"
+              className="flex flex-wrap items-center justify-between gap-2.5"
+            >
+              <p className="font-display italic text-xs sm:text-sm text-[#e0d0b4]/90">
+                O espelho repousa em silêncio na pedra fria.
+              </p>
+              <div className="flex items-center gap-2">
+                {!isSandbox &&
+                  isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') &&
+                  onOpenDesvelamento1 && (
+                    <button
+                      type="button"
+                      data-testid="ruptura1-open-desvelamento-1"
+                      onClick={() => {
+                        if (paused) return;
+                        cafeAudio.playPaperRustle();
+                        onOpenDesvelamento1();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#150d08] bg-[#d49b4b] hover:bg-[#e3ae60] rounded-sm cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Ler O Exílio
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  data-testid="ruptura1-show-resolution-btn"
+                  onClick={() => {
+                    if (paused) return;
+                    setLingeringInChamber(false);
+                  }}
+                  className="px-3 py-1.5 text-xs text-[#d7c6ab] bg-[#17100b]/88 hover:bg-[#241911] border border-[#c8964e]/28 rounded-sm cursor-pointer"
+                >
+                  Ver selo
+                </button>
+              </div>
+            </div>
+          )}
+
+          {ruptura1Stage === 'concluded' && !lingeringInChamber && (
+            <div
+              data-testid="ruptura1-resolution"
+              data-no-vestige-evaluation="true"
+              className="space-y-2.5"
+            >
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#bfa98a]">
+                O espelho repousa · Selo da Ruptura I
+              </p>
 
               <blockquote
                 data-testid="ruptura1-canonical-seal"
@@ -1370,7 +1463,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 ruptura1Concluded &&
                 isAnatomiaUnveilingUnlocked(world, 'nigredo_1_exilio') && (
                   <p className="text-[11px] italic text-[#cbb794]">
-                    O Desvelamento I — O Exílio repousa agora aberto para leitura contínua, aqui ou no Caderno quando preferir.
+                    Desvelamento I — O Exílio está aberto para leitura agora ou quando quiser voltar a ele no Caderno.
                   </p>
                 )}
 
@@ -1396,12 +1489,25 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
 
                 <button
                   type="button"
+                  data-testid="ruptura1-linger-chamber-btn"
+                  onClick={() => {
+                    if (paused) return;
+                    cafeAudio.playUiTick();
+                    setLingeringInChamber(true);
+                  }}
+                  className="px-3.5 py-2 text-xs text-[#e5d5ba] bg-[#1a120c]/88 hover:bg-[#271b12] border border-[#c8964e]/32 rounded-sm cursor-pointer"
+                >
+                  Permanecer na câmara
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     if (paused) return;
                     cafeAudio.playManifestationChime();
                     onRegisterCellarMirror();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs text-[#f1e4cc] bg-[#1e150e]/90 hover:bg-[#2c1e14] border border-[#c8964e]/40 rounded-sm cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs text-[#f1e4cc] bg-[#1e150e]/90 hover:bg-[#2c1e14] border border-[#c8964e]/36 rounded-sm cursor-pointer"
                 >
                   <Feather className="w-3.5 h-3.5 text-[#d49b4b]" />
                   {alreadyRegistered ? 'Registrado no Caderno' : 'Registrar no Caderno'}

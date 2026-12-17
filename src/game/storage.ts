@@ -887,6 +887,33 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
           rawNb?.anatomiaReadingPositions && typeof rawNb.anatomiaReadingPositions === 'object'
             ? rawNb.anatomiaReadingPositions
             : {},
+        anatomiaReadingAnchors:
+          rawNb?.anatomiaReadingAnchors && typeof rawNb.anatomiaReadingAnchors === 'object'
+            ? Object.fromEntries(
+                Object.entries(rawNb.anatomiaReadingAnchors).flatMap(([key, val]) => {
+                  if (!val || typeof val !== 'object') return [];
+                  const candidate = val as unknown as Record<string, unknown>;
+                  const blockIndex = Number(candidate.blockIndex);
+                  const offsetRatio = Number(candidate.offsetRatio);
+                  const scrollRatio = Number(candidate.scrollRatio);
+                  if (!Number.isFinite(blockIndex) || blockIndex < 0) return [];
+                  return [
+                    [
+                      key,
+                      {
+                        blockIndex: Math.floor(blockIndex),
+                        offsetRatio: Number(
+                          Math.max(0, Math.min(1, Number.isFinite(offsetRatio) ? offsetRatio : 0)).toFixed(3)
+                        ),
+                        scrollRatio: Number(
+                          Math.max(0, Math.min(1, Number.isFinite(scrollRatio) ? scrollRatio : 0)).toFixed(3)
+                        ),
+                      },
+                    ],
+                  ];
+                })
+              )
+            : {},
         readerFontScale:
           rawNb?.readerFontScale === 'normal' ||
           rawNb?.readerFontScale === 'comfortable' ||

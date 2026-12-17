@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  Animal011SpriteKey,
+  computeAnimal011StagePlacement,
   computeCordGeometry015,
   CORD_ANCHOR_015,
   CORD_MAX_LENGTH_015,
@@ -35,6 +37,7 @@ interface Portal1LateStagePropsProps {
   onPlaceWaterBowl011?: (pos?: { x: number; y: number }) => void;
   onPlaceCleanCloth011?: (pos?: { x: number; y: number }) => void;
   onToggleDoorPerspective011?: (active: boolean) => void;
+  onAbruptApproach011?: () => void;
   onAdvanceAnimalDrinking011?: () => void;
   onTraceSaltSegment012?: () => void;
   onMoveCupToSaltBoundary012?: (targetX?: number) => void;
@@ -70,11 +73,31 @@ const OBJECT_017_ACCESSIBLE_LABELS: Record<Portal1ObjectId017, string> = {
   sal: 'Montinho de sal fino (arrastar livremente)',
 };
 
-const SHELF_016_META: { id: CellarShelfItemId016; label: string }[] = [
-  { id: 'frasco_medo', label: 'Frasco “Medo”' },
-  { id: 'guardanapo_nao', label: 'Guardanapo “Não”' },
-  { id: 'pano_manchado', label: 'Pano manchado' },
-  { id: 'faca_limpa', label: 'Faca limpa' },
+const SHELF_016_META: {
+  id: CellarShelfItemId016;
+  label: string;
+  memoryLink: string;
+}[] = [
+  {
+    id: 'frasco_medo',
+    label: 'Frasco “Medo”',
+    memoryLink: 'O mesmo vidro rotulado “Medo” da estante lá em cima.',
+  },
+  {
+    id: 'guardanapo_nao',
+    label: 'Guardanapo “Não”',
+    memoryLink: 'O papel dobrado onde o primeiro “Não” ficou guardado.',
+  },
+  {
+    id: 'pano_manchado',
+    label: 'Pano manchado',
+    memoryLink: 'O pano escuro manchado de café da manhã da luz forte.',
+  },
+  {
+    id: 'faca_limpa',
+    label: 'Faca limpa',
+    memoryLink: 'A lâmina limpa que cortou a corda da xícara na mesa.',
+  },
 ];
 
 // Deterministic organic salt crystal coordinates for Cup 012 & 013 tabletop continuity
@@ -114,6 +137,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   onPlaceWaterBowl011,
   onPlaceCleanCloth011,
   onToggleDoorPerspective011,
+  onAbruptApproach011,
   onAdvanceAnimalDrinking011,
   onTraceSaltSegment012,
   onMoveCupToSaltBoundary012,
@@ -432,6 +456,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             viewBox="0 0 100 60"
             data-testid="cup011-water-level"
             data-water-level={waterLevel.toFixed(2)}
+            data-water-ripple-active={presence011.waterRippleActive ? 'true' : 'false'}
             className="pointer-events-none absolute inset-0 h-full w-full"
           >
             {/* Darkened inner rim wall revealed as the water level recedes */}
@@ -452,9 +477,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               ry={waterRy}
               fill={`rgba(178, 174, 162, ${0.14 + waterLevel * 0.14})`}
               stroke="rgba(232, 220, 198, 0.42)"
-              strokeWidth={enc.animalState === 'drinking' ? '1.2' : '0.65'}
+              strokeWidth={presence011.waterRippleActive ? '1.2' : '0.65'}
             />
-            {enc.animalState === 'drinking' && (
+            {presence011.waterRippleActive && (
               <>
                 <ellipse
                   cx="50"
@@ -464,7 +489,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   fill="none"
                   stroke="rgba(238, 226, 204, 0.48)"
                   strokeWidth="0.9"
-                  className="animate-pulse"
+                  className={world.reducedMotion ? '' : 'animate-pulse'}
                 />
                 <ellipse
                   cx="50"
@@ -474,8 +499,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   fill="none"
                   stroke="rgba(244, 232, 210, 0.55)"
                   strokeWidth="0.8"
-                  className="animate-ping"
-                  style={{ transformOrigin: '50px 30px', animationDuration: '1400ms' }}
+                  className={world.reducedMotion ? '' : 'animate-ping'}
+                  style={{ transformOrigin: `50px ${waterCy}px`, animationDuration: '1400ms' }}
                 />
               </>
             )}
@@ -563,7 +588,30 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 </svg>
               </div>
 
-              {/* Eyes & partial emerging paw strictly inside the actual dark ajar doorway gap */}
+              {/* BLOCO V (#25): Direct doorway proximity trigger — stepping/clicking too close to the ajar gap provokes real defensive retreat */}
+              {!enc.gaveSpace && enc.animalState !== 'drinking' && onAbruptApproach011 && (
+                <button
+                  type="button"
+                  data-testid="cup011-doorway-approach-zone"
+                  aria-label="Aproximar-se demais da fresta da porta baixa"
+                  title="Fresta escura da porta baixa"
+                  onClick={(e) => {
+                    if (paused || drag011) return;
+                    e.stopPropagation();
+                    onInterruptAssistedHint?.();
+                    onAbruptApproach011();
+                  }}
+                  style={{
+                    left: '74%',
+                    top: '48%',
+                    width: '20%',
+                    height: '38%',
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className="pointer-events-auto absolute z-[11] cursor-pointer rounded-sm bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/40"
+                />
+              )}
+
               {/* Subtle floor drop-zone cue when Level 1 hint targets bowl_and_cloth_011 */}
               {activeHintTarget === 'bowl_and_cloth_011' && (!enc.bowlPlacedNearDoor || !enc.clothPlacedBesideBowl) && (
                 <div
@@ -573,109 +621,103 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 />
               )}
 
-              {/* Item 12: Pictorial chiaroscuro wounded shadow creature across 5 coherent painted states */}
+              {/* BLOCO I (Items 1–3): Species-undefined wounded animal on normalized 640×480 canvas, dynamically linked to activeBowlPos */}
               {(() => {
-                const animalSprite011 =
-                  presence011.stage === 'consumption'
-                    ? ASSETS.animal011Bebendo
-                    : presence011.stage === 'approaching'
-                      ? ASSETS.animal011Aproximando
-                      : presence011.stage === 'perceiving_water'
-                        ? ASSETS.animal011Observando
-                        : presence011.stage === 'defensive_retreat'
-                          ? ASSETS.animal011Defesa
-                          : ASSETS.animal011Sombra;
+                const placement011 = computeAnimal011StagePlacement(
+                  presence011.stage,
+                  activeBowlPos,
+                  { eyesVisible }
+                );
+                const spriteLayers: ReadonlyArray<{
+                  key: Animal011SpriteKey;
+                  src: string;
+                  alt: string;
+                }> = [
+                  {
+                    key: 'sombra',
+                    src: ASSETS.animal011Sombra,
+                    alt: 'Presença indefinida do animal ferido na sombra da porta baixa',
+                  },
+                  {
+                    key: 'defesa',
+                    src: ASSETS.animal011Defesa,
+                    alt: 'Animal ferido recuado em postura defensiva na fresta escura',
+                  },
+                  {
+                    key: 'observando',
+                    src: ASSETS.animal011Observando,
+                    alt: 'Animal ferido observando em silêncio a água oferecida na soleira',
+                  },
+                  {
+                    key: 'aproximando',
+                    src: ASSETS.animal011Aproximando,
+                    alt: 'Animal ferido avançando devagar da sombra em direção à tigela',
+                  },
+                  {
+                    key: 'bebendo',
+                    src: ASSETS.animal011Bebendo,
+                    alt: 'Animal ferido inclinando o focinho até a superfície da água na tigela',
+                  },
+                ];
+                const midStop = Math.max(2, Math.round(placement011.shadowMaskStopPct * 0.45));
+                const shadowMask = `linear-gradient(to left, transparent 0%, rgba(0,0,0,0.48) ${midStop}%, black ${placement011.shadowMaskStopPct}%, black 100%)`;
+
                 return (
                   <div
                     data-testid="cup011-animal-presence"
                     data-presence-stage={presence011.stage}
                     data-proximity={presence011.playerProximity}
+                    data-sprite-key={placement011.spriteKey}
+                    data-bowl-anchored={placement011.isBowlAnchored ? 'true' : 'false'}
+                    data-muzzle-x={placement011.muzzleStagePos.x.toFixed(1)}
+                    data-muzzle-y={placement011.muzzleStagePos.y.toFixed(1)}
                     style={{
-                      left:
-                        presence011.stage === 'consumption'
-                          ? '72.5%'
-                          : presence011.stage === 'approaching'
-                            ? '76.5%'
-                            : presence011.stage === 'perceiving_water'
-                              ? '80.5%'
-                              : presence011.stage === 'defensive_retreat'
-                                ? '85.5%'
-                                : '82.5%',
-                      top:
-                        presence011.stage === 'consumption'
-                          ? '74.5%'
-                          : presence011.stage === 'approaching'
-                            ? '71.5%'
-                            : '68.5%',
-                      width: presence011.stage === 'consumption' ? '22%' : '19.5%',
-                      height: presence011.stage === 'consumption' ? '30%' : '27%',
-                      opacity:
-                        presence011.stage === 'defensive_retreat'
-                          ? 0.56
-                          : eyesVisible
-                            ? 0.98
-                            : 0.42,
-                      transform:
-                        presence011.stage === 'defensive_retreat'
-                          ? 'translate(-50%, -50%) scale(0.86)'
-                          : 'translate(-50%, -50%)',
+                      left: `${placement011.leftPct}%`,
+                      top: `${placement011.topPct}%`,
+                      width: `${placement011.widthPct}%`,
+                      height: `${placement011.heightPct}%`,
+                      opacity: placement011.opacity,
+                      transform: `translate(-50%, -50%) scale(${placement011.scale})`,
                     }}
-                    className={`pointer-events-none absolute transition-all duration-700 ease-out ${
+                    className={`pointer-events-none absolute z-[13] transition-[left,top,transform,opacity] duration-700 ease-out ${
                       activeHintTarget === 'door_space_011'
                         ? 'drop-shadow-[0_0_16px_rgba(216,181,121,0.34)]'
                         : ''
                     }`}
                   >
-                    {/* Grounded wet-floorboard contact shadow */}
+                    {/* Grounded oak-floorboard contact shadow aligned to locked pawSupport line */}
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-[12%] bottom-[6%] h-[16%] rounded-full bg-black/82 blur-[8px]"
+                      className="pointer-events-none absolute inset-x-[16%] bottom-[11%] h-[13%] rounded-full bg-black/82 blur-[9px]"
                     />
-                    <img
-                      src={animalSprite011}
-                      data-testid="cup011-animal-body"
-                      alt="Animal ferido e esquivo na penumbra da porta baixa"
-                      draggable={false}
-                      className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.9)] transition-all duration-700 ease-out"
+                    {/* Stacked 640×480 normalized postures cross-fade seamlessly without scale jumps */}
+                    <div
+                      className="relative h-full w-full"
                       style={{
-                        maskImage:
-                          'linear-gradient(to left, transparent 0%, rgba(0,0,0,0.55) 10%, black 28%, black 100%)',
-                        WebkitMaskImage:
-                          'linear-gradient(to left, transparent 0%, rgba(0,0,0,0.55) 10%, black 28%, black 100%)',
+                        maskImage: shadowMask,
+                        WebkitMaskImage: shadowMask,
                         filter:
                           presence011.stage === 'defensive_retreat'
                             ? 'brightness(0.76) contrast(1.06)'
-                            : 'brightness(0.96) contrast(1.06)',
+                            : 'brightness(0.95) contrast(1.05)',
                       }}
-                    />
-                    {/* Delicate drinking-contact ripple shimmer near bowl rim during active consumption */}
-                    {presence011.stage === 'consumption' && (
-                      <svg
-                        viewBox="0 0 120 40"
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -left-[12%] bottom-[8%] w-[36%] h-[22%]"
-                      >
-                        <ellipse
-                          cx="60"
-                          cy="20"
-                          rx="36"
-                          ry="9"
-                          fill="none"
-                          stroke="rgba(228,210,182,0.42)"
-                          strokeWidth="1.6"
-                          className={world.reducedMotion ? '' : 'animate-pulse'}
-                        />
-                        <ellipse
-                          cx="60"
-                          cy="20"
-                          rx="20"
-                          ry="5"
-                          fill="none"
-                          stroke="rgba(240,224,196,0.32)"
-                          strokeWidth="1.1"
-                        />
-                      </svg>
-                    )}
+                    >
+                      {spriteLayers.map((layer) => {
+                        const isActive = layer.key === placement011.spriteKey;
+                        return (
+                          <img
+                            key={layer.key}
+                            src={layer.src}
+                            data-testid={isActive ? 'cup011-animal-body' : undefined}
+                            aria-hidden={!isActive}
+                            alt={isActive ? layer.alt : ''}
+                            draggable={false}
+                            style={{ opacity: isActive ? 1 : 0 }}
+                            className="pointer-events-none absolute inset-0 h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.88)] transition-opacity duration-350 ease-out"
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })()}
@@ -724,7 +766,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     top: `${activeBowlPos.y}%`,
                     transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
                   }}
-                  className={`pointer-events-auto absolute h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+                  className={`pointer-events-auto absolute z-[12] h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
                     activeHintTarget === 'bowl_and_cloth_011' && !enc.bowlPlacedNearDoor
                       ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
                       : ''
@@ -1572,11 +1614,13 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     const cupX = drag015?.kind === 'cup' ? drag015.visualX : (enc.cupX ?? 38);
     const cupY = drag015?.kind === 'cup' ? drag015.visualY : (enc.cupY ?? 58);
     const isBodeCleaningKnife = enc.bodeKnifeStage === 'cleaning';
+    // BLOCO V (#26): Anchor Bode's seated knife-cleaning action directly at Bode's hands along the oak edge
+    // (x: 50%, y: 63.5% -> 800px, 572px) instead of floating mid-air over his chest (y: 42%).
     const knifePos =
       drag015?.kind === 'knife'
         ? { x: drag015.visualX, y: drag015.visualY }
         : isBodeCleaningKnife
-          ? { x: 49, y: 42 }
+          ? { x: 50, y: 63.5 }
           : enc.knifePos ?? { x: 63, y: 63 };
     const knifeVisible = !enc.bodePutKnifeAway;
     const cordGeo015 = computeCordGeometry015({ cupX, cupY, cordCut: enc.cordCut });
@@ -1870,6 +1914,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             type="button"
             data-testid="cup015-clean-knife"
             data-knife-stage={enc.bodeKnifeStage ?? 'on_table'}
+            data-bode-hands-anchored={isBodeCleaningKnife ? 'true' : undefined}
             aria-label="Arrastar a faca pequena e limpa até a corda tensa para cortá-la"
             onPointerDown={(e) => {
               onInterruptAssistedHint?.();
@@ -2146,6 +2191,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   background: `radial-gradient(ellipse 74% 64% at ${Math.max(10, Math.min(90, ((enc.lanternX - 52) / 36) * 100))}% ${Math.max(10, Math.min(90, ((enc.lanternY - 18) / 44) * 100))}%, rgba(242,190,108,0.24) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
                 }}
               />
+              {/* Right-wall wooden shelf items — only the 4 canonical Portal I vestiges resting physically on the planks, progressively illuminated by the moving lantern cone (BLOCO VI #28) */}
               {SHELF_016_META.map((item) => {
                 const pos = SHELF_ITEM_POSITIONS_016[item.id];
                 const reveal = evaluateCellarObjectReveal016(enc, item.id);
@@ -2158,18 +2204,24 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     : reveal.revealClarity > 0.25
                       ? 'glimpsed'
                       : 'shadow';
-                const blurPx = Math.max(0, (1 - reveal.revealClarity) * 1.5);
-                const brightness = 0.34 + reveal.revealClarity * 0.74;
-                const contrast = 0.92 + reveal.revealClarity * 0.16;
+                // True chiaroscuro illumination: objects stay materially solid on the timber planks while darkness yields to the moving flame
+                const blurPx = Math.max(0, (1 - reveal.revealClarity) * 0.9);
+                const brightness = 0.14 + reveal.revealClarity * 0.92;
+                const contrast = 0.96 + reveal.revealClarity * 0.12;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     data-testid={`cup016-shelf-${item.id}`}
+                    data-canonical-vestige="true"
                     data-reveal-stage={revealStage}
                     data-reveal-clarity={reveal.revealClarity.toFixed(2)}
                     data-recognized={seen ? 'true' : 'false'}
-                    aria-label={revealIdentifiable ? item.label : 'Vestígio em sombra sobre a prateleira úmida de madeira'}
+                    aria-label={
+                      revealIdentifiable
+                        ? `${item.label} — ${item.memoryLink}`
+                        : 'Vestígio em sombra sobre a prateleira úmida de madeira'
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       if (paused) return;
@@ -2183,22 +2235,22 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       left: `${pos.x}%`,
                       top: `${pos.y}%`,
                       transform: 'translate(-50%, -68%)',
-                      opacity: Number((0.16 + reveal.revealClarity * 0.84).toFixed(2)),
+                      opacity: Number((0.92 + reveal.revealClarity * 0.08).toFixed(2)),
                       filter: `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) blur(${blurPx.toFixed(2)}px)`,
                     }}
-                    className={`pointer-events-auto group absolute flex h-[64px] w-[72px] cursor-pointer items-end justify-center pb-0.5 transition-[opacity,filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 ${
+                    className={`pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-pointer items-end justify-center pb-0.5 transition-[filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 ${
                       activeHintTarget === 'cellar_shelf_016' ? 'ring-1 ring-[#D8B579]/55 rounded-sm' : ''
                     }`}
                   >
-                    {/* Anchored wood-plank contact shadow & subtle lantern rim catchlight */}
-                    <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/90 blur-[3px]" />
-                    {reveal.revealClarity > 0.45 && (
+                    {/* Anchored wood-plank contact shadow & warm lantern rim catchlight */}
+                    <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]" />
+                    {reveal.revealClarity > 0.4 && (
                       <span
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-x-2 bottom-1 h-5 rounded-full transition-opacity duration-300"
                         style={{
-                          opacity: Math.min(0.45, (reveal.revealClarity - 0.4) * 0.75),
-                          background: 'radial-gradient(ellipse at 50% 60%, rgba(242,194,114,0.34), transparent 72%)',
+                          opacity: Math.min(0.48, (reveal.revealClarity - 0.35) * 0.78),
+                          background: 'radial-gradient(ellipse at 50% 60%, rgba(242,194,114,0.36), transparent 72%)',
                         }}
                       />
                     )}
@@ -2220,7 +2272,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       </div>
                     )}
                     {item.id === 'pano_manchado' && (
-                      <div className="relative flex h-[42px] w-[58px] items-end justify-center">
+                      <div
+                        className="relative flex h-[42px] w-[58px] items-end justify-center"
+                        style={{ transform: 'rotate(12deg) skewY(6deg) scaleY(0.76)' }}
+                      >
                         <img
                           src={ASSETS.panoSprite}
                           alt={item.label}
@@ -2239,7 +2294,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       </div>
                     )}
                     {item.id === 'faca_limpa' && (
-                      <div className="relative flex h-[34px] w-[66px] items-center justify-center">
+                      <div
+                        className="relative flex h-[34px] w-[66px] items-center justify-center"
+                        style={{ transform: 'rotate(11deg)' }}
+                      >
                         <img
                           src={ASSETS.facaLimpa015}
                           alt={item.label}
@@ -2253,7 +2311,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       </div>
                     )}
                     {item.id === 'guardanapo_nao' && (
-                      <div className="relative flex h-[34px] w-[52px] rotate-[-4deg] items-center justify-center rounded-[2px] border border-[#bcae97]/55 bg-gradient-to-br from-[#e6ddcc] to-[#c3b59d] shadow-[0_6px_12px_rgba(0,0,0,0.88)]">
+                      <div
+                        className="relative flex h-[34px] w-[52px] items-center justify-center rounded-[2px] border border-[#bcae97]/55 bg-gradient-to-br from-[#e6ddcc] to-[#c3b59d] shadow-[0_6px_12px_rgba(0,0,0,0.88)]"
+                        style={{ transform: 'rotate(10deg) skewY(5deg) scaleY(0.84)' }}
+                      >
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-y-0 left-1/2 w-[1px] bg-[#96866e]/40"
@@ -2261,15 +2322,31 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                         <span className="font-serif text-[10.5px] italic text-[#231b15]">Não</span>
                       </div>
                     )}
-                    {/* Quiet non-intrusive confirmation whisper ONLY on hover/focus after already recognized — never a floating nameplate list before recognition */}
+                    {/* Quiet non-intrusive memory resonance ONLY after recognition & under hover/focus — zero checklists */}
                     {seen && revealIdentifiable && (
-                      <span className="pointer-events-none absolute -bottom-4 whitespace-nowrap rounded-sm bg-[#120d09]/84 px-1.5 py-0.5 font-serif-editorial italic text-[9px] text-amber-100/85 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                      <span className="pointer-events-none absolute -bottom-5 whitespace-nowrap rounded-sm bg-[#120d09]/88 px-2 py-0.5 font-serif-editorial italic text-[9px] text-amber-100/90 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
                         {item.label}
                       </span>
                     )}
                   </button>
                 );
               })}
+              {/* Quiet memory-recognition line for the most recently recognized vestige (at least 1 suffices; never pressures all 4) */}
+              {enc.inspectedShelfItems.length > 0 && (() => {
+                const lastId = enc.inspectedShelfItems[enc.inspectedShelfItems.length - 1];
+                const lastMeta = SHELF_016_META.find((m) => m.id === lastId);
+                if (!lastMeta) return null;
+                return (
+                  <div
+                    data-testid="cup016-shelf-recognition-cue"
+                    className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 rounded-sm border border-[#B17D43]/24 bg-[#0d0a07]/84 px-3.5 py-1.5 text-center shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
+                  >
+                    <p className="font-serif-editorial italic text-[11.5px] text-[#e6d6bc]">
+                      {lastMeta.memoryLink}
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
           ) : null}
 

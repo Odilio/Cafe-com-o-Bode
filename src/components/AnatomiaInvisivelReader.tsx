@@ -1,15 +1,24 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlignJustify, ArrowUp, BookOpen, Check, Pause, Type, Volume2, VolumeX, X } from 'lucide-react';
 import { cafeAudio } from '../game/audio';
-import { AnatomiaUnveilingSpec } from '../game/anatomiaInvisivel';
+import {
+  AnatomiaUnveilingSpec,
+  buildNarrationParagraphQueue,
+  normalizeAnatomiaReadingAnchor,
+  resolveNarrationResumeIndex,
+  resolveStartingNarrationSegmentForBlock,
+} from '../game/anatomiaInvisivel';
+import type { AnatomiaReadingAnchor } from '../game/types';
 
 /**
- * Contemplative Continuous Reader for "A Anatomia do Invisível" (§14 / Bloco G #27).
+ * Contemplative Continuous Reader for "A Anatomia do Invisível" (§14 / Bloco VI Item 30).
  *
  * - Strictly continuous literary reading: zero dialogue choices, zero quizzes, zero commentary.
- * - Calm nocturnal surface, adjustable typography & line spacing, persistent scroll resumption.
- * - Supports integral pause and centralized spoken narration through `cafeAudio.speakNarration`.
- * - Displays official registered manuscript paragraphs verbatim in O Bode's continuous voice.
+ * - Preserves the exact reading paragraph/block across reopening, font scale changes,
+ *   line spacing changes, and window resizes via block-anchored position tracking.
+ * - Supports real pause/resume narration (`speechSynthesis.pause()`/`resume()` when available,
+ *   and paragraph-by-paragraph resume from the last started paragraph as deterministic fallback).
+ * - Displays official authorial manuscript paragraphs verbatim without altering a single word.
  */
 
 export type ReaderFontScale = 'normal' | 'comfortable' | 'large';
@@ -21,10 +30,12 @@ interface AnatomiaInvisivelReaderProps {
   muted?: boolean;
   isAlreadyRead?: boolean;
   initialScrollRatio?: number;
+  initialReadingAnchor?: AnatomiaReadingAnchor | null;
   fontScale?: ReaderFontScale;
   lineSpacing?: ReaderLineSpacing;
   returnLabel?: string;
   onSaveScrollRatio?: (unveilingId: string, ratio: number) => void;
+  onSaveReadingAnchor?: (unveilingId: string, anchor: AnatomiaReadingAnchor) => void;
   onChangeReaderPrefs?: (prefs: {
     readerFontScale?: ReaderFontScale;
     readerLineSpacing?: ReaderLineSpacing;
@@ -56,93 +67,254 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
   muted = false,
   isAlreadyRead = false,
   initialScrollRatio = 0,
+  initialReadingAnchor = null,
   fontScale,
   lineSpacing,
   returnLabel = 'Voltar',
   onSaveScrollRatio,
+  onSaveReadingAnchor,
   onChangeReaderPrefs,
   onMarkRead,
   onOpenPause,
   onClose,
 }) => {
+  const paragraphs = unveiling.manuscriptParagraphs;
+  const blocks = useMemo(
+    () =>
+      unveiling.manuscriptBlocks && unveiling.manuscriptBlocks.length > 0
+        ? unveiling.manuscriptBlocks
+        : paragraphs && paragraphs.length > 0
+          ? paragraphs.map((text) => ({ kind: 'paragraph' as const, text }))
+          : null,
+    [unveiling.manuscriptBlocks, paragraphs]
+  );
+  const hasManuscript = Boolean(paragraphs && paragraphs.length > 0 && blocks && blocks.length > 0);
+  const totalBlocks = blocks?.length ?? 0;
+
+  const resolvedInitialAnchor = useMemo<AnatomiaReadingAnchor>(() => {
+    if (initialReadingAnchor) {
+      return normalizeAnatomiaReadingAnchor(initialReadingAnchor, totalBlocks || undefined);
+    }
+    const clamped = Number(
+      Math.max(0, Math.min(1, Number.isFinite(initialScrollRatio) ? initialScrollRatio : 0)).toFixed(3)
+    );
+    const inferredBlock =
+      totalBlocks > 1 && clamped > 0.01 ? Math.min(totalBlocks - 1, Math.round(clamped * (totalBlocks - 1))) : 0;
+    return { blockIndex: inferredBlock, offsetRatio: 0, scrollRatio: clamped };
+  }, [initialReadingAnchor, initialScrollRatio, totalBlocks]);
+
   const [narrationOn, setNarrationOn] = useState<boolean>(false);
   const [localFontScale, setLocalFontScale] = useState<ReaderFontScale>(fontScale ?? 'comfortable');
   const [localLineSpacing, setLocalLineSpacing] = useState<ReaderLineSpacing>(
     lineSpacing ?? 'relaxed'
   );
   const [resumedFromSaved, setResumedFromSaved] = useState<boolean>(false);
-  const [scrollRatio, setScrollRatio] = useState<number>(initialScrollRatio);
+  const [scrollRatio, setScrollRatio] = useState<number>(resolvedInitialAnchor.scrollRatio);
+  const [activeBlockIndex, setActiveBlockIndex] = useState<number>(resolvedInitialAnchor.blockIndex);
+  const [activeOffsetRatio, setActiveOffsetRatio] = useState<number>(resolvedInitialAnchor.offsetRatio);
+  const [narratingBlockIndex, setNarratingBlockIndex] = useState<number | null>(null);
+  const [lastStartedSegment, setLastStartedSegment] = useState<number | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const latestRatioRef = useRef<number>(initialScrollRatio);
+  const blockElsRef = useRef<Record<number, HTMLElement | null>>({});
+  const latestAnchorRef = useRef<AnatomiaReadingAnchor>(resolvedInitialAnchor);
   const saveTimerRef = useRef<number | null>(null);
   const restoredForIdRef = useRef<string | null>(null);
+  const programmaticScrollLockUntilRef = useRef<number>(0);
+  const lastObservedWidthRef = useRef<number>(0);
+
+  // Narration playback refs (preserved across pause/resume so we never restart from 0 unintentionally)
+  const lastStartedSegmentRef = useRef<number | null>(null);
+  const nativeSpeechPausedRef = useRef<boolean>(false);
+  const narrationRunTokenRef = useRef<number>(0);
+  const narrationActiveRef = useRef<boolean>(false);
 
   const activeFontScale = fontScale ?? localFontScale;
   const activeLineSpacing = lineSpacing ?? localLineSpacing;
 
-  const paragraphs = unveiling.manuscriptParagraphs;
-  const blocks =
-    unveiling.manuscriptBlocks && unveiling.manuscriptBlocks.length > 0
-      ? unveiling.manuscriptBlocks
-      : paragraphs && paragraphs.length > 0
-        ? paragraphs.map((text) => ({ kind: 'paragraph' as const, text }))
-        : null;
-  const hasManuscript = Boolean(paragraphs && paragraphs.length > 0 && blocks);
+  const narrationQueue = useMemo(() => buildNarrationParagraphQueue(unveiling), [unveiling]);
 
-  // Restore saved reading position strictly ONCE when opening a chapter (never re-trigger during active scroll)
+  const persistAnchor = useCallback(
+    (anchor: AnatomiaReadingAnchor) => {
+      if (onSaveReadingAnchor) {
+        onSaveReadingAnchor(unveiling.id, anchor);
+      } else {
+        onSaveScrollRatio?.(unveiling.id, anchor.scrollRatio);
+      }
+    },
+    [unveiling.id, onSaveReadingAnchor, onSaveScrollRatio]
+  );
+
+  const applyAnchorToScroll = useCallback(
+    (anchor: AnatomiaReadingAnchor) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      programmaticScrollLockUntilRef.current = performance.now() + 220;
+      const targetEl = blockElsRef.current[anchor.blockIndex];
+      if (targetEl && (anchor.blockIndex > 0 || anchor.offsetRatio > 0)) {
+        const containerRect = container.getBoundingClientRect();
+        const blockRect = targetEl.getBoundingClientRect();
+        const blockTop = blockRect.top - containerRect.top + container.scrollTop;
+        const desiredTop = Math.max(
+          0,
+          Math.round(blockTop + targetEl.offsetHeight * Math.max(0, Math.min(0.95, anchor.offsetRatio)) - 12)
+        );
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        container.scrollTop = Math.min(maxScroll, desiredTop);
+        const nextRatio = maxScroll > 0 ? Number((container.scrollTop / maxScroll).toFixed(3)) : 0;
+        latestAnchorRef.current = {
+          blockIndex: anchor.blockIndex,
+          offsetRatio: anchor.offsetRatio,
+          scrollRatio: nextRatio,
+        };
+        setActiveBlockIndex(anchor.blockIndex);
+        setActiveOffsetRatio(anchor.offsetRatio);
+        setScrollRatio(nextRatio);
+        return;
+      }
+      const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      if (maxScroll > 20 && anchor.scrollRatio > 0.01) {
+        container.scrollTop = Math.round(maxScroll * Math.min(0.98, anchor.scrollRatio));
+      } else {
+        container.scrollTop = 0;
+      }
+      latestAnchorRef.current = anchor;
+      setActiveBlockIndex(anchor.blockIndex);
+      setActiveOffsetRatio(anchor.offsetRatio);
+      setScrollRatio(anchor.scrollRatio);
+    },
+    []
+  );
+
+  // Restore saved reading anchor strictly ONCE when opening a chapter
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el || !hasManuscript) return;
     if (restoredForIdRef.current === unveiling.id) return;
     restoredForIdRef.current = unveiling.id;
-    latestRatioRef.current = initialScrollRatio;
-    setScrollRatio(initialScrollRatio);
-    if (initialScrollRatio > 0.04) {
+    lastObservedWidthRef.current = el.clientWidth;
+    latestAnchorRef.current = resolvedInitialAnchor;
+    setActiveBlockIndex(resolvedInitialAnchor.blockIndex);
+    setActiveOffsetRatio(resolvedInitialAnchor.offsetRatio);
+    setScrollRatio(resolvedInitialAnchor.scrollRatio);
+
+    const hasSavedProgress =
+      resolvedInitialAnchor.blockIndex > 0 ||
+      resolvedInitialAnchor.offsetRatio > 0.04 ||
+      resolvedInitialAnchor.scrollRatio > 0.04;
+
+    if (hasSavedProgress) {
       const raf = window.requestAnimationFrame(() => {
-        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-        if (maxScroll > 20) {
-          el.scrollTop = Math.round(maxScroll * Math.min(0.98, initialScrollRatio));
-          setResumedFromSaved(true);
-        }
+        applyAnchorToScroll(resolvedInitialAnchor);
+        setResumedFromSaved(true);
       });
       return () => window.cancelAnimationFrame(raf);
     }
     el.scrollTop = 0;
     setResumedFromSaved(false);
     return undefined;
-  }, [unveiling.id, hasManuscript, initialScrollRatio]);
+  }, [unveiling.id, hasManuscript, resolvedInitialAnchor, applyAnchorToScroll]);
 
-  // Flush reading progress on unmount
+  // Preserve the exact active block/paragraph when typography scale or line spacing changes
+  useLayoutEffect(() => {
+    if (!hasManuscript || restoredForIdRef.current !== unveiling.id) return;
+    const anchor = latestAnchorRef.current;
+    if (anchor.blockIndex <= 0 && anchor.offsetRatio <= 0.01 && anchor.scrollRatio <= 0.01) return;
+    applyAnchorToScroll(anchor);
+  }, [activeFontScale, activeLineSpacing, hasManuscript, unveiling.id, applyAnchorToScroll]);
+
+  // Preserve the exact active block/paragraph when the viewport/container width changes
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !hasManuscript || typeof ResizeObserver === 'undefined') return;
+    lastObservedWidthRef.current = container.clientWidth;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextWidth = Math.round(entry.contentRect.width);
+      if (Math.abs(nextWidth - lastObservedWidthRef.current) < 2) return;
+      lastObservedWidthRef.current = nextWidth;
+      const anchor = latestAnchorRef.current;
+      if (anchor.blockIndex <= 0 && anchor.offsetRatio <= 0.01 && anchor.scrollRatio <= 0.01) return;
+      applyAnchorToScroll(anchor);
+      window.requestAnimationFrame(() => {
+        applyAnchorToScroll(anchor);
+      });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [hasManuscript, applyAnchorToScroll]);
+
+  // Flush reading anchor on unmount
   useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
-      onSaveScrollRatio?.(unveiling.id, latestRatioRef.current);
+      persistAnchor(latestAnchorRef.current);
     };
-  }, [unveiling.id, onSaveScrollRatio]);
+  }, [persistAnchor]);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    if (performance.now() < programmaticScrollLockUntilRef.current) {
+      return;
+    }
     const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
-    const ratio = Math.max(0, Math.min(1, el.scrollTop / maxScroll));
-    latestRatioRef.current = ratio;
+    const ratio = Number(Math.max(0, Math.min(1, el.scrollTop / maxScroll)).toFixed(3));
+
+    // Identify the topmost visible manuscript block and intra-block offset
+    let foundBlockIndex = 0;
+    let foundOffsetRatio = 0;
+    if (totalBlocks > 0) {
+      const containerRect = el.getBoundingClientRect();
+      const probeY = el.scrollTop + 20;
+      for (let idx = 0; idx < totalBlocks; idx += 1) {
+        const blockEl = blockElsRef.current[idx];
+        if (!blockEl) continue;
+        const rect = blockEl.getBoundingClientRect();
+        const blockTop = rect.top - containerRect.top + el.scrollTop;
+        const blockHeight = Math.max(1, blockEl.offsetHeight);
+        const blockBottom = blockTop + blockHeight;
+        if (blockBottom > probeY) {
+          foundBlockIndex = idx;
+          if (el.scrollTop > blockTop) {
+            foundOffsetRatio = Number(
+              Math.max(0, Math.min(0.95, (el.scrollTop - blockTop) / blockHeight)).toFixed(3)
+            );
+          } else {
+            foundOffsetRatio = 0;
+          }
+          break;
+        }
+        foundBlockIndex = idx;
+        foundOffsetRatio = 0;
+      }
+    }
+
+    const nextAnchor: AnatomiaReadingAnchor = {
+      blockIndex: foundBlockIndex,
+      offsetRatio: foundOffsetRatio,
+      scrollRatio: ratio,
+    };
+    latestAnchorRef.current = nextAnchor;
+    setActiveBlockIndex(foundBlockIndex);
+    setActiveOffsetRatio(foundOffsetRatio);
     setScrollRatio(ratio);
-    if (ratio < 0.02 && resumedFromSaved) {
+
+    if (ratio < 0.02 && foundBlockIndex === 0 && resumedFromSaved) {
       setResumedFromSaved(false);
     }
-    if (onSaveScrollRatio) {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        onSaveScrollRatio(unveiling.id, latestRatioRef.current);
-      }, 280);
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
     }
-  }, [unveiling.id, onSaveScrollRatio, resumedFromSaved]);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      persistAnchor(latestAnchorRef.current);
+    }, 260);
+  }, [totalBlocks, resumedFromSaved, persistAnchor]);
 
   const handleCycleFontScale = () => {
     const idx = FONT_SCALE_ORDER.indexOf(activeFontScale);
@@ -162,40 +334,126 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
   const handleScrollToTop = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    programmaticScrollLockUntilRef.current = performance.now() + 260;
     el.scrollTo({ top: 0, behavior: 'smooth' });
-    latestRatioRef.current = 0;
+    const topAnchor: AnatomiaReadingAnchor = { blockIndex: 0, offsetRatio: 0, scrollRatio: 0 };
+    latestAnchorRef.current = topAnchor;
+    setActiveBlockIndex(0);
+    setActiveOffsetRatio(0);
     setScrollRatio(0);
     setResumedFromSaved(false);
-    onSaveScrollRatio?.(unveiling.id, 0);
+    // Reset narration start point only when explicitly returning to the beginning
+    if (!narrationOn) {
+      lastStartedSegmentRef.current = null;
+      setLastStartedSegment(null);
+      setNarratingBlockIndex(null);
+    }
+    persistAnchor(topAnchor);
   };
 
+  // Paragraph-by-paragraph spoken narration with real pause/resume
+  const speakSegmentAt = useCallback(
+    (segmentIdx: number, runToken: number) => {
+      if (narrationRunTokenRef.current !== runToken) return;
+      if (segmentIdx < 0 || segmentIdx >= narrationQueue.length) {
+        narrationActiveRef.current = false;
+        setNarrationOn(false);
+        lastStartedSegmentRef.current = null;
+        setLastStartedSegment(null);
+        setNarratingBlockIndex(null);
+        return;
+      }
+      const segment = narrationQueue[segmentIdx];
+      lastStartedSegmentRef.current = segmentIdx;
+      setLastStartedSegment(segmentIdx);
+      setNarratingBlockIndex(segment.blockIndex >= 0 ? segment.blockIndex : 0);
+      nativeSpeechPausedRef.current = false;
+      narrationActiveRef.current = true;
+
+      cafeAudio.speakNarration(segment.text, {
+        lang: 'pt-BR',
+        rate: 0.86,
+        pitch: 0.85,
+        onEnd: () => {
+          if (narrationRunTokenRef.current !== runToken) return;
+          const nextIdx = segmentIdx + 1;
+          if (nextIdx < narrationQueue.length) {
+            speakSegmentAt(nextIdx, runToken);
+          } else {
+            narrationActiveRef.current = false;
+            setNarrationOn(false);
+            lastStartedSegmentRef.current = null;
+            setLastStartedSegment(null);
+            setNarratingBlockIndex(null);
+          }
+        },
+      });
+    },
+    [narrationQueue]
+  );
+
   useEffect(() => {
-    cafeAudio.stopNarration();
-    if (paused || !narrationOn || muted || !hasManuscript || !paragraphs) return;
-    const spokenLead = unveiling.subtitle
-      ? `${unveiling.title}. ${unveiling.subtitle}.`
-      : `${unveiling.title}.`;
-    cafeAudio.speakNarration(`${spokenLead} ${paragraphs.join(' ')}`, {
-      lang: 'pt-BR',
-      rate: 0.86,
-      pitch: 0.85,
-      onEnd: () => setNarrationOn(false),
-    });
+    if (!hasManuscript || narrationQueue.length === 0) return;
+
+    if (narrationOn && !paused && !muted) {
+      // 1. Prefer native speechSynthesis.resume() when genuinely paused mid-paragraph
+      if (nativeSpeechPausedRef.current && cafeAudio.resumeNarration()) {
+        nativeSpeechPausedRef.current = false;
+        narrationActiveRef.current = true;
+        return;
+      }
+      // 2. Otherwise resume cleanly from the last started paragraph (never restarting at 0 mid-text)
+      const nextToken = narrationRunTokenRef.current + 1;
+      narrationRunTokenRef.current = nextToken;
+      const startIndex =
+        lastStartedSegmentRef.current !== null
+          ? resolveNarrationResumeIndex(lastStartedSegmentRef.current, narrationQueue.length)
+          : resolveStartingNarrationSegmentForBlock(narrationQueue, latestAnchorRef.current.blockIndex);
+      speakSegmentAt(startIndex, nextToken);
+      return;
+    }
+
+    // Pausing or silencing: try native pause when not muted; otherwise stop cleanly while keeping lastStartedSegmentRef
+    if (narrationActiveRef.current) {
+      if (!muted && (paused || !narrationOn)) {
+        const didNativePause = cafeAudio.pauseNarration();
+        if (didNativePause) {
+          nativeSpeechPausedRef.current = true;
+          return;
+        }
+      }
+      narrationRunTokenRef.current += 1;
+      nativeSpeechPausedRef.current = false;
+      narrationActiveRef.current = false;
+      cafeAudio.stopNarration();
+    }
+  }, [paused, narrationOn, muted, hasManuscript, narrationQueue, speakSegmentAt]);
+
+  // Always stop narration cleanly on chapter switch or unmount
+  useEffect(() => {
     return () => {
+      narrationRunTokenRef.current += 1;
+      nativeSpeechPausedRef.current = false;
+      narrationActiveRef.current = false;
       cafeAudio.stopNarration();
     };
-  }, [paused, narrationOn, muted, hasManuscript, paragraphs, unveiling.title, unveiling.subtitle]);
+  }, [unveiling.id]);
 
   const handleCloseReader = () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    onSaveScrollRatio?.(unveiling.id, latestRatioRef.current);
+    persistAnchor(latestAnchorRef.current);
+    narrationRunTokenRef.current += 1;
+    nativeSpeechPausedRef.current = false;
+    narrationActiveRef.current = false;
     cafeAudio.stopNarration();
     cafeAudio.playNotebookClose();
     onClose();
   };
+
+  const hasPausedNarrationToResume = !narrationOn && lastStartedSegment !== null && lastStartedSegment > 0;
 
   return (
     <div
@@ -205,6 +463,8 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
       data-testid="anatomia-reader-modal"
       data-font-scale={activeFontScale}
       data-line-spacing={activeLineSpacing}
+      data-narrating-block-index={narratingBlockIndex !== null ? String(narratingBlockIndex) : ''}
+      data-narration-segment-index={lastStartedSegment !== null ? String(lastStartedSegment) : ''}
       className="fixed inset-0 z-[58] flex items-center justify-center p-2.5 sm:p-6 bg-[#08080B]/96"
     >
       <article className="w-full max-w-3xl max-h-[92vh] flex flex-col bg-[#121115] border border-[#B17D43]/34 rounded-[3px] shadow-[0_32px_96px_rgba(0,0,0,0.97)] text-[#E8DAC2] overflow-hidden">
@@ -255,12 +515,14 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
                   {narrationOn ? (
                     <>
                       <VolumeX className="w-3.5 h-3.5 text-[#D8B579]" aria-hidden="true" />
-                      <span className="hidden sm:inline">Silenciar</span>
+                      <span className="hidden sm:inline">Pausar voz</span>
                     </>
                   ) : (
                     <>
                       <Volume2 className="w-3.5 h-3.5 text-[#D8B579]" aria-hidden="true" />
-                      <span className="hidden sm:inline">Ouvir</span>
+                      <span className="hidden sm:inline">
+                        {hasPausedNarrationToResume ? 'Retomar voz' : 'Ouvir'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -322,7 +584,9 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
           ref={scrollContainerRef}
           onScroll={handleScroll}
           data-testid="anatomia-scroll-container"
-          className="min-h-0 flex-1 overflow-y-auto nigredo-scroll px-6 sm:px-16 py-10 sm:py-14 bg-[#121115]"
+          data-active-block-index={String(activeBlockIndex)}
+          data-active-offset-ratio={activeOffsetRatio.toFixed(3)}
+          className="relative min-h-0 flex-1 overflow-y-auto nigredo-scroll px-6 sm:px-16 py-10 sm:py-14 bg-[#121115]"
         >
           {hasManuscript && blocks ? (
             <div
@@ -351,10 +615,16 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
 
               <div className="pt-3 pb-6 space-y-5">
                 {blocks.map((block, idx) => {
+                  const isCurrentlyNarrated = narrationOn && narratingBlockIndex === idx;
+                  const registerRef = (node: HTMLParagraphElement | null) => {
+                    blockElsRef.current[idx] = node;
+                  };
                   if (block.kind === 'separator') {
                     return (
                       <p
                         key={idx}
+                        ref={registerRef}
+                        data-block-index={idx}
                         aria-hidden="true"
                         className="py-4 text-center text-sm tracking-[0.65em] text-[#B8986A]/70 select-none"
                       >
@@ -364,12 +634,30 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
                   }
                   if (block.kind === 'italic') {
                     return (
-                      <p key={idx} className="italic text-[#DFCEB2]">
+                      <p
+                        key={idx}
+                        ref={registerRef}
+                        data-block-index={idx}
+                        className={`italic text-[#DFCEB2] transition-colors duration-300 ${
+                          isCurrentlyNarrated ? 'pl-3 border-l border-[#D8B579]/55 text-[#F6EAD5]' : ''
+                        }`}
+                      >
                         {block.text}
                       </p>
                     );
                   }
-                  return <p key={idx}>{block.text}</p>;
+                  return (
+                    <p
+                      key={idx}
+                      ref={registerRef}
+                      data-block-index={idx}
+                      className={`transition-colors duration-300 ${
+                        isCurrentlyNarrated ? 'pl-3 border-l border-[#D8B579]/55 text-[#F8EFE0]' : ''
+                      }`}
+                    >
+                      {block.text}
+                    </p>
+                  );
                 })}
               </div>
             </div>
@@ -402,7 +690,7 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
               : 'Leitura contínua · sua posição é guardada automaticamente'}
           </span>
           <div className="flex items-center gap-2">
-            {scrollRatio > 0.15 && hasManuscript && (
+            {(scrollRatio > 0.15 || activeBlockIndex > 3) && hasManuscript && (
               <button
                 type="button"
                 onClick={handleScrollToTop}
@@ -439,4 +727,3 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
     </div>
   );
 };
-

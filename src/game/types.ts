@@ -1562,10 +1562,21 @@ export interface PersonalNotebookState {
   anatomiaReadIds?: string[];
   /** Saved scroll ratio (0..1) per unveiling ID so O Exílio resumes at the exact passage (Item 27) */
   anatomiaReadingPositions?: Record<string, number>;
+  /** Saved block-anchored reading position per unveiling ID so font/spacing/resize changes preserve the exact paragraph (Item 30) */
+  anatomiaReadingAnchors?: Record<string, AnatomiaReadingAnchor>;
   /** Reader typography scale preference for A Anatomia do Invisível (Item 27) */
   readerFontScale?: 'normal' | 'comfortable' | 'large';
   /** Reader line spacing preference for A Anatomia do Invisível (Item 27) */
   readerLineSpacing?: 'normal' | 'relaxed';
+}
+
+export interface AnatomiaReadingAnchor {
+  /** Index of the topmost visible block inside manuscriptBlocks */
+  blockIndex: number;
+  /** Fractional offset (0..1) scrolled within that active block */
+  offsetRatio: number;
+  /** Legacy/fallback overall scroll ratio (0..1) */
+  scrollRatio: number;
 }
 
 export interface WorldState {

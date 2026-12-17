@@ -724,6 +724,161 @@ export function saveAnatomiaReadingProgress(
   };
 }
 
+export interface AnatomiaNarrationSegment {
+  segmentIndex: number;
+  /** Index inside manuscriptBlocks (-1 for the spoken title/subtitle lead) */
+  blockIndex: number;
+  text: string;
+}
+
+export function normalizeAnatomiaReadingAnchor(
+  anchor: { blockIndex?: number; offsetRatio?: number; scrollRatio?: number } | null | undefined,
+  totalBlocks?: number
+): { blockIndex: number; offsetRatio: number; scrollRatio: number } {
+  const maxBlock =
+    typeof totalBlocks === 'number' && totalBlocks > 0 ? Math.max(0, Math.floor(totalBlocks) - 1) : Number.MAX_SAFE_INTEGER;
+  const rawBlock = Number(anchor?.blockIndex ?? 0);
+  const blockIndex = Math.max(0, Math.min(maxBlock, Number.isFinite(rawBlock) ? Math.floor(rawBlock) : 0));
+  const rawOffset = Number(anchor?.offsetRatio ?? 0);
+  const offsetRatio = Number(Math.max(0, Math.min(1, Number.isFinite(rawOffset) ? rawOffset : 0)).toFixed(3));
+  const rawScroll = Number(anchor?.scrollRatio ?? 0);
+  const scrollRatio = Number(Math.max(0, Math.min(1, Number.isFinite(rawScroll) ? rawScroll : 0)).toFixed(3));
+  return { blockIndex, offsetRatio, scrollRatio };
+}
+
+/**
+ * Persists block-anchored reading position alongside legacy scrollRatio so reopening,
+ * changing font scale, changing line spacing, or resizing the window restores the exact passage.
+ */
+export function saveAnatomiaReadingAnchor(
+  world: WorldState,
+  unveilingId: string,
+  anchor: { blockIndex: number; offsetRatio: number; scrollRatio: number }
+): WorldState {
+  const nb = world.personalNotebook ?? createInitialPersonalNotebookState();
+  const normalized = normalizeAnatomiaReadingAnchor(anchor);
+  const prevAnchors = nb.anatomiaReadingAnchors ?? {};
+  const prevPositions = nb.anatomiaReadingPositions ?? {};
+  const existingAnchor = prevAnchors[unveilingId];
+  const existingPos = prevPositions[unveilingId];
+  if (
+    existingAnchor &&
+    existingAnchor.blockIndex === normalized.blockIndex &&
+    existingAnchor.offsetRatio === normalized.offsetRatio &&
+    existingAnchor.scrollRatio === normalized.scrollRatio &&
+    existingPos === normalized.scrollRatio
+  ) {
+    return world;
+  }
+  return {
+    ...world,
+    personalNotebook: {
+      ...nb,
+      anatomiaReadingPositions: {
+        ...prevPositions,
+        [unveilingId]: normalized.scrollRatio,
+      },
+      anatomiaReadingAnchors: {
+        ...prevAnchors,
+        [unveilingId]: normalized,
+      },
+    },
+  };
+}
+
+/**
+ * Resolves the active block anchor for an unveiling, falling back smoothly to legacy
+ * scrollRatio-only saves so older save slots resume at the proportional paragraph.
+ */
+export function resolveAnatomiaReadingAnchor(
+  world: WorldState,
+  unveilingId: string,
+  totalBlocks: number
+): { blockIndex: number; offsetRatio: number; scrollRatio: number } {
+  const nb = world.personalNotebook;
+  const savedAnchor = nb?.anatomiaReadingAnchors?.[unveilingId];
+  if (savedAnchor) {
+    return normalizeAnatomiaReadingAnchor(savedAnchor, totalBlocks);
+  }
+  const legacyRatio = nb?.anatomiaReadingPositions?.[unveilingId] ?? 0;
+  const clampedRatio = Number(Math.max(0, Math.min(1, Number.isFinite(legacyRatio) ? legacyRatio : 0)).toFixed(3));
+  const maxBlock = Math.max(0, Math.floor(totalBlocks) - 1);
+  const inferredBlock = clampedRatio > 0.01 ? Math.min(maxBlock, Math.round(clampedRatio * maxBlock)) : 0;
+  return {
+    blockIndex: inferredBlock,
+    offsetRatio: 0,
+    scrollRatio: clampedRatio,
+  };
+}
+
+/**
+ * Builds the paragraph-by-paragraph spoken narration queue without modifying a single
+ * word of the verbatim authorial manuscript.
+ */
+export function buildNarrationParagraphQueue(
+  unveiling: AnatomiaUnveilingSpec
+): AnatomiaNarrationSegment[] {
+  const blocks: readonly AnatomiaManuscriptBlock[] =
+    unveiling.manuscriptBlocks && unveiling.manuscriptBlocks.length > 0
+      ? unveiling.manuscriptBlocks
+      : unveiling.manuscriptParagraphs && unveiling.manuscriptParagraphs.length > 0
+        ? unveiling.manuscriptParagraphs.map((text) => ({ kind: 'paragraph' as const, text }))
+        : [];
+  if (blocks.length === 0) return [];
+
+  const segments: AnatomiaNarrationSegment[] = [];
+  const lead = unveiling.subtitle
+    ? `${unveiling.title}. ${unveiling.subtitle}.`
+    : `${unveiling.title}.`;
+  segments.push({
+    segmentIndex: 0,
+    blockIndex: -1,
+    text: lead,
+  });
+
+  blocks.forEach((block, idx) => {
+    if (block.kind === 'separator') return;
+    const text = block.text.trim();
+    if (!text) return;
+    segments.push({
+      segmentIndex: segments.length,
+      blockIndex: idx,
+      text,
+    });
+  });
+
+  return segments;
+}
+
+/**
+ * Guarantees narration resumes from the last started paragraph/segment instead of
+ * restarting the entire manuscript from segment 0.
+ */
+export function resolveNarrationResumeIndex(
+  lastStartedSegmentIndex: number | null | undefined,
+  totalSegments: number
+): number {
+  if (totalSegments <= 0) return 0;
+  if (typeof lastStartedSegmentIndex !== 'number' || !Number.isFinite(lastStartedSegmentIndex)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(totalSegments - 1, Math.floor(lastStartedSegmentIndex)));
+}
+
+/**
+ * Finds the best narration queue index for a given visible manuscript block index
+ * when starting narration freshly while already scrolled into the text.
+ */
+export function resolveStartingNarrationSegmentForBlock(
+  queue: readonly AnatomiaNarrationSegment[],
+  activeBlockIndex: number
+): number {
+  if (queue.length === 0) return 0;
+  if (activeBlockIndex <= 0) return 0;
+  const match = queue.find((seg) => seg.blockIndex >= activeBlockIndex);
+  return match ? match.segmentIndex : queue.length - 1;
+}
+
 export function updateAnatomiaReaderPrefs(
   world: WorldState,
   prefs: {

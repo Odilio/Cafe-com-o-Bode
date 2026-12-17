@@ -80,6 +80,197 @@ export function isValidClothZone011(
   return true;
 }
 
+export type Animal011SpriteKey =
+  | 'sombra'
+  | 'defesa'
+  | 'observando'
+  | 'aproximando'
+  | 'bebendo';
+
+/**
+ * Common transparent RGBA canvas shared by all 5 normalized Cup 011 undefined-animal sprites
+ * (BLOCO I — Items 1 & 2). Aspect ratio 4:3 matches 21.6% × 28.8% on the 16:9 doorway stage.
+ */
+export const ANIMAL_011_CANVAS = {
+  width: 640,
+  height: 480,
+  stageWidthPct: 21.6,
+  stageHeightPct: 28.8,
+} as const;
+
+export interface Animal011AnatomicalAnchors {
+  /** Normalized 0..1 forepaw ground support on the wooden floorboard (locked across all 5 sprites) */
+  pawSupport: { x: number; y: number };
+  /** Normalized 0..1 visible body vertical span */
+  bodyHeight: number;
+  /** Normalized 0..1 eye gaze region */
+  eyeRegion: { x: number; y: number };
+  /** Normalized 0..1 snout / blunt muzzle tip */
+  muzzlePos: { x: number; y: number };
+  /** Normalized 0..1 mouth/muzzle contact point against the offered water meniscus */
+  waterContactPoint: { x: number; y: number };
+}
+
+/**
+ * Internal anatomical reference anchors (never rendered as debug UI) derived from the
+ * normalized 640×480 RGBA sprites so posture transitions preserve scale, ground support,
+ * and exact muzzle-to-bowl contact during consumption.
+ */
+export const ANIMAL_011_ANCHORS: Record<Animal011SpriteKey, Animal011AnatomicalAnchors> = {
+  sombra: {
+    pawSupport: { x: 0.355, y: 0.854 },
+    bodyHeight: 0.704,
+    eyeRegion: { x: 0.305, y: 0.34 },
+    muzzlePos: { x: 0.17, y: 0.529 },
+    waterContactPoint: { x: 0.17, y: 0.56 },
+  },
+  defesa: {
+    pawSupport: { x: 0.35, y: 0.854 },
+    bodyHeight: 0.729,
+    eyeRegion: { x: 0.295, y: 0.335 },
+    muzzlePos: { x: 0.158, y: 0.514 },
+    waterContactPoint: { x: 0.158, y: 0.55 },
+  },
+  observando: {
+    pawSupport: { x: 0.34, y: 0.854 },
+    bodyHeight: 0.723,
+    eyeRegion: { x: 0.278, y: 0.345 },
+    muzzlePos: { x: 0.142, y: 0.517 },
+    waterContactPoint: { x: 0.142, y: 0.56 },
+  },
+  aproximando: {
+    pawSupport: { x: 0.325, y: 0.854 },
+    bodyHeight: 0.719,
+    eyeRegion: { x: 0.252, y: 0.39 },
+    muzzlePos: { x: 0.103, y: 0.578 },
+    waterContactPoint: { x: 0.11, y: 0.62 },
+  },
+  bebendo: {
+    pawSupport: { x: 0.345, y: 0.858 },
+    bodyHeight: 0.721,
+    eyeRegion: { x: 0.262, y: 0.525 },
+    muzzlePos: { x: 0.122, y: 0.648 },
+    waterContactPoint: { x: 0.145, y: 0.798 },
+  },
+};
+
+export interface Animal011StagePlacement {
+  spriteKey: Animal011SpriteKey;
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+  scale: number;
+  opacity: number;
+  /** Architectural doorway shadow concealment stop % from the right edge (0 = uncovered, higher = deeper in jamb shadow) */
+  shadowMaskStopPct: number;
+  /** Resulting stage % coordinate of the animal's muzzle/water-contact point */
+  muzzleStagePos: { x: number; y: number };
+  /** Target stage % coordinate of the offered bowl's live water meniscus */
+  bowlWaterSurfacePos: { x: number; y: number };
+  /** True when placement is physically linked to `activeBowlPos` (approaching / consumption) */
+  isBowlAnchored: boolean;
+}
+
+/**
+ * Computes the Cup 011 wounded animal's stage placement in normalized 16:9 doorway coordinates
+ * (BLOCO I — Item 3). During `consumption`, derives the animal's position directly from
+ * `activeBowlPos` so `bebendo`'s `waterContactPoint` meets the bowl's real water surface;
+ * during `approaching`, advances along the floor vector toward that exact drinking position.
+ */
+export function computeAnimal011StagePlacement(
+  stage: 'observing' | 'perceiving_water' | 'defensive_retreat' | 'approaching' | 'consumption',
+  activeBowlPos: { x: number; y: number },
+  options?: { eyesVisible?: boolean }
+): Animal011StagePlacement {
+  const widthPct = ANIMAL_011_CANVAS.stageWidthPct;
+  const heightPct = ANIMAL_011_CANVAS.stageHeightPct;
+  const eyesVisible = options?.eyesVisible ?? stage !== 'defensive_retreat';
+
+  // Water meniscus contact rim on the right side of the stoneware bowl (`tigela_agua_011.webp`)
+  const bowlWaterSurfacePos = {
+    x: Number((activeBowlPos.x + 1.0).toFixed(2)),
+    y: Number((activeBowlPos.y - 0.6).toFixed(2)),
+  };
+
+  // Solve drinking placement so `bebendo.waterContactPoint` lands directly on `bowlWaterSurfacePos`
+  const drinkAnchor = ANIMAL_011_ANCHORS.bebendo.waterContactPoint;
+  const rawDrinkLeft = bowlWaterSurfacePos.x + (0.5 - drinkAnchor.x) * widthPct;
+  const rawDrinkTop = bowlWaterSurfacePos.y + (0.5 - drinkAnchor.y) * heightPct;
+  const drinkLeft = Number(Math.max(50, Math.min(90, rawDrinkLeft)).toFixed(2));
+  const drinkTop = Number(Math.max(54, Math.min(82, rawDrinkTop)).toFixed(2));
+
+  const thresholdOrigin = { x: 80.8, y: 67.4 };
+
+  let spriteKey: Animal011SpriteKey;
+  let leftPct: number;
+  let topPct: number;
+  let scale: number;
+  let opacity: number;
+  let shadowMaskStopPct: number;
+  let isBowlAnchored = false;
+
+  if (stage === 'consumption') {
+    spriteKey = 'bebendo';
+    leftPct = drinkLeft;
+    topPct = drinkTop;
+    scale = 1;
+    opacity = 1;
+    shadowMaskStopPct = 8;
+    isBowlAnchored = true;
+  } else if (stage === 'approaching') {
+    spriteKey = 'aproximando';
+    const progress = 0.56;
+    leftPct = Number((thresholdOrigin.x + (drinkLeft - thresholdOrigin.x) * progress).toFixed(2));
+    topPct = Number((thresholdOrigin.y + (drinkTop - thresholdOrigin.y) * progress).toFixed(2));
+    scale = 1;
+    opacity = 0.99;
+    shadowMaskStopPct = 16;
+    isBowlAnchored = true;
+  } else if (stage === 'perceiving_water') {
+    spriteKey = 'observando';
+    leftPct = thresholdOrigin.x;
+    topPct = thresholdOrigin.y;
+    scale = 0.98;
+    opacity = eyesVisible ? 0.98 : 0.48;
+    shadowMaskStopPct = 28;
+  } else if (stage === 'defensive_retreat') {
+    spriteKey = 'defesa';
+    leftPct = 85.8;
+    topPct = 66.2;
+    scale = 0.88;
+    opacity = 0.72;
+    shadowMaskStopPct = 44;
+  } else {
+    spriteKey = 'sombra';
+    leftPct = 83.2;
+    topPct = 66.8;
+    scale = 0.96;
+    opacity = eyesVisible ? 0.92 : 0.46;
+    shadowMaskStopPct = 38;
+  }
+
+  const activeAnchor = ANIMAL_011_ANCHORS[spriteKey].waterContactPoint;
+  const muzzleStagePos = {
+    x: Number((leftPct + (activeAnchor.x - 0.5) * widthPct * scale).toFixed(2)),
+    y: Number((topPct + (activeAnchor.y - 0.5) * heightPct * scale).toFixed(2)),
+  };
+
+  return {
+    spriteKey,
+    leftPct,
+    topPct,
+    widthPct,
+    heightPct,
+    scale,
+    opacity,
+    shadowMaskStopPct,
+    muzzleStagePos,
+    bowlWaterSurfacePos,
+    isBowlAnchored,
+  };
+}
+
 export const SALT_BOUNDARY_X_012 = 54;
 export const SALT_CONTACT_THRESHOLD_012 = SALT_BOUNDARY_X_012 - 8; // Leftmost visible scattered salt grains + saucer outer rim
 export const SALT_REST_CUP_X_012 = SALT_BOUNDARY_X_012 - 4.8; // Flush against the dense visible salt ridge
@@ -88,9 +279,15 @@ export const KNIFE_SPRITE_GEOMETRY_015 = {
   /** Unified 1600x900 stage reference dimensions matching MorningEncounterView */
   stageWidthPx: 1600,
   stageHeightPx: 900,
-  /** Rendered knife sprite dimensions in stage pixels (used identically by Portal1LateStageProps) */
+  /** Natural dimensions of faca_limpa_015.webp (512x198, aspect 2.5859) */
+  naturalWidthPx: 512,
+  naturalHeightPx: 198,
+  /** Rendered knife wrapper box dimensions in stage pixels (used identically by Portal1LateStageProps) */
   spriteWidthPx: 142,
   spriteHeightPx: 58,
+  /** Actual painted image footprint inside 142x58 box with CSS object-contain (142 / (512/198) = 54.91px) */
+  renderedImageWidthPx: 142,
+  renderedImageHeightPx: 54.91,
   /** Equivalent stage percentage dimensions (142/1600 = 8.875%, 58/900 = 6.444%) */
   widthPct: 8.875,
   heightPct: 6.444,
@@ -100,8 +297,14 @@ export const KNIFE_SPRITE_GEOMETRY_015 = {
   restScale: 1,
   dragScale: 1.08,
   cleaningScale: 0.94,
-  /** Tight contact tolerance in stage % units matching visible steel blade width + hemp cord thickness */
-  cordContactTolerancePct: 5.0,
+  /**
+   * Honest isotropic contact tolerance in real 1600x900 stage pixels (BLOCO IV #17):
+   * covers steel blade width + braided hemp cord thickness (~34px) without accepting distant
+   * horizontal offsets (whereas 5% in X used to allow 80px error).
+   */
+  cordContactTolerancePx: 34,
+  /** Equivalent reference horizontal percentage (34 / 1600 * 100 = 2.125%) */
+  cordContactTolerancePct: 2.13,
   /**
    * Normalized local sprite coordinates (-0.5..+0.5 from sprite center) along the painted steel cutting edge
    * of `faca_limpa_015.webp` rendered horizontally mirrored (`scaleX(-1)`) so the handle sits on the right
@@ -219,7 +422,8 @@ export interface KnifeTransform015 {
 /**
  * Transforms a normalized local point on `faca_limpa_015.webp` (-0.5..+0.5 from sprite center)
  * into stage-container percentage coordinates by rotating in true square pixel coordinates
- * (142×58 px on the 1600×900 stage) before projecting back to stage %, matching CSS `rotate()` 1:1.
+ * matching the `object-contain` rendered image rectangle (142×54.91 px inside 142×58 px on
+ * the 1600×900 stage) before projecting back to stage %, matching CSS `rotate()` 1:1.
  */
 export function getKnifeBladeContactPoint015(
   knifeCenter: { x: number; y: number },
@@ -228,8 +432,8 @@ export function getKnifeBladeContactPoint015(
   const angleDeg = transform.angleDeg ?? KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg;
   const scale = transform.scale ?? KNIFE_SPRITE_GEOMETRY_015.dragScale;
   const local = transform.localPoint ?? KNIFE_SPRITE_GEOMETRY_015.bladeEdgeLocal;
-  const px = local.u * KNIFE_SPRITE_GEOMETRY_015.spriteWidthPx * scale;
-  const py = local.v * KNIFE_SPRITE_GEOMETRY_015.spriteHeightPx * scale;
+  const px = local.u * KNIFE_SPRITE_GEOMETRY_015.renderedImageWidthPx * scale;
+  const py = local.v * KNIFE_SPRITE_GEOMETRY_015.renderedImageHeightPx * scale;
   const rad = (angleDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -291,27 +495,47 @@ export function getKnifeBladeRegionPoints015(
 }
 
 /**
- * Finds the closest point along the active curved cord interior (t in [0.16, 0.84]) to a given point.
+ * Computes isotropic Euclidean pixel distance on the canonical 1600x900 stage.
+ */
+export function stageDistancePx015(
+  a: { x: number; y: number },
+  b: { x: number; y: number }
+): number {
+  const dxPx = ((a.x - b.x) / 100) * KNIFE_SPRITE_GEOMETRY_015.stageWidthPx;
+  const dyPx = ((a.y - b.y) / 100) * KNIFE_SPRITE_GEOMETRY_015.stageHeightPx;
+  return Math.hypot(dxPx, dyPx);
+}
+
+/**
+ * Finds the closest point along the active curved cord interior (t in [0.16, 0.84]) to a given point,
+ * evaluating proximity in true isotropic 1600x900 stage pixels (`distancePx`).
  */
 export function closestPointOnCordCurve015(
   point: { x: number; y: number },
   geo: Pick<CordGeometry015, 'start' | 'controlPoint' | 'end'>
-): { point: { x: number; y: number }; t: number; distance: number } {
+): { point: { x: number; y: number }; t: number; distance: number; distancePx: number } {
   let bestT = 0.5;
   let bestPoint = sampleCordCurvePoint015(geo, 0.5);
-  let bestDist = Infinity;
-  const steps = 32;
+  let bestDistPx = Infinity;
+  let bestDistPct = Infinity;
+  const steps = 36;
   for (let i = 0; i <= steps; i++) {
     const t = 0.16 + (0.68 * i) / steps;
     const sample = sampleCordCurvePoint015(geo, t);
-    const d = Math.hypot(point.x - sample.x, point.y - sample.y);
-    if (d < bestDist) {
-      bestDist = d;
+    const dPx = stageDistancePx015(point, sample);
+    if (dPx < bestDistPx) {
+      bestDistPx = dPx;
+      bestDistPct = Math.hypot(point.x - sample.x, point.y - sample.y);
       bestT = t;
       bestPoint = sample;
     }
   }
-  return { point: bestPoint, t: Number(bestT.toFixed(3)), distance: Number(bestDist.toFixed(2)) };
+  return {
+    point: bestPoint,
+    t: Number(bestT.toFixed(3)),
+    distance: Number(bestDistPct.toFixed(2)),
+    distancePx: Number(bestDistPx.toFixed(1)),
+  };
 }
 
 export function isKnifeOnCordZone015(
@@ -321,26 +545,44 @@ export function isKnifeOnCordZone015(
 ): boolean {
   const geo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
   const bladePoints = getKnifeBladeRegionPoints015(knifePos, transform);
-  let minCurveDist = Infinity;
+  let minCurveDistPx = Infinity;
   let bestSample = bladePoints[2];
   for (const pt of bladePoints) {
     const hit = closestPointOnCordCurve015(pt, geo);
-    if (hit.distance < minCurveDist) {
-      minCurveDist = hit.distance;
+    if (hit.distancePx < minCurveDistPx) {
+      minCurveDistPx = hit.distancePx;
       bestSample = pt;
     }
   }
-  // Must contact the visible curved cord fiber itself with the cutting blade — tightened to 4.2% tolerance
-  const distToCup = Math.hypot(bestSample.x - cupPos.x, bestSample.y - cupPos.y);
-  const distToAnchor = Math.hypot(
-    bestSample.x - CORD_ANCHOR_015.x,
-    bestSample.y - CORD_ANCHOR_015.y
-  );
+  // Real 1600x900 pixel-space blade-to-cord verification (<= 34px) while keeping clear of cup & anchor knot
+  const distToCupPx = stageDistancePx015(bestSample, cupPos);
+  const distToAnchorPx = stageDistancePx015(bestSample, CORD_ANCHOR_015);
   return (
-    minCurveDist <= KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePct &&
-    distToCup >= 6 &&
-    distToAnchor >= 6
+    minCurveDistPx <= KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePx &&
+    distToCupPx >= 52 &&
+    distToAnchorPx >= 52
   );
+}
+
+/**
+ * BLOCO IV (Item 18): Pure cleanup helper invoked whenever an assisted sequence is
+ * interrupted by manual interaction, perspective change, pause/departure, or episode change.
+ * Clears temporary assisted flags and transient blade angles while strictly preserving
+ * legitimate last object coordinates and NEVER reverting completed irreversible actions.
+ */
+export function clearTemporaryAssistedStates(world: WorldState): WorldState {
+  const enc15 = world.encounter015;
+  if (!enc15?.knifeAssistedCutting) {
+    return world;
+  }
+  return {
+    ...world,
+    encounter015: {
+      ...enc15,
+      knifeAssistedCutting: false,
+      knifeAngleDeg: KNIFE_SPRITE_GEOMETRY_015.restAngleDeg,
+    },
+  };
 }
 
 export interface RectRegion2D {

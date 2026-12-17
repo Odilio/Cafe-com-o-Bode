@@ -419,10 +419,13 @@ class CafeAudioEngine {
     };
   }
 
+  private activeNarrationId = 0;
+
   /**
    * Stops any active spoken narration cleanly and releases voice ducking.
    */
   public stopNarration(): void {
+    this.activeNarrationId += 1;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -431,6 +434,59 @@ class CafeAudioEngine {
       }
     }
     this.setVoiceDucking(false);
+  }
+
+  /**
+   * Attempts native speechSynthesis pause while preserving the active utterance.
+   * Returns true only when the browser actually enters the paused state; callers
+   * can fall back to paragraph-level resume when unsupported.
+   */
+  public pauseNarration(): boolean {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth.speaking) return false;
+      if (!synth.paused) {
+        synth.pause();
+      }
+      this.setVoiceDucking(false);
+      return Boolean(synth.paused);
+    } catch {
+      this.setVoiceDucking(false);
+      return false;
+    }
+  }
+
+  /**
+   * Attempts native speechSynthesis resume from a paused utterance.
+   * Returns true when narration resumed cleanly; returns false if the caller
+   * should restart from the last started paragraph.
+   */
+  public resumeNarration(): boolean {
+    const effectiveVol = this.getEffectiveVoiceOutputLevel();
+    if (effectiveVol <= 0.01) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth.paused) return false;
+      synth.resume();
+      const active = Boolean(synth.speaking && !synth.paused);
+      if (active) {
+        this.setVoiceDucking(true);
+      }
+      return active;
+    } catch {
+      return false;
+    }
+  }
+
+  public isNarrationPaused(): boolean {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    try {
+      return Boolean(window.speechSynthesis.paused);
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -448,6 +504,7 @@ class CafeAudioEngine {
     }
   ): boolean {
     this.stopNarration();
+    const narrationToken = this.activeNarrationId;
     const effectiveVol = this.getEffectiveVoiceOutputLevel();
     if (effectiveVol <= 0.01) return false;
     const clean = text.trim();
@@ -460,14 +517,17 @@ class CafeAudioEngine {
       utterance.pitch = options?.pitch ?? 0.86;
       utterance.volume = Math.max(0, Math.min(1, effectiveVol));
       utterance.onstart = () => {
+        if (this.activeNarrationId !== narrationToken) return;
         this.setVoiceDucking(true);
         options?.onStart?.();
       };
       utterance.onend = () => {
+        if (this.activeNarrationId !== narrationToken) return;
         this.setVoiceDucking(false);
         options?.onEnd?.();
       };
       utterance.onerror = () => {
+        if (this.activeNarrationId !== narrationToken) return;
         this.setVoiceDucking(false);
         options?.onEnd?.();
       };

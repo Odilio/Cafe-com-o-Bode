@@ -19,9 +19,12 @@ import {
 } from '../../game/morningsPortal1';
 import { ProgressiveHintTarget } from '../../game/progressiveHints';
 import {
+  CUP006_CRACK_GEOMETRY,
   evaluateCup004Correspondence,
+  resolveContrastCup006RenderState,
   resolveContrastCupPerspective006,
   resolveCup005NapkinWearStage,
+  resolveMirror006JawReveal,
   resolveMirrorPerspective006,
 } from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
@@ -1134,17 +1137,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   if (episodeId === '006') {
     const enc006 = world.encounter006;
     const study006 = evaluatePerspectiveStudy006(world);
-    const mirrorPlate = resolveArtSlot('espelhoManchado006');
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
     const mirrorRad = (enc006.mirrorAngle * Math.PI) / 180;
-    const mirrorSmudgeShiftX = Number((Math.sin(mirrorRad) * 14).toFixed(1));
+    const mirrorSmudgeShiftX = Number((Math.sin(mirrorRad) * 10).toFixed(1));
     const mirrorSmudgeOpacity = enc006.mirrorExpression === 'softened_honest'
-      ? 0.14
-      : Number((0.28 - Math.abs(Math.sin(mirrorRad)) * 0.12).toFixed(2));
-    const cupRad = (enc006.cupAngle * Math.PI) / 180;
-    const cupRimShiftX = Number((Math.sin(cupRad) * 9).toFixed(1));
-    const cupHandleFlipped = Math.cos(cupRad) < 0;
-    const cupPerspective006 = resolveContrastCupPerspective006(enc006.cupAngle);
+      ? 0.12
+      : Number((0.26 - Math.abs(Math.sin(mirrorRad)) * 0.1).toFixed(2));
+    const cupRender006 = resolveContrastCup006RenderState(enc006.cupAngle);
+    const cupPerspective006 = cupRender006.perspective;
     const mirrorPerspective006 = resolveMirrorPerspective006(
       enc006.mirrorAngle,
       enc006.mirrorExpression
@@ -1158,6 +1158,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const visualMirrorSoftened006 =
       enc006.mirrorExpression === 'softened_honest' &&
       (!enc006.hairlineCrackHeard || releaseBeat006 === 'mirror_softened');
+    const jawReveal006 = resolveMirror006JawReveal(
+      enc006.mirrorAngle,
+      enc006.mirrorExpression,
+      visualMirrorSoftened006
+    );
 
     return (
       <>
@@ -1223,13 +1228,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Smudged brass mirror on oak tabletop (§5 continuous drag + keyboard + click) */}
+        {/* Smudged brass mirror on oak tabletop — localized anatomical jaw reveal inside the SAME face (BLOCO II — Item 6) */}
         <button
           type="button"
           data-testid="smudged-mirror-006"
           data-art-slot="espelhoManchado006"
           data-expression={enc006.mirrorExpression}
           data-mirror-perspective={mirrorPerspective006}
+          data-jaw-tension={jawReveal006.jawTensionOpacity.toFixed(2)}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           onPointerDown={(e) => {
             onInterruptAssistedHint?.();
@@ -1276,91 +1282,115 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             onOrientMirror006(24);
           }}
           title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
-          className={`group absolute left-[758px] top-[472px] w-[144px] h-[132px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
+          className={`group absolute left-[1152px] top-[524px] w-[152px] h-[152px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
             hintMirror006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
           }`}
         >
+          {/* Grounded tabletop shadow beneath the brass hand-mirror */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 bottom-[8%] w-[104px] h-[20px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
+          />
           <div
             className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
-            style={{ transform: `rotate(${((enc006.mirrorAngle - 35) % 30) * 0.45}deg)` }}
+            style={{ transform: `rotate(${((enc006.mirrorAngle - 35) % 30) * 0.4}deg)` }}
           >
+            {/* Antique oval brass hand-mirror frame */}
             <img
-              src={mirrorPlate ?? ASSETS.espelhoSprite}
+              src={ASSETS.espelhoSprite}
               alt="Espelho manchado de latão sobre a mesa"
-              className="w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
+              draggable={false}
+              className="pointer-events-none w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
             />
-            {/* Reflected serene brow -> bespoke candid tense jaw -> softened portrait inside brass mirror oval (Item 10) */}
-            <svg viewBox="0 0 144 132" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
+            {/* Continuous single-person reflection inside the oval brass glass with localized lower-jaw tension transition */}
+            <svg viewBox="0 0 170 170" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
               <defs>
                 <clipPath id="mirrorOvalClip006">
-                  <ellipse cx="72" cy="60" rx="34" ry="42" />
+                  <ellipse cx="85" cy="61" rx="26.5" ry="36" />
                 </clipPath>
+                {/* Localized anatomical jaw/mouth/masseter transition mask — leaves forehead, brows, eyes & hair untouched */}
+                <linearGradient id="mirrorJawGrad006" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="black" />
+                  <stop offset="48%" stopColor="black" />
+                  <stop offset="64%" stopColor="white" />
+                  <stop offset="100%" stopColor="white" />
+                </linearGradient>
+                <mask id="mirrorJawMask006">
+                  <rect
+                    x={47 + mirrorSmudgeShiftX * 0.14}
+                    y={23 + jawReveal006.verticalPanPx}
+                    width="76"
+                    height="76"
+                    fill="url(#mirrorJawGrad006)"
+                  />
+                </mask>
               </defs>
               <g clipPath="url(#mirrorOvalClip006)">
-                {/* Serene upper reflection plate when viewing upper brow before release */}
+                <rect x="54" y="20" width="62" height="82" fill="#14110D" />
+                {/* Base same-person portrait (serene/relaxed jaw) — always continuous, never swaps to unrelated faces */}
                 <image
-                  href={ASSETS.reflexoCafe002}
-                  x={32 + mirrorSmudgeShiftX * 0.2}
-                  y={16}
-                  width="80"
-                  height="88"
+                  href={ASSETS.reflexo006Sereno}
+                  x={47 + mirrorSmudgeShiftX * 0.14}
+                  y={23 + jawReveal006.verticalPanPx}
+                  width="76"
+                  height="76"
                   preserveAspectRatio="xMidYMid slice"
-                  className="transition-opacity duration-500 ease-out"
-                  opacity={!visualMirrorSoftened006 && mirrorPerspective006 === 'serene_forehead' ? 0.9 : 0}
+                  className="transition-all duration-300 ease-out"
+                  opacity="0.96"
                   style={{
-                    filter: 'brightness(1.06) contrast(1.06) saturate(0.82)',
+                    filter:
+                      jawReveal006.releaseWarmth > 0
+                        ? 'sepia(0.14) brightness(0.98) contrast(1.02)'
+                        : 'brightness(0.99) contrast(1.06) saturate(0.88)',
                   }}
                 />
-                {/* Dedicated painted tense-jaw reflection plate revealed when tilting mirror down (no opacity trick!) */}
+                {/* Identical person with clenched jaw/masseter tension revealed strictly through localized lower-face mask */}
                 <image
                   href={ASSETS.reflexo006MandibulaTensa}
-                  x={30 + mirrorSmudgeShiftX * 0.18}
-                  y={14}
-                  width="84"
-                  height="92"
+                  x={47 + mirrorSmudgeShiftX * 0.14}
+                  y={23 + jawReveal006.verticalPanPx}
+                  width="76"
+                  height="76"
                   preserveAspectRatio="xMidYMid slice"
-                  className="transition-opacity duration-500 ease-out"
-                  opacity={!visualMirrorSoftened006 && mirrorPerspective006 === 'tense_jaw' ? 0.94 : 0}
+                  mask="url(#mirrorJawMask006)"
+                  className="transition-opacity duration-350 ease-out"
+                  opacity={jawReveal006.jawTensionOpacity}
                   style={{
-                    filter: 'brightness(0.98) contrast(1.12) saturate(0.86)',
+                    filter: 'brightness(0.98) contrast(1.08) saturate(0.88)',
                   }}
                 />
-                {/* Softened calm reflection after emotional release */}
-                <image
-                  href={ASSETS.reflexoAssentado002}
-                  x={32 + mirrorSmudgeShiftX * 0.18}
-                  y={16}
-                  width="80"
-                  height="88"
-                  preserveAspectRatio="xMidYMid slice"
-                  className="transition-opacity duration-700 ease-out"
-                  opacity={visualMirrorSoftened006 ? 0.92 : 0}
-                  style={{
-                    filter: 'sepia(0.16) brightness(0.96) contrast(1.03)',
-                  }}
-                />
-                {/* Subtle glass mist band that shifts with mirror inclination */}
+                {/* Subtle tarnished glass smudge band shifting off the jaw as mirror tilts */}
                 <ellipse
-                  cx={62 + mirrorSmudgeShiftX}
-                  cy={mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 32 : 70}
-                  rx="26"
-                  ry="10"
-                  fill={`rgba(210,214,220,${(mirrorSmudgeOpacity * 0.72).toFixed(2)})`}
-                  transform={`rotate(-14 ${62 + mirrorSmudgeShiftX} ${mirrorPerspective006 === 'tense_jaw' && !visualMirrorSoftened006 ? 32 : 70})`}
+                  cx={81 + mirrorSmudgeShiftX * 0.7}
+                  cy={25 + jawReveal006.smudgeVerticalRatio * 72}
+                  rx="24"
+                  ry="9"
+                  fill={`rgba(210,214,220,${(mirrorSmudgeOpacity * 0.68).toFixed(2)})`}
+                  transform={`rotate(-12 ${81 + mirrorSmudgeShiftX * 0.7} ${25 + jawReveal006.smudgeVerticalRatio * 72})`}
+                />
+                {/* Delicate inner glass vignette binding portrait seamlessly into the brass bezel */}
+                <ellipse
+                  cx="85"
+                  cy="61"
+                  rx="26.5"
+                  ry="36"
+                  fill="none"
+                  stroke="rgba(16,12,8,0.62)"
+                  strokeWidth="3.2"
                 />
               </g>
             </svg>
           </div>
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-3 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
             {visualMirrorSoftened006
-              ? 'Espelho: rosto mais solto'
+              ? 'Espelho: mandíbula enfim solta'
               : mirrorPerspective006 === 'tense_jaw'
                 ? 'Espelho: mandíbula tensa sob a calma'
                 : 'Espelho: testa serena · incline para ver mais'}
           </span>
         </button>
 
-        {/* White-outside / Dark-inside Contrast Teacup with Optional Hairline Crack & Real Cup Heat */}
+        {/* White-outside / Dark-inside Contrast Teacup on normalized 512×512 canvas with Surface-Mapped Hairline Crack (BLOCO II — Items 4 & 5) */}
         <div
           data-testid="contrast-cup-006"
           data-art-slot="xicaraContraste006"
@@ -1371,7 +1401,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           data-discovered-relations={study006.discoveredRelationsCount}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
-          className={`absolute left-[995px] top-[488px] w-[166px] h-[136px] z-[22] rounded-sm ${
+          className={`absolute left-[982px] top-[528px] w-[166px] h-[166px] z-[22] rounded-sm ${
             hintCup006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
           }`}
         >
@@ -1459,81 +1489,187 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 />
               </svg>
             )}
-            {/* Coherent 3-view painted porcelain turnaround of the SAME white-outside / dark-inside cup (Item 10) */}
-            {(() => {
-              const normAngle = ((enc006.cupAngle % 360) + 360) % 360;
-              // Smooth continuous 0..1 depth tilt (0 at 0° exterior_white -> 0.5 at 90°/270° rim_contrast -> 1 at 180° interior_dark)
-              const depthTilt = Number(((1 - Math.cos((normAngle * Math.PI) / 180)) / 2).toFixed(3));
-              const wExterior = Number(Math.max(0, 1 - depthTilt * 2).toFixed(3));
-              const wRim = Number(Math.max(0, 1 - Math.abs(depthTilt * 2 - 1)).toFixed(3));
-              const wInterior = Number(Math.max(0, depthTilt * 2 - 1).toFixed(3));
-              const handleFlip = cupHandleFlipped ? -1 : 1;
-              return (
-                <div
-                  data-testid="cup006-perspective-view"
-                  data-perspective={cupPerspective006}
-                  data-depth-tilt={depthTilt.toFixed(2)}
-                  className="relative w-full h-full"
+            {/* Crisp 3-view normalized 512×512 porcelain turnaround (invariant saucer & axis, zero double handles) */}
+            <div
+              data-testid="cup006-perspective-view"
+              data-perspective={cupRender006.perspective}
+              data-depth-tilt={cupRender006.depthTilt.toFixed(2)}
+              className="relative w-full h-full transition-transform duration-150 ease-out"
+              style={{ transform: `scaleY(${cupRender006.tiltScaleY})` }}
+            >
+              {/* Grounded oak table shadow aligned to normalized saucer seat */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 bottom-[12%] w-[132px] h-[22px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
+              />
+              {/* View 1: Immaculate white porcelain exterior (0° zone) */}
+              <img
+                src={ASSETS.xicara006Exterior}
+                alt="Exterior branco impecável da xícara de porcelana"
+                draggable={false}
+                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
+                style={{ opacity: cupRender006.wExterior }}
+              />
+              {/* View 2: Oblique rim contrast showing white outer lip meeting dark matte interior (90°/270° zone) */}
+              <img
+                src={ASSETS.xicara006Borda}
+                alt="Borda oblíqua revelando o contraste entre a porcelana branca externa e o interior escuro"
+                draggable={false}
+                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
+                style={{ opacity: cupRender006.wRim }}
+              />
+              {/* View 3: High-angle deep dark matte porcelain interior (180° zone) */}
+              <img
+                src={ASSETS.xicara006Interior}
+                alt="Interior escuro e profundo da mesma xícara de porcelana"
+                draggable={false}
+                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
+                style={{ opacity: cupRender006.wInterior }}
+              />
+              {/* Surface-mapped, vessel-clipped hairline crack appearing strictly after estalo (never floating outside porcelain) */}
+              {enc006.hairlineCrackHeard && (
+                <svg
+                  viewBox="0 0 512 512"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full z-[2]"
                 >
-                  {/* Grounded oak table shadow */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 bottom-1.5 w-[124px] h-[22px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
-                  />
-                  {/* View 1: Immaculate white porcelain exterior (0° zone) */}
-                  <img
-                    src={ASSETS.xicara006Exterior}
-                    alt="Exterior branco impecável da xícara de porcelana"
-                    draggable={false}
-                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
-                    style={{
-                      opacity: wExterior,
-                      transform: `scaleX(${handleFlip})`,
-                    }}
-                  />
-                  {/* View 2: Oblique rim contrast showing white outer lip meeting dark matte interior (90°/270° zone) */}
-                  <img
-                    src={ASSETS.xicara006Borda}
-                    alt="Borda oblíqua revelando o contraste entre a porcelana branca externa e o interior escuro"
-                    draggable={false}
-                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
-                    style={{
-                      opacity: wRim,
-                      transform: `scaleX(${handleFlip})`,
-                    }}
-                  />
-                  {/* View 3: High-angle deep dark matte porcelain interior (180° zone) */}
-                  <img
-                    src={ASSETS.xicara006Interior}
-                    alt="Interior escuro e profundo da mesma xícara de porcelana"
-                    draggable={false}
-                    className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-300 ease-out"
-                    style={{
-                      opacity: wInterior,
-                      transform: `scaleX(${handleFlip})`,
-                    }}
-                  />
-                  {/* Fine hairline crack appearing strictly after estalo (without breaking the cup!) */}
-                  {enc006.hairlineCrackHeard && (
-                    <svg
-                      viewBox="0 0 166 136"
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 w-full h-full z-[2]"
+                  <defs>
+                    <clipPath id="cup006CrackClipExt">
+                      <ellipse
+                        cx={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.cx}
+                        cy={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.cy}
+                        rx={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.rx}
+                        ry={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.ry}
+                      />
+                    </clipPath>
+                    <clipPath id="cup006CrackClipRim">
+                      <ellipse
+                        cx={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.cx}
+                        cy={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.cy}
+                        rx={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.rx}
+                        ry={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.ry}
+                      />
+                    </clipPath>
+                    <clipPath id="cup006CrackClipInt">
+                      <ellipse
+                        cx={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.cx}
+                        cy={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.cy}
+                        rx={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.rx}
+                        ry={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.ry}
+                      />
+                    </clipPath>
+                  </defs>
+                  {/* Exterior side view: crack occluded behind outer white porcelain (rim-lip hairline hint only) */}
+                  {cupRender006.wExterior > 0.02 && (
+                    <g
+                      clipPath="url(#cup006CrackClipExt)"
+                      data-testid={cupRender006.perspective === 'exterior_white' ? 'hairline-crack-006' : undefined}
+                      data-crack-perspective="exterior_white"
+                      data-occluded="true"
+                      opacity={Number((cupRender006.wExterior * CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity).toFixed(2))}
                     >
                       <path
-                        data-testid="hairline-crack-006"
-                        d={`M${96 + cupRimShiftX * 0.65} 54 L${93 + cupRimShiftX * 0.65} 67 L${97 + cupRimShiftX * 0.65} 79 L${94 + cupRimShiftX * 0.65} 90`}
+                        d={CUP006_CRACK_GEOMETRY.exterior_white.primaryPath}
                         fill="none"
-                        stroke="#3F3227"
-                        strokeWidth="1.4"
+                        stroke="#3B3026"
+                        strokeWidth="2.4"
                         strokeLinecap="round"
-                        opacity="0.88"
                       />
-                    </svg>
+                    </g>
                   )}
-                </div>
-              );
-            })()}
+                  {/* Rim contrast view: anchored pixel-for-pixel along the upper-right dark inner glaze wall */}
+                  {cupRender006.wRim > 0.02 && (
+                    <g
+                      clipPath="url(#cup006CrackClipRim)"
+                      data-testid={cupRender006.perspective === 'rim_contrast' ? 'hairline-crack-006' : undefined}
+                      data-crack-perspective="rim_contrast"
+                      data-occluded="false"
+                      opacity={Number((cupRender006.wRim * CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity).toFixed(2))}
+                    >
+                      <path
+                        d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
+                        fill="none"
+                        stroke="rgba(226, 214, 194, 0.44)"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                        transform="translate(1.2, 0.8)"
+                      />
+                      <path
+                        d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
+                        fill="none"
+                        stroke="#090C0D"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                      {CUP006_CRACK_GEOMETRY.rim_contrast.branchPath && (
+                        <>
+                          <path
+                            d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
+                            fill="none"
+                            stroke="rgba(222, 210, 190, 0.34)"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            transform="translate(1, 0.6)"
+                          />
+                          <path
+                            d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
+                            fill="none"
+                            stroke="#090C0D"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                          />
+                        </>
+                      )}
+                    </g>
+                  )}
+                  {/* Interior top-down view: identical 12:45 -> 2:15 upper-right inner wall fissure */}
+                  {cupRender006.wInterior > 0.02 && (
+                    <g
+                      clipPath="url(#cup006CrackClipInt)"
+                      data-testid={cupRender006.perspective === 'interior_dark' ? 'hairline-crack-006' : undefined}
+                      data-crack-perspective="interior_dark"
+                      data-occluded="false"
+                      opacity={Number((cupRender006.wInterior * CUP006_CRACK_GEOMETRY.interior_dark.maxOpacity).toFixed(2))}
+                    >
+                      <path
+                        d={CUP006_CRACK_GEOMETRY.interior_dark.primaryPath}
+                        fill="none"
+                        stroke="rgba(226, 214, 194, 0.46)"
+                        strokeWidth="2.8"
+                        strokeLinecap="round"
+                        transform="translate(1.2, 0.8)"
+                      />
+                      <path
+                        d={CUP006_CRACK_GEOMETRY.interior_dark.primaryPath}
+                        fill="none"
+                        stroke="#090C0D"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                      />
+                      {CUP006_CRACK_GEOMETRY.interior_dark.branchPath && (
+                        <>
+                          <path
+                            d={CUP006_CRACK_GEOMETRY.interior_dark.branchPath}
+                            fill="none"
+                            stroke="rgba(222, 210, 190, 0.34)"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            transform="translate(1, 0.6)"
+                          />
+                          <path
+                            d={CUP006_CRACK_GEOMETRY.interior_dark.branchPath}
+                            fill="none"
+                            stroke="#090C0D"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                          />
+                        </>
+                      )}
+                    </g>
+                  )}
+                </svg>
+              )}
+            </div>
           </button>
           <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
             <button

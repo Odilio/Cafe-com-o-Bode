@@ -129,6 +129,7 @@ export const ASSETS = {
   xicara006Borda: '/assets/runtime/objetos/xicara_006_borda.webp',
   xicara006Interior: '/assets/runtime/objetos/xicara_006_interior.webp',
   espelhoManchado006: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
+  reflexo006Sereno: '/assets/runtime/objetos/reflexo_006_sereno.webp',
   reflexo006MandibulaTensa: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
   vitrola006: '/assets/runtime/objetos/vitrola_006.png',
   tampaPreta007: null as string | null,
@@ -166,13 +167,21 @@ export const ASSETS = {
   espelhoPoraoR1: '/assets/runtime/cenarios/espelho_porao_r1.webp',
   espelhoPanoR1: '/assets/runtime/objetos/espelho_pano_r1.webp',
 
-  // BLOCO IV — Ruptura I Mirror Memory Pictorial Compositions (oil chiaroscuro plates clipped inside espelho_porao_r1.webp)
+  // BLOCO IV / BLOCO III (v46) — Ruptura I Mirror Memory Pictorial Compositions & Decomposed Clean Plates
   memoria015CordaMesa: '/assets/runtime/memorias/memoria_015_corda_mesa.webp',
+  memoria015FundoLimpo: '/assets/runtime/memorias/memoria_015_fundo_limpo.webp',
   memoria003FrascoLousa: '/assets/runtime/memorias/memoria_003_frasco_lousa.webp',
   memoria002LuzColher: '/assets/runtime/memorias/memoria_002_luz_colher.webp',
+  memoria002FundoLimpo: '/assets/runtime/memorias/memoria_002_fundo_limpo.webp',
   memoria009CadeiraVapor: '/assets/runtime/memorias/memoria_009_cadeira_vapor.webp',
+  memoria009FundoLimpo: '/assets/runtime/memorias/memoria_009_fundo_limpo.webp',
   memoria016PoraoPedra: '/assets/runtime/memorias/memoria_016_porao_pedra.webp',
+  memoria016PrateleiraLimpa: '/assets/runtime/memorias/memoria_016_prateleira_limpa.webp',
   memoria014PorcelanaMarca: '/assets/runtime/memorias/memoria_014_porcelana_marca.webp',
+  memoria014FundoLimpo: '/assets/runtime/memorias/memoria_014_fundo_limpo.webp',
+  memoria005GuardanapoRasgado: '/assets/runtime/memorias/memoria_005_guardanapo_rasgado.webp',
+  memoria012SalFronteira: '/assets/runtime/memorias/memoria_012_sal_fronteira.webp',
+  memoria004GotaCafe: '/assets/runtime/memorias/memoria_004_gota_cafe.webp',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;
@@ -704,11 +713,23 @@ export function preloadSceneAssets(
       ASSETS.espelhoPanoR1,
       ASSETS.bodePorta,
       ASSETS.memoria015CordaMesa,
+      ASSETS.memoria015FundoLimpo,
       ASSETS.memoria003FrascoLousa,
       ASSETS.memoria002LuzColher,
+      ASSETS.memoria002FundoLimpo,
       ASSETS.memoria009CadeiraVapor,
+      ASSETS.memoria009FundoLimpo,
       ASSETS.memoria016PoraoPedra,
-      ASSETS.memoria014PorcelanaMarca
+      ASSETS.memoria016PrateleiraLimpa,
+      ASSETS.memoria014PorcelanaMarca,
+      ASSETS.memoria014FundoLimpo,
+      ASSETS.memoria005GuardanapoRasgado,
+      ASSETS.memoria012SalFronteira,
+      ASSETS.memoria004GotaCafe,
+      ASSETS.xicara014Marcada,
+      ASSETS.xicara014Obliqua,
+      ASSETS.xicara014Intacta,
+      ASSETS.xicara006Exterior
     );
   } else if (context === '011') {
     urls.push(
@@ -801,6 +822,7 @@ export function preloadSceneAssets(
       ASSETS.xicara006Exterior,
       ASSETS.xicara006Borda,
       ASSETS.xicara006Interior,
+      ASSETS.reflexo006Sereno,
       ASSETS.reflexo006MandibulaTensa,
       ASSETS.vitrola006
     );

@@ -426,6 +426,8 @@ export const SHARED_BODE_POSE_MAP: Record<
 export interface ContextualDetailOption {
   id: string;
   label: string;
+  /** Discreet material/perceptual observation cue (never numeric angles, percentages, or spoilers) */
+  observationCue?: string;
 }
 
 export interface ResolvedContextualCamera {
@@ -435,34 +437,111 @@ export interface ResolvedContextualCamera {
   translateY: number;
   activeTargetId: string;
   activeTargetLabel: string;
+  activeObservationCue?: string;
   availableTargets: ContextualDetailOption[];
 }
 
 const DETAIL_OPTIONS_BY_EPISODE: Partial<Record<string, ContextualDetailOption[]>> = {
   '002': [
-    { id: 'spoon', label: 'Colher e reflexo' },
-    { id: 'candle', label: 'Vela e chama' },
-    { id: 'lamp', label: 'Luminária e pano' },
+    {
+      id: 'spoon',
+      label: 'Colher e reflexo',
+      observationCue: 'A prata curva devolve o reflexo enquanto a sombra comum acompanha a inclinação.',
+    },
+    {
+      id: 'candle',
+      label: 'Vela e chama',
+      observationCue: 'A chama baixa aquece a borda sem apagar a sombra sobre o carvalho.',
+    },
+    {
+      id: 'lamp',
+      label: 'Luminária e pano',
+      observationCue: 'O clarão branco lava os contornos até que o tecido filtre a queda de luz.',
+    },
   ],
   '003': [
-    { id: 'board', label: 'Lousa' },
-    { id: 'jar', label: 'Frasco escuro' },
-    { id: 'crack', label: 'Fissura na xícara' },
+    {
+      id: 'board',
+      label: 'Lousa',
+      observationCue: 'O pó de giz aguarda o nome claro na ardósia escura.',
+    },
+    {
+      id: 'jar',
+      label: 'Frasco escuro',
+      observationCue: 'O vidro âmbar retém a névoa fria sob a rolha de cortiça.',
+    },
+    {
+      id: 'crack',
+      label: 'Fissura na xícara',
+      observationCue: 'A porcelana responde ao ar frio com um fio de fissura perceptível.',
+    },
   ],
   '004': [
-    { id: 'both', label: 'Ambas as xícaras' },
-    { id: 'cup1', label: 'Primeira xícara' },
-    { id: 'cup2', label: 'Segunda xícara' },
+    {
+      id: 'both',
+      label: 'Ambas as xícaras',
+      observationCue: 'Aproximar as superfícies escuras permite perceber o que já se correspondia.',
+    },
+    {
+      id: 'cup1',
+      label: 'Primeira xícara',
+      observationCue: 'A superfície escura diante de você sustenta o próprio traço em silêncio.',
+    },
+    {
+      id: 'cup2',
+      label: 'Segunda xícara',
+      observationCue: 'Na xícara diante da cadeira vazia, o reflexo muda conforme se deixa olhar.',
+    },
   ],
   '006': [
-    { id: 'porcelain', label: 'Porcelana bicolor' },
-    { id: 'mirror', label: 'Espelho de latão' },
+    {
+      id: 'porcelain',
+      label: 'Porcelana bicolor',
+      observationCue: 'Branca por fora e escura por dentro, a borda guarda o contraste sem se partir.',
+    },
+    {
+      id: 'mirror',
+      label: 'Espelho de latão',
+      observationCue: 'O vidro manchado reflete a postura enquanto a inclinação revela a tensão.',
+    },
   ],
-  '012': [{ id: 'salt', label: 'Linha de sal e chama' }],
-  '014': [{ id: 'mark', label: 'Borda e lasca' }],
+  '011': [
+    {
+      id: 'door',
+      label: 'Porta baixa',
+      observationCue: 'Na fresta escura, a presença mede cada passo antes de confiar.',
+    },
+    {
+      id: 'bowl',
+      label: 'Tigela e pano',
+      observationCue: 'Água limpa e pano pousados perto da soleira oferecem espaço sem pressa.',
+    },
+  ],
+  '012': [
+    {
+      id: 'salt',
+      label: 'Linha de sal e chama',
+      observationCue: 'Os cristais foscos marcam a fronteira entre a oscilação do café e a calma da chama.',
+    },
+  ],
+  '014': [
+    {
+      id: 'mark',
+      label: 'Borda e lasca',
+      observationCue: 'A marca permanece visível na porcelana enquanto a xícara continua servindo.',
+    },
+  ],
   '015': [
-    { id: 'cord', label: 'Corda e ancoragem' },
-    { id: 'blade', label: 'Faca limpa' },
+    {
+      id: 'cord',
+      label: 'Corda e ancoragem',
+      observationCue: 'A fibra áspera retesa entre a alça da xícara e a perna da cadeira vazia.',
+    },
+    {
+      id: 'blade',
+      label: 'Faca limpa',
+      observationCue: 'A lâmina limpa repousa sobre o carvalho, pronta para tocar a corda tensa.',
+    },
   ],
 };
 
@@ -474,7 +553,7 @@ export function getContextualDetailOptionsForEpisode(episodeId: string): Context
  * Computes a stage-space camera transform targeting a specific focal point (x, y) within the 1600x900 stage.
  * Translation is applied after `scale(s)` with center origin `(800, 450)`, clamped so edges never expose empty background.
  */
-function buildFocalDetailTransform(
+export function buildStageFocalCameraTransform(
   focalX: number,
   focalY: number,
   scale: number
@@ -493,10 +572,12 @@ function buildFocalDetailTransform(
   };
 }
 
+const buildFocalDetailTransform = buildStageFocalCameraTransform;
+
 /**
  * Resolves the exact contextual camera transform and scale for any morning framing.
  * For `plano_detalhe`, targets the selected object/region (e.g. spoon/candle/lamp in 002,
- * board/jar/crack in 003, cup1/cup2/both in 004, porcelain/mirror in 006, cord/blade in 015)
+ * board/jar/crack in 003, cup1/cup2/both in 004, porcelain/mirror in 006, door/bowl in 011, cord/blade in 015)
  * instead of applying a generic centered zoom.
  */
 export function resolveContextualDetailCamera(params: {
@@ -535,6 +616,7 @@ export function resolveContextualDetailCamera(params: {
       translateY: txMatch ? Number(txMatch[2]) : 0,
       activeTargetId: resolvedTarget.id,
       activeTargetLabel: resolvedTarget.label,
+      activeObservationCue: resolvedTarget.observationCue,
       availableTargets,
     };
   }
@@ -587,13 +669,23 @@ export function resolveContextualDetailCamera(params: {
     }
   } else if (episodeId === '006') {
     if (resolvedTarget.id === 'mirror') {
-      focalX = 830;
-      focalY = 532;
+      focalX = 1228;
+      focalY = 600;
       detailScale = 1.32;
     } else {
-      focalX = 1074;
-      focalY = 556;
+      focalX = 1065;
+      focalY = 611;
       detailScale = 1.32;
+    }
+  } else if (episodeId === '011') {
+    if (resolvedTarget.id === 'bowl') {
+      focalX = 1040;
+      focalY = 665;
+      detailScale = 1.26;
+    } else {
+      focalX = 1245;
+      focalY = 470;
+      detailScale = 1.24;
     }
   } else if (episodeId === '012') {
     focalX = 820;
@@ -628,6 +720,7 @@ export function resolveContextualDetailCamera(params: {
     ...built,
     activeTargetId: resolvedTarget.id,
     activeTargetLabel: resolvedTarget.label,
+    activeObservationCue: resolvedTarget.observationCue,
     availableTargets,
   };
 }

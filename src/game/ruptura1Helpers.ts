@@ -172,9 +172,9 @@ export function resolveRuptura1ManifestRhythm(
     },
     silencio: {
       cadence: 'unhurried_silence',
-      moment1Ms: 920,
-      moment2Ms: 1980,
-      confirmMs: 2940,
+      moment1Ms: 2100,
+      moment2Ms: 4600,
+      confirmMs: 6200,
       transitionMs: 920,
     },
     guardanapo_rasgado: {
@@ -217,6 +217,345 @@ export function resolveRuptura1ManifestRhythm(
     ...chosen,
     confirmMs: Math.max(chosen.confirmMs, chosen.moment2Ms + chosen.transitionMs),
     abbreviatable: true,
+  };
+}
+
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+export interface Ruptura1ManifestTimelineState {
+  objectId: string;
+  cadence: Ruptura1CadenceKind;
+  elapsedMs: number;
+  totalMs: number;
+  /** Continuous [0..1] overall manifest progress governed strictly by experienceClock */
+  progress: number;
+  moment: 0 | 1 | 2;
+  /** Continuous smooth [0..1] blend from Moment 0 -> Moment 1 */
+  moment0To1: number;
+  /** Continuous smooth [0..1] blend from Moment 1 -> Moment 2 */
+  moment1To2: number;
+  isConfirmed: boolean;
+}
+
+/**
+ * BLOCO IV (Item 19): True continuous temporal model for Ruptura I mirror manifestations.
+ * Driven by `experienceClock` elapsed milliseconds rather than CSS transition hacks,
+ * so pausing freezes at the exact interpolated frame and resuming continues seamlessly.
+ */
+export function evaluateRuptura1ManifestTimeline(
+  objectId: string,
+  rawElapsedMs: number,
+  reducedMotion: boolean
+): Ruptura1ManifestTimelineState {
+  const rhythm = resolveRuptura1ManifestRhythm(objectId, reducedMotion);
+  if (reducedMotion || rhythm.confirmMs <= 0) {
+    return {
+      objectId: rhythm.objectId,
+      cadence: rhythm.cadence,
+      elapsedMs: 0,
+      totalMs: 0,
+      progress: 1,
+      moment: 2,
+      moment0To1: 1,
+      moment1To2: 1,
+      isConfirmed: true,
+    };
+  }
+
+  const elapsedMs = Math.max(0, Math.min(rhythm.confirmMs, Number.isFinite(rawElapsedMs) ? rawElapsedMs : 0));
+  const progress = clamp01(elapsedMs / rhythm.confirmMs);
+  const moment: 0 | 1 | 2 =
+    elapsedMs >= rhythm.moment2Ms ? 2 : elapsedMs >= rhythm.moment1Ms ? 1 : 0;
+
+  // Smooth continuous phase curves centered cleanly around moment1Ms and moment2Ms
+  const m1WindowStart = rhythm.moment1Ms * 0.52;
+  const m1WindowEnd = Math.min(rhythm.moment2Ms * 0.94, rhythm.moment1Ms + rhythm.transitionMs * 0.65);
+  const m2WindowStart = rhythm.moment2Ms * 0.88;
+  const m2WindowEnd = Math.min(rhythm.confirmMs, rhythm.moment2Ms + rhythm.transitionMs * 0.85);
+
+  const moment0To1 = smoothstep01(m1WindowStart, m1WindowEnd, elapsedMs);
+  const moment1To2 = smoothstep01(m2WindowStart, m2WindowEnd, elapsedMs);
+
+  return {
+    objectId: rhythm.objectId,
+    cadence: rhythm.cadence,
+    elapsedMs,
+    totalMs: rhythm.confirmMs,
+    progress: Number(progress.toFixed(4)),
+    moment,
+    moment0To1: Number(moment0To1.toFixed(4)),
+    moment1To2: Number(moment1To2.toFixed(4)),
+    isConfirmed: elapsedMs >= rhythm.confirmMs,
+  };
+}
+
+export interface Ruptura1ClothTimelineState {
+  elapsedMs: number;
+  totalMs: number;
+  pullRatio: number;
+  isUncovered: boolean;
+  clothState: Ruptura1ClothVisualState;
+}
+
+export const RUPTURA1_ASSISTED_CLOTH_DURATION_MS = 740;
+
+/**
+ * BLOCO IV (Item 19): Continuous pause-safe cloth peel timeline replacing discrete timeout steps.
+ */
+export function evaluateRuptura1ClothTimeline(
+  rawElapsedMs: number,
+  reducedMotion: boolean
+): Ruptura1ClothTimelineState {
+  if (reducedMotion) {
+    return {
+      elapsedMs: 0,
+      totalMs: 0,
+      pullRatio: 1,
+      isUncovered: true,
+      clothState: resolveRuptura1ClothState(1, true),
+    };
+  }
+  const totalMs = RUPTURA1_ASSISTED_CLOTH_DURATION_MS;
+  const elapsedMs = Math.max(0, Math.min(totalMs, Number.isFinite(rawElapsedMs) ? rawElapsedMs : 0));
+  const t = clamp01(elapsedMs / totalMs);
+  // Heavy linen inertia curve: starts with slight weight, slides smoothly down off the frame
+  const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const pullRatio = Number(Math.max(0.16, eased).toFixed(4));
+  const isUncovered = elapsedMs >= totalMs;
+  return {
+    elapsedMs,
+    totalMs,
+    pullRatio: isUncovered ? 1 : pullRatio,
+    isUncovered,
+    clothState: resolveRuptura1ClothState(isUncovered ? 1 : pullRatio, isUncovered),
+  };
+}
+
+export type SilenceFragmentId =
+  | 'escada'
+  | 'contencao'
+  | 'nome'
+  | 'marca'
+  | 'ausencia'
+  | 'possibilidade'
+  | 'luz';
+
+export interface SilenceMontageFragmentSpec {
+  id: SilenceFragmentId;
+  label: string;
+  startProgress: number;
+  peakProgress: number;
+  endProgress: number;
+  /** Focus point inside 600x800 canvas for localized dissolve aperture */
+  focusX: number;
+  focusY: number;
+}
+
+/**
+ * BLOCO III (Item 16): Dedicated 7-fragment contemplative montage for the Silence path.
+ * Each fragment is clearly perceived on its own before dissolving softly into the next:
+ * escada -> contencao -> nome -> marca -> ausencia -> possibilidade -> luz.
+ */
+export const SILENCE_MONTAGE_FRAGMENTS: readonly SilenceMontageFragmentSpec[] = [
+  { id: 'escada', label: 'A escada', startProgress: 0.0, peakProgress: 0.07, endProgress: 0.17, focusX: 46, focusY: 60 },
+  { id: 'contencao', label: 'A contenção', startProgress: 0.13, peakProgress: 0.21, endProgress: 0.31, focusX: 54, focusY: 48 },
+  { id: 'nome', label: 'O reconhecimento do nome', startProgress: 0.27, peakProgress: 0.35, endProgress: 0.45, focusX: 56, focusY: 46 },
+  { id: 'marca', label: 'A marca', startProgress: 0.41, peakProgress: 0.49, endProgress: 0.59, focusX: 48, focusY: 54 },
+  { id: 'ausencia', label: 'A ausência', startProgress: 0.55, peakProgress: 0.63, endProgress: 0.73, focusX: 42, focusY: 50 },
+  { id: 'possibilidade', label: 'A possibilidade recuperada', startProgress: 0.69, peakProgress: 0.77, endProgress: 0.87, focusX: 38, focusY: 62 },
+  { id: 'luz', label: 'A luz', startProgress: 0.82, peakProgress: 0.94, endProgress: 1.0, focusX: 50, focusY: 48 },
+];
+
+export interface SilenceMontageFragmentFrame {
+  id: SilenceFragmentId;
+  opacity: number;
+  /** Localized circular mask radius percentage (expands gently on entry, contracts softly on yield) */
+  aperturePct: number;
+  scale: number;
+}
+
+export interface SilenceMontageTimelineState {
+  progress: number;
+  activeFragmentId: SilenceFragmentId;
+  activeFragmentIndex: number;
+  activeLabel: string;
+  fragments: Record<SilenceFragmentId, SilenceMontageFragmentFrame>;
+  /** Number of fragments with opacity > 0.05 at this instant (strictly <= 2 — never a 6-painting collage) */
+  simultaneousVisibleCount: number;
+  isSettled: boolean;
+}
+
+export function evaluateSilenceMontageTimeline(rawProgress: number): SilenceMontageTimelineState {
+  const p = clamp01(rawProgress);
+  const fragments = {} as Record<SilenceFragmentId, SilenceMontageFragmentFrame>;
+  let activeFragmentId: SilenceFragmentId = 'escada';
+  let activeFragmentIndex = 0;
+  let maxOpacity = -1;
+  let simultaneousVisibleCount = 0;
+
+  for (let i = 0; i < SILENCE_MONTAGE_FRAGMENTS.length; i++) {
+    const spec = SILENCE_MONTAGE_FRAGMENTS[i];
+    let opacity = 0;
+    if (spec.id === 'luz') {
+      // Final fragment emerges smoothly and remains serenely settled at progress === 1
+      opacity = smoothstep01(spec.startProgress, spec.peakProgress, p);
+    } else if (p >= spec.startProgress && p <= spec.endProgress) {
+      if (p <= spec.peakProgress) {
+        opacity = smoothstep01(spec.startProgress, spec.peakProgress, p);
+      } else {
+        opacity = 1 - smoothstep01(spec.peakProgress, spec.endProgress, p);
+      }
+    }
+    const clampedOpacity = Number(clamp01(opacity).toFixed(4));
+    if (clampedOpacity > 0.05) {
+      simultaneousVisibleCount += 1;
+    }
+    if (clampedOpacity > maxOpacity) {
+      maxOpacity = clampedOpacity;
+      activeFragmentId = spec.id;
+      activeFragmentIndex = i;
+    }
+    const aperturePct = Number((32 + clampedOpacity * 68).toFixed(1));
+    const scale = Number((1.05 - clampedOpacity * 0.04).toFixed(4));
+    fragments[spec.id] = {
+      id: spec.id,
+      opacity: clampedOpacity,
+      aperturePct,
+      scale,
+    };
+  }
+
+  return {
+    progress: Number(p.toFixed(4)),
+    activeFragmentId,
+    activeFragmentIndex,
+    activeLabel: SILENCE_MONTAGE_FRAGMENTS[activeFragmentIndex].label,
+    fragments,
+    simultaneousVisibleCount,
+    isSettled: p >= 0.96,
+  };
+}
+
+export type Ruptura1TraversalStageId =
+  | 'approach_door'
+  | 'cellar_threshold'
+  | 'stair_descent'
+  | 'chamber_entry';
+
+export interface Ruptura1TraversalStageSpec {
+  id: Ruptura1TraversalStageId;
+  durationMs: number;
+  caption: string;
+}
+
+/**
+ * BLOCO IV (Item 20): Brief, non-blocking 4-stage architectural passage from Cup 017 to Ruptura I.
+ * Preserves spatial continuity without creating a new puzzle or reopening Cup 016.
+ */
+export const RUPTURA1_TRAVERSAL_STAGES: readonly Ruptura1TraversalStageSpec[] = [
+  {
+    id: 'approach_door',
+    durationMs: 760,
+    caption: 'A mesa fica para trás enquanto a porta ao fundo do salão se aproxima.',
+  },
+  {
+    id: 'cellar_threshold',
+    durationMs: 760,
+    caption: 'O rumor da cafeteria cede ao ar frio da soleira.',
+  },
+  {
+    id: 'stair_descent',
+    durationMs: 820,
+    caption: 'Os degraus de pedra descem devagar até o silêncio mais fundo.',
+  },
+  {
+    id: 'chamber_entry',
+    durationMs: 760,
+    caption: 'No centro da câmara, o espelho antigo aguarda sob o pano escuro.',
+  },
+];
+
+export const RUPTURA1_TRAVERSAL_TOTAL_MS = RUPTURA1_TRAVERSAL_STAGES.reduce(
+  (sum, stage) => sum + stage.durationMs,
+  0
+);
+
+export interface Ruptura1TraversalTimelineState {
+  elapsedMs: number;
+  totalMs: number;
+  totalProgress: number;
+  stageId: Ruptura1TraversalStageId;
+  stageIndex: number;
+  stageProgress: number;
+  caption: string;
+  /** Ambient café acoustic attenuation [1 -> 0] across the passage */
+  cafeAudioGain: number;
+  /** Subterranean stillness presence [0 -> 1] across the passage */
+  cellarAudioGain: number;
+  isComplete: boolean;
+}
+
+export function evaluateRuptura1TraversalTimeline(
+  rawElapsedMs: number,
+  reducedMotion: boolean
+): Ruptura1TraversalTimelineState {
+  if (reducedMotion) {
+    const last = RUPTURA1_TRAVERSAL_STAGES[RUPTURA1_TRAVERSAL_STAGES.length - 1];
+    return {
+      elapsedMs: 0,
+      totalMs: 0,
+      totalProgress: 1,
+      stageId: last.id,
+      stageIndex: RUPTURA1_TRAVERSAL_STAGES.length - 1,
+      stageProgress: 1,
+      caption: last.caption,
+      cafeAudioGain: 0,
+      cellarAudioGain: 1,
+      isComplete: true,
+    };
+  }
+
+  const totalMs = RUPTURA1_TRAVERSAL_TOTAL_MS;
+  const elapsedMs = Math.max(0, Math.min(totalMs, Number.isFinite(rawElapsedMs) ? rawElapsedMs : 0));
+  const totalProgress = clamp01(elapsedMs / totalMs);
+
+  let cursor = 0;
+  let stageIndex = RUPTURA1_TRAVERSAL_STAGES.length - 1;
+  let stageProgress = 1;
+  for (let i = 0; i < RUPTURA1_TRAVERSAL_STAGES.length; i++) {
+    const s = RUPTURA1_TRAVERSAL_STAGES[i];
+    if (elapsedMs < cursor + s.durationMs) {
+      stageIndex = i;
+      stageProgress = clamp01((elapsedMs - cursor) / s.durationMs);
+      break;
+    }
+    cursor += s.durationMs;
+  }
+
+  const activeStage = RUPTURA1_TRAVERSAL_STAGES[stageIndex];
+  const cafeAudioGain = Number((1 - smoothstep01(0.05, 0.55, totalProgress)).toFixed(3));
+  const cellarAudioGain = Number(smoothstep01(0.32, 0.88, totalProgress).toFixed(3));
+
+  return {
+    elapsedMs,
+    totalMs,
+    totalProgress: Number(totalProgress.toFixed(4)),
+    stageId: activeStage.id,
+    stageIndex,
+    stageProgress: Number(stageProgress.toFixed(4)),
+    caption: activeStage.caption,
+    cafeAudioGain,
+    cellarAudioGain,
+    isComplete: elapsedMs >= totalMs,
   };
 }
 
@@ -369,8 +708,9 @@ export interface Ruptura1MirrorMemorySpec {
   objectId: string;
   compositionId: string;
   usesPaintedPlate: boolean;
+  usesDecomposedLayers: boolean;
   momentStages: readonly [string, string, string];
-  /** Guarantees no human apparition is ever depicted for cadeira_vazia (Item 24) and no porcelain repair for xicara_rachada (Item 25) */
+  /** Guarantees no human apparition is ever depicted for cadeira_vazia (Item 12) and no porcelain repair for xicara_rachada (Item 13) */
   preservesAuthorialConstraint: boolean;
 }
 
@@ -378,60 +718,70 @@ const MIRROR_MEMORY_SPECS: Record<string, Omit<Ruptura1MirrorMemorySpec, 'object
   faca_limpa: {
     compositionId: 'cord_cut_and_recovered_space',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['cord_taut_to_chair', 'blade_meets_fiber', 'freed_cup_in_open_space'],
     preservesAuthorialConstraint: true,
   },
   frasco_medo: {
     compositionId: 'jar_chalkboard_and_settled_porcelain',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['unlabeled_jar_and_mist', 'medo_emerges_on_slate_and_label', 'porcelain_settled_in_warmth'],
     preservesAuthorialConstraint: true,
   },
   pano_escuro: {
     compositionId: 'glare_filtered_into_reflection_and_stain',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['blinding_glare_surface', 'cloth_filters_beam_reveals_face', 'reflection_clear_stain_kept'],
     preservesAuthorialConstraint: true,
   },
   cadeira_vazia: {
     compositionId: 'empty_chair_served_cup_and_steam',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['empty_chair_in_shadow', 'second_cup_served_beside', 'rising_steam_settled_place'],
     preservesAuthorialConstraint: true,
   },
   xicara_rachada: {
     compositionId: 'marked_porcelain_intact_continuity',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['close_on_rim_mark', 'reframe_whole_vessel', 'intact_serving_warm_coffee'],
     preservesAuthorialConstraint: true,
   },
   lamparina: {
     compositionId: 'lantern_reveals_cellar_stone_and_shelf',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['dark_subterranean_stone', 'lantern_reveals_stone_and_wood', 'known_vestiges_grounded_on_shelf'],
     preservesAuthorialConstraint: true,
   },
   silencio: {
     compositionId: 'contemplative_silence_fragments_sequence',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['darkness_and_warm_spark', 'lived_fragments_dissolve', 'shared_contemplative_stillness'],
     preservesAuthorialConstraint: true,
   },
   guardanapo_rasgado: {
     compositionId: 'torn_napkin_matter_and_boundary',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['folded_paper_and_sugar', 'soaked_fibers_tear_with_nao', 'torn_matter_beside_bell'],
     preservesAuthorialConstraint: true,
   },
   sal: {
     compositionId: 'salt_boundary_and_flame_stabilization',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['rippled_coffee_tilted_flame', 'matte_mineral_salt_ridge', 'still_surface_upright_flame'],
     preservesAuthorialConstraint: true,
   },
   gota_cafe: {
     compositionId: 'paired_cups_coffee_surface_recognition',
     usesPaintedPlate: true,
+    usesDecomposedLayers: true,
     momentStages: ['two_distant_dark_cups', 'cups_draw_into_shared_light', 'recognizable_trace_in_coffee'],
     preservesAuthorialConstraint: true,
   },
