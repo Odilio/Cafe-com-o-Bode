@@ -15,9 +15,12 @@ import { cafeAudio } from '../../game/audio';
 import {
   canAdvanceByBackdropClick,
   canAutoAdvanceDialogueBeat,
+  canRetractedBarTriggerChoice,
+  ChoicePresentation,
   computeAutoAdvanceDelayMs,
+  ConductionOwner,
   EncounterBeatKind,
-  resolveEncounterBeatKind,
+  resolveBeatConduction,
 } from '../../game/encounterEngine';
 import { experienceClock } from '../../game/experienceClock';
 import {
@@ -44,6 +47,7 @@ export interface DialogueChoiceItem {
   id: string;
   label: string;
   kind?: 'speech' | 'action' | 'silence';
+  presentation?: ChoicePresentation;
 }
 
 export interface DialogueEverydayTopic {
@@ -105,6 +109,12 @@ export interface DialogueBandProps {
   onCancelContemplative?: () => void;
   /** Explicit dramaturgical beat classification (Etapa 1.3) */
   beatKind?: EncounterBeatKind;
+  /** Fundamental conduction owner (Item 1) */
+  conductionOwner?: ConductionOwner;
+  /** Choice executed autonomously for `bode_action` / `environment_event` beats once reading completes */
+  autonomousAdvanceChoiceId?: string;
+  /** Calm pacing delay before autonomous Bode/environment advance */
+  autonomousDelayMs?: number;
   /** True while player is dragging/manipulating an object on the table — blocks backdrop & auto-advance */
   isManipulatingObject?: boolean;
   /** Monotonic nonce incremented by parent when clicking a non-interactive backdrop area */
@@ -200,6 +210,9 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   onAdvanceContemplative,
   onCancelContemplative,
   beatKind: explicitBeatKind,
+  conductionOwner: explicitConductionOwner,
+  autonomousAdvanceChoiceId: explicitAutonomousChoiceId,
+  autonomousDelayMs: explicitAutonomousDelayMs,
   isManipulatingObject = false,
   backdropAdvanceNonce = 0,
   onTextFullyRevealedChange,
@@ -240,6 +253,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   const [auxControlsOpen, setAuxControlsOpen] = useState<boolean>(false);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [investigationCollapsed, setInvestigationCollapsed] = useState<boolean>(false);
+  const [userExpandedMaterialStepKey, setUserExpandedMaterialStepKey] = useState<string | null>(null);
   const [conversationHistory, setConversationHistory] = useState<DialogueReadingUnit[]>([]);
   const prevEpisodeRef = useRef<string>(episodeId);
   const prevStepKeyRef = useRef<string>(`${episodeId}:${stepId}`);
@@ -250,7 +264,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   unitIndexRef.current = unitIndex;
   revealedCharsRef.current = revealedChars;
 
-  // Synchronize reading queue on episode/step change while preserving unread prior units (§2)
+  // Synchronize reading queue on episode/step change while preserving unread prior units (§2 & Item 8)
   useEffect(() => {
     const key = `${episodeId}:${stepId}`;
     if (prevEpisodeRef.current !== episodeId) {
@@ -262,6 +276,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setHistoryOpen(false);
       setAuxControlsOpen(false);
       setInvestigationCollapsed(false);
+      setUserExpandedMaterialStepKey(null);
       return;
     }
 
@@ -276,6 +291,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setUnitIndex(0);
       setAuxControlsOpen(false);
       setInvestigationCollapsed(false);
+      setUserExpandedMaterialStepKey(null);
       return;
     }
 
@@ -325,24 +341,41 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     onActiveUnitChange?.(currentUnit);
   }, [currentUnit, onActiveUnitChange]);
 
-  const resolvedBeatKind = useMemo(
+  const conduction = useMemo(
     () =>
-      resolveEncounterBeatKind({
+      resolveBeatConduction({
         beatKind: explicitBeatKind,
+        conductionOwner: explicitConductionOwner,
+        autonomousAdvanceChoiceId: explicitAutonomousChoiceId,
+        autonomousDelayMs: explicitAutonomousDelayMs,
         isFreeLingering,
         choices: choices.map((c) => ({
           id: c.id,
           label: c.label,
           kind: c.kind === 'speech' ? 'speech' : 'action',
+          presentation: c.presentation,
         })),
       }),
-    [explicitBeatKind, isFreeLingering, choices]
+    [
+      explicitBeatKind,
+      explicitConductionOwner,
+      explicitAutonomousChoiceId,
+      explicitAutonomousDelayMs,
+      isFreeLingering,
+      choices,
+    ]
   );
+
+  const resolvedBeatKind = conduction.beatKind;
+  const visibleDialogueChoices = conduction.visibleDialogueChoices;
+  const hasPendingPersonalDecision = conduction.isPersonalDecision;
+  const activeStepKey = `${episodeId}:${stepId}`;
 
   const canOneClickContinueChoice =
     allUnitsRevealed &&
     resolvedBeatKind === 'reading_advance' &&
-    choices.length === 1 &&
+    !conduction.autonomousAdvanceChoiceId &&
+    visibleDialogueChoices.length === 1 &&
     !isManipulatingObject;
 
   // Progressive typewriter reveal (opt-in only; instant full text is the default in Etapa 1.1)
@@ -386,24 +419,99 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setUnitIndex((idx) => Math.min(units.length - 1, idx + 1));
       return;
     }
-    if (resolvedBeatKind === 'reading_advance' && choices.length === 1) {
-      onAdvanceChoice(choices[0].id);
+    if (
+      resolvedBeatKind === 'reading_advance' &&
+      !conduction.autonomousAdvanceChoiceId &&
+      visibleDialogueChoices.length === 1
+    ) {
+      onAdvanceChoice(visibleDialogueChoices[0].id);
     }
   };
 
-  // Auto-expand retracted dialogue whenever a personal decision beat arrives so choices are never bypassed silently
-  const prevStepForCollapseRef = useRef<string>(`${episodeId}:${stepId}`);
-  const hasPendingPersonalDecision =
-    resolvedBeatKind === 'personal_decision' || choices.length >= 2;
+  // Item 2: Automatically expand whenever a personal decision arrives;
+  // automatically fold into a discreet bar once reading finishes during a player material action so the café opens immediately.
+  const prevStepForCollapseRef = useRef<string>(activeStepKey);
   useEffect(() => {
-    const key = `${episodeId}:${stepId}`;
-    if (key !== prevStepForCollapseRef.current) {
-      prevStepForCollapseRef.current = key;
+    if (activeStepKey !== prevStepForCollapseRef.current) {
+      prevStepForCollapseRef.current = activeStepKey;
       if (hasPendingPersonalDecision) {
         setInvestigationCollapsed(false);
       }
     }
-  }, [episodeId, stepId, hasPendingPersonalDecision]);
+  }, [activeStepKey, hasPendingPersonalDecision]);
+
+  useEffect(() => {
+    if (
+      paused ||
+      isDwellingInSilence ||
+      isFreeLingering ||
+      isHallContemplation ||
+      hasPendingPersonalDecision ||
+      historyOpen ||
+      auxControlsOpen ||
+      contemplativeActive ||
+      investigationCollapsed ||
+      userExpandedMaterialStepKey === activeStepKey
+    ) {
+      return;
+    }
+    if (!conduction.shouldAutoRetractAfterReading || !allUnitsRevealed) {
+      return;
+    }
+    // Give the reader a calm moment to absorb the last line before softly opening the café table
+    const readGraceMs = Math.min(4400, Math.max(2100, Math.round(1350 + currentText.length * 24)));
+    return experienceClock.setTimeout(() => {
+      setInvestigationCollapsed(true);
+    }, readGraceMs);
+  }, [
+    paused,
+    isDwellingInSilence,
+    isFreeLingering,
+    isHallContemplation,
+    hasPendingPersonalDecision,
+    historyOpen,
+    auxControlsOpen,
+    contemplativeActive,
+    investigationCollapsed,
+    userExpandedMaterialStepKey,
+    activeStepKey,
+    conduction.shouldAutoRetractAfterReading,
+    allUnitsRevealed,
+    currentText,
+  ]);
+
+  // Item 1 & Item 8: Autonomous Bode action / environment event conduction once reading completes
+  useEffect(() => {
+    if (
+      !conduction.autonomousAdvanceChoiceId ||
+      !allUnitsRevealed ||
+      paused ||
+      isDwellingInSilence ||
+      isFreeLingering ||
+      isHallContemplation ||
+      isManipulatingObject ||
+      historyOpen ||
+      auxControlsOpen
+    ) {
+      return;
+    }
+    const targetChoiceId = conduction.autonomousAdvanceChoiceId;
+    return experienceClock.setTimeout(() => {
+      onAdvanceChoice(targetChoiceId);
+    }, conduction.autonomousDelayMs);
+  }, [
+    conduction.autonomousAdvanceChoiceId,
+    conduction.autonomousDelayMs,
+    allUnitsRevealed,
+    paused,
+    isDwellingInSilence,
+    isFreeLingering,
+    isHallContemplation,
+    isManipulatingObject,
+    historyOpen,
+    auxControlsOpen,
+    onAdvanceChoice,
+  ]);
 
   // Optional auto-advance governed strictly by experienceClock (Etapa 1.2)
   // Retracted dialogue explicitly blocks silent auto-advance & backdrop advance!
@@ -420,9 +528,9 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       unitFullyRevealed,
       isLastUnit,
       beatKind: resolvedBeatKind,
-      choicesCount: choices.length,
+      choicesCount: visibleDialogueChoices.length,
     });
-    if (!allowed || !currentUnit) return;
+    if (!allowed || !currentUnit || conduction.autonomousAdvanceChoiceId) return;
     const delayMs = computeAutoAdvanceDelayMs(currentText);
     return experienceClock.setTimeout(() => {
       handleAdvanceReading();
@@ -438,12 +546,13 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     unitFullyRevealed,
     isLastUnit,
     resolvedBeatKind,
-    choices,
+    visibleDialogueChoices,
+    conduction.autonomousAdvanceChoiceId,
     currentUnit,
     currentText,
   ]);
 
-  // Backdrop click advance (strictly when no material action is pending and no manipulation/overlay is active)
+  // Backdrop click advance (Item 6: strictly blocked during investigation, material actions, exploration, or overlays)
   const prevBackdropNonceRef = useRef<number>(backdropAdvanceNonce);
   useEffect(() => {
     if (backdropAdvanceNonce <= prevBackdropNonceRef.current) return;
@@ -454,11 +563,13 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       isFreeLingering,
       isHallContemplation,
       isManipulatingObject,
+      isInvestigationOrExploration:
+        isOpenInvestigationStep || conduction.conductionOwner === 'player_action',
       overlayOpen,
       isLastUnit,
       unitFullyRevealed,
       beatKind: resolvedBeatKind,
-      choicesCount: choices.length,
+      choicesCount: visibleDialogueChoices.length,
     });
     if (allowed) {
       handleAdvanceReading();
@@ -470,11 +581,13 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     isFreeLingering,
     isHallContemplation,
     isManipulatingObject,
+    isOpenInvestigationStep,
+    conduction.conductionOwner,
     overlayOpen,
     isLastUnit,
     unitFullyRevealed,
     resolvedBeatKind,
-    choices,
+    visibleDialogueChoices,
   ]);
 
   // Keyboard support: Space / Enter advances current unit or reading_advance beat directly
@@ -621,7 +734,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   // MODE C: Active Narrative Encounter — compact bottom-center sequential dialogue band
   const visibleSlice = currentText.slice(0, revealedChars);
-  const showChoicesNow = allUnitsRevealed && choices.length > 0;
+  const showChoicesNow = allUnitsRevealed && visibleDialogueChoices.length > 0;
   const isManifestationUnit =
     currentUnit?.speakerRole === 'manifestation' || currentUnit?.speakerRole === 'door_voice';
   const speakerToneClass =
@@ -677,96 +790,187 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     );
   };
 
-  // Compact retracted bar when player explicitly collapses dialogue to investigate the stage freely (§7)
+  const renderProgressiveHintStrip = () => {
+    if (!progressiveHint || hintLevel < 1) return null;
+    return (
+      <div
+        data-testid="progressive-hint-strip"
+        data-hint-level={hintLevel}
+        onClick={(e) => e.stopPropagation()}
+        className="mt-2 pt-2 border-t border-[#B17D43]/18 flex flex-col gap-1.5"
+      >
+        {hintLevel === 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#CBB89D]">
+            <span className="font-serif-editorial italic">
+              Observe na cena: {progressiveHint.level1FocusLabel}.
+            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              {onStepHintLevel && (
+                <button
+                  type="button"
+                  data-testid="progressive-hint-next-btn"
+                  onClick={onStepHintLevel}
+                  className="text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
+                >
+                  Mais orientação
+                </button>
+              )}
+              {onCloseHint && (
+                <button
+                  type="button"
+                  data-testid="progressive-hint-close-btn"
+                  onClick={onCloseHint}
+                  className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+                >
+                  Fechar
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {hintLevel >= 2 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p
+              data-testid="progressive-hint-cue"
+              className="font-serif-editorial italic text-[12px] text-[#DFCCA9] leading-snug"
+            >
+              {progressiveHint.level2Cue}
+            </p>
+            {hintLevel === 2 && (
+              <div className="flex items-center gap-3 shrink-0">
+                {onStepHintLevel && (
+                  <button
+                    type="button"
+                    data-testid="progressive-hint-next-btn"
+                    onClick={onStepHintLevel}
+                    className="text-[11px] text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
+                  >
+                    Gesto assistido
+                  </button>
+                )}
+                {onCloseHint && (
+                  <button
+                    type="button"
+                    data-testid="progressive-hint-close-btn"
+                    onClick={onCloseHint}
+                    className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {hintLevel === 3 && onTriggerAssistedHint && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              data-testid="progressive-hint-assist-btn"
+              onClick={() => onTriggerAssistedHint(progressiveHint.level3ActionId)}
+              className="px-2.5 py-1 text-[11.5px] text-[#F4E6CC] bg-[#201913] hover:bg-[#2E2218] border border-[#C69553]/42 rounded-sm transition-colors cursor-pointer"
+            >
+              {progressiveHint.level3Label}
+            </button>
+            {(onCloseHint || onStepHintLevel) && (
+              <button
+                type="button"
+                data-testid="progressive-hint-close-btn"
+                onClick={onCloseHint ?? onStepHintLevel}
+                className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
+              >
+                Fechar
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // Discreet retracted bar during player material actions (Items 2 & 4):
+  // Never exposes focus/framing toolbars and NEVER skips unread narrative units!
+  const allowRetractedAdvance = canRetractedBarTriggerChoice({
+    allUnitsRevealed,
+    beatKind: resolvedBeatKind,
+    visibleDialogueChoicesCount: visibleDialogueChoices.length,
+    hasAutonomousAdvance: Boolean(conduction.autonomousAdvanceChoiceId),
+  });
+
   if (investigationCollapsed) {
     return (
       <div
         data-testid="dialogue-retracted-bar"
         data-pending-decision={hasPendingPersonalDecision ? 'true' : 'false'}
-        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 transition-opacity duration-200 ${
-          isManipulatingObject ? 'opacity-35 pointer-events-none' : 'opacity-100'
+        data-conduction-owner={conduction.conductionOwner}
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[min(92vw,540px)] transition-opacity duration-200 ${
+          isManipulatingObject ? 'opacity-25 pointer-events-none' : 'opacity-100'
         }`}
       >
+        {progressiveHint && hintLevel >= 1 && (
+          <div className="w-full px-3.5 pb-2.5 pt-0.5 bg-[#111318]/92 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.84)]">
+            {renderProgressiveHintStrip()}
+          </div>
+        )}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/88 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
+          className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/86 backdrop-blur-[2px] border border-[#B17D43]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
         >
           <button
             type="button"
             data-testid="expand-dialogue-btn"
-            onClick={() => setInvestigationCollapsed(false)}
+            onClick={() => {
+              setUserExpandedMaterialStepKey(activeStepKey);
+              setInvestigationCollapsed(false);
+            }}
             className="inline-flex items-center gap-1.5 text-[#D8B579] hover:text-[#F4E0B6] transition-colors cursor-pointer"
           >
             <ChevronUp className="w-3.5 h-3.5" />
             <span>
               {hasPendingPersonalDecision
-                ? 'Responder · decisão aguardando'
-                : `Ver fala · ${currentUnit?.speakerLabel ?? 'Na mesa'}`}
+                ? 'Responder'
+                : !allUnitsRevealed
+                  ? 'Continuar leitura'
+                  : `Rever fala · ${currentUnit?.speakerLabel ?? 'Na mesa'}`}
             </span>
           </button>
-          {resolvedBeatKind === 'reading_advance' && choices.length === 1 && (
+          {allowRetractedAdvance && visibleDialogueChoices[0] && (
             <button
               type="button"
-              data-testid={`retracted-choice-${choices[0].id}`}
+              data-testid={`retracted-choice-${visibleDialogueChoices[0].id}`}
               onClick={() => {
+                setUserExpandedMaterialStepKey(activeStepKey);
                 setInvestigationCollapsed(false);
-                onAdvanceChoice(choices[0].id);
+                handleAdvanceReading();
               }}
               className="inline-flex items-center gap-1 border-l border-[#B17D43]/25 pl-2.5 text-[#F1E2C5] hover:text-[#FAF0DC] transition-colors cursor-pointer"
             >
-              <span>{choices[0].label}</span>
+              <span>{visibleDialogueChoices[0].label}</span>
               <ChevronRight className="w-3.5 h-3.5 text-[#D8B579]" />
             </button>
           )}
-          {canToggleDetailFraming && detailTargets.length > 1 && onSelectDetailTarget ? (
-            <div
-              data-testid="investigation-focus-bar"
-              className="flex flex-wrap items-center gap-1 border-l border-[#B17D43]/25 pl-2"
+          {visibleDialogueChoices.length === 1 && resolvedBeatKind === 'material_action' && (
+            <button
+              type="button"
+              data-testid={`${choiceTestIdPrefix}${visibleDialogueChoices[0].id}`}
+              onClick={() => onAdvanceChoice(visibleDialogueChoices[0].id)}
+              className="inline-flex items-center gap-1 border-l border-[#B17D43]/25 pl-2.5 text-[#E8D7BC] hover:text-[#FAF0DC] transition-colors cursor-pointer"
             >
-              <button
-                type="button"
-                data-testid="detail-target-table"
-                onClick={() => onChangeFraming('plano_encontro')}
-                className={`px-1.5 py-0.5 text-[11px] rounded-sm transition-colors cursor-pointer ${
-                  currentFraming !== 'plano_detalhe'
-                    ? 'bg-[#B17D43]/25 text-[#F6E3BE] border border-[#D8B579]/45'
-                    : 'text-[#B5A78F] hover:text-[#F0E2C8]'
-                }`}
-              >
-                Mesa
-              </button>
-              {detailTargets.map((target) => {
-                const active = currentFraming === 'plano_detalhe' && target.id === activeDetailTargetId;
-                return (
-                  <button
-                    key={target.id}
-                    type="button"
-                    data-testid={`detail-target-${target.id}`}
-                    onClick={() => onSelectDetailTarget(target.id)}
-                    className={`px-1.5 py-0.5 text-[11px] rounded-sm transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#B17D43]/25 text-[#F6E3BE] border border-[#D8B579]/45'
-                        : 'text-[#B5A78F] hover:text-[#F0E2C8]'
-                    }`}
-                  >
-                    {target.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            canToggleDetailFraming && (
-              <button
-                type="button"
-                data-testid="toggle-detail-framing-btn"
-                onClick={() =>
-                  onChangeFraming(currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe')
-                }
-                className="px-1.5 py-0.5 text-[#BEB098] hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-              >
-                {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
-              </button>
-            )
+              <span>{visibleDialogueChoices[0].label}</span>
+            </button>
+          )}
+          {progressiveHint && onStepHintLevel && (
+            <button
+              type="button"
+              data-testid="progressive-hint-toggle-btn"
+              onClick={() => {
+                if (hintLevel > 0 && onCloseHint) onCloseHint();
+                else onStepHintLevel();
+              }}
+              className="border-l border-[#B17D43]/25 pl-2.5 text-[#C8B9A1] hover:text-[#F4E0B6] transition-colors cursor-pointer"
+            >
+              Auxílio
+            </button>
           )}
         </div>
       </div>
@@ -787,6 +991,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         data-unit-count={units.length}
         data-unit-speaker={currentUnit?.speakerLabel ?? 'Na mesa'}
         data-beat-kind={resolvedBeatKind}
+        data-conduction-owner={conduction.conductionOwner}
         onClick={(e) => {
           e.stopPropagation();
           if (!unitFullyRevealed || !isLastUnit || canOneClickContinueChoice) {
@@ -795,7 +1000,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         }}
         className="bg-[#111318]/90 backdrop-blur-[3px] border border-[#B17D43]/34 rounded-sm shadow-[0_18px_46px_rgba(0,0,0,0.88)] px-4 sm:px-5 py-2.5 transition-all duration-200"
       >
-        {/* Top Row: Current Interlocutor + Unit Counter + Minimal Discreet Utility Toggle */}
+        {/* Top Row: Current Interlocutor + Minimal Discreet Literary Controls (zero focus/framing/optical toolbars) */}
         <div className="flex items-center justify-between gap-3 mb-1.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
@@ -818,90 +1023,21 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             className="flex items-center gap-2 text-[11px] text-[#BEB098]"
             onClick={(e) => e.stopPropagation()}
           >
-            {canToggleDetailFraming && (
-              <button
-                type="button"
-                data-testid="toggle-detail-framing-btn"
-                onClick={() =>
-                  onChangeFraming(
-                    currentFraming === 'plano_detalhe' ? 'plano_encontro' : 'plano_detalhe'
-                  )
-                }
-                className={`px-1.5 py-0.5 transition-colors cursor-pointer ${
-                  currentFraming === 'plano_detalhe'
-                    ? 'text-[#D8B579] underline underline-offset-4 decoration-[#B17D43]/60'
-                    : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
-                }`}
-              >
-                {currentFraming === 'plano_detalhe' ? 'Afastar' : 'Aproximar'}
-              </button>
-            )}
-            {canToggleOpticalAid002 && onToggleOpticalAid002 && (
-              <button
-                type="button"
-                data-testid="toggle-optical-aid-002"
-                onClick={onToggleOpticalAid002}
-                className="px-1.5 py-0.5 hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50 transition-colors cursor-pointer"
-              >
-                {showOpticalAid002 ? 'Ocultar detalhe' : 'Reflexo'}
-              </button>
-            )}
-            <button
-              type="button"
-              data-testid="retract-dialogue-btn"
-              onClick={() => {
-                setAuxControlsOpen(false);
-                setHistoryOpen(false);
-                setInvestigationCollapsed(true);
-              }}
-              aria-label={
-                isOpenInvestigationStep
-                  ? 'Recolher fala para experimentar livremente a mesa'
-                  : 'Recolher faixa de diálogo para observar a cena'
-              }
-              title={
-                isOpenInvestigationStep
-                  ? 'Recolher fala para investigar livremente'
-                  : 'Recolher fala para observar a cena'
-              }
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 transition-colors cursor-pointer ${
-                isOpenInvestigationStep
-                  ? 'text-[#D8B579] hover:text-[#F5E0B4] underline underline-offset-4 decoration-[#B17D43]/55'
-                  : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
-              }`}
-            >
-              <ChevronDown className="w-3 h-3 opacity-80" />
-              <span className="hidden sm:inline">
-                {isOpenInvestigationStep ? 'Investigar' : 'Recolher'}
-              </span>
-            </button>
-            {conversationHistory.length > 1 && (
-              <button
-                type="button"
-                data-testid="dialogue-history-btn"
-                onClick={() => setHistoryOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 transition-colors cursor-pointer ${
-                  historyOpen
-                    ? 'text-[#D8B579]'
-                    : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
-                }`}
-              >
-                <History className="w-3 h-3 opacity-80" />
-                Histórico
-              </button>
-            )}
             {progressiveHint && onStepHintLevel && (
               <button
                 type="button"
                 data-testid="progressive-hint-toggle-btn"
-                onClick={onStepHintLevel}
+                onClick={() => {
+                  if (hintLevel > 0 && onCloseHint) onCloseHint();
+                  else onStepHintLevel();
+                }}
                 className={`px-1.5 py-0.5 transition-colors cursor-pointer ${
                   hintLevel > 0
                     ? 'text-[#D8B579] underline underline-offset-4 decoration-[#B17D43]/60'
                     : 'hover:text-[#F0E2C8] hover:underline underline-offset-4 decoration-[#B17D43]/50'
                 }`}
               >
-                {hintLevel === 0 ? 'Auxílio' : `Auxílio ${hintLevel}/3`}
+                Auxílio
               </button>
             )}
             {allowDwellingSilence && (
@@ -913,6 +1049,38 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
               >
                 <Eye className="w-3 h-3 opacity-80" />
                 Silêncio
+              </button>
+            )}
+            {conversationHistory.length > 1 && (
+              <button
+                type="button"
+                data-testid="dialogue-history-btn"
+                onClick={() => setHistoryOpen((v) => !v)}
+                aria-label="Histórico desta conversa"
+                title="Histórico"
+                className={`inline-flex items-center justify-center w-6 h-6 rounded-sm transition-colors cursor-pointer ${
+                  historyOpen
+                    ? 'text-[#D8B579] bg-[#1E222B]'
+                    : 'text-[#9F917D] hover:text-[#EAE0CC]'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {!hasPendingPersonalDecision && (
+              <button
+                type="button"
+                data-testid="retract-dialogue-btn"
+                onClick={() => {
+                  setAuxControlsOpen(false);
+                  setHistoryOpen(false);
+                  setInvestigationCollapsed(true);
+                }}
+                aria-label="Recolher faixa de diálogo para ver a mesa"
+                title="Recolher"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-sm text-[#9F917D] hover:text-[#EAE0CC] transition-colors cursor-pointer"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
               </button>
             )}
             <button
@@ -995,51 +1163,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
           </div>
         )}
 
-        {/* Non-modal contextual focus switcher during active multi-focus investigation or detail framing */}
-        {canToggleDetailFraming &&
-          detailTargets.length > 1 &&
-          onSelectDetailTarget &&
-          (isOpenInvestigationStep || currentFraming === 'plano_detalhe') && (
-            <div
-              data-testid="investigation-focus-bar"
-              onClick={(e) => e.stopPropagation()}
-              className="mb-2 pb-1.5 border-b border-[#B17D43]/18 flex flex-wrap items-center gap-1.5 text-[11px]"
-            >
-              <span className="text-[10px] uppercase tracking-[0.16em] text-[#9E8F79] mr-1">
-                Foco
-              </span>
-              <button
-                type="button"
-                data-testid="detail-target-table"
-                onClick={() => onChangeFraming('plano_encontro')}
-                className={`px-2 py-0.5 rounded-sm transition-colors cursor-pointer ${
-                  currentFraming !== 'plano_detalhe'
-                    ? 'bg-[#B17D43]/22 text-[#F5E1BA] border border-[#D8B579]/42'
-                    : 'text-[#B5A78F] hover:text-[#F0E2C8]'
-                }`}
-              >
-                Mesa
-              </button>
-              {detailTargets.map((target) => {
-                const active = currentFraming === 'plano_detalhe' && target.id === activeDetailTargetId;
-                return (
-                  <button
-                    key={target.id}
-                    type="button"
-                    data-testid={`detail-target-${target.id}`}
-                    onClick={() => onSelectDetailTarget(target.id)}
-                    className={`px-2 py-0.5 rounded-sm transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#B17D43]/22 text-[#F5E1BA] border border-[#D8B579]/42'
-                        : 'text-[#B5A78F] hover:text-[#F0E2C8]'
-                    }`}
-                  >
-                    {target.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+        {/* World-integrated focus lives directly on café objects — zero permanent focus selector toolbar here (Items 2 & 5) */}
 
         {/* Active Single Reading Unit Text Body */}
         <div
@@ -1067,109 +1191,16 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
           </div>
         )}
 
-        {/* Discreet Progressive Hint Band — strictly opt-in, closable at any level (1, 2, or 3) */}
-        {progressiveHint && hintLevel >= 1 && (
-          <div
-            data-testid="progressive-hint-strip"
-            data-hint-level={hintLevel}
-            onClick={(e) => e.stopPropagation()}
-            className="mt-2 pt-2 border-t border-[#B17D43]/18 flex flex-col gap-1.5"
-          >
-            {hintLevel === 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#CBB89D]">
-                <span className="font-serif-editorial italic">
-                  Sinal discreto na cena: {progressiveHint.level1FocusLabel}.
-                </span>
-                <div className="flex items-center gap-3 shrink-0">
-                  {onStepHintLevel && (
-                    <button
-                      type="button"
-                      data-testid="progressive-hint-next-btn"
-                      onClick={onStepHintLevel}
-                      className="text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
-                    >
-                      Ver direção (2/3)
-                    </button>
-                  )}
-                  {onCloseHint && (
-                    <button
-                      type="button"
-                      data-testid="progressive-hint-close-btn"
-                      onClick={onCloseHint}
-                      className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
-                    >
-                      Fechar
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            {hintLevel >= 2 && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p
-                  data-testid="progressive-hint-cue"
-                  className="font-serif-editorial italic text-[12px] text-[#DFCCA9] leading-snug"
-                >
-                  {progressiveHint.level2Cue}
-                </p>
-                {hintLevel === 2 && (
-                  <div className="flex items-center gap-3 shrink-0">
-                    {onStepHintLevel && (
-                      <button
-                        type="button"
-                        data-testid="progressive-hint-next-btn"
-                        onClick={onStepHintLevel}
-                        className="text-[11px] text-[#D8B579] hover:text-[#F2DCAD] underline-offset-4 hover:underline cursor-pointer"
-                      >
-                        Gesto assistido (3/3)
-                      </button>
-                    )}
-                    {onCloseHint && (
-                      <button
-                        type="button"
-                        data-testid="progressive-hint-close-btn"
-                        onClick={onCloseHint}
-                        className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
-                      >
-                        Fechar
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            {hintLevel === 3 && onTriggerAssistedHint && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <button
-                  type="button"
-                  data-testid="progressive-hint-assist-btn"
-                  onClick={() => onTriggerAssistedHint(progressiveHint.level3ActionId)}
-                  className="px-2.5 py-1 text-[11.5px] text-[#F4E6CC] bg-[#201913] hover:bg-[#2E2218] border border-[#C69553]/42 rounded-sm transition-colors cursor-pointer"
-                >
-                  {progressiveHint.level3Label}
-                </button>
-                {(onCloseHint || onStepHintLevel) && (
-                  <button
-                    type="button"
-                    data-testid="progressive-hint-close-btn"
-                    onClick={onCloseHint ?? onStepHintLevel}
-                    className="text-[10.5px] text-[#A99A84] hover:text-[#E8DAC2] cursor-pointer"
-                  >
-                    Fechar
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Discreet opt-in progressive assistance without visible 1/3 counters (Item 7) */}
+        {renderProgressiveHintStrip()}
 
-        {/* Meaningful Choices — shown cleanly once final unit is revealed and kept until answered */}
+        {/* Genuine Literary Choices — strictly personal decisions or single reading advance (never duplicating world objects) */}
         {showChoicesNow && (
           <div
             onClick={(e) => e.stopPropagation()}
             className="mt-2.5 pt-2.5 border-t border-[#B17D43]/22 flex flex-col gap-1.5"
           >
-            {choices.map((choice) => (
+            {visibleDialogueChoices.map((choice) => (
               <button
                 key={choice.id}
                 type="button"

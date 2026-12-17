@@ -190,7 +190,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
   const [doorWhisperNonce, setDoorWhisperNonce] = useState<number>(0);
   const [workshopOpen, setWorkshopOpen] = useState<boolean>(false);
-  const [backdropAdvanceNonce, setBackdropAdvanceNonce] = useState<number>(0);
   const [activeReadingUnit, setActiveReadingUnit] = useState<BodeReadingUnitCue | null>(null);
   const [steamFormationRatio, setSteamFormationRatio] = useState<number>(
     enc.steamStaircaseActive ? 1 : 0
@@ -885,16 +884,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           setCupMenuOpen(false);
           return;
         }
-        // Etapa 1: Click on non-interactive backdrop advances reading beats when no manipulation/overlay is open
+        // Item 6: Never advance narrative dialogue by clicking arbitrary empty scene backdrop.
+        // Clicking empty space while zoomed into detail calmly returns to the shared table.
         const target = e.target as HTMLElement | null;
         if (
           !paused &&
           !hudHidden &&
           !workshopOpen &&
           !isManipulatingTableObject &&
-          !target?.closest('button, a, input, textarea, [role="button"], [data-testid="encounter-dialogue-area"]')
+          enc.framing === 'plano_detalhe' &&
+          !target?.closest('button, a, input, textarea, [role="button"], [data-testid="encounter-dialogue-area"], [data-testid="dialogue-retracted-bar"]')
         ) {
-          setBackdropAdvanceNonce((n) => n + 1);
+          onChangeFraming('plano_encontro');
         }
       }}
     >
@@ -1717,6 +1718,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         episodeId="001"
         stepId={step.stepId}
         beatKind={step.beatKind}
+        conductionOwner={step.conductionOwner}
+        autonomousAdvanceChoiceId={step.autonomousAdvanceChoiceId}
+        autonomousDelayMs={step.autonomousDelayMs}
         speaker={step.speaker}
         voiceKind={step.voiceKind}
         sensoryProse={step.sensoryProse}
@@ -1736,7 +1740,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         currentFraming={enc.framing}
         paused={paused}
         isManipulatingObject={isManipulatingTableObject}
-        backdropAdvanceNonce={backdropAdvanceNonce}
         onActiveUnitChange={setActiveReadingUnit}
         cardTestId="encounter-dialogue-area"
         choiceTestIdPrefix="encounter-choice-"

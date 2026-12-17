@@ -17,6 +17,23 @@ export type EncounterBeatKind =
   | 'material_action'
   | 'contemplative_observation';
 
+/**
+ * Fundamental narrative conduction rule (v49 — Item 1):
+ * Explicitly defines who conducts the next event in every narrative beat.
+ */
+export type ConductionOwner =
+  | 'player_action'
+  | 'bode_action'
+  | 'environment_event'
+  | 'personal_decision'
+  | 'reading';
+
+/**
+ * Distinguishes literary dialogue choices shown in the reading band from
+ * world-object actions performed directly in the café environment.
+ */
+export type ChoicePresentation = 'dialogue' | 'world_action' | 'assisted_fallback';
+
 export type EncounterAudioCue =
   | 'threshold'
   | 'pour'
@@ -49,6 +66,12 @@ export interface EncounterChoiceSpec {
   id: string;
   label: string;
   kind: EncounterChoiceKind;
+  /**
+   * Controls whether this choice is rendered inside the literary dialogue band ('dialogue')
+   * or executed directly through world objects / discreet assistance ('world_action' | 'assisted_fallback').
+   * Domain reducers continue validating and accepting all choices regardless of presentation.
+   */
+  presentation?: ChoicePresentation;
 }
 
 export interface EncounterBeatView<TStepId extends string = string> {
@@ -70,6 +93,15 @@ export interface EncounterBeatView<TStepId extends string = string> {
   choices: EncounterChoiceSpec[];
   /** Explicit beat classification (Etapa 1.3) */
   beatKind?: EncounterBeatKind;
+  /** Fundamental conduction owner (Item 1): who conducts the next event */
+  conductionOwner?: ConductionOwner;
+  /**
+   * For `bode_action` or `environment_event` beats: choice id that advances the narrative
+   * autonomously once reading finishes and the scenic transformation completes.
+   */
+  autonomousAdvanceChoiceId?: string;
+  /** Calm pacing delay (ms) before autonomous Bode/environment conduction advances */
+  autonomousDelayMs?: number;
   /** Whether the player may pause conversation to dwell freely in real silence */
   allowDwellingSilence: boolean;
   canManipulateCup: boolean;
@@ -122,26 +154,154 @@ const PURE_READING_CONTINUATION_LABEL_RE =
   /^(continuar|continuar ouvindo|aguardar|aguardar a resposta|escutar|acompanhar o silêncio|ficar à mesa|ouvir|seguir)$/i;
 
 /**
- * Resolves the explicit beat kind without relying solely on `choices.length`.
- * Prefers the authored `beat.beatKind` field whenever declared.
+ * Resolves the explicit beat kind by real nature rather than blindly checking `choices.length > 1` (Item 3).
+ * Complementary material operations (e.g., placing bowl + cloth in Cup 011, or cutting cord vs. asking Bode in Cup 015)
+ * resolve as `material_action`, NOT `personal_decision`.
  */
 export function resolveEncounterBeatKind(beat: {
   beatKind?: EncounterBeatKind;
+  conductionOwner?: ConductionOwner;
   isFreeLingering?: boolean;
-  choices: readonly Pick<EncounterChoiceSpec, 'id' | 'label' | 'kind'>[];
+  choices: readonly Pick<EncounterChoiceSpec, 'id' | 'label' | 'kind' | 'presentation'>[];
 }): EncounterBeatKind {
   if (beat.beatKind) return beat.beatKind;
   if (beat.isFreeLingering || beat.choices.length === 0) {
     return 'contemplative_observation';
   }
-  if (beat.choices.length > 1) {
+  if (beat.conductionOwner === 'personal_decision') {
     return 'personal_decision';
   }
-  const only = beat.choices[0];
+  if (beat.conductionOwner === 'player_action') {
+    return 'material_action';
+  }
+  if (beat.conductionOwner === 'bode_action' || beat.conductionOwner === 'environment_event') {
+    return 'reading_advance';
+  }
+  const worldActionChoices = beat.choices.filter(
+    (c) => c.presentation === 'world_action' || c.presentation === 'assisted_fallback'
+  );
+  const dialogueChoices = beat.choices.filter(
+    (c) => c.presentation !== 'world_action' && c.presentation !== 'assisted_fallback'
+  );
+  // If choices include world-object manipulations, it is a material action unless explicitly marked personal_decision
+  if (worldActionChoices.length > 0 && dialogueChoices.length < 2) {
+    return 'material_action';
+  }
+  // Two or more pure dialogue choices with at least one speech/deliberate stance -> personal_decision;
+  // two pure material 'action' commands without explicit speech -> material_action
+  if (dialogueChoices.length > 1) {
+    const allPureActions = dialogueChoices.every((c) => c.kind === 'action');
+    return allPureActions ? 'material_action' : 'personal_decision';
+  }
+  const only = dialogueChoices[0] ?? beat.choices[0];
+  if (only && (only.presentation === 'world_action' || only.presentation === 'assisted_fallback')) {
+    return 'material_action';
+  }
   if (only && PURE_READING_CONTINUATION_LABEL_RE.test(only.label.trim())) {
     return 'reading_advance';
   }
+  if (only && only.kind === 'speech') {
+    return 'reading_advance';
+  }
   return 'material_action';
+}
+
+export interface ResolvedBeatConduction {
+  beatKind: EncounterBeatKind;
+  conductionOwner: ConductionOwner;
+  isPersonalDecision: boolean;
+  /** Choices legitimately presented in the literary DialogueBand (never duplicating manipulable world objects) */
+  visibleDialogueChoices: EncounterChoiceSpec[];
+  /** True when the dialogue band should fold down discreetly after reading so the café table is immediately playable */
+  shouldAutoRetractAfterReading: boolean;
+  /** Choice id that progresses autonomously for `bode_action` / `environment_event` beats */
+  autonomousAdvanceChoiceId: string | null;
+  autonomousDelayMs: number;
+}
+
+/**
+ * Single authoritative conduction resolver for `DialogueBand`, `MorningEncounterView`, and `Encounter001View`.
+ */
+export function resolveBeatConduction(beat: {
+  beatKind?: EncounterBeatKind;
+  conductionOwner?: ConductionOwner;
+  autonomousAdvanceChoiceId?: string;
+  autonomousDelayMs?: number;
+  isFreeLingering?: boolean;
+  choices: readonly EncounterChoiceSpec[];
+}): ResolvedBeatConduction {
+  const beatKind = resolveEncounterBeatKind(beat);
+  const conductionOwner: ConductionOwner =
+    beat.conductionOwner ??
+    (beatKind === 'personal_decision'
+      ? 'personal_decision'
+      : beatKind === 'material_action'
+        ? 'player_action'
+        : 'reading');
+
+  const isPersonalDecision =
+    beatKind === 'personal_decision' && conductionOwner === 'personal_decision';
+
+  const hasExplicitAutonomous =
+    (conductionOwner === 'bode_action' || conductionOwner === 'environment_event') &&
+    Boolean(
+      beat.autonomousAdvanceChoiceId &&
+        beat.choices.some((c) => c.id === beat.autonomousAdvanceChoiceId)
+    );
+  const autonomousAdvanceChoiceId = hasExplicitAutonomous
+    ? (beat.autonomousAdvanceChoiceId ?? null)
+    : null;
+
+  let visibleDialogueChoices: EncounterChoiceSpec[];
+  if (beat.isFreeLingering || beatKind === 'contemplative_observation') {
+    visibleDialogueChoices = [];
+  } else if (autonomousAdvanceChoiceId) {
+    // Autonomous Bode or environment event unfolds without demanding a confirmation button
+    visibleDialogueChoices = [];
+  } else if (isPersonalDecision) {
+    visibleDialogueChoices = beat.choices.filter(
+      (c) => c.presentation !== 'world_action' && c.presentation !== 'assisted_fallback'
+    );
+  } else if (beatKind === 'material_action') {
+    // Only surface explicitly literary spoken options (e.g., asking Bode to cut the cord in 015),
+    // never command buttons duplicating objects already manipulable in the café world.
+    visibleDialogueChoices = beat.choices.filter((c) => c.presentation === 'dialogue');
+  } else {
+    // reading_advance
+    visibleDialogueChoices = beat.choices.filter(
+      (c) => c.presentation !== 'world_action' && c.presentation !== 'assisted_fallback'
+    );
+  }
+
+  const shouldAutoRetractAfterReading =
+    !beat.isFreeLingering &&
+    !isPersonalDecision &&
+    (conductionOwner === 'player_action' || beatKind === 'material_action');
+
+  return {
+    beatKind,
+    conductionOwner,
+    isPersonalDecision,
+    visibleDialogueChoices,
+    shouldAutoRetractAfterReading,
+    autonomousAdvanceChoiceId,
+    autonomousDelayMs: beat.autonomousDelayMs ?? 1950,
+  };
+}
+
+/**
+ * Pure guard for the retracted dialogue bar (Item 4):
+ * The retracted bar MUST NEVER execute a narrative choice while unread literary units remain.
+ */
+export function canRetractedBarTriggerChoice(params: {
+  allUnitsRevealed: boolean;
+  beatKind: EncounterBeatKind;
+  visibleDialogueChoicesCount: number;
+  hasAutonomousAdvance: boolean;
+}): boolean {
+  if (!params.allUnitsRevealed) return false;
+  if (params.hasAutonomousAdvance) return false;
+  return params.beatKind === 'reading_advance' && params.visibleDialogueChoicesCount === 1;
 }
 
 /**
@@ -184,8 +344,8 @@ export function canAutoAdvanceDialogueBeat(params: AutoAdvanceGateParams): boole
 }
 
 /**
- * Pure guard deciding whether clicking on a non-interactive scene backdrop may advance reading.
- * Never advances during object manipulation, overlays, personal decisions, or pending material actions.
+ * Pure guard deciding whether clicking on a non-interactive scene backdrop may advance reading (Item 6).
+ * NEVER advances during investigation, material actions, exploration, personal decisions, or overlays.
  */
 export function canAdvanceByBackdropClick(params: {
   paused: boolean;
@@ -193,6 +353,7 @@ export function canAdvanceByBackdropClick(params: {
   isFreeLingering: boolean;
   isHallContemplation: boolean;
   isManipulatingObject: boolean;
+  isInvestigationOrExploration?: boolean;
   overlayOpen: boolean;
   isLastUnit: boolean;
   unitFullyRevealed: boolean;
@@ -203,7 +364,12 @@ export function canAdvanceByBackdropClick(params: {
   if (params.isDwellingInSilence || params.isFreeLingering || params.isHallContemplation) {
     return false;
   }
-  if (params.isManipulatingObject || params.overlayOpen) return false;
+  if (params.isManipulatingObject || params.overlayOpen || params.isInvestigationOrExploration) {
+    return false;
+  }
+  if (params.beatKind === 'material_action' || params.beatKind === 'contemplative_observation') {
+    return false;
+  }
   if (!params.unitFullyRevealed || !params.isLastUnit) return true;
   return params.beatKind === 'reading_advance' && params.choicesCount === 1;
 }

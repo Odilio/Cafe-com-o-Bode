@@ -78,6 +78,7 @@ interface Portal1StagePropsProps {
   activeHintTarget?: ProgressiveHintTarget | null;
   onObserveCellarDoorFromTable007?: () => void;
   onInterruptAssistedHint?: () => void;
+  onFocusDetailTarget?: (targetId: string) => void;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -198,6 +199,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   activeHintTarget = null,
   onObserveCellarDoorFromTable007,
   onInterruptAssistedHint,
+  onFocusDetailTarget,
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
@@ -1290,6 +1292,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               return;
             }
             onOrientMirror006(24);
+            onFocusDetailTarget?.('mirror');
           }}
           title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
           className={`group absolute left-[1152px] top-[524px] w-[152px] h-[152px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
@@ -1460,6 +1463,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 return;
               }
               onHoldWarmCup006();
+              onFocusDetailTarget?.('cup');
             }}
             title={
               study006.cupWarmNow

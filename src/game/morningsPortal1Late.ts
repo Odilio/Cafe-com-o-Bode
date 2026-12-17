@@ -1,5 +1,7 @@
 import { commitEpisodeConclusion } from './dramaturgia';
 import {
+  ChoicePresentation,
+  ConductionOwner,
   consumeCupLiquidWithReport,
   EncounterBeatView,
   EncounterTransitionResult,
@@ -1019,11 +1021,14 @@ export const PORTAL1_LATE_MORNING_EVERYDAY_TOPICS: Record<
 interface LateBeatSpec {
   stepId: string;
   beatKind: 'reading_advance' | 'personal_decision' | 'material_action' | 'contemplative_observation';
+  conductionOwner?: ConductionOwner;
+  autonomousAdvanceChoiceId?: string;
+  autonomousDelayMs?: number;
   speaker: 'O Bode' | 'Você' | null;
   lines: string[];
   bodePose: BodePose;
   framing: 'plano_encontro' | 'plano_aproximado' | 'plano_detalhe' | 'plano_amplo' | 'vista_superior';
-  choices: Array<{ id: string; label: string; kind?: 'speech' | 'action' }>;
+  choices: Array<{ id: string; label: string; kind?: 'speech' | 'action'; presentation?: ChoicePresentation }>;
   isFreeLingering: boolean;
 }
 
@@ -1055,8 +1060,12 @@ function toLateBeat(spec: LateBeatSpec, episodeId: Portal1LateMorningId): Encoun
       id: c.id,
       label: c.label,
       kind: c.kind ?? 'action',
+      presentation: c.presentation,
     })),
     beatKind: spec.beatKind,
+    conductionOwner: spec.conductionOwner,
+    autonomousAdvanceChoiceId: spec.autonomousAdvanceChoiceId,
+    autonomousDelayMs: spec.autonomousDelayMs,
     allowDwellingSilence: !spec.isFreeLingering,
     canManipulateCup: true,
     canAskForCoffee: true,
@@ -1095,6 +1104,7 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: ready ? 'reading_advance' : 'material_action',
+        conductionOwner: ready ? 'reading' : 'player_action',
         speaker: ready ? 'O Bode' : null,
         lines: ready
           ? [
@@ -1123,6 +1133,7 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
                     {
                       id: 'c011_mover_tigela',
                       label: 'Levar a tigela de água para perto da fresta' as const,
+                      presentation: 'world_action' as const,
                     },
                   ]),
               ...(enc.clothPlacedBesideBowl
@@ -1131,6 +1142,7 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
                     {
                       id: 'c011_colocar_pano',
                       label: 'Pousar o pano limpo ao lado da tigela' as const,
+                      presentation: 'world_action' as const,
                     },
                   ]),
             ],
@@ -1247,6 +1259,7 @@ function getEncounter012Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'O contorno de sal demarca a borda em torno da vela sem fechar a porta nem expulsar ninguém.',
@@ -1258,6 +1271,7 @@ function getEncounter012Step(world: WorldState): LateBeatSpec {
           {
             id: 'c012_mover_xicara_fronteira',
             label: 'Deslizar a xícara até a linha de sal',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1348,6 +1362,7 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'A colher sobe com açúcar no meio do movimento costumeiro.',
@@ -1359,6 +1374,7 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
           {
             id: 'c013_tocar_sineta',
             label: 'Tocar a sineta de latão no meio do gesto',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1451,7 +1467,8 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
     case 'm015_tensao_corda':
       return {
         stepId: enc.stepId,
-        beatKind: 'personal_decision',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: 'O Bode',
         lines: [
           'Ferramenta na mesa. Não trono no centro.',
@@ -1463,10 +1480,14 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
           {
             id: 'c015_cortar_corda_jogador',
             label: 'Usar a faca limpa sobre o ponto tenso da corda',
+            kind: 'action',
+            presentation: 'world_action',
           },
           {
             id: 'c015_pedir_ajuda_bode',
             label: 'Pedir ao Bode que corte a corda',
+            kind: 'speech',
+            presentation: 'dialogue',
           },
         ],
         isFreeLingering: false,
@@ -1476,6 +1497,7 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           enc.cutBy === 'bode'
@@ -1489,6 +1511,7 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
           {
             id: 'c015_mover_xicara_livre',
             label: 'Deslizar a xícara solta pela madeira',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1740,6 +1763,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'O Bode afasta a faca pequena para a borda, quebrando a simetria quieta da fileira.',
@@ -1754,6 +1778,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
                 {
                   id: 'c017_girar_xicara_marcada',
                   label: 'Girar a xícara marcada para ver a lasca' as const,
+                  presentation: 'world_action' as const,
                 },
               ]),
           {
