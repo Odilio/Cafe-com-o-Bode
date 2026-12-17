@@ -172,10 +172,10 @@ export function resolveRuptura1ManifestRhythm(
     },
     silencio: {
       cadence: 'unhurried_silence',
-      moment1Ms: 2100,
-      moment2Ms: 4600,
-      confirmMs: 6200,
-      transitionMs: 920,
+      moment1Ms: 2800,
+      moment2Ms: 6200,
+      confirmMs: 8800,
+      transitionMs: 960,
     },
     guardanapo_rasgado: {
       cadence: 'quiet_boundary',
@@ -378,6 +378,8 @@ export const SILENCE_MONTAGE_FRAGMENTS: readonly SilenceMontageFragmentSpec[] = 
 export interface SilenceMontageFragmentFrame {
   id: SilenceFragmentId;
   opacity: number;
+  /** Continuous [0..1] internal narrative progress of this fragment while visible */
+  localProgress: number;
   /** Localized circular mask radius percentage (expands gently on entry, contracts softly on yield) */
   aperturePct: number;
   scale: number;
@@ -391,6 +393,8 @@ export interface SilenceMontageTimelineState {
   fragments: Record<SilenceFragmentId, SilenceMontageFragmentFrame>;
   /** Number of fragments with opacity > 0.05 at this instant (strictly <= 2 — never a 6-painting collage) */
   simultaneousVisibleCount: number;
+  /** 0..1 gentle final visual synthesis unifying the quiet culmination without visual clutter */
+  synthesisWeight: number;
   isSettled: boolean;
 }
 
@@ -405,6 +409,8 @@ export function evaluateSilenceMontageTimeline(rawProgress: number): SilenceMont
   for (let i = 0; i < SILENCE_MONTAGE_FRAGMENTS.length; i++) {
     const spec = SILENCE_MONTAGE_FRAGMENTS[i];
     let opacity = 0;
+    const span = Math.max(0.001, spec.endProgress - spec.startProgress);
+    const localProgress = Number(clamp01((p - spec.startProgress) / span).toFixed(4));
     if (spec.id === 'luz') {
       // Final fragment emerges smoothly and remains serenely settled at progress === 1
       opacity = smoothstep01(spec.startProgress, spec.peakProgress, p);
@@ -429,10 +435,13 @@ export function evaluateSilenceMontageTimeline(rawProgress: number): SilenceMont
     fragments[spec.id] = {
       id: spec.id,
       opacity: clampedOpacity,
+      localProgress,
       aperturePct,
       scale,
     };
   }
+
+  const synthesisWeight = Number(smoothstep01(0.86, 0.99, p).toFixed(4));
 
   return {
     progress: Number(p.toFixed(4)),
@@ -441,8 +450,121 @@ export function evaluateSilenceMontageTimeline(rawProgress: number): SilenceMont
     activeLabel: SILENCE_MONTAGE_FRAGMENTS[activeFragmentIndex].label,
     fragments,
     simultaneousVisibleCount,
+    synthesisWeight,
     isSettled: p >= 0.96,
   };
+}
+
+/**
+ * BLOCO I (Item 1): Canonical internal coordinate system for ALL Ruptura I mirror memory compositions.
+ * All mirror oil paintings, decomposed layers, sprites, masks, contact shadows, chalk labels, cords,
+ * and lantern beams share this exact 600×800 geometry and receive ONE single cover transform into
+ * the painted mirror glass opening so elements never drift out of registration across viewports.
+ */
+export const MIRROR_CANVAS_WIDTH = 600;
+export const MIRROR_CANVAS_HEIGHT = 800;
+
+export interface MirrorCanvasCoverTransform {
+  canvasWidth: number;
+  canvasHeight: number;
+  containerWidth: number;
+  containerHeight: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  scaledWidth: number;
+  scaledHeight: number;
+}
+
+export function computeMirrorCanvasCoverTransform(
+  containerWidth: number,
+  containerHeight: number,
+  canvasWidth = MIRROR_CANVAS_WIDTH,
+  canvasHeight = MIRROR_CANVAS_HEIGHT
+): MirrorCanvasCoverTransform {
+  const safeW = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : canvasWidth;
+  const safeH = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : canvasHeight;
+  const scale = Math.max(safeW / canvasWidth, safeH / canvasHeight);
+  const scaledWidth = canvasWidth * scale;
+  const scaledHeight = canvasHeight * scale;
+  const offsetX = (safeW - scaledWidth) / 2;
+  const offsetY = (safeH - scaledHeight) / 2;
+  return {
+    canvasWidth,
+    canvasHeight,
+    containerWidth: safeW,
+    containerHeight: safeH,
+    scale: Number(scale.toFixed(6)),
+    offsetX: Number(offsetX.toFixed(2)),
+    offsetY: Number(offsetY.toFixed(2)),
+    scaledWidth: Number(scaledWidth.toFixed(2)),
+    scaledHeight: Number(scaledHeight.toFixed(2)),
+  };
+}
+
+export interface Ruptura1TraversalStageAcoustics {
+  stageId: Ruptura1TraversalStageId;
+  /** Target acoustic environment mode for cafeAudio */
+  environment: 'cafe' | 'cellar';
+  /** Low-pass warmth filter (Hz) — warmer at café table, colder & deeper descending stairs */
+  reverbDepth: number;
+  /** Café hall ambience weight [0..1] */
+  tableAmbienceWeight: number;
+  /** Subterranean cold air & stone resonance weight [0..1] */
+  subterraneanWeight: number;
+  /** Discrete architectural foley cue triggered upon entering this stage */
+  entryCue: 'table_recede' | 'threshold_air' | 'stone_steps' | 'chamber_resonance';
+}
+
+/**
+ * BLOCO IV (Item 22): 4-stage acoustic continuity profile for the direct passage from Cup 017
+ * into Ruptura I's cellar mirror chamber (table ambience recedes -> cold cellar threshold ->
+ * reverberant stone/wood descent -> deep subterranean rupture chamber resonance).
+ */
+export function resolveRuptura1TraversalStageAcoustics(
+  stageId: Ruptura1TraversalStageId,
+  stageProgress = 0.5
+): Ruptura1TraversalStageAcoustics {
+  const sp = clamp01(stageProgress);
+  switch (stageId) {
+    case 'approach_door':
+      return {
+        stageId,
+        environment: 'cafe',
+        reverbDepth: Number((0.12 + sp * 0.16).toFixed(3)),
+        tableAmbienceWeight: Number((1 - sp * 0.55).toFixed(3)),
+        subterraneanWeight: Number((sp * 0.22).toFixed(3)),
+        entryCue: 'table_recede',
+      };
+    case 'cellar_threshold':
+      return {
+        stageId,
+        environment: 'cellar',
+        reverbDepth: Number((0.36 + sp * 0.22).toFixed(3)),
+        tableAmbienceWeight: Number((0.45 * (1 - sp)).toFixed(3)),
+        subterraneanWeight: Number((0.32 + sp * 0.34).toFixed(3)),
+        entryCue: 'threshold_air',
+      };
+    case 'stair_descent':
+      return {
+        stageId,
+        environment: 'cellar',
+        reverbDepth: Number((0.64 + sp * 0.22).toFixed(3)),
+        tableAmbienceWeight: 0,
+        subterraneanWeight: Number((0.68 + sp * 0.2).toFixed(3)),
+        entryCue: 'stone_steps',
+      };
+    case 'chamber_entry':
+    default:
+      return {
+        stageId: 'chamber_entry',
+        environment: 'cellar',
+        reverbDepth: Number((0.88 + sp * 0.12).toFixed(3)),
+        tableAmbienceWeight: 0,
+        subterraneanWeight: Number((0.88 + sp * 0.12).toFixed(3)),
+        entryCue: 'chamber_resonance',
+      };
+  }
 }
 
 export type Ruptura1TraversalStageId =

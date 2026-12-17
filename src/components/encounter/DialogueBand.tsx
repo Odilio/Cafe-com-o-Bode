@@ -704,6 +704,20 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
                 : `Ver fala · ${currentUnit?.speakerLabel ?? 'Na mesa'}`}
             </span>
           </button>
+          {resolvedBeatKind === 'reading_advance' && choices.length === 1 && (
+            <button
+              type="button"
+              data-testid={`retracted-choice-${choices[0].id}`}
+              onClick={() => {
+                setInvestigationCollapsed(false);
+                onAdvanceChoice(choices[0].id);
+              }}
+              className="inline-flex items-center gap-1 border-l border-[#B17D43]/25 pl-2.5 text-[#F1E2C5] hover:text-[#FAF0DC] transition-colors cursor-pointer"
+            >
+              <span>{choices[0].label}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#D8B579]" />
+            </button>
+          )}
           {canToggleDetailFraming && detailTargets.length > 1 && onSelectDetailTarget ? (
             <div
               data-testid="investigation-focus-bar"

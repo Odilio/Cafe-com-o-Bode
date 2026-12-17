@@ -996,10 +996,10 @@ test('v46 BLOCO IV (Items 17–20): Cup 015 isotropic 1600×900 blade geometry, 
     RUPTURA1_TRAVERSAL_TOTAL_MS,
   } = await import('./ruptura1Helpers');
 
-  // Item 17: Real 1600×900 pixel-space tolerance & object-contain sprite dimensions
+  // Item 17 / v47 Item 19: Real 1600×900 pixel-space tolerance & object-contain sprite dimensions
   assert.equal(KNIFE_SPRITE_GEOMETRY_015.renderedImageWidthPx, 142);
   assert.equal(KNIFE_SPRITE_GEOMETRY_015.renderedImageHeightPx, 54.91);
-  assert.equal(KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePx, 34);
+  assert.equal(KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePx, 24);
 
   const cupPos = { x: 38, y: 58 };
   const cordGeo = computeCordGeometry015({ cupX: cupPos.x, cupY: cupPos.y, cordCut: false });
@@ -1321,6 +1321,144 @@ test('v46 BLOCO VI Item 30: literary reader persists block anchors across save/l
   const segForBlock27 = resolveStartingNarrationSegmentForBlock(queue, 27);
   assert.ok(segForBlock27 > 0 && queue[segForBlock27].blockIndex >= 27);
 });
+
+test('v47 BLOCOs I–VI: unified 600x800 mirror cover geometry, silence montage, Cup 011 zero-gap reachable bounds + decoupling, tightened blade & porcelain bands, and 4-stage acoustics', async () => {
+  const {
+    computeMirrorCanvasCoverTransform,
+    evaluateRuptura1ManifestTimeline,
+    evaluateSilenceMontageTimeline,
+    MIRROR_CANVAS_HEIGHT,
+    MIRROR_CANVAS_WIDTH,
+    resolveRuptura1ManifestRhythm,
+    resolveRuptura1TraversalStageAcoustics,
+  } = await import('./ruptura1Helpers');
+  const {
+    ANIMAL_011_DRINK_STAGE_BOUNDS,
+    computeAnimal011StagePlacement,
+    computeCordGeometry015,
+    DOOR_ZONE_REACHABLE_BOUNDS_011,
+    getKnifeCenterForBladePoint015,
+    getPortal1LateMorningStep,
+    isKnifeOnCordZone015,
+    isValidDoorZone011,
+    KNIFE_SPRITE_GEOMETRY_015,
+  } = await import('./morningsPortal1Late');
+  const {
+    resolveContrastCup006RenderState,
+    resolveMarkedCup014RenderState,
+  } = await import('./progressiveHintsHelpers');
+
+  // 1. Unified 600×800 mirror cover transform (Item 1)
+  assert.equal(MIRROR_CANVAS_WIDTH, 600);
+  assert.equal(MIRROR_CANVAS_HEIGHT, 800);
+  const coverWide = computeMirrorCanvasCoverTransform(300, 300);
+  assert.equal(coverWide.scale, 0.5);
+  assert.equal(coverWide.offsetX, 0);
+  assert.equal(coverWide.offsetY, -50);
+  const coverTall = computeMirrorCanvasCoverTransform(240, 400);
+  assert.equal(coverTall.scale, 0.5);
+  assert.equal(coverTall.offsetX, -30);
+  assert.equal(coverTall.offsetY, 0);
+
+  // 2. Silence montage duration, per-fragment localProgress & culminating synthesis (Item 8)
+  assert.equal(resolveRuptura1ManifestRhythm('silencio', false).confirmMs, 8800);
+  const silMid = evaluateSilenceMontageTimeline(0.45);
+  assert.ok(silMid.fragments[silMid.activeFragmentId].localProgress > 0);
+  const silEnd = evaluateSilenceMontageTimeline(1);
+  assert.equal(silEnd.isSettled, true);
+  assert.equal(silEnd.synthesisWeight, 1);
+  const silReduced = evaluateRuptura1ManifestTimeline('silencio', 0, true);
+  assert.equal(silReduced.isConfirmed, true);
+
+  // 3. Cup 011 reachable bowl bounds guarantee 0.00% muzzle-to-water detachment across the ENTIRE valid grid (Item 10)
+  for (let x = DOOR_ZONE_REACHABLE_BOUNDS_011.xMin; x <= DOOR_ZONE_REACHABLE_BOUNDS_011.xMax; x += 4) {
+    for (let y = DOOR_ZONE_REACHABLE_BOUNDS_011.yMin; y <= DOOR_ZONE_REACHABLE_BOUNDS_011.yMax; y += 5) {
+      assert.equal(isValidDoorZone011({ x, y }), true, `(${x},${y}) should be valid`);
+      const drinkPlacement = computeAnimal011StagePlacement('consumption', { x, y }, {
+        consumptionSettled: false,
+      });
+      assert.ok(
+        drinkPlacement.leftPct >= ANIMAL_011_DRINK_STAGE_BOUNDS.leftMin &&
+          drinkPlacement.leftPct <= ANIMAL_011_DRINK_STAGE_BOUNDS.leftMax,
+        `Drink leftPct within bounds for bowl (${x},${y})`
+      );
+      assert.ok(
+        Math.abs(drinkPlacement.muzzleStagePos.x - drinkPlacement.bowlWaterSurfacePos.x) < 0.05 &&
+          Math.abs(drinkPlacement.muzzleStagePos.y - drinkPlacement.bowlWaterSurfacePos.y) < 0.05,
+        `Muzzle detached at bowl (${x},${y}): muzzle (${drinkPlacement.muzzleStagePos.x},${drinkPlacement.muzzleStagePos.y}) vs water (${drinkPlacement.bowlWaterSurfacePos.x},${drinkPlacement.bowlWaterSurfacePos.y})`
+      );
+      assert.equal(drinkPlacement.isBowlAnchored, true);
+    }
+  }
+  // Out-of-reach coordinates outside DOOR_ZONE_REACHABLE_BOUNDS_011 must be rejected
+  assert.equal(isValidDoorZone011({ x: 40, y: 78 }), false);
+  assert.equal(isValidDoorZone011({ x: 86, y: 78 }), false);
+
+  // 4. Cup 011 continuous approach glide + post-consumption decoupling (Items 9 & 11)
+  const approach0 = computeAnimal011StagePlacement('approaching', { x: 64, y: 76 }, {
+    approachProgress: 0,
+  });
+  const approachHalf = computeAnimal011StagePlacement('approaching', { x: 64, y: 76 }, {
+    approachProgress: 0.5,
+  });
+  const approachFull = computeAnimal011StagePlacement('approaching', { x: 64, y: 76 }, {
+    approachProgress: 1,
+  });
+  assert.ok(approach0.leftPct > approachHalf.leftPct && approachHalf.leftPct > approachFull.leftPct);
+
+  const settledA = computeAnimal011StagePlacement('consumption', { x: 54, y: 74 }, {
+    consumptionSettled: true,
+  });
+  const settledB = computeAnimal011StagePlacement('consumption', { x: 76, y: 84 }, {
+    consumptionSettled: true,
+  });
+  assert.equal(settledA.isBowlAnchored, false);
+  assert.equal(settledA.leftPct, settledB.leftPct, 'Moving bowl after drinking finishes must NEVER drag the settled animal');
+  assert.equal(settledA.topPct, settledB.topPct);
+
+  // 5. Cup 011 non-spoiler choice wording (Item 12)
+  let w11 = enterEpisode(createInitialWorldState(), '011');
+  w11 = { ...w11, encounter011: { ...w11.encounter011, stepId: 'm011_aproximacao_espaco' } };
+  const step11 = getPortal1LateMorningStep(w11, '011');
+  const calmChoice = step11.choices.find((c) => c.id === 'c011_recuar_dar_espaco');
+  assert.ok(calmChoice);
+  assert.equal(calmChoice.label.toLowerCase().includes('dar espaço'), false);
+
+  // 6. Cup 015 tightened 24px blade tolerance rejects visibly distant ~30px miss while accepting direct contact (Item 19)
+  const cupPos15 = { x: 38, y: 58 };
+  const cordGeo15 = computeCordGeometry015({ cupX: cupPos15.x, cupY: cupPos15.y, cordCut: false });
+  const exactCenter15 = getKnifeCenterForBladePoint015(cordGeo15.curveMidpoint);
+  assert.equal(isKnifeOnCordZone015(exactCenter15, cupPos15), true);
+  // Shift knife clear of the diagonal blade span so the closest blade point lies ~30px off the cord (would pass old 34px tolerance, MUST reject under tightened 24px tolerance)
+  const distantMiss15 = { x: exactCenter15.x + 2.4, y: exactCenter15.y + 4.8 };
+  assert.equal(isKnifeOnCordZone015(distantMiss15, cupPos15), false);
+  assert.equal(KNIFE_SPRITE_GEOMETRY_015.cordContactTolerancePx, 24);
+
+  // 7. Tightened Cups 006 & 014 porcelain transition bands (Item 17)
+  const cup006Canon = resolveContrastCup006RenderState(90);
+  assert.equal(cup006Canon.wRim, 1);
+  assert.equal(cup006Canon.wExterior, 0);
+  assert.equal(cup006Canon.wInterior, 0);
+  const cup014Canon = resolveMarkedCup014RenderState(30);
+  assert.equal(cup014Canon.wMarked, 1);
+  assert.equal(cup014Canon.wOblique, 0);
+  const cup014Mid = resolveMarkedCup014RenderState(45);
+  assert.ok(cup014Mid.wMarked > 0.3 && cup014Mid.wOblique > 0.3);
+
+  // 8. 4-stage traversal acoustic progression (Item 22)
+  const ac1 = resolveRuptura1TraversalStageAcoustics('approach_door', 0);
+  const ac2 = resolveRuptura1TraversalStageAcoustics('cellar_threshold', 0.5);
+  const ac3 = resolveRuptura1TraversalStageAcoustics('stair_descent', 0.5);
+  const ac4 = resolveRuptura1TraversalStageAcoustics('chamber_entry', 1);
+  assert.ok(ac1.tableAmbienceWeight > ac2.tableAmbienceWeight && ac2.tableAmbienceWeight > ac3.tableAmbienceWeight);
+  assert.ok(ac1.reverbDepth < ac2.reverbDepth && ac2.reverbDepth < ac3.reverbDepth && ac3.reverbDepth < ac4.reverbDepth);
+  assert.ok(ac1.subterraneanWeight < ac2.subterraneanWeight && ac2.subterraneanWeight < ac3.subterraneanWeight && ac3.subterraneanWeight < ac4.subterraneanWeight);
+  assert.equal(ac1.entryCue, 'table_recede');
+  assert.equal(ac2.entryCue, 'threshold_air');
+  assert.equal(ac3.entryCue, 'stone_steps');
+  assert.equal(ac4.entryCue, 'chamber_resonance');
+});
+
 
 
 

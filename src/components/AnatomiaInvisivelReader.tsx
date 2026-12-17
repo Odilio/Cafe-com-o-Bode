@@ -370,7 +370,7 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
       nativeSpeechPausedRef.current = false;
       narrationActiveRef.current = true;
 
-      cafeAudio.speakNarration(segment.text, {
+      const started = cafeAudio.speakNarration(segment.text, {
         lang: 'pt-BR',
         rate: 0.86,
         pitch: 0.85,
@@ -388,12 +388,30 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
           }
         },
       });
+      if (!started) {
+        // Speech synthesis unavailable, muted, or blocked — never display a false active voice state (Item 25)
+        // Preserve lastStartedSegmentRef so retrying later resumes cleanly without restarting the manuscript.
+        narrationActiveRef.current = false;
+        nativeSpeechPausedRef.current = false;
+        setNarrationOn(false);
+        setNarratingBlockIndex(null);
+      }
     },
     [narrationQueue]
   );
 
   useEffect(() => {
     if (!hasManuscript || narrationQueue.length === 0) return;
+
+    if (narrationOn && muted) {
+      narrationRunTokenRef.current += 1;
+      nativeSpeechPausedRef.current = false;
+      narrationActiveRef.current = false;
+      cafeAudio.stopNarration();
+      setNarrationOn(false);
+      setNarratingBlockIndex(null);
+      return;
+    }
 
     if (narrationOn && !paused && !muted) {
       // 1. Prefer native speechSynthesis.resume() when genuinely paused mid-paragraph
@@ -509,7 +527,14 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
                 <button
                   type="button"
                   data-testid="anatomia-narration-btn"
-                  onClick={() => setNarrationOn((v) => !v)}
+                  data-narration-active={narrationOn ? 'true' : 'false'}
+                  onClick={() => {
+                    if (muted && !narrationOn) {
+                      cafeAudio.playUiTick();
+                      return;
+                    }
+                    setNarrationOn((v) => !v);
+                  }}
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs text-[#E4D5BC] bg-[#191A20] hover:bg-[#23252E] border border-[#B17D43]/26 rounded-sm cursor-pointer"
                 >
                   {narrationOn ? (

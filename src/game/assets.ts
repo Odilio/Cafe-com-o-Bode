@@ -180,8 +180,12 @@ export const ASSETS = {
   memoria014PorcelanaMarca: '/assets/runtime/memorias/memoria_014_porcelana_marca.webp',
   memoria014FundoLimpo: '/assets/runtime/memorias/memoria_014_fundo_limpo.webp',
   memoria005GuardanapoRasgado: '/assets/runtime/memorias/memoria_005_guardanapo_rasgado.webp',
+  memoria005FundoAcucar: '/assets/runtime/memorias/memoria_005_fundo_acucar.webp',
   memoria012SalFronteira: '/assets/runtime/memorias/memoria_012_sal_fronteira.webp',
+  memoria012FundoLimpo: '/assets/runtime/memorias/memoria_012_fundo_limpo.webp',
   memoria004GotaCafe: '/assets/runtime/memorias/memoria_004_gota_cafe.webp',
+  pano002Suspenso: '/assets/runtime/objetos/pano_002_suspenso.webp',
+  guardanapo005Integro: '/assets/runtime/objetos/guardanapo_005_integro.webp',
 } as const;
 
 export type ArtAssetKey = keyof typeof ASSETS;
@@ -724,8 +728,13 @@ export function preloadSceneAssets(
       ASSETS.memoria014PorcelanaMarca,
       ASSETS.memoria014FundoLimpo,
       ASSETS.memoria005GuardanapoRasgado,
+      ASSETS.memoria005FundoAcucar,
       ASSETS.memoria012SalFronteira,
+      ASSETS.memoria012FundoLimpo,
       ASSETS.memoria004GotaCafe,
+      ASSETS.pano002Suspenso,
+      ASSETS.guardanapo005Integro,
+      ASSETS.xicara,
       ASSETS.xicara014Marcada,
       ASSETS.xicara014Obliqua,
       ASSETS.xicara014Intacta,

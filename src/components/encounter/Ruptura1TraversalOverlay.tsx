@@ -4,6 +4,7 @@ import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
   evaluateRuptura1TraversalTimeline,
+  resolveRuptura1TraversalStageAcoustics,
   RUPTURA1_TRAVERSAL_TOTAL_MS,
   Ruptura1TraversalStageId,
 } from '../../game/ruptura1Helpers';
@@ -43,12 +44,13 @@ const STAGE_ART: Record<Ruptura1TraversalStageId, { src: string; origin: string;
 };
 
 /**
- * BLOCO IV (Item 20): Brief, pause-safe architectural passage connecting concluded Cup 017
+ * BLOCO IV (Items 22 & 24): Brief, pause-safe architectural passage connecting concluded Cup 017
  * directly to Ruptura I's subterranean mirror chamber:
  * cafeteria door -> cellar threshold -> brief stone stair descent -> chamber entrance.
  *
  * Strictly visual/acoustic continuity — never reopens Cup 016, never invents a new puzzle,
- * freezes cleanly on pause via `experienceClock`, and skips instantaneously under `reducedMotion`.
+ * freezes cleanly on pause via `experienceClock`, isolates underlying chamber input,
+ * and skips instantaneously under `reducedMotion`.
  */
 export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> = ({
   active,
@@ -58,6 +60,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
 }) => {
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const completedRef = useRef<boolean>(false);
+  const lastAudioStageRef = useRef<Ruptura1TraversalStageId | null>(null);
   const onCompleteRef = useRef(onComplete);
   useEffect(() => {
     onCompleteRef.current = onComplete;
@@ -67,16 +70,19 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
     if (!active) {
       setElapsedMs(0);
       completedRef.current = false;
+      lastAudioStageRef.current = null;
       return;
     }
 
     if (reducedMotion) {
       completedRef.current = true;
+      lastAudioStageRef.current = null;
       onCompleteRef.current();
       return;
     }
 
     completedRef.current = false;
+    lastAudioStageRef.current = null;
     setElapsedMs(0);
     const startClockMs = experienceClock.nowMs();
     const cancelTick = experienceClock.setInterval(() => {
@@ -98,9 +104,33 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
     };
   }, [active, reducedMotion]);
 
+  // 4-stage acoustic continuity synchronized to the live traversal timeline (Item 22)
+  useEffect(() => {
+    if (!active || reducedMotion || paused) return;
+    const timeline = evaluateRuptura1TraversalTimeline(elapsedMs, reducedMotion);
+    const acoustics = resolveRuptura1TraversalStageAcoustics(
+      timeline.stageId,
+      timeline.stageProgress
+    );
+    cafeAudio.applyRuptura1TraversalAcoustics({
+      rainFilterHz: Math.round(150 + acoustics.tableAmbienceWeight * 310),
+      rainGainScale: Math.max(0.08, acoustics.tableAmbienceWeight),
+      cellarEchoLevel: Number((0.02 + acoustics.subterraneanWeight * 0.12).toFixed(4)),
+      roomToneLevel: Number((0.024 + (1 - acoustics.reverbDepth) * 0.032).toFixed(4)),
+    });
+    if (lastAudioStageRef.current !== timeline.stageId) {
+      lastAudioStageRef.current = timeline.stageId;
+      cafeAudio.playRuptura1TraversalStageCue(timeline.stageId);
+    }
+  }, [active, reducedMotion, paused, elapsedMs]);
+
   if (!active || reducedMotion) return null;
 
   const timeline = evaluateRuptura1TraversalTimeline(elapsedMs, reducedMotion);
+  const acoustics = resolveRuptura1TraversalStageAcoustics(
+    timeline.stageId,
+    timeline.stageProgress
+  );
   const art = STAGE_ART[timeline.stageId];
   const scale = art.startScale + (art.endScale - art.startScale) * timeline.stageProgress;
   // Soft cross-fade envelope at boundaries of each architectural beat
@@ -111,22 +141,28 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
       : Math.max(0, 1 - Math.max(0, (timeline.stageProgress - 0.84) / 0.16));
   const frameOpacity = Math.max(0.08, Math.min(1, edgeFadeIn * edgeFadeOut));
 
-  const handleSkipNow = () => {
+  const handleSkipNow = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     if (paused || completedRef.current) return;
     completedRef.current = true;
-    cafeAudio.playWoodCreak();
+    cafeAudio.playRuptura1TraversalStageCue('chamber_entry');
     onCompleteRef.current();
   };
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Passagem ao porão"
       data-testid="ruptura1-traversal-overlay"
       data-traversal-stage={timeline.stageId}
       data-traversal-progress={timeline.totalProgress.toFixed(3)}
+      data-traversal-acoustics={acoustics.stageId}
       data-traversal-paused={paused ? 'true' : undefined}
-      className="fixed inset-0 z-40 overflow-hidden bg-[#060504] select-none"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className="pointer-events-auto fixed inset-0 z-40 overflow-hidden bg-[#060504] select-none"
     >
       <img
         src={art.src}
@@ -157,11 +193,8 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
         }}
       />
 
-      {/* Discreet literary caption band at bottom */}
+      {/* Discreet literary caption band at bottom — no permanent title header */}
       <div className="pointer-events-auto absolute inset-x-0 bottom-8 z-10 flex flex-col items-center gap-3 px-6 text-center">
-        <p className="text-[10px] uppercase tracking-[0.26em] text-[#bfa98a]/85">
-          Travessia ao Porão
-        </p>
         <p className="max-w-lg font-display italic text-base sm:text-lg text-[#f1e2c8]/94 leading-relaxed drop-shadow-[0_2px_14px_rgba(0,0,0,0.95)]">
           {timeline.caption}
         </p>

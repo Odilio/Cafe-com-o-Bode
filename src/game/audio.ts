@@ -1700,6 +1700,113 @@ class CafeAudioEngine {
     }
   }
 
+  /**
+   * Continuous 4-stage acoustic descent from the café table down into Ruptura I's stone chamber (Item 22).
+   * Smoothly lowers rain cutoff & volume while bringing up cellar room-tone and subterranean echo.
+   */
+  public applyRuptura1TraversalAcoustics(profile: {
+    rainFilterHz: number;
+    rainGainScale: number;
+    cellarEchoLevel: number;
+    roomToneLevel: number;
+  }): void {
+    if (this.isAudioOutputBlocked() || !this.ctx || !this.isStarted) return;
+    const now = this.ctx.currentTime;
+    const tau = 0.28;
+    if (this.rainFilter) {
+      this.rainFilter.frequency.setTargetAtTime(
+        Math.max(120, Math.min(600, profile.rainFilterHz)),
+        now,
+        tau
+      );
+    }
+    if (this.rainLevelGain) {
+      const mix = this.getActiveFallbackMix();
+      const baseRain = mix.useProceduralRain ? this.getProceduralRainTarget('table') : 0;
+      this.rainLevelGain.gain.setTargetAtTime(
+        Math.max(0, baseRain * profile.rainGainScale),
+        now,
+        tau
+      );
+    }
+    if (this.recordedRainWindowGain && this.recordedRainWindowLoaded) {
+      this.recordedRainWindowGain.gain.setTargetAtTime(
+        Math.max(0.015, 0.14 * profile.rainGainScale),
+        now,
+        tau
+      );
+    }
+    if (this.roomToneGain) {
+      this.roomToneGain.gain.setTargetAtTime(profile.roomToneLevel, now, tau);
+    }
+    if (this.cellarEchoGain) {
+      this.cellarEchoGain.gain.setTargetAtTime(profile.cellarEchoLevel, now, tau);
+    }
+  }
+
+  /**
+   * Authentic per-stage acoustic cue marking each architectural threshold during the Ruptura I descent (Item 22).
+   */
+  public playRuptura1TraversalStageCue(
+    stageId: 'approach_door' | 'cellar_threshold' | 'stair_descent' | 'chamber_entry'
+  ): void {
+    if (this.isAudioOutputBlocked()) return;
+    if (stageId === 'approach_door') {
+      this.playPrologueFootstep('wet_cobble', 0.45);
+      return;
+    }
+    if (stageId === 'cellar_threshold') {
+      // Cold cellar threshold breath & latch stillness
+      this.playWoodCreak();
+      const ctx = this.ensureContext();
+      if (!ctx || !this.sfxGain) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(118, now);
+      osc.frequency.exponentialRampToValueAtTime(84, now + 0.65);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.024, now + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.76);
+      return;
+    }
+    if (stageId === 'stair_descent') {
+      // Measured damp stone steps descending into reverberant space
+      this.playPrologueFootstep('wet_cobble', 0.72);
+      window.setTimeout(() => {
+        if (!this.isAudioOutputBlocked()) {
+          this.playPrologueFootstep('wet_cobble', 0.56);
+        }
+      }, 430);
+      return;
+    }
+    // chamber_entry: deep resonant subterranean air bloom
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(72, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.95);
+    filter.type = 'lowpass';
+    filter.frequency.value = 180;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.036, now + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 1.1);
+  }
+
   public setPrologueRainBlend(blend: number, tau = 0.85): void {
     const t = Math.max(0, Math.min(1.35, blend));
     const norm = Math.min(1, t);

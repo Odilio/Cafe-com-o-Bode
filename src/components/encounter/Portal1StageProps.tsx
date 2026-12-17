@@ -553,6 +553,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                         transition: isDraggingSecondCup004 ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
                       }}
                     />
+                    <ellipse
+                      cx="74"
+                      cy="36"
+                      rx="23"
+                      ry="7.8"
+                      fill={`rgba(218,176,112,${(correspondence004.correspondenceStrength * 0.14).toFixed(3)})`}
+                      style={{
+                        transition: isDraggingSecondCup004 ? 'none' : 'fill 360ms ease-out',
+                      }}
+                    />
                   </>
                 ) : (
                   <image

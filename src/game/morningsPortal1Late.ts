@@ -61,16 +61,38 @@ export const INITIAL_017_RIGID_ROW: Record<Portal1ObjectId017, { x: number; y: n
 // SPATIAL TARGET ZONES & GEOMETRY HELPERS (011, 012, 015, 016)
 // ============================================================================
 
+/**
+ * Architectural doorway floor bounds for the Cup 011 animal's body center during drinking
+ * (strictly inside the wooden planks of `porta_baixa_animal_011.webp` with zero off-stage clipping).
+ */
+export const ANIMAL_011_DRINK_STAGE_BOUNDS = {
+  leftMin: 56,
+  leftMax: 89.5,
+  topMin: 56,
+  topMax: 82.5,
+} as const;
+
+/**
+ * Water meniscus contact offset relative to bowl center (`tigela_agua_011.webp`) in 16:9 stage %.
+ */
+export const BOWL_WATER_CONTACT_OFFSET_011 = {
+  dx: 1.0,
+  dy: -0.6,
+} as const;
+
 export function isValidDoorZone011(pos: { x: number; y: number }): boolean {
-  // Aligned to actual ajar low-doorway threshold in porta_baixa_animal_011.webp (doorway opening x: 66–84%, planks y: 64–94%)
-  return pos.x >= 46 && pos.x <= 86 && pos.y >= 64 && pos.y <= 94;
+  const b = DOOR_ZONE_REACHABLE_BOUNDS_011;
+  return pos.x >= b.xMin && pos.x <= b.xMax && pos.y >= b.yMin && pos.y <= b.yMax;
 }
 
 export function isValidClothZone011(
   pos: { x: number; y: number },
   enc: Pick<Encounter011State, 'bowlPlacedNearDoor' | 'bowlPos' | 'bowlFloorPos'>
 ): boolean {
-  if (!isValidDoorZone011(pos)) return false;
+  // The clean cloth sits beside the bowl on the doorway wooden floor (the animal's muzzle
+  // anchors to the water bowl, not the cloth, so the cloth may rest right beside an edge bowl).
+  const inDoorFloor = pos.x >= 46 && pos.x <= 92 && pos.y >= 62 && pos.y <= 92;
+  if (!inDoorFloor) return false;
   const bowlRef = enc.bowlFloorPos ?? enc.bowlPos;
   if (enc.bowlPlacedNearDoor && bowlRef) {
     const dx = pos.x - bowlRef.x;
@@ -154,6 +176,24 @@ export const ANIMAL_011_ANCHORS: Record<Animal011SpriteKey, Animal011AnatomicalA
   },
 };
 
+/**
+ * Single authoritative reachable bowl zone derived mathematically from `ANIMAL_011_DRINK_STAGE_BOUNDS`,
+ * `ANIMAL_011_ANCHORS.bebendo.waterContactPoint`, `ANIMAL_011_CANVAS`, and `BOWL_WATER_CONTACT_OFFSET_011`
+ * (BLOCO II — Item 10). Guarantees that NO bowl position accepted by `isValidDoorZone011` can ever clamp
+ * or detach the drinking muzzle from the water meniscus while keeping the floor zone comfortably wide.
+ */
+export const DOOR_ZONE_REACHABLE_BOUNDS_011 = (() => {
+  const drinkAnchor = ANIMAL_011_ANCHORS.bebendo.waterContactPoint;
+  const xOffset = BOWL_WATER_CONTACT_OFFSET_011.dx + (0.5 - drinkAnchor.x) * ANIMAL_011_CANVAS.stageWidthPct;
+  const yOffset = BOWL_WATER_CONTACT_OFFSET_011.dy + (0.5 - drinkAnchor.y) * ANIMAL_011_CANVAS.stageHeightPct;
+  return {
+    xMin: Math.ceil(ANIMAL_011_DRINK_STAGE_BOUNDS.leftMin - xOffset),
+    xMax: Math.floor(ANIMAL_011_DRINK_STAGE_BOUNDS.leftMax - xOffset),
+    yMin: Math.ceil(ANIMAL_011_DRINK_STAGE_BOUNDS.topMin - yOffset),
+    yMax: Math.floor(ANIMAL_011_DRINK_STAGE_BOUNDS.topMax - yOffset),
+  } as const;
+})();
+
 export interface Animal011StagePlacement {
   spriteKey: Animal011SpriteKey;
   leftPct: number;
@@ -168,39 +208,63 @@ export interface Animal011StagePlacement {
   muzzleStagePos: { x: number; y: number };
   /** Target stage % coordinate of the offered bowl's live water meniscus */
   bowlWaterSurfacePos: { x: number; y: number };
-  /** True when placement is physically linked to `activeBowlPos` (approaching / consumption) */
+  /** True when placement is physically linked to `activeBowlPos` (approaching / active consumption only) */
   isBowlAnchored: boolean;
 }
 
 /**
  * Computes the Cup 011 wounded animal's stage placement in normalized 16:9 doorway coordinates
- * (BLOCO I — Item 3). During `consumption`, derives the animal's position directly from
- * `activeBowlPos` so `bebendo`'s `waterContactPoint` meets the bowl's real water surface;
- * during `approaching`, advances along the floor vector toward that exact drinking position.
+ * (BLOCO II — Items 9–11):
+ * - Uses shared `ANIMAL_011_DRINK_STAGE_BOUNDS` & `ANIMAL_011_ANCHORS` so every accepted bowl
+ *   position yields exact zero-gap muzzle-to-water contact during active consumption.
+ * - Supports continuous `approachProgress` [0..1] along the floor vector toward the bowl.
+ * - Decouples animal placement from the bowl once `consumptionSettled` is true so moving the
+ *   bowl after drinking finishes never drags the animal across the room.
  */
 export function computeAnimal011StagePlacement(
   stage: 'observing' | 'perceiving_water' | 'defensive_retreat' | 'approaching' | 'consumption',
   activeBowlPos: { x: number; y: number },
-  options?: { eyesVisible?: boolean }
+  options?: {
+    eyesVisible?: boolean;
+    /** Continuous [0..1] floor displacement during `approaching` (defaults to 0.56) */
+    approachProgress?: number;
+    /** True once drinking has completed & settled — decouples the resting animal from later bowl moves */
+    consumptionSettled?: boolean;
+  }
 ): Animal011StagePlacement {
   const widthPct = ANIMAL_011_CANVAS.stageWidthPct;
   const heightPct = ANIMAL_011_CANVAS.stageHeightPct;
   const eyesVisible = options?.eyesVisible ?? stage !== 'defensive_retreat';
+  const approachProgress = Math.max(
+    0,
+    Math.min(1, Number.isFinite(options?.approachProgress) ? options!.approachProgress! : 0.56)
+  );
+  const consumptionSettled = Boolean(options?.consumptionSettled);
 
   // Water meniscus contact rim on the right side of the stoneware bowl (`tigela_agua_011.webp`)
   const bowlWaterSurfacePos = {
-    x: Number((activeBowlPos.x + 1.0).toFixed(2)),
-    y: Number((activeBowlPos.y - 0.6).toFixed(2)),
+    x: Number((activeBowlPos.x + BOWL_WATER_CONTACT_OFFSET_011.dx).toFixed(2)),
+    y: Number((activeBowlPos.y + BOWL_WATER_CONTACT_OFFSET_011.dy).toFixed(2)),
   };
 
   // Solve drinking placement so `bebendo.waterContactPoint` lands directly on `bowlWaterSurfacePos`
   const drinkAnchor = ANIMAL_011_ANCHORS.bebendo.waterContactPoint;
   const rawDrinkLeft = bowlWaterSurfacePos.x + (0.5 - drinkAnchor.x) * widthPct;
   const rawDrinkTop = bowlWaterSurfacePos.y + (0.5 - drinkAnchor.y) * heightPct;
-  const drinkLeft = Number(Math.max(50, Math.min(90, rawDrinkLeft)).toFixed(2));
-  const drinkTop = Number(Math.max(54, Math.min(82, rawDrinkTop)).toFixed(2));
+  const drinkLeft = Number(
+    Math.max(
+      ANIMAL_011_DRINK_STAGE_BOUNDS.leftMin,
+      Math.min(ANIMAL_011_DRINK_STAGE_BOUNDS.leftMax, rawDrinkLeft)
+    ).toFixed(2)
+  );
+  const drinkTop = Number(
+    Math.max(
+      ANIMAL_011_DRINK_STAGE_BOUNDS.topMin,
+      Math.min(ANIMAL_011_DRINK_STAGE_BOUNDS.topMax, rawDrinkTop)
+    ).toFixed(2)
+  );
 
-  const thresholdOrigin = { x: 80.8, y: 67.4 };
+  const thresholdOrigin = { x: 81.2, y: 67.6 };
 
   let spriteKey: Animal011SpriteKey;
   let leftPct: number;
@@ -211,43 +275,57 @@ export function computeAnimal011StagePlacement(
   let isBowlAnchored = false;
 
   if (stage === 'consumption') {
-    spriteKey = 'bebendo';
-    leftPct = drinkLeft;
-    topPct = drinkTop;
-    scale = 1;
-    opacity = 1;
-    shadowMaskStopPct = 8;
-    isBowlAnchored = true;
+    if (consumptionSettled) {
+      // Decoupled quiet rest back near the doorway threshold — moving the bowl later never drags the animal
+      spriteKey = 'observando';
+      leftPct = 79.4;
+      topPct = 67.8;
+      scale = 0.98;
+      opacity = 0.94;
+      shadowMaskStopPct = 36;
+      isBowlAnchored = false;
+    } else {
+      spriteKey = 'bebendo';
+      leftPct = drinkLeft;
+      topPct = drinkTop;
+      scale = 1;
+      opacity = 1;
+      shadowMaskStopPct = 6;
+      isBowlAnchored = true;
+    }
   } else if (stage === 'approaching') {
     spriteKey = 'aproximando';
-    const progress = 0.56;
-    leftPct = Number((thresholdOrigin.x + (drinkLeft - thresholdOrigin.x) * progress).toFixed(2));
-    topPct = Number((thresholdOrigin.y + (drinkTop - thresholdOrigin.y) * progress).toFixed(2));
+    leftPct = Number(
+      (thresholdOrigin.x + (drinkLeft - thresholdOrigin.x) * approachProgress).toFixed(2)
+    );
+    topPct = Number(
+      (thresholdOrigin.y + (drinkTop - thresholdOrigin.y) * approachProgress).toFixed(2)
+    );
     scale = 1;
     opacity = 0.99;
-    shadowMaskStopPct = 16;
+    shadowMaskStopPct = Math.round(48 - approachProgress * 36);
     isBowlAnchored = true;
   } else if (stage === 'perceiving_water') {
     spriteKey = 'observando';
     leftPct = thresholdOrigin.x;
     topPct = thresholdOrigin.y;
     scale = 0.98;
-    opacity = eyesVisible ? 0.98 : 0.48;
-    shadowMaskStopPct = 28;
+    opacity = eyesVisible ? 0.96 : 0.46;
+    shadowMaskStopPct = 50;
   } else if (stage === 'defensive_retreat') {
     spriteKey = 'defesa';
     leftPct = 85.8;
     topPct = 66.2;
     scale = 0.88;
     opacity = 0.72;
-    shadowMaskStopPct = 44;
+    shadowMaskStopPct = 70;
   } else {
     spriteKey = 'sombra';
-    leftPct = 83.2;
+    leftPct = 83.4;
     topPct = 66.8;
     scale = 0.96;
-    opacity = eyesVisible ? 0.92 : 0.46;
-    shadowMaskStopPct = 38;
+    opacity = eyesVisible ? 0.9 : 0.44;
+    shadowMaskStopPct = 62;
   }
 
   const activeAnchor = ANIMAL_011_ANCHORS[spriteKey].waterContactPoint;
@@ -298,13 +376,13 @@ export const KNIFE_SPRITE_GEOMETRY_015 = {
   dragScale: 1.08,
   cleaningScale: 0.94,
   /**
-   * Honest isotropic contact tolerance in real 1600x900 stage pixels (BLOCO IV #17):
-   * covers steel blade width + braided hemp cord thickness (~34px) without accepting distant
-   * horizontal offsets (whereas 5% in X used to allow 80px error).
+   * Honest isotropic contact tolerance in real 1600x900 stage pixels (BLOCO III — Item 19):
+   * calibrated to the actual painted steel blade edge + braided hemp cord thickness (~24px)
+   * so cutting feels responsive without ever accepting visibly distant cuts.
    */
-  cordContactTolerancePx: 34,
-  /** Equivalent reference horizontal percentage (34 / 1600 * 100 = 2.125%) */
-  cordContactTolerancePct: 2.13,
+  cordContactTolerancePx: 24,
+  /** Equivalent reference horizontal percentage (24 / 1600 * 100 = 1.5%) */
+  cordContactTolerancePct: 1.5,
   /**
    * Normalized local sprite coordinates (-0.5..+0.5 from sprite center) along the painted steel cutting edge
    * of `faca_limpa_015.webp` rendered horizontally mirrored (`scaleX(-1)`) so the handle sits on the right
@@ -1080,7 +1158,7 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
         choices: [
           {
             id: 'c011_recuar_dar_espaco',
-            label: 'Sentar-se com o café e dar espaço',
+            label: 'Voltar para a mesa com o café',
           },
           ...(enc.abruptApproachCount < 2
             ? [
@@ -1106,8 +1184,8 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
               'Deixe a água onde está.',
             ]
           : [
-              'Quando o salão sossega, o animal fareja a borda da cerâmica e inclina a cabeça até a superfície.',
-              'A água ondula devagar enquanto ele bebe por conta própria.',
+              'Quando o salão sossega, o animal desprende-se devagar da sombra e avança pelo assoalho até a tigela.',
+              'O focinho aproxima-se em silêncio da borda úmida da cerâmica.',
             ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',

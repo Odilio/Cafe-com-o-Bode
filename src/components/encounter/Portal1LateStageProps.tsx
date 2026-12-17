@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
+import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
   Animal011SpriteKey,
@@ -251,6 +252,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     offsetY: number;
     moved: boolean;
   } | null>(null);
+  const [chairAnchorNote015, setChairAnchorNote015] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!chairAnchorNote015) return;
+    return experienceClock.setTimeout(() => setChairAnchorNote015(null), 4200);
+  }, [chairAnchorNote015]);
+
+  useEffect(() => {
+    if (episodeId !== '015') {
+      setChairAnchorNote015(null);
+    }
+  }, [episodeId]);
 
   const isAnyDragging = Boolean(
     drag011 || dragCup012 || dragSpoon013 || drag015 || draggingLantern016 !== null || drag017
@@ -292,14 +305,36 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onManipulatingChange,
   ]);
 
-  // Cup 011: Autonomous drinking sequence driven strictly by experienceClock (preserves remaining duration on pause!)
+  // Cup 011: Continuous approach displacement [0..1] & contact-coupled drinking consumption [0..1] via experienceClock (Item 11)
+  const [approachProgress011, setApproachProgress011] = useState<number>(0);
+  const [drinkProgress011, setDrinkProgress011] = useState<number>(0);
+
   useEffect(() => {
-    if (episodeId !== '011' || !onAdvanceAnimalDrinking011) return;
-    if (!world.encounter011.gaveSpace || world.encounter011.animalState !== 'sniffing') return;
-    const delayMs = world.reducedMotion ? 160 : 1850;
-    return experienceClock.setTimeout(() => {
-      onAdvanceAnimalDrinking011();
-    }, delayMs);
+    if (episodeId !== '011') {
+      setApproachProgress011(0);
+      return;
+    }
+    if (!world.encounter011.gaveSpace || world.encounter011.animalState !== 'sniffing') {
+      setApproachProgress011(world.encounter011.animalState === 'drinking' ? 1 : 0);
+      return;
+    }
+    const durationMs = world.reducedMotion ? 160 : 1850;
+    const startMs = experienceClock.nowMs();
+    setApproachProgress011(0.08);
+    let completed = false;
+    const cancelTick = experienceClock.setInterval(() => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startMs);
+      const t = Math.min(1, elapsed / durationMs);
+      setApproachProgress011(t);
+      if (t >= 1 && !completed) {
+        completed = true;
+        cancelTick();
+        onAdvanceAnimalDrinking011?.();
+      }
+    }, 32);
+    return () => {
+      cancelTick();
+    };
   }, [
     episodeId,
     world.encounter011.gaveSpace,
@@ -307,6 +342,31 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     world.reducedMotion,
     onAdvanceAnimalDrinking011,
   ]);
+
+  useEffect(() => {
+    if (episodeId !== '011' || world.encounter011.animalState !== 'drinking') {
+      setDrinkProgress011(0);
+      return;
+    }
+    if (world.reducedMotion) {
+      setDrinkProgress011(1);
+      return;
+    }
+    const durationMs = 1750;
+    const startMs = experienceClock.nowMs();
+    setDrinkProgress011(0.04);
+    const cancelTick = experienceClock.setInterval(() => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startMs);
+      const t = Math.min(1, elapsed / durationMs);
+      setDrinkProgress011(t);
+      if (t >= 1) {
+        cancelTick();
+      }
+    }, 32);
+    return () => {
+      cancelTick();
+    };
+  }, [episodeId, world.encounter011.animalState, world.reducedMotion]);
 
   // Cup 012: Sequential boundary causality progression (resistance -> oscillation -> stabilized) via experienceClock
   // Does NOT depend on `paused` so pausing freezes and preserves remaining time instead of resetting timers!
@@ -376,7 +436,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           : clothTablePos;
 
     const presence011 = evaluateAnimalPresence011(world);
-    const waterLevel = Math.max(0.45, Math.min(1, enc.waterLevel ?? 1));
+    const targetWaterLevel = Math.max(0.45, Math.min(1, enc.waterLevel ?? 1));
+    // Item 11: Water level recedes gradually ONLY while muzzle is actively in contact with the meniscus
+    const isActivelyDrinking011 = presence011.stage === 'consumption' && drinkProgress011 < 0.98;
+    const consumptionSettled011 = presence011.stage === 'consumption' && drinkProgress011 >= 0.98;
+    const waterLevel =
+      presence011.stage === 'consumption'
+        ? Number((1 - (1 - targetWaterLevel) * drinkProgress011).toFixed(3))
+        : targetWaterLevel;
+    const waterRippleLive = isActivelyDrinking011;
     const eyesVisible = presence011.stage !== 'defensive_retreat' && enc.animalState !== 'hidden';
 
     const read011Pointer = (clientX: number, clientY: number) => {
@@ -456,7 +524,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             viewBox="0 0 100 60"
             data-testid="cup011-water-level"
             data-water-level={waterLevel.toFixed(2)}
-            data-water-ripple-active={presence011.waterRippleActive ? 'true' : 'false'}
+            data-water-ripple-active={waterRippleLive ? 'true' : 'false'}
             className="pointer-events-none absolute inset-0 h-full w-full"
           >
             {/* Darkened inner rim wall revealed as the water level recedes */}
@@ -477,9 +545,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               ry={waterRy}
               fill={`rgba(178, 174, 162, ${0.14 + waterLevel * 0.14})`}
               stroke="rgba(232, 220, 198, 0.42)"
-              strokeWidth={presence011.waterRippleActive ? '1.2' : '0.65'}
+              strokeWidth={waterRippleLive ? '1.2' : '0.65'}
             />
-            {presence011.waterRippleActive && (
+            {waterRippleLive && (
               <>
                 <ellipse
                   cx="50"
@@ -621,12 +689,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 />
               )}
 
-              {/* BLOCO I (Items 1–3): Species-undefined wounded animal on normalized 640×480 canvas, dynamically linked to activeBowlPos */}
+              {/* BLOCO II (Items 9–11): Species-undefined wounded animal on normalized 640×480 canvas, continuous approach & decoupled post-drinking rest */}
               {(() => {
                 const placement011 = computeAnimal011StagePlacement(
                   presence011.stage,
                   activeBowlPos,
-                  { eyesVisible }
+                  {
+                    eyesVisible,
+                    approachProgress: approachProgress011,
+                    consumptionSettled: consumptionSettled011,
+                  }
                 );
                 const spriteLayers: ReadonlyArray<{
                   key: Animal011SpriteKey;
@@ -659,13 +731,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     alt: 'Animal ferido inclinando o focinho até a superfície da água na tigela',
                   },
                 ];
-                const midStop = Math.max(2, Math.round(placement011.shadowMaskStopPct * 0.45));
-                const shadowMask = `linear-gradient(to left, transparent 0%, rgba(0,0,0,0.48) ${midStop}%, black ${placement011.shadowMaskStopPct}%, black 100%)`;
+                const midStop = Math.max(4, Math.round(placement011.shadowMaskStopPct * 0.52));
+                const shadowMask = `linear-gradient(to left, transparent 0%, rgba(0,0,0,0.42) ${midStop}%, black ${placement011.shadowMaskStopPct}%, black 100%)`;
 
                 return (
                   <div
                     data-testid="cup011-animal-presence"
                     data-presence-stage={presence011.stage}
+                    data-consumption-settled={consumptionSettled011 ? 'true' : 'false'}
                     data-proximity={presence011.playerProximity}
                     data-sprite-key={placement011.spriteKey}
                     data-bowl-anchored={placement011.isBowlAnchored ? 'true' : 'false'}
@@ -678,8 +751,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       height: `${placement011.heightPct}%`,
                       opacity: placement011.opacity,
                       transform: `translate(-50%, -50%) scale(${placement011.scale})`,
+                      transition:
+                        presence011.stage === 'approaching'
+                          ? 'none'
+                          : world.reducedMotion
+                            ? 'none'
+                            : 'left 480ms ease-out, top 480ms ease-out, transform 480ms ease-out, opacity 320ms ease-out',
                     }}
-                    className={`pointer-events-none absolute z-[13] transition-[left,top,transform,opacity] duration-700 ease-out ${
+                    className={`pointer-events-none absolute z-[13] ${
                       activeHintTarget === 'door_space_011'
                         ? 'drop-shadow-[0_0_16px_rgba(216,181,121,0.34)]'
                         : ''
@@ -690,7 +769,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-[16%] bottom-[11%] h-[13%] rounded-full bg-black/82 blur-[9px]"
                     />
-                    {/* Stacked 640×480 normalized postures cross-fade seamlessly without scale jumps */}
+                    {/* Crisp single-body posture switch (short 110ms fade prevents prolonged doubled muzzles/eyes/paws) */}
                     <div
                       className="relative h-full w-full"
                       style={{
@@ -712,8 +791,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                             aria-hidden={!isActive}
                             alt={isActive ? layer.alt : ''}
                             draggable={false}
-                            style={{ opacity: isActive ? 1 : 0 }}
-                            className="pointer-events-none absolute inset-0 h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.88)] transition-opacity duration-350 ease-out"
+                            style={{
+                              opacity: isActive ? 1 : 0,
+                              transition: world.reducedMotion ? 'none' : 'opacity 110ms ease-out',
+                            }}
+                            className="pointer-events-none absolute inset-0 h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.88)]"
                           />
                         );
                       })}
@@ -1725,6 +1807,46 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           className="pointer-events-none absolute left-[76%] top-[44%] h-[250px] w-auto -translate-x-1/2 -translate-y-1/2 opacity-90 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)]"
           draggable={false}
         />
+
+        {/* Item 18: Discreet inspectable chair-leg knot anchor (never pre-highlighted; invites material observation) */}
+        <button
+          type="button"
+          data-testid="cup015-chair-anchor-inspect"
+          aria-label={
+            enc.cordCut
+              ? 'Observar a ponta solta da corda amarrada à perna da cadeira vazia'
+              : 'Observar o ponto onde a corda prende a xícara à perna da cadeira vazia'
+          }
+          title={
+            enc.cordCut
+              ? 'Ponta solta da corda na perna da cadeira vazia'
+              : 'Nó da corda na perna da cadeira adulta vazia'
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            if (paused) return;
+            cafeAudio.playWoodCreak();
+            setChairAnchorNote015(
+              enc.cordCut
+                ? 'A ponta cortada do cânhamo pende frouxa na perna da cadeira vazia; a madeira permanece inteira.'
+                : 'O nó de cânhamo envolve firme a perna da cadeira vazia — não se desfaz apenas puxando a porcelana.'
+            );
+          }}
+          style={{
+            left: `${CORD_ANCHOR_015.x}%`,
+            top: `${CORD_ANCHOR_015.y}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className="pointer-events-auto absolute h-[44px] w-[44px] rounded-full cursor-pointer bg-transparent hover:bg-amber-200/8 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/60 z-[27]"
+        />
+        {chairAnchorNote015 && (
+          <div
+            data-testid="cup015-chair-anchor-note"
+            className="pointer-events-none absolute left-[64%] top-[44%] -translate-x-1/2 max-w-[260px] rounded-sm border border-[#B17D43]/28 bg-[#120e0b]/88 px-3 py-1.5 text-center font-serif-editorial italic text-[11px] leading-snug text-[#e6d6bc] shadow-[0_10px_24px_rgba(0,0,0,0.82)] z-[28]"
+          >
+            {chairAnchorNote015}
+          </div>
+        )}
 
         {/* Dynamic SVG hemp cord linking cup handle to visible chair-leg anchor (curvature straightens with extension) */}
         <svg

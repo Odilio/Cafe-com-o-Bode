@@ -876,8 +876,18 @@ export default function App() {
     [isSandbox, clearAssistedHintSequence, world.reducedMotion, world.perspective]
   );
 
-  // Dedicated spatial traversal overlay from concluded Cup 017 through the cellar stairs into Ruptura I (BLOCO IV #20)
+  // Dedicated spatial traversal overlay from concluded Cup 017 through the cellar stairs into Ruptura I (Items 22 & 24)
   const [ruptura1TraversalActive, setRuptura1TraversalActive] = useState<boolean>(false);
+
+  // Clear traversal overlay cleanly whenever leaving playing mode or switching away from Ruptura I (Item 24)
+  useEffect(() => {
+    if (
+      ruptura1TraversalActive &&
+      (screen !== 'playing' || world.dramaturgia.activeEpisodeId !== 'ruptura_1')
+    ) {
+      setRuptura1TraversalActive(false);
+    }
+  }, [ruptura1TraversalActive, screen, world.dramaturgia.activeEpisodeId]);
 
   // Dedicated traversal from concluded Cup 017 through the cellar door directly into Ruptura I
   const handleEnterRuptura1Passage = useCallback(() => {
@@ -1008,6 +1018,8 @@ export default function App() {
       }
 
       if (isPaused) return;
+      // Block chamber/journal/map/perspective shortcuts while the Ruptura I traversal overlay is active (Item 24)
+      if (ruptura1TraversalActive) return;
 
       if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
@@ -1064,6 +1076,7 @@ export default function App() {
     isContextualTabletopLook,
     hasMandatoryNarrativeChoice,
     settings.muted,
+    ruptura1TraversalActive,
     handleSelectPerspective,
     handleUpdateSettings,
   ]);

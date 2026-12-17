@@ -1781,7 +1781,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
   }, [episodeId, cup003JarPhaseKey, cup003JarOpenedCount, paused, encState.framing, resolvedCamera.activeTargetId]);
 
-  // Item 6: Detect open tactile/optical experimentation window so DialogueBand exposes immediate focus switching & free investigation
+  // Item 13: Detect open tactile/optical experimentation window so DialogueBand exposes immediate focus switching & unobtrusive collapse
   const isOpenInvestigationStep =
     !isHallContemplation &&
     !isAwayFromTable007 &&
@@ -1790,7 +1790,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     !isCompleted &&
     !encState.stepId.includes('_chegada') &&
     !encState.stepId.includes('_fechamento') &&
-    ['002', '003', '004', '006', '007', '011', '012', '014', '015'].includes(episodeId);
+    ['002', '003', '004', '005', '006', '007', '011', '012', '013', '014', '015', '016', '017'].includes(
+      episodeId
+    );
 
   return (
     <section
@@ -3940,6 +3942,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           transition: isDraggingCup ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
                         }}
                       />
+                      {/* Continuous shared-surface warmth & alignment veil emerging organically as cups draw near (Item 16) */}
+                      {correspondence004.canRevealFamiliarTrace && (
+                        <ellipse
+                          cx="80"
+                          cy="40"
+                          rx="25"
+                          ry="8.2"
+                          fill={`rgba(218,176,112,${(correspondence004.correspondenceStrength * 0.14).toFixed(3)})`}
+                          style={{
+                            transition: isDraggingCup ? 'none' : 'fill 360ms ease-out',
+                          }}
+                        />
+                      )}
                       <ellipse
                         cx="80"
                         cy="40"
@@ -4571,6 +4586,20 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             >
               {enc002.clothOnLamp ? 'Recolher pano' : 'Filtrar luz'}
             </button>
+            {onToggleCandle && (
+              <button
+                type="button"
+                data-testid="reflection-toggle-candle-002"
+                onClick={onToggleCandle}
+                className={`px-2 py-1 text-[11px] rounded-sm border cursor-pointer transition-colors ${
+                  candle.active
+                    ? 'text-[#F0DCBA] bg-[#261E16] border-[#C69553]/48'
+                    : 'text-[#C2B39B] bg-[#1D2028] hover:bg-[#272B35] border-[#B17D43]/28'
+                }`}
+              >
+                {candle.active ? 'Apagar vela' : 'Acender vela'}
+              </button>
+            )}
             {onDemonstrateLight002 &&
               !enc002.clothOnLamp &&
               (lightStudy002.contourClarity === 'obscured_by_glare' ||
@@ -4650,7 +4679,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           );
         })()}
 
-      {/* Persistent Environmental POI Close-Up Inspection (BLOCO VI #27 — pure observation without altering progression) */}
+      {/* Persistent Environmental POI Close-Up Inspection (Items 20-21 — physical visual framing without altering progression) */}
       {!hudHidden && activePersistentPoi && (
         <aside
           role="region"
@@ -4658,21 +4687,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           data-testid="persistent-poi-inspection"
           data-poi-id={activePersistentPoi.id}
           data-poi-preserved-label={activePersistentPoi.preservedLabel ?? undefined}
-          className="pointer-events-auto fixed bottom-6 left-1/2 z-[34] w-[min(92vw,34rem)] -translate-x-1/2 rounded-sm border border-[#B17D43]/34 bg-[#110e0b]/92 px-4 py-3.5 shadow-[0_22px_56px_rgba(0,0,0,0.88)] backdrop-blur-[4px]"
+          className="pointer-events-auto fixed bottom-6 left-1/2 z-[34] w-[min(92vw,33rem)] -translate-x-1/2 rounded-sm border border-[#B17D43]/34 bg-[#100d0a]/92 px-4 py-3.5 shadow-[0_22px_56px_rgba(0,0,0,0.88)] backdrop-blur-[4px]"
         >
           <div className="flex items-center gap-4">
-            <div className="relative flex h-[78px] w-[78px] shrink-0 items-center justify-center overflow-hidden rounded-sm border border-[#B17D43]/24 bg-[#0a0806]">
+            <div className="relative flex h-[108px] w-[108px] shrink-0 items-center justify-center overflow-hidden rounded-sm border border-[#B17D43]/28 bg-[#090705] shadow-[inset_0_0_24px_rgba(0,0,0,0.85)]">
               {activePersistentPoi.id === 'medo_jar' && (
-                <div className="relative flex h-[68px] w-[52px] items-end justify-center">
+                <div className="relative flex h-[96px] w-[72px] items-end justify-center">
                   <img
                     src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
-                    alt="Frasco escuro com o rótulo Medo"
+                    alt="Frasco de vidro âmbar fechado com rolha e rótulo manuscrito Medo"
                     draggable={false}
-                    className="h-[64px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                    className="h-[90px] w-auto object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.92)]"
                   />
                   <span
                     data-testid="persistent-poi-medo-label"
-                    className="pointer-events-none absolute bottom-[16px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/90 bg-[#e6d5b6] px-1.5 py-[1px] font-serif text-[8.5px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_1px_4px_rgba(0,0,0,0.75)]"
+                    className="pointer-events-none absolute bottom-[24px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/90 bg-[#e6d5b6] px-2 py-[1.5px] font-serif text-[10px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_2px_5px_rgba(0,0,0,0.78)]"
                   >
                     {activePersistentPoi.preservedLabel ?? 'Medo'}
                   </span>
@@ -4681,17 +4710,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               {activePersistentPoi.id === 'adult_chair' && (
                 <img
                   src={ASSETS.cadeiraAdulta004}
-                  alt="Cadeira adulta vazia conservada junto à mesa"
+                  alt="Cadeira adulta vazia de carvalho escuro conservada junto à mesa"
                   draggable={false}
-                  className="h-[72px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                  className="h-[98px] w-auto object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.92)]"
                 />
               )}
               {activePersistentPoi.id === 'cellar_door' && (
                 <img
                   src={ASSETS.porao}
-                  alt="Porta arqueada do porão ao fundo do salão"
+                  alt="Porta arqueada do porão em madeira escura ao fundo do salão"
                   draggable={false}
-                  className="h-full w-full object-cover object-center brightness-[0.88] contrast-[1.06]"
+                  className="h-full w-full object-cover object-center brightness-[0.9] contrast-[1.08]"
                 />
               )}
             </div>
@@ -4703,10 +4732,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               <h3 className="font-display text-base font-semibold text-[#F4E7CF] leading-snug">
                 {activePersistentPoi.title}
               </h3>
-              <p className="font-serif-editorial text-[12.5px] leading-relaxed text-[#E5D7BF]">
+              <p className="font-serif-editorial text-[12.5px] leading-snug text-[#E5D7BF]">
                 {activePersistentPoi.observationNote}
               </p>
-              <p className="font-serif-editorial italic text-[11.5px] leading-relaxed text-[#BFA98B]">
+              <p className="font-serif-editorial italic text-[11.5px] leading-snug text-[#BFA98B]">
                 {activePersistentPoi.continuityNote}
               </p>
             </div>
@@ -4920,6 +4949,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         activeDetailTargetId={resolvedCamera.activeTargetId}
         onSelectDetailTarget={(id) => {
           setSelectedDetailTarget(id);
+          if (episodeId === '003') {
+            if (id === 'board') onObserveElement003?.('chalkboard');
+            else if (id === 'jar') onObserveElement003?.('jar');
+            else if (id === 'crack') onObserveElement003?.('cup');
+          }
           if (encState.framing !== 'plano_detalhe') {
             onChangeFraming('plano_detalhe');
           }

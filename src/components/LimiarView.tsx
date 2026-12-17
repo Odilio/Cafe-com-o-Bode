@@ -646,11 +646,17 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               }}
             />
 
-            {/* Bespoke continuous multi-moment visual reflection inside the painted glass (Item 19 & Item 29 rest) */}
+            {/* Bespoke continuous multi-moment visual reflection inside the painted glass (Item 1 & Item 23 lockstep pause) */}
             {mirrorUncovered && chosenReflection && activeManifestTimeline && (
               <div
-                className="relative h-full w-full transition-[opacity,filter] duration-700"
+                data-testid="ruptura1-mirror-outer-envelope"
+                data-paused-lockstep={paused ? 'true' : 'false'}
+                className="relative h-full w-full"
                 style={{
+                  transition:
+                    paused || ruptura1Stage === 'object_approached' || world.reducedMotion
+                      ? 'none'
+                      : 'opacity 420ms ease, filter 420ms ease',
                   opacity:
                     ruptura1Stage === 'object_approached'
                       ? (0.72 + activeManifestTimeline.progress * 0.28).toFixed(3)

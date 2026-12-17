@@ -249,9 +249,10 @@ export function resolveContrastCup006RenderState(angleDeg: number): {
   const perspective = resolveContrastCupPerspective006(norm);
   const depthTilt = Number(((1 - Math.cos((norm * Math.PI) / 180)) / 2).toFixed(3));
 
-  // Narrow smoothstep windows around depthTilt = 0.25 (exterior <-> rim) and 0.75 (rim <-> interior)
-  const extToRim = smoothstep01(0.18, 0.32, depthTilt);
-  const rimToInt = smoothstep01(0.68, 0.82, depthTilt);
+  // Tight smoothstep windows around depthTilt = 0.25 (exterior <-> rim) and 0.75 (rim <-> interior)
+  // preventing prolonged double handles or ghosted saucers while preserving crisp center alignment (Item 17)
+  const extToRim = smoothstep01(0.21, 0.29, depthTilt);
+  const rimToInt = smoothstep01(0.71, 0.79, depthTilt);
 
   const wExterior = Number((1 - extToRim).toFixed(3));
   const wInterior = Number(rimToInt.toFixed(3));
@@ -672,12 +673,12 @@ export function resolveMarkedCup014RenderState(angleDeg: number): ReturnType<
   const base = resolveMarkedCupPerspective014(angleDeg);
   const norm = base.normAngle;
 
-  // Sharpened dominance: 1.0 within ±26° of each canonical quadrant, smooth handoff only between 26°..64°
+  // Tightened dominance (Item 17): 1.0 within ±34° of each canonical quadrant, crisp 22° smoothstep handoff (34°..56°)
   const weightFor = (centerDeg: number): number => {
     const dist = angularDistanceDeg(norm, centerDeg);
-    if (dist <= 26) return 1;
-    if (dist >= 64) return 0;
-    return 1 - smoothstep01(26, 64, dist);
+    if (dist <= 34) return 1;
+    if (dist >= 56) return 0;
+    return 1 - smoothstep01(34, 56, dist);
   };
 
   const r0 = weightFor(0);
@@ -975,15 +976,16 @@ export function resolvePersistentCafePOIInspection(
     if (!pois.showMedoShelfJar) return null;
     return {
       id: 'medo_jar',
-      title: 'Frasco “Medo” na estante',
+      title: 'Frasco “Medo”',
       subtitle: 'Estante de madeira ao fundo',
-      observationNote: pois.medoShelfWhisper,
+      observationNote:
+        'Vidro âmbar escuro fechado com rolha de cortiça e o rótulo de papel claro escrito à mão: “Medo”.',
       continuityNote: completed.has('016')
-        ? 'O papel claro ainda traz a palavra manuscrita sobre o vidro escuro, guardada entre as outras garrafas.'
-        : 'O rótulo escrito à mão permanece firme no vidro âmbar, sem se apagar entre uma manhã e outra.',
+        ? 'O mesmo rótulo manuscrito permanece legível na prateleira e lá embaixo, no porão.'
+        : 'Permanece no mesmo ponto da estante, com o rótulo firme e seco.',
       focalX: 561,
       focalY: 349,
-      cameraScale: 1.44,
+      cameraScale: 1.48,
       preservedLabel: 'Medo',
     };
   }
@@ -994,13 +996,14 @@ export function resolvePersistentCafePOIInspection(
       id: 'adult_chair',
       title: 'Cadeira adulta vazia',
       subtitle: 'Junto à mesa de carvalho',
-      observationNote: pois.adultChairWhisper,
+      observationNote:
+        'Encosto alto de madeira escura, assento vazio e os pés apoiados nas tábuas do salão.',
       continuityNote: completed.has('009')
-        ? 'A madeira escura conserva o lugar aberto junto à mesa — presença de uma espera que não força resposta.'
-        : 'Os entalhes escuros da cadeira permanecem no mesmo ponto desde a manhã em que as duas xícaras se aproximaram.',
+        ? 'O lugar segue posto ao lado da mesa, sem pressa de ser ocupado.'
+        : 'Conserva o mesmo entalhe e a mesma posição junto à mesa.',
       focalX: 239,
       focalY: 550,
-      cameraScale: 1.36,
+      cameraScale: 1.38,
     };
   }
 
@@ -1010,15 +1013,16 @@ export function resolvePersistentCafePOIInspection(
       id: 'cellar_door',
       title: 'Porta do porão',
       subtitle: 'Fundo do salão',
-      observationNote: pois.cellarDoorWhisper,
+      observationNote:
+        'Arco de madeira escura, batente firme e ferrolho metálico rente à parede do fundo.',
       continuityNote: completed.has('016')
-        ? 'O arco de carvalho e o ferrolho escuro guardam a passagem até os degraus de pedra lá embaixo.'
+        ? 'Atrás das tábuas fechadas, descem os degraus úmidos de pedra.'
         : completed.has('007')
-          ? 'A fechadura escura continua reconhecível sob o arco da parede, imóvel desde a manhã da chave.'
-          : 'A moldura arqueada na parede escura recorta o fundo do salão sem se confundir com a sombra.',
+          ? 'A fechadura e a moldura arqueada continuam imóveis na penumbra.'
+          : 'O arco da porta destaca-se limpo na parede escura do fundo.',
       focalX: 1342,
       focalY: 465,
-      cameraScale: 1.36,
+      cameraScale: 1.38,
     };
   }
 
