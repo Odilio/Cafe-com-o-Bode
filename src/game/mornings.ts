@@ -1318,6 +1318,7 @@ export function getEncounter003Step(world: WorldState): EncounterBeatView<Encoun
         conductionOwner: stillWritten ? 'bode_action' : 'reading',
         autonomousAdvanceChoiceId: stillWritten ? 'apagar_quadro_003' : undefined,
         autonomousDelayMs: stillWritten ? 2400 : undefined,
+        stagingAuthority: stillWritten ? 'scene' : undefined,
         voiceKind: enc.contextualLeadLine ? 'bode_speech' : 'narration',
         speaker: enc.contextualLeadLine ? 'O Bode' : null,
         sensoryProse: stillWritten

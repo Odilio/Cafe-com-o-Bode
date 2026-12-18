@@ -461,15 +461,16 @@ test('Item 17 & 18: Cup 009 autonomous Bode service + creak; Cup 010 autonomous 
   assert.equal(resolveBeatConduction(creak009).conductionOwner, 'environment_event');
   assert.equal(resolveBeatConduction(creak009).autonomousAdvanceChoiceId, 'respeitar_vazio_009');
 
-  // Cup 010: all 5 acoustic events unfold autonomously as environment_event
-  const acousticSteps010: Array<[string, string]> = [
-    ['m010_chegada_porta_atras', 'escutar_arranhao_010'],
-    ['m010_arranhao', 'escutar_nao_010'],
-    ['m010_nao', 'escutar_chega_010'],
-    ['m010_chega', 'escutar_eu_avisei_010'],
-    ['m010_eu_avisei', 'escutar_ultima_batida_010'],
+  // Cup 010: all 5 acoustic events unfold autonomously as environment_event,
+  // while genuine spoken reactions remain available where authored (Item 4)
+  const acousticSteps010: Array<[string, string, string[]]> = [
+    ['m010_chegada_porta_atras', 'escutar_arranhao_010', ['perguntar_porta_baixa_010']],
+    ['m010_arranhao', 'escutar_nao_010', []],
+    ['m010_nao', 'escutar_chega_010', ['reagir_nao_010']],
+    ['m010_chega', 'escutar_eu_avisei_010', []],
+    ['m010_eu_avisei', 'escutar_ultima_batida_010', ['perguntar_obedecer_010']],
   ];
-  for (const [stepId, expectedAutoChoice] of acousticSteps010) {
+  for (const [stepId, expectedAutoChoice, expectedSpokenIds] of acousticSteps010) {
     const beat = getPortal1MorningStep(
       {
         ...base,
@@ -481,7 +482,11 @@ test('Item 17 & 18: Cup 009 autonomous Bode service + creak; Cup 010 autonomous 
     const cond = resolveBeatConduction(beat);
     assert.equal(cond.conductionOwner, 'environment_event', `Cup 010 ${stepId}`);
     assert.equal(cond.autonomousAdvanceChoiceId, expectedAutoChoice, `Cup 010 ${stepId}`);
-    assert.equal(cond.visibleDialogueChoices.length, 0, `Cup 010 ${stepId}`);
+    assert.deepEqual(
+      cond.visibleDialogueChoices.map((c) => c.id),
+      expectedSpokenIds,
+      `Cup 010 ${stepId} preserved genuine spoken choices`
+    );
   }
 });
 
@@ -667,5 +672,187 @@ test('Item 22, 23, 24 & 25: Cup 014 direct rim vs spoken cup request, Cup 015 au
   );
   assert.equal(resolveBeatConduction(shift017).conductionOwner, 'bode_action');
   assert.equal(resolveBeatConduction(shift017).autonomousAdvanceChoiceId, 'c017_ouvir_voz_porta');
+});
+
+test('v50 Items 3, 4 & 8: Single stagingAuthority eliminates competing clocks, preserves genuine conversation, and gives Cup 001 devil question living rhythm', () => {
+  const base = createInitialWorldState();
+
+  // Item 3: Cup 003 chalkboard erase -> scene is sole clock authority
+  const chalk003 = resolveBeatConduction(
+    getEncounter003Step({
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '003' },
+      encounter003: {
+        ...base.encounter003,
+        stepId: 'm003_quadro_palavras',
+        chalkBoardStage: 'written',
+        chalkWordsErased: false,
+      },
+    })
+  );
+  assert.equal(chalk003.stagingAuthority, 'scene');
+  assert.equal(chalk003.dialogueOwnsAutonomousTimer, false);
+
+  // Item 3 & 4: Cup 009 arrival (unserved -> scene owns silent pour clock) AND preserves genuine spoken question
+  const arrival009 = resolveBeatConduction(
+    getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+        encounter009: {
+          ...base.encounter009,
+          stepId: 'm009_chegada_cadeira_lado',
+          secondCupServed: false,
+        },
+      },
+      '009'
+    )
+  );
+  assert.equal(arrival009.stagingAuthority, 'scene');
+  assert.equal(arrival009.dialogueOwnsAutonomousTimer, false);
+  assert.deepEqual(
+    arrival009.visibleDialogueChoices.map((c) => c.id),
+    ['perguntar_cadeira_009']
+  );
+
+  // Cup 009 silent pour beat (uncreaked -> scene owns creak clock) AND preserves "Não fez som nenhum."
+  const silentPour009 = resolveBeatConduction(
+    getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+        encounter009: {
+          ...base.encounter009,
+          stepId: 'm009_bule_ferro_silencioso',
+          secondCupServed: true,
+          chairCreaked: false,
+        },
+      },
+      '009'
+    )
+  );
+  assert.equal(silentPour009.stagingAuthority, 'scene');
+  assert.equal(silentPour009.dialogueOwnsAutonomousTimer, false);
+  assert.deepEqual(
+    silentPour009.visibleDialogueChoices.map((c) => c.id),
+    ['comentar_sem_som_009']
+  );
+
+  // Cup 009 chair creak beat preserves "Deixar esse lugar aberto não é perder o controle da mesa?"
+  const creak009 = resolveBeatConduction(
+    getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+        encounter009: {
+          ...base.encounter009,
+          stepId: 'm009_silencio_rangido',
+          secondCupServed: true,
+          chairCreaked: true,
+        },
+      },
+      '009'
+    )
+  );
+  assert.equal(creak009.dialogueOwnsAutonomousTimer, true);
+  assert.deepEqual(
+    creak009.visibleDialogueChoices.map((c) => c.id),
+    ['perguntar_controle_009']
+  );
+
+  // Item 3: Cup 010 active listening session hands clock authority to MorningEncounterView on m010_arranhao & m010_chega
+  for (const stepId of ['m010_arranhao', 'm010_chega'] as const) {
+    const c010 = resolveBeatConduction(
+      getPortal1MorningStep(
+        {
+          ...base,
+          dramaturgia: { ...base.dramaturgia, activeEpisodeId: '010' },
+          encounter010: {
+            ...base.encounter010,
+            stepId,
+            listeningSessionActive: true,
+          },
+        },
+        '010'
+      )
+    );
+    assert.equal(c010.stagingAuthority, 'scene');
+    assert.equal(c010.dialogueOwnsAutonomousTimer, false);
+  }
+
+  // Item 3: Cup 015 knife cleaning hands clock authority to Portal1LateStageProps
+  const clean015 = resolveBeatConduction(
+    getPortal1LateMorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '015' },
+        encounter015: {
+          ...base.encounter015,
+          stepId: 'm015_xicara_livre',
+          cordCut: true,
+          cupMovedFreelyAfterCut: true,
+          bodePutKnifeAway: false,
+          bodeKnifeStage: 'cleaning',
+        },
+      },
+      '015'
+    )
+  );
+  assert.equal(clean015.stagingAuthority, 'scene');
+  assert.equal(clean015.dialogueOwnsAutonomousTimer, false);
+
+  // Item 4: Genuine spoken choices preserved alongside autonomous events in Cups 002, 007, 008
+  const comp002 = resolveBeatConduction(
+    getEncounter002Step({
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '002' },
+      encounter002: { ...base.encounter002, stepId: 'm002_comparacao' },
+    })
+  );
+  assert.deepEqual(
+    comp002.visibleDialogueChoices.map((c) => c.id),
+    ['permanecer_manha_002']
+  );
+
+  const steam007 = resolveBeatConduction(
+    getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '007' },
+        encounter007: { ...base.encounter007, stepId: 'm007_tampa_preta', blackLidOnCup: false },
+      },
+      '007'
+    )
+  );
+  assert.deepEqual(
+    steam007.visibleDialogueChoices.map((c) => c.id),
+    ['perguntar_porao_007']
+  );
+
+  const bitter008 = resolveBeatConduction(
+    getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '008' },
+        encounter008: { ...base.encounter008, stepId: 'm008_segundo_gole' },
+      },
+      '008'
+    )
+  );
+  assert.deepEqual(
+    bitter008.visibleDialogueChoices.map((c) => c.id),
+    ['comentar_segundo_gole_008']
+  );
+
+  // Item 8: Cup 001 "Você é o diabo?" conducts Bode's response autonomously without a dry "Aguardar" button
+  const devilQ = resolveBeatConduction(
+    getEncounter001Step({
+      ...base,
+      encounter001: { ...base.encounter001, stepId: 'mov3_pergunta_diabo' },
+    })
+  );
+  assert.equal(devilQ.conductionOwner, 'bode_action');
+  assert.equal(devilQ.autonomousAdvanceChoiceId, 'perguntar_diabo');
+  assert.equal(devilQ.visibleDialogueChoices.length, 0);
 });
 

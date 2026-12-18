@@ -1753,7 +1753,8 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         beatKind: 'reading_advance',
         conductionOwner: 'bode_action',
         autonomousAdvanceChoiceId: 'acompanhar_bule_ferro_009',
-        autonomousDelayMs: enc.secondCupServed ? 2600 : 5200,
+        autonomousDelayMs: enc.secondCupServed ? 3200 : 5200,
+        stagingAuthority: enc.secondCupServed ? 'dialogue' : 'scene',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse: enc.secondCupServed
@@ -1800,6 +1801,7 @@ function getEncounter009Step(world: WorldState): EncounterBeatView<Encounter009S
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_silencio_009',
         autonomousDelayMs: 3600,
+        stagingAuthority: enc.chairCreaked ? 'dialogue' : 'scene',
         voiceKind: 'narration',
         speaker: null,
         sensoryProse: 'O fio escuro cai na porcelana sem um único ruído de líquido.',
@@ -1996,6 +1998,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_nao_010',
         autonomousDelayMs: 3400,
+        stagingAuthority: enc.listeningSessionActive ? 'scene' : 'dialogue',
         voiceKind: 'narration',
         speaker: null,
         sensoryProse:
@@ -2072,6 +2075,7 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_eu_avisei_010',
         autonomousDelayMs: 3800,
+        stagingAuthority: enc.listeningSessionActive ? 'scene' : 'dialogue',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse:
@@ -4314,7 +4318,7 @@ export function wipeStickySugarIn005(
       };
     }
 
-    const stepGain = options.deltaProgress ?? Math.max(0.16, overlap.overlapRatio * 0.34);
+    const stepGain = options.deltaProgress ?? Math.max(0.24, overlap.overlapRatio * 0.44);
     const computedProgress = Math.min(
       1,
       Number(((enc.sugarWipeProgress ?? 0) + stepGain).toFixed(3))

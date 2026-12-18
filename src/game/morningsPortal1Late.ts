@@ -8,6 +8,7 @@ import {
   MIN_DRINKABLE_VOLUME,
   normalizeEmptiedCupState,
   replenishKettleFreshBrew,
+  StagingAuthority,
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
 } from './encounterEngine';
@@ -1024,6 +1025,7 @@ interface LateBeatSpec {
   conductionOwner?: ConductionOwner;
   autonomousAdvanceChoiceId?: string;
   autonomousDelayMs?: number;
+  stagingAuthority?: StagingAuthority;
   speaker: 'O Bode' | 'Você' | null;
   lines: string[];
   bodePose: BodePose;
@@ -1066,6 +1068,7 @@ function toLateBeat(spec: LateBeatSpec, episodeId: Portal1LateMorningId): Encoun
     conductionOwner: spec.conductionOwner,
     autonomousAdvanceChoiceId: spec.autonomousAdvanceChoiceId,
     autonomousDelayMs: spec.autonomousDelayMs,
+    stagingAuthority: spec.stagingAuthority,
     allowDwellingSilence: !spec.isFreeLingering,
     canManipulateCup: true,
     canAskForCoffee: true,
@@ -1549,6 +1552,8 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
         conductionOwner: enc.bodePutKnifeAway ? 'reading' : 'bode_action',
         autonomousAdvanceChoiceId: enc.bodePutKnifeAway ? undefined : 'c015_aguardar_faca',
         autonomousDelayMs: enc.bodePutKnifeAway ? undefined : 2200,
+        stagingAuthority:
+          !enc.bodePutKnifeAway && enc.bodeKnifeStage === 'cleaning' ? 'scene' : undefined,
         speaker: 'O Bode',
         lines: [
           'Ferramenta na mesa. Não trono no centro.',

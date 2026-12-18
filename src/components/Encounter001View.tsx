@@ -356,6 +356,34 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     world.reducedMotion,
   ]);
 
+  // Item 9: Genuine one-shot brief vapor foreshadowing during mov3_contato_preparo
+  // (bends softly into a brief suggestion of steps while Bode prepares coffee, then dissolves back into ordinary steam)
+  const [foreshadowStrength, setForeshadowStrength] = useState<number>(0);
+  const foreshadowStrengthRef = useRef<number>(0);
+  foreshadowStrengthRef.current = foreshadowStrength;
+  useEffect(() => {
+    if (!step.steamForeshadowPulse || enc.stepId !== 'mov3_contato_preparo') {
+      setForeshadowStrength(0);
+      return;
+    }
+    if (world.reducedMotion) {
+      setForeshadowStrength(0.62);
+      const tEnd = experienceClock.setTimeout(() => setForeshadowStrength(0), 2800);
+      return () => tEnd();
+    }
+    setForeshadowStrength(0);
+    const tRise = experienceClock.setTimeout(() => setForeshadowStrength(0.45), 800);
+    const tPeak = experienceClock.setTimeout(() => setForeshadowStrength(0.82), 1450);
+    const tFade = experienceClock.setTimeout(() => setForeshadowStrength(0.32), 2950);
+    const tClear = experienceClock.setTimeout(() => setForeshadowStrength(0), 3750);
+    return () => {
+      tRise();
+      tPeak();
+      tFade();
+      tClear();
+    };
+  }, [step.steamForeshadowPulse, enc.stepId, world.reducedMotion]);
+
   const bodeRegime001 = resolveBodeBehavioralRegime(world, {
     isManipulating: draggingCup || Boolean(world.kettleService && world.kettleService.phase !== 'resting'),
     isFreeLingering: step.isFreeLingering,
@@ -625,10 +653,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         const bodeSteamBoost = bodeSippingNow ? 0.38 : bodeLookingAtCup ? 0.68 : 0.52;
         drawWisps(smoothedBodeSteamX, smoothedBodeSteamY, bodeSteamBoost, bodeSippingNow ? 0.62 : 0.72);
 
-        // 2. Early brief vapor staircase foreshadowing during Movimento III while Bode prepares coffee (BEFORE devil question!)
-        if (step.steamForeshadowPulse) {
-          const pulse = 0.42 + 0.36 * Math.max(0, Math.sin(phase * 0.85));
-          drawStaircase(790, 445, pulse * 0.74, 5);
+        // 2. Item 9: Early brief one-shot vapor staircase foreshadowing during Movimento III while Bode prepares coffee
+        // (bends briefly, then dissolves cleanly back into ordinary steam — zero clue badges)
+        if (step.steamForeshadowPulse && foreshadowStrengthRef.current > 0.02) {
+          drawStaircase(790, 445, foreshadowStrengthRef.current * 0.72, 4);
         }
 
         // 3. Player's cup steam responds strictly to real cup.fill & cup.heat and tracks effective visual cup X
@@ -800,8 +828,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     (enc.isDwellingInSilence || step.isFreeLingering);
   const showWideHallScene =
     isEstablishingArrival || isSalonContemplation || (enc.framing === 'plano_amplo' && !isDoorFocus);
+  // Item 6: Subtle silent Bode gaze reaction when player touches/slides the cup on the oak table
+  const responsiveBodePose: BodePose =
+    draggingCup &&
+    !isPouringAnim &&
+    effectiveBodePose !== 'direcionar_porta' &&
+    effectiveBodePose !== 'servir_cafe'
+      ? 'olhar_xicara'
+      : effectiveBodePose;
   const bodePosture: BodePostureRegime = showWideHallScene ? 'standing' : 'seated';
-  const bodeSpriteSrc = resolveBodePoseAsset(effectiveBodePose, undefined, bodePosture);
+  const bodeSpriteSrc = resolveBodePoseAsset(responsiveBodePose, undefined, bodePosture);
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
   const pourGeometry =
@@ -946,6 +982,66 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               : 'radial-gradient(ellipse at 50% 34%, rgba(216, 181, 121, 0.11) 0%, rgba(23, 25, 30, 0.18) 56%, rgba(23, 25, 30, 0.56) 100%)',
           }}
         />
+
+        {/* Item 7: Direct spatial arrival hotspot on the wooden table & chair in wide sala_principal (mov2_limiar) */}
+        {isEstablishingArrival && !paused && (
+          <button
+            type="button"
+            data-testid="arrival-table-hotspot-001"
+            onClick={(e) => {
+              e.stopPropagation();
+              onAdvance('aproximar_mesa');
+            }}
+            aria-label="Aproximar-se da mesa e da cadeira diante do balcão"
+            title="Aproximar-se da mesa"
+            style={{
+              left: '485px',
+              top: '515px',
+              width: '490px',
+              height: '250px',
+            }}
+            className="group absolute z-[11] cursor-pointer rounded-2xl bg-transparent border-0 outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/45"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 55%, rgba(216, 181, 121, 0.14) 0%, rgba(216, 181, 121, 0) 70%)',
+              }}
+            />
+          </button>
+        )}
+
+        {/* Item 7: Direct spatial seating hotspot on the oak tabletop during mov3_contato_preparo */}
+        {!showWideHallScene && enc.stepId === 'mov3_contato_preparo' && !paused && (
+          <button
+            type="button"
+            data-testid="seat-table-hotspot-001"
+            onClick={(e) => {
+              e.stopPropagation();
+              onAdvance('sentar_diante');
+            }}
+            aria-label="Sentar-se diante do Bode à mesa"
+            title="Sentar-se à mesa"
+            style={{
+              left: '420px',
+              top: '610px',
+              width: '760px',
+              height: '185px',
+            }}
+            className="group absolute z-[17] cursor-pointer rounded-2xl bg-transparent border-0 outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/40"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 55%, rgba(216, 181, 121, 0.12) 0%, rgba(216, 181, 121, 0) 68%)',
+              }}
+            />
+          </button>
+        )}
 
         {/* LAYER 1: Narrow Dark Ajar Cellar Door Hitbox — Etapa 3.1: strictly mounted & focusable ONLY when canClickDoor is true (remains part of backdrop art beforehand) */}
         {!showWideHallScene && canClickDoor && (
@@ -1721,6 +1817,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         conductionOwner={step.conductionOwner}
         autonomousAdvanceChoiceId={step.autonomousAdvanceChoiceId}
         autonomousDelayMs={step.autonomousDelayMs}
+        stagingAuthority={step.stagingAuthority}
+        isSceneStagingActive={isPouringAnim || (steamSequenceActive && steamFormationRatio < 1)}
         speaker={step.speaker}
         voiceKind={step.voiceKind}
         sensoryProse={step.sensoryProse}

@@ -816,20 +816,30 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     return experienceClock.setTimeout(() => setIsLampFlickering(false), 680);
   }, [isLampFlickering]);
 
-  // Persisted 3-stage chalkboard progression in Morning 003:
-  // 1) 'written' (6 words in chalk) -> 2) 'erased' (felt sweep, auto after 3.2s so all 6 words are comfortably readable when motion enabled OR manual choice in reducedMotion/fast play) -> 3) 'reappeared' ("Medo" alone)
+  // Persisted 3-stage chalkboard progression in Morning 003 (Item 3: single scene authority, zero competing timer with DialogueBand)
   const chalkPhase003 = episodeId === '003' ? world.encounter003.chalkBoardStage : 'blank';
+  const prevChalkStage003Ref = useRef<string>(chalkPhase003);
 
   useEffect(() => {
-    if (world.reducedMotion || episodeId !== '003') return;
-    if (!onAdvanceChalkboardErase003) return;
+    if (episodeId !== '003') {
+      prevChalkStage003Ref.current = 'blank';
+      return;
+    }
+    if (chalkPhase003 === 'reappeared' && prevChalkStage003Ref.current !== 'reappeared') {
+      cafeAudio.playChalkSwipe();
+    }
+    prevChalkStage003Ref.current = chalkPhase003;
+  }, [episodeId, chalkPhase003]);
+
+  useEffect(() => {
+    if (episodeId !== '003' || !onAdvanceChalkboardErase003) return;
     if (
       world.encounter003.stepId === 'm003_quadro_palavras' &&
       world.encounter003.chalkBoardStage === 'written'
     ) {
       return experienceClock.setTimeout(() => {
         onAdvanceChalkboardErase003();
-      }, 3200);
+      }, world.reducedMotion ? 2200 : 2900);
     }
   }, [
     world.reducedMotion,
@@ -1137,16 +1147,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     };
   }, [bodeLivingActivity, world.reducedMotion]);
 
-  // Cup 009 autonomous iron-kettle silent pour on arrival (governed by experienceClock — NO paused reset §8)
+  // Items 1, 3 & 18: Cup 009 autonomous silent iron-kettle pour starts LIVE during arrival
+  // (never frozen waiting for reading to finish, and sole authority with stagingAuthority: 'scene').
   const eligibleForAutonomousPour009 = shouldTriggerAutonomousSilentPourIn009(world, false);
   useEffect(() => {
-    if (!eligibleForAutonomousPour009 || !textFullyRevealed || !onAutonomousSilentPour009) return;
+    if (!eligibleForAutonomousPour009 || !onAutonomousSilentPour009) return;
     return experienceClock.setTimeout(() => {
       onAutonomousSilentPour009();
-    }, 4200);
+    }, 2100);
   }, [
     eligibleForAutonomousPour009,
-    textFullyRevealed,
     episodeId,
     world.encounter009.stepId,
     world.encounter009.secondCupServed,
@@ -1154,17 +1164,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAutonomousSilentPour009,
   ]);
 
-  // Autonomous subtle wooden chair creak in Cup 009 — PRIMITIVE DEPS ONLY & governed by experienceClock (NO paused reset §8)
+  // Items 2, 3 & 18: Subtle wooden chair creak in Cup 009 — unfolds ONLY after the silent iron-kettle pour
+  // has visibly settled, as the sole scene authority (zero competing timer with DialogueBand).
   const eligibleForChairCreak009 = shouldTriggerAutonomousChairCreakIn009(world);
   useEffect(() => {
-    if (!onListenChairCreak009 || !eligibleForChairCreak009) return;
-    const delayMs = world.encounter009.isDwellingInSilence ? 3600 : 5200;
+    if (!onListenChairCreak009 || !eligibleForChairCreak009 || isSilentPourAnimating009) return;
+    const delayMs = world.encounter009.isDwellingInSilence ? 3200 : 4400;
     return experienceClock.setTimeout(() => {
       onListenChairCreak009();
     }, delayMs);
   }, [
     episodeId,
     eligibleForChairCreak009,
+    isSilentPourAnimating009,
     world.encounter009.stepId,
     world.encounter009.secondCupServed,
     world.encounter009.chairCreaked,
@@ -1447,7 +1459,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     episodeId !== '014' && !isAwayFromTable007 && encState.framing === 'plano_amplo';
   const bodePosture: BodePostureRegime =
     isHallContemplation || isHallMid007 || isBodeBehindCounter007 ? 'standing' : 'seated';
-  const bodeSpriteSrc = resolveContextualBodePoseAsset(activePose, episodeId, undefined, {
+  // Item 6: Subtle silent Bode gaze shift when the player manipulates objects on the table
+  // without overriding protected dramatic gestures or emitting generic lines.
+  const responsiveActivePose: BodePose =
+    isManipulatingAnyProp &&
+    !isPouringAny &&
+    !isBodeBehindCounter007 &&
+    activePose !== 'servir_cafe' &&
+    activePose !== 'direcionar_porta' &&
+    activePose !== 'empurrar_xicara'
+      ? 'olhar_xicara'
+      : activePose;
+  const bodeSpriteSrc = resolveContextualBodePoseAsset(responsiveActivePose, episodeId, undefined, {
     stepId: encState.stepId,
     posture: bodePosture,
     kettleVariant: episodeId === '009' ? 'iron' : 'copper',
@@ -1477,13 +1500,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     isHallContemplation || isAwayFromTable007
       ? 'default'
       : episodeId === '003' &&
-          (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
+          (enc003.stepId === 'm003_quadro_palavras' ||
+            enc003.stepId === 'm003_rotulo_medo' ||
+            enc003.chalkBoardStage === 'reappeared')
         ? 'shelf'
         : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
           ? 'door'
-          : episodeId === '010' && world.encounter010.spatialZone === 'behind_chair_door'
+          : episodeId === '009' &&
+              world.encounter009.chairCreaked &&
+              world.encounter009.stepId === 'm009_silencio_rangido'
             ? 'door'
-            : 'default';
+            : episodeId === '010' && world.encounter010.spatialZone === 'behind_chair_door'
+              ? 'door'
+              : 'default';
   const secondCupStagePos004 = useMemo(() => {
     const sc = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
     return mapCupToStageCoords(sc.x, sc.y);
@@ -4558,6 +4587,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         conductionOwner={step.conductionOwner}
         autonomousAdvanceChoiceId={step.autonomousAdvanceChoiceId}
         autonomousDelayMs={step.autonomousDelayMs}
+        stagingAuthority={step.stagingAuthority}
+        isSceneStagingActive={
+          isPouringAnim ||
+          isSilentPourAnimating009 ||
+          isLampFlickering ||
+          (episodeId === '003' &&
+            enc003.stepId === 'm003_quadro_palavras' &&
+            enc003.chalkBoardStage === 'written') ||
+          (episodeId === '015' && world.encounter015.bodeKnifeStage === 'cleaning')
+        }
         speaker={step.speaker}
         sensoryProse={step.sensoryProse}
         lines={step.lines}

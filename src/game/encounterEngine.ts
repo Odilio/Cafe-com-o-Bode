@@ -34,6 +34,15 @@ export type ConductionOwner =
  */
 export type ChoicePresentation = 'dialogue' | 'world_action' | 'assisted_fallback';
 
+/**
+ * Single authoritative clock owner for autonomous scenic transformations (Items 2 & 3).
+ * - 'dialogue': DialogueBand advances after reading settles AND any active scenic staging completes.
+ * - 'scene': The scene's own physical/audio sequence (e.g. Cup 003 chalkboard erase, Cup 009 silent pour
+ *   and chair creak, Cup 010 acoustic listening, Cup 015 knife cleanup) owns progression — DialogueBand
+ *   never runs a competing timer.
+ */
+export type StagingAuthority = 'dialogue' | 'scene';
+
 export type EncounterAudioCue =
   | 'threshold'
   | 'pour'
@@ -102,6 +111,11 @@ export interface EncounterBeatView<TStepId extends string = string> {
   autonomousAdvanceChoiceId?: string;
   /** Calm pacing delay (ms) before autonomous Bode/environment conduction advances */
   autonomousDelayMs?: number;
+  /**
+   * Authoritative staging owner (Items 2 & 3): when `'scene'`, the view's own physical/audio
+   * choreography governs progression and `DialogueBand` never schedules a competing timer.
+   */
+  stagingAuthority?: StagingAuthority;
   /** Whether the player may pause conversation to dwell freely in real silence */
   allowDwellingSilence: boolean;
   canManipulateCup: boolean;
@@ -217,6 +231,10 @@ export interface ResolvedBeatConduction {
   /** Choice id that progresses autonomously for `bode_action` / `environment_event` beats */
   autonomousAdvanceChoiceId: string | null;
   autonomousDelayMs: number;
+  /** Single staging clock owner: `'scene'` disables DialogueBand's autonomous timer so two clocks never compete */
+  stagingAuthority: StagingAuthority;
+  /** True only when DialogueBand itself should schedule the autonomous timer */
+  dialogueOwnsAutonomousTimer: boolean;
 }
 
 /**
@@ -227,6 +245,7 @@ export function resolveBeatConduction(beat: {
   conductionOwner?: ConductionOwner;
   autonomousAdvanceChoiceId?: string;
   autonomousDelayMs?: number;
+  stagingAuthority?: StagingAuthority;
   isFreeLingering?: boolean;
   choices: readonly EncounterChoiceSpec[];
 }): ResolvedBeatConduction {
@@ -252,12 +271,20 @@ export function resolveBeatConduction(beat: {
     ? (beat.autonomousAdvanceChoiceId ?? null)
     : null;
 
+  const stagingAuthority: StagingAuthority = beat.stagingAuthority ?? 'dialogue';
+  const dialogueOwnsAutonomousTimer =
+    Boolean(autonomousAdvanceChoiceId) && stagingAuthority !== 'scene';
+
   let visibleDialogueChoices: EncounterChoiceSpec[];
   if (beat.isFreeLingering || beatKind === 'contemplative_observation') {
     visibleDialogueChoices = [];
   } else if (autonomousAdvanceChoiceId) {
-    // Autonomous Bode or environment event unfolds without demanding a confirmation button
-    visibleDialogueChoices = [];
+    // Item 4: Autonomous Bode or environment events unfold without demanding a confirmation button,
+    // while genuine spoken questions/responses (`presentation === 'dialogue'`) remain available
+    // so real conversation is preserved alongside live staging.
+    visibleDialogueChoices = beat.choices.filter(
+      (c) => c.id !== autonomousAdvanceChoiceId && c.presentation === 'dialogue'
+    );
   } else if (isPersonalDecision) {
     visibleDialogueChoices = beat.choices.filter(
       (c) => c.presentation !== 'world_action' && c.presentation !== 'assisted_fallback'
@@ -286,6 +313,8 @@ export function resolveBeatConduction(beat: {
     shouldAutoRetractAfterReading,
     autonomousAdvanceChoiceId,
     autonomousDelayMs: beat.autonomousDelayMs ?? 1950,
+    stagingAuthority,
+    dialogueOwnsAutonomousTimer,
   };
 }
 

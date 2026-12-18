@@ -410,7 +410,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         <div
           data-testid="adult-chair-004"
           data-art-slot="cadeiraAdulta004"
-          className="pointer-events-none absolute left-[1210px] top-[312px] w-[184px] h-[274px] z-[13] opacity-95"
+          className="pointer-events-none absolute left-[1210px] top-[386px] w-[184px] h-[274px] z-[13] opacity-95"
         >
           <AdultChairIllustration
             slotSrc={chairPlate}

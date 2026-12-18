@@ -21,6 +21,7 @@ import {
   ConductionOwner,
   EncounterBeatKind,
   resolveBeatConduction,
+  StagingAuthority,
 } from '../../game/encounterEngine';
 import { experienceClock } from '../../game/experienceClock';
 import {
@@ -115,6 +116,10 @@ export interface DialogueBandProps {
   autonomousAdvanceChoiceId?: string;
   /** Calm pacing delay before autonomous Bode/environment advance */
   autonomousDelayMs?: number;
+  /** Authoritative staging owner: `'scene'` disables DialogueBand's autonomous timer (Items 2 & 3) */
+  stagingAuthority?: StagingAuthority;
+  /** True while an in-scene physical/audio staging sequence is visibly running (Item 2) */
+  isSceneStagingActive?: boolean;
   /** True while player is dragging/manipulating an object on the table — blocks backdrop & auto-advance */
   isManipulatingObject?: boolean;
   /** Monotonic nonce incremented by parent when clicking a non-interactive backdrop area */
@@ -213,6 +218,8 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   conductionOwner: explicitConductionOwner,
   autonomousAdvanceChoiceId: explicitAutonomousChoiceId,
   autonomousDelayMs: explicitAutonomousDelayMs,
+  stagingAuthority: explicitStagingAuthority,
+  isSceneStagingActive = false,
   isManipulatingObject = false,
   backdropAdvanceNonce = 0,
   onTextFullyRevealedChange,
@@ -348,6 +355,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         conductionOwner: explicitConductionOwner,
         autonomousAdvanceChoiceId: explicitAutonomousChoiceId,
         autonomousDelayMs: explicitAutonomousDelayMs,
+        stagingAuthority: explicitStagingAuthority,
         isFreeLingering,
         choices: choices.map((c) => ({
           id: c.id,
@@ -361,6 +369,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       explicitConductionOwner,
       explicitAutonomousChoiceId,
       explicitAutonomousDelayMs,
+      explicitStagingAuthority,
       isFreeLingering,
       choices,
     ]
@@ -480,12 +489,17 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     currentText,
   ]);
 
-  // Item 1, Item 8 & Item 28: Autonomous Bode action / environment event conduction once reading completes.
+  // Items 1–4: Autonomous Bode / environment conduction governed by a single authority.
+  // - If `stagingAuthority === 'scene'`, `dialogueOwnsAutonomousTimer` is false so two clocks never compete.
+  // - If `isSceneStagingActive` is true, wait for the real physical gesture/manifestation to settle first.
+  // - If genuine spoken choices are also visible (Item 4), preserve a calm window for the player to speak.
   // Intentionally omits `paused` from deps so `experienceClock` freezes and preserves remaining time on pause/resume.
   useEffect(() => {
     if (
+      !conduction.dialogueOwnsAutonomousTimer ||
       !conduction.autonomousAdvanceChoiceId ||
       !allUnitsRevealed ||
+      isSceneStagingActive ||
       isDwellingInSilence ||
       isFreeLingering ||
       isHallContemplation ||
@@ -496,13 +510,20 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       return;
     }
     const targetChoiceId = conduction.autonomousAdvanceChoiceId;
+    const effectiveDelayMs =
+      visibleDialogueChoices.length > 0
+        ? Math.max(conduction.autonomousDelayMs, 4200)
+        : conduction.autonomousDelayMs;
     return experienceClock.setTimeout(() => {
       onAdvanceChoice(targetChoiceId);
-    }, conduction.autonomousDelayMs);
+    }, effectiveDelayMs);
   }, [
+    conduction.dialogueOwnsAutonomousTimer,
     conduction.autonomousAdvanceChoiceId,
     conduction.autonomousDelayMs,
+    visibleDialogueChoices.length,
     allUnitsRevealed,
+    isSceneStagingActive,
     isDwellingInSilence,
     isFreeLingering,
     isHallContemplation,

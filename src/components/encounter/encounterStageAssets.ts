@@ -66,7 +66,7 @@ export interface StageRect {
  * Shared directly by Portal1StageProps, MorningEncounterView, and unit tests.
  */
 export const CUP_009_STAGE_GEOMETRY = {
-  adultChairRect: { left: 1126, top: 318, width: 186, height: 284 } as StageRect,
+  adultChairRect: { left: 1126, top: 382, width: 186, height: 284 } as StageRect,
   adultChairCenterX: 1219,
   secondCupRect: { left: 1094, top: 582, width: 134, height: 110 } as StageRect,
   secondCupCenter: { x: 1161, y: 637 } as StagePoint,
