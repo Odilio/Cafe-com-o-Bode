@@ -1104,7 +1104,9 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: ready ? 'reading_advance' : 'material_action',
-        conductionOwner: ready ? 'reading' : 'player_action',
+        conductionOwner: ready ? 'environment_event' : 'player_action',
+        autonomousAdvanceChoiceId: ready ? 'c011_ir_espaco' : undefined,
+        autonomousDelayMs: ready ? 2200 : undefined,
         speaker: ready ? 'O Bode' : null,
         lines: ready
           ? [
@@ -1153,7 +1155,8 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
     case 'm011_aproximacao_espaco':
       return {
         stepId: enc.stepId,
-        beatKind: 'personal_decision',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: enc.animalState === 'retreated' ? 'O Bode' : null,
         lines:
           enc.animalState === 'retreated'
@@ -1171,12 +1174,14 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
           {
             id: 'c011_recuar_dar_espaco',
             label: 'Voltar para a mesa com o café',
+            presentation: 'world_action',
           },
           ...(enc.abruptApproachCount < 2
             ? [
                 {
                   id: 'c011_aproximar_brusco',
                   label: 'Aproximar-se depressa da fresta' as const,
+                  presentation: 'world_action' as const,
                 },
               ]
             : []),
@@ -1189,6 +1194,9 @@ function getEncounter011Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: drinkingNow ? 'reading_advance' : 'contemplative_observation',
+        conductionOwner: 'environment_event',
+        autonomousAdvanceChoiceId: drinkingNow ? 'c011_concluir' : undefined,
+        autonomousDelayMs: drinkingNow ? 3600 : undefined,
         speaker: drinkingNow ? 'O Bode' : null,
         lines: drinkingNow
           ? [
@@ -1239,6 +1247,9 @@ function getEncounter012Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'bode_action',
+        autonomousAdvanceChoiceId: 'c012_examinar_sal',
+        autonomousDelayMs: 2800,
         speaker: null,
         lines: [
           'O Bode risca um fósforo, observa a chama curta e o apaga entre os dedos antes que queime a madeira.',
@@ -1281,6 +1292,9 @@ function getEncounter012Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'environment_event',
+        autonomousAdvanceChoiceId: 'c012_ouvir_bode',
+        autonomousDelayMs: 3000,
         speaker: null,
         lines: [
           'A porcelana detém-se rente ao sal; o café oscila um instante e a chama da vela sobe reta.',
@@ -1301,6 +1315,7 @@ function getEncounter012Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'reading',
         speaker: 'O Bode',
         lines: [
           'A raiva costuma chegar tarde quando o limite foi ignorado cedo.',
@@ -1341,7 +1356,8 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
     case 'm013_chegada_acucareiro':
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'Sobre a mesa repousam a sineta de latão, o açucareiro e um guardanapo dobrado onde se lê uma só palavra: “Não”.',
@@ -1353,6 +1369,7 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
           {
             id: 'c013_pegar_acucareiro',
             label: 'Alcançar o açucareiro no gesto habitual',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1384,6 +1401,9 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'environment_event',
+        autonomousAdvanceChoiceId: 'c013_escutar_porta',
+        autonomousDelayMs: 2600,
         speaker: 'O Bode',
         lines: [
           'Para ouvir um não antes de justificá-lo.',
@@ -1403,6 +1423,7 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'personal_decision',
+        conductionOwner: 'personal_decision',
         speaker: null,
         lines: [
           '“Hoje não.”',
@@ -1414,10 +1435,12 @@ function getEncounter013Step(world: WorldState): LateBeatSpec {
           {
             id: 'c013_pousar_acucareiro',
             label: 'Pousar o açucareiro e deixar o café puro',
+            presentation: 'dialogue',
           },
           {
             id: 'c013_usar_depois',
             label: 'Pousar o açucareiro sabendo que poderá usá-lo depois',
+            presentation: 'dialogue',
           },
         ],
         isFreeLingering: false,
@@ -1447,7 +1470,8 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
     case 'm015_chegada_corda':
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'Uma corda áspera amarra a alça da sua xícara à perna da cadeira adulta vazia.',
@@ -1459,6 +1483,7 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
           {
             id: 'c015_testar_corda',
             label: 'Puxar a xícara pela mesa',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1521,6 +1546,9 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: enc.bodePutKnifeAway ? 'reading' : 'bode_action',
+        autonomousAdvanceChoiceId: enc.bodePutKnifeAway ? undefined : 'c015_aguardar_faca',
+        autonomousDelayMs: enc.bodePutKnifeAway ? undefined : 2200,
         speaker: 'O Bode',
         lines: [
           'Ferramenta na mesa. Não trono no centro.',
@@ -1539,6 +1567,7 @@ function getEncounter015Step(world: WorldState): LateBeatSpec {
               {
                 id: 'c015_aguardar_faca',
                 label: 'Aguardar o Bode limpar e guardar a faca pequena',
+                presentation: 'world_action',
               },
             ],
         isFreeLingering: false,
@@ -1569,7 +1598,8 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
     case 'm016_chegada_lampiao':
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'Um lampião de latão apagado repousa sobre a madeira. Ao fundo, a porta do porão está entreaberta.',
@@ -1581,6 +1611,7 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
           {
             id: 'c016_acender_lampiao',
             label: 'Acender o lampião de latão',
+            presentation: 'world_action',
           },
         ],
         isFreeLingering: false,
@@ -1590,7 +1621,8 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
       const atThreshold = (enc.descentView ?? 'table') === 'door_threshold';
       return {
         stepId: enc.stepId,
-        beatKind: atThreshold ? 'material_action' : 'reading_advance',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: atThreshold ? null : 'O Bode',
         lines: atThreshold
           ? [
@@ -1611,18 +1643,21 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
                 {
                   id: 'c016_descer_degraus',
                   label: 'Descer os primeiros degraus com o lampião',
+                  presentation: 'world_action',
                 },
               ]
             : [
                 {
                   id: 'c016_iluminar_degrau',
                   label: 'Baixar o facho até o primeiro degrau de pedra',
+                  presentation: 'world_action',
                 },
               ]
           : [
               {
                 id: 'c016_aproximar_soleira',
                 label: 'Aproximar-se da porta entreaberta com o lampião aceso',
+                presentation: 'world_action',
               },
             ],
         isFreeLingering: false,
@@ -1633,6 +1668,7 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'material_action',
+        conductionOwner: 'player_action',
         speaker: null,
         lines: [
           'A chama baixa ilumina o primeiro degrau de pedra, a poeira fina e a umidade escura descendo para o silêncio.',
@@ -1645,28 +1681,32 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
               {
                 id: 'c016_iluminar_prateleira',
                 label: 'Aproximar o lampião da prateleira na parede',
+                presentation: 'world_action',
               },
             ]
           : [
               {
                 id: 'c016_descer_degraus',
                 label: 'Descer até os degraus de pedra',
+                presentation: 'world_action',
               },
             ],
         isFreeLingering: false,
       };
 
-    case 'm016_prateleira_porao':
+    case 'm016_prateleira_porao': {
+      const hasRecognizedVestige = enc.inspectedShelfItems.length > 0;
       return {
         stepId: enc.stepId,
-        beatKind: 'reading_advance',
+        beatKind: hasRecognizedVestige ? 'reading_advance' : 'material_action',
+        conductionOwner: hasRecognizedVestige ? 'reading' : 'player_action',
         speaker: inCellar ? null : 'O Bode',
         lines: inCellar
           ? [
-              'Na luz morna surgem o frasco “Medo”, o pano manchado, a faca limpa e o guardanapo “Não”.',
-              enc.inspectedShelfItems.length > 0
+              'Na luz morna surgem vestígios guardados sobre a madeira úmida da prateleira.',
+              hasRecognizedVestige
                 ? 'Nada ali ataca; os degraus de volta à mesa permanecem livres atrás de você.'
-                : 'Aproxime o olhar de um dos objetos sob a luz baixa antes de voltar à mesa.',
+                : 'Percorra a prateleira com a luz baixa e reconheça o que já conhece.',
             ]
           : [
               'Conseguir descer sem cuspir em si mesmo.',
@@ -1674,24 +1714,26 @@ function getEncounter016Step(world: WorldState): LateBeatSpec {
             ],
         bodePose: 'inclinacao_cabeca',
         framing: 'plano_encontro',
-        choices:
-          enc.inspectedShelfItems.length > 0
-            ? [
-                {
-                  id: 'c016_concluir',
-                  label: inCellar
-                    ? 'Subir de volta à mesa com o lampião aceso'
-                    : 'Permanecer à mesa com a luz baixa',
-                },
-              ]
-            : [
-                {
-                  id: 'c016_observar_vestigio',
-                  label: 'Observar o frasco “Medo” sobre a prateleira iluminada',
-                },
-              ],
+        choices: hasRecognizedVestige
+          ? [
+              {
+                id: 'c016_concluir',
+                label: inCellar
+                  ? 'Subir de volta à mesa com o lampião aceso'
+                  : 'Permanecer à mesa com a luz baixa',
+                presentation: 'dialogue',
+              },
+            ]
+          : [
+              {
+                id: 'c016_observar_vestigio',
+                label: 'Observar o frasco “Medo” sobre a prateleira iluminada',
+                presentation: 'world_action',
+              },
+            ],
         isFreeLingering: false,
       };
+    }
 
     case 'm016_silencio_livre':
     default:
@@ -1718,6 +1760,9 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'bode_action',
+        autonomousAdvanceChoiceId: 'c017_aproximar_mesa',
+        autonomousDelayMs: 3000,
         speaker: null,
         lines: [
           'Sobre a mesa, os vestígios das manhãs anteriores estão dispostos numa fileira rígida e simétrica.',
@@ -1738,6 +1783,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'personal_decision',
+        conductionOwner: 'personal_decision',
         speaker: 'O Bode',
         lines: [
           enc.reorganizedCount > 0
@@ -1752,8 +1798,9 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
             id: 'c017_seguir_xicara_marcada',
             label:
               enc.reorganizedCount > 0
-                ? 'Observar a xícara marcada e a mesa aberta'
-                : 'Deixar a mesa como está e olhar a xícara marcada',
+                ? 'Observar a mesa aberta diante da manhã'
+                : 'Deixar a mesa como está',
+            presentation: 'dialogue',
           },
         ],
         isFreeLingering: false,
@@ -1762,8 +1809,10 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
     case 'm017_xicara_marcada':
       return {
         stepId: enc.stepId,
-        beatKind: 'material_action',
-        conductionOwner: 'player_action',
+        beatKind: 'reading_advance',
+        conductionOwner: 'bode_action',
+        autonomousAdvanceChoiceId: 'c017_ouvir_voz_porta',
+        autonomousDelayMs: 3200,
         speaker: null,
         lines: [
           'O Bode afasta a faca pequena para a borda, quebrando a simetria quieta da fileira.',
@@ -1793,6 +1842,7 @@ function getEncounter017Step(world: WorldState): LateBeatSpec {
       return {
         stepId: enc.stepId,
         beatKind: 'reading_advance',
+        conductionOwner: 'reading',
         speaker: 'O Bode',
         lines: [
           'Você ainda pensa em grade ou abandono.',

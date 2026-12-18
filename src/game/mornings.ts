@@ -2472,6 +2472,8 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
     case 'm014_chegada':
       return {
         stepId: 'm014_chegada',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         movement: 1,
         movementTitle: 'A Porcelana Marcada',
         voiceKind: 'bode_speech',
@@ -2489,6 +2491,7 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
             id: 'iniciar_exame_014',
             label: 'Examinar a porcelana de perto e girar a xícara',
             kind: 'action',
+            presentation: 'world_action',
           },
         ],
         allowDwellingSilence: true,
@@ -2503,6 +2506,8 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
     case 'm014_examinar_porcelana':
       return {
         stepId: 'm014_examinar_porcelana',
+        beatKind: enc.markExamined ? 'reading_advance' : 'material_action',
+        conductionOwner: enc.markExamined ? 'reading' : 'player_action',
         movement: 2,
         movementTitle: 'Exploração Livre da Borda',
         voiceKind: 'narration',
@@ -2525,6 +2530,7 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
                 id: 'passar_decisao_014',
                 label: 'Decidir como usar esta xícara',
                 kind: 'action',
+                presentation: 'dialogue',
               },
             ]
           : [],
@@ -2540,6 +2546,8 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
     case 'm014_decisao_uso':
       return {
         stepId: 'm014_decisao_uso',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         movement: 3,
         movementTitle: 'Decisão de Uso',
         voiceKind: 'bode_speech',
@@ -2556,16 +2564,19 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
             id: 'decidir_borda_intacta_014',
             label: 'Orientar pela borda intacta, deixando a marca existir sem escondê-la',
             kind: 'action',
+            presentation: 'world_action',
           },
           {
             id: 'decidir_marca_vista_014',
             label: 'Manter a marca à vista diante de mim sem dramatizar',
             kind: 'action',
+            presentation: 'world_action',
           },
           {
             id: 'decidir_outra_xicara_014',
             label: '— Prefiro pedir outra xícara desta vez.',
             kind: 'speech',
+            presentation: 'dialogue',
           },
         ],
         allowDwellingSilence: true,
@@ -2580,6 +2591,8 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
     case 'm014_gesto_beber':
       return {
         stepId: 'm014_gesto_beber',
+        beatKind: 'material_action',
+        conductionOwner: 'player_action',
         movement: 4,
         movementTitle: 'O Gole',
         voiceKind: 'narration',
@@ -2602,6 +2615,7 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
             id: 'beber_gole_014',
             label: 'Erguer a xícara e beber um gole de café',
             kind: 'action',
+            presentation: 'world_action',
           },
         ],
         allowDwellingSilence: true,
@@ -2697,7 +2711,11 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter014;
-  if (enc.stepId !== 'm014_gesto_beber' && enc.stepId !== 'm014_fechamento') {
+  if (
+    enc.stepId !== 'm014_decisao_uso' &&
+    enc.stepId !== 'm014_gesto_beber' &&
+    enc.stepId !== 'm014_fechamento'
+  ) {
     return {
       world: {
         ...world,
@@ -2723,8 +2741,14 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
   }
 
   const nextFill = Number(consumption.cup.fill.toFixed(4));
+  const resolvedDecision =
+    enc.orientationDecision !== 'none'
+      ? enc.orientationDecision
+      : isIntactRimOriented(enc.cupAngle)
+        ? 'intact_rim'
+        : 'mark_visible';
   const facingCode =
-    enc.orientationDecision === 'mark_visible' ? 'mark_toward_self' : 'intact_toward_self';
+    resolvedDecision === 'mark_visible' ? 'mark_toward_self' : 'intact_toward_self';
 
   const staged: WorldState = normalizeEmptiedCupState({
     ...world,
@@ -2751,6 +2775,7 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
     },
     encounter014: {
       ...enc,
+      orientationDecision: resolvedDecision,
       sipTakenIn014: true,
       sipsTaken: enc.sipsTaken + 1,
       sipAnimationNonce: enc.sipAnimationNonce + 1,
@@ -2762,7 +2787,7 @@ export function sipCupIn014(world: WorldState): EncounterTransitionResult {
   });
 
   const committed = commitEpisodeConclusion(world, staged, '014', {
-    variation: enc.orientationDecision,
+    variation: resolvedDecision,
     customObservation:
       '“A cicatriz tem memória. Não tem coroa.” O café desceu quente e a marca permanece íntegra na porcelana.',
     outcomeMode: 'realized',

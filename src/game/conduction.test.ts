@@ -6,9 +6,9 @@ import {
   resolveBeatConduction,
 } from './encounterEngine';
 import { getEncounter001Step } from './encounter001';
-import { getEncounter002Step, getEncounter003Step } from './mornings';
-import { getPortal1MorningStep } from './morningsPortal1';
-import { getPortal1LateMorningStep } from './morningsPortal1Late';
+import { getEncounter002Step, getEncounter003Step, getEncounter014Step, sipCupIn014 } from './mornings';
+import { getPortal1MorningStep, stepSpatialStageIn007 } from './morningsPortal1';
+import { getPortal1LateMorningStep, toggleDoorPerspectiveIn011 } from './morningsPortal1Late';
 import { createInitialWorldState } from './storage';
 
 test('Item 1 & 3: resolveBeatConduction classifies Cup 011 bowl+cloth and Cup 015 knife+ask-Bode as material_action, NOT personal_decision', () => {
@@ -112,10 +112,14 @@ test('Item 6: Backdrop clicks never advance dialogue during material actions, in
       beatKind: 'material_action',
       isFreeLingering: false,
       isDwellingInSilence: false,
+      isHallContemplation: false,
       isManipulatingObject: false,
       isInvestigationOrExploration: false,
+      overlayOpen: false,
+      isLastUnit: true,
+      unitFullyRevealed: true,
+      choicesCount: 1,
       paused: false,
-      allUnitsRevealed: true,
     }),
     false
   );
@@ -124,10 +128,14 @@ test('Item 6: Backdrop clicks never advance dialogue during material actions, in
       beatKind: 'reading_advance',
       isFreeLingering: false,
       isDwellingInSilence: false,
+      isHallContemplation: false,
       isManipulatingObject: false,
       isInvestigationOrExploration: true,
+      overlayOpen: false,
+      isLastUnit: true,
+      unitFullyRevealed: true,
+      choicesCount: 1,
       paused: false,
-      allUnitsRevealed: true,
     }),
     false
   );
@@ -136,10 +144,14 @@ test('Item 6: Backdrop clicks never advance dialogue during material actions, in
       beatKind: 'contemplative_observation',
       isFreeLingering: false,
       isDwellingInSilence: false,
+      isHallContemplation: false,
       isManipulatingObject: false,
       isInvestigationOrExploration: false,
+      overlayOpen: false,
+      isLastUnit: true,
+      unitFullyRevealed: true,
+      choicesCount: 1,
       paused: false,
-      allUnitsRevealed: true,
     }),
     false
   );
@@ -261,7 +273,7 @@ test('Item 12, 13 & 14: Cup 004 autonomous cat/saucer, Cup 005 direct wipe/erase
     {
       ...base,
       dramaturgia: { ...base.dramaturgia, activeEpisodeId: '005' },
-      encounter005: { ...base.encounter005, stepId: 'm005_chegada', stickySugarWiped: false },
+      encounter005: { ...base.encounter005, stepId: 'm005_chegada' },
     },
     '005'
   );
@@ -317,3 +329,343 @@ test('Item 12, 13 & 14: Cup 004 autonomous cat/saucer, Cup 005 direct wipe/erase
   assert.equal(silenceCond.conductionOwner, 'environment_event');
   assert.equal(silenceCond.autonomousAdvanceChoiceId, 'sentir_calor_real_006');
 });
+
+test('Item 15 & 16: Cup 007 walks directly to threshold without command sequence; Cup 008 preserves simplicity', () => {
+  const base = createInitialWorldState();
+
+  // Cup 007: lid removal is direct player_action (only genuine spoken question remains in dialogue),
+  // Bode key presentation is bode_action, walking to threshold advances step directly
+  const lidBeat = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '007' },
+      encounter007: { ...base.encounter007, stepId: 'm007_chegada_faca', blackLidOnCup: true },
+    },
+    '007'
+  );
+  const lidCond = resolveBeatConduction(lidBeat);
+  assert.equal(lidCond.conductionOwner, 'player_action');
+  assert.deepEqual(
+    lidCond.visibleDialogueChoices.map((c) => c.id),
+    ['perguntar_tampa_007']
+  );
+
+  const steamBeat = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '007' },
+      encounter007: { ...base.encounter007, stepId: 'm007_tampa_preta', blackLidOnCup: false },
+    },
+    '007'
+  );
+  assert.equal(resolveBeatConduction(steamBeat).conductionOwner, 'bode_action');
+  assert.equal(resolveBeatConduction(steamBeat).autonomousAdvanceChoiceId, 'receber_chave_007');
+
+  const keyWorld = {
+    ...base,
+    dramaturgia: { ...base.dramaturgia, activeEpisodeId: '007' as const },
+    encounter007: {
+      ...base.encounter007,
+      stepId: 'm007_chave_enferrujada' as const,
+      blackLidOnCup: false,
+      darkSteamObserved: true,
+      doorRecognized: true,
+      keyPresented: true,
+      spatialStage: 'table' as const,
+    },
+  };
+  assert.equal(resolveBeatConduction(getPortal1MorningStep(keyWorld, '007')).visibleDialogueChoices.length, 0);
+  const atHall = stepSpatialStageIn007(keyWorld, 'hall_mid').world;
+  const atThreshold = stepSpatialStageIn007(atHall, 'cellar_threshold').world;
+  assert.equal(atThreshold.encounter007.stepId, 'm007_limiar_porta');
+
+  const latchBeat = getPortal1MorningStep(
+    {
+      ...atThreshold,
+      encounter007: { ...atThreshold.encounter007, stepId: 'm007_decisao_limiar' },
+    },
+    '007'
+  );
+  const latchCond = resolveBeatConduction(latchBeat);
+  assert.equal(latchCond.conductionOwner, 'player_action');
+  assert.deepEqual(
+    latchCond.visibleDialogueChoices.map((c) => c.id),
+    ['recuar_limiar_007']
+  );
+
+  // Cup 008: Bode brings sugar bowl autonomously; sweetening is direct on table while pure/leave-as-is remain genuine dialogue choices
+  const bitterBeat = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '008' },
+      encounter008: { ...base.encounter008, stepId: 'm008_segundo_gole' },
+    },
+    '008'
+  );
+  assert.equal(resolveBeatConduction(bitterBeat).conductionOwner, 'bode_action');
+  assert.equal(resolveBeatConduction(bitterBeat).autonomousAdvanceChoiceId, 'olhar_acucareiro_008');
+
+  const sugarChoiceBeat = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '008' },
+      tableObjects: {
+        ...base.tableObjects,
+        xicara: { ...base.tableObjects.xicara, fill: 0.72 },
+      },
+      encounter008: { ...base.encounter008, stepId: 'm008_acucareiro_chega', sugarBowlArrived: true },
+    },
+    '008'
+  );
+  const sugarCond = resolveBeatConduction(sugarChoiceBeat);
+  assert.equal(sugarCond.conductionOwner, 'personal_decision');
+  assert.deepEqual(
+    sugarCond.visibleDialogueChoices.map((c) => c.id),
+    ['manter_puro_008', 'deixar_como_esta_008']
+  );
+});
+
+test('Item 17 & 18: Cup 009 autonomous Bode service + creak; Cup 010 autonomous 5 acoustic events', () => {
+  const base = createInitialWorldState();
+
+  const bule009 = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+      encounter009: { ...base.encounter009, stepId: 'm009_chegada_cadeira_lado' },
+    },
+    '009'
+  );
+  assert.equal(resolveBeatConduction(bule009).conductionOwner, 'bode_action');
+  assert.equal(resolveBeatConduction(bule009).autonomousAdvanceChoiceId, 'acompanhar_bule_ferro_009');
+
+  const steam009 = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+      encounter009: { ...base.encounter009, stepId: 'm009_bule_ferro_silencioso' },
+    },
+    '009'
+  );
+  assert.equal(resolveBeatConduction(steam009).conductionOwner, 'environment_event');
+  assert.equal(resolveBeatConduction(steam009).autonomousAdvanceChoiceId, 'escutar_silencio_009');
+
+  const creak009 = getPortal1MorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '009' },
+      encounter009: { ...base.encounter009, stepId: 'm009_silencio_rangido' },
+    },
+    '009'
+  );
+  assert.equal(resolveBeatConduction(creak009).conductionOwner, 'environment_event');
+  assert.equal(resolveBeatConduction(creak009).autonomousAdvanceChoiceId, 'respeitar_vazio_009');
+
+  // Cup 010: all 5 acoustic events unfold autonomously as environment_event
+  const acousticSteps010: Array<[string, string]> = [
+    ['m010_chegada_porta_atras', 'escutar_arranhao_010'],
+    ['m010_arranhao', 'escutar_nao_010'],
+    ['m010_nao', 'escutar_chega_010'],
+    ['m010_chega', 'escutar_eu_avisei_010'],
+    ['m010_eu_avisei', 'escutar_ultima_batida_010'],
+  ];
+  for (const [stepId, expectedAutoChoice] of acousticSteps010) {
+    const beat = getPortal1MorningStep(
+      {
+        ...base,
+        dramaturgia: { ...base.dramaturgia, activeEpisodeId: '010' },
+        encounter010: { ...base.encounter010, stepId: stepId as typeof base.encounter010.stepId },
+      },
+      '010'
+    );
+    const cond = resolveBeatConduction(beat);
+    assert.equal(cond.conductionOwner, 'environment_event', `Cup 010 ${stepId}`);
+    assert.equal(cond.autonomousAdvanceChoiceId, expectedAutoChoice, `Cup 010 ${stepId}`);
+    assert.equal(cond.visibleDialogueChoices.length, 0, `Cup 010 ${stepId}`);
+  }
+});
+
+test('Item 19, 20 & 21: Cup 011 perspective-driven retreat/space, Cup 012 autonomous boundary consequence, Cup 013 direct sugar/bell + free decision', () => {
+  const base = createInitialWorldState();
+
+  // Cup 011: m011_aproximacao_espaco hides abrupt/retreat buttons from dialogue — perspective IS the action
+  const space011 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '011' },
+      encounter011: {
+        ...base.encounter011,
+        stepId: 'm011_aproximacao_espaco',
+        doorPerspectiveActive: true,
+        bowlPlacedNearDoor: true,
+        clothPlacedBesideBowl: true,
+        bowlSurface: 'floor',
+        clothSurface: 'floor',
+        bowlFloorPos: { x: 66, y: 78 },
+        clothFloorPos: { x: 54, y: 80 },
+      },
+    },
+    '011'
+  );
+  const spaceCond011 = resolveBeatConduction(space011);
+  assert.equal(spaceCond011.conductionOwner, 'player_action');
+  assert.equal(spaceCond011.visibleDialogueChoices.length, 0);
+
+  // Returning to table perspective directly transitions into m011_animal_bebe with gaveSpace = true
+  const steppedBack = toggleDoorPerspectiveIn011(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '011' },
+      encounter011: {
+        ...base.encounter011,
+        stepId: 'm011_aproximacao_espaco',
+        doorPerspectiveActive: true,
+        bowlPlacedNearDoor: true,
+        clothPlacedBesideBowl: true,
+        bowlSurface: 'floor',
+        clothSurface: 'floor',
+        bowlFloorPos: { x: 66, y: 78 },
+        clothFloorPos: { x: 54, y: 80 },
+      },
+    },
+    false
+  ).world;
+  assert.equal(steppedBack.encounter011.stepId, 'm011_animal_bebe');
+  assert.equal(steppedBack.encounter011.gaveSpace, true);
+
+  // Cup 012: after cup hits salt boundary, flame & voice unfold autonomously without extra button
+  const boundary012 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '012' },
+      encounter012: { ...base.encounter012, stepId: 'm012_xicara_fronteira' },
+    },
+    '012'
+  );
+  assert.equal(resolveBeatConduction(boundary012).conductionOwner, 'environment_event');
+  assert.equal(resolveBeatConduction(boundary012).autonomousAdvanceChoiceId, 'c012_ouvir_bode');
+
+  // Cup 013: reaching for sugar is direct world action; silence after bell flows autonomously; final choice is genuine personal_decision
+  const start013 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '013' },
+      encounter013: { ...base.encounter013, stepId: 'm013_chegada_acucareiro' },
+    },
+    '013'
+  );
+  assert.equal(resolveBeatConduction(start013).conductionOwner, 'player_action');
+  assert.equal(resolveBeatConduction(start013).visibleDialogueChoices.length, 0);
+
+  const decision013 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '013' },
+      encounter013: { ...base.encounter013, stepId: 'm013_hoje_nao' },
+    },
+    '013'
+  );
+  assert.equal(resolveBeatConduction(decision013).conductionOwner, 'personal_decision');
+  assert.equal(resolveBeatConduction(decision013).visibleDialogueChoices.length, 2);
+});
+
+test('Item 22, 23, 24 & 25: Cup 014 direct rim vs spoken cup request, Cup 015 autonomous Bode cleanup, Cup 016 no auto-Medo button, Cup 017 autonomous Bode interventions', () => {
+  const base = createInitialWorldState();
+
+  // Cup 014: m014_decisao_uso surfaces ONLY asking Bode for another cup in dialogue; direct sipping resolves from physical rim angle
+  const w014Dec = {
+    ...base,
+    dramaturgia: { ...base.dramaturgia, activeEpisodeId: '014' as const },
+    tableObjects: {
+      ...base.tableObjects,
+      xicara: { ...base.tableObjects.xicara, fill: 0.9 },
+    },
+    encounter014: {
+      ...base.encounter014,
+      stepId: 'm014_decisao_uso' as const,
+      markExamined: true,
+      intactRimFound: true,
+      cupAngle: 180,
+    },
+  };
+  const cond014 = resolveBeatConduction(getEncounter014Step(w014Dec));
+  assert.equal(cond014.conductionOwner, 'player_action');
+  assert.deepEqual(
+    cond014.visibleDialogueChoices.map((c) => c.id),
+    ['decidir_outra_xicara_014']
+  );
+  const directSip014 = sipCupIn014(w014Dec);
+  assert.equal(directSip014.changed, true);
+  assert.equal(directSip014.world.encounter014.orientationDecision, 'intact_rim');
+  assert.equal(directSip014.world.encounter014.stepId, 'm014_fechamento');
+
+  // Cup 015: m015_xicara_livre while !bodePutKnifeAway is autonomous bode_action (zero "Aguardar o Bode..." button!)
+  const cleanup015 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '015' },
+      encounter015: {
+        ...base.encounter015,
+        stepId: 'm015_xicara_livre',
+        cordCut: true,
+        cupMovedFreelyAfterCut: true,
+        bodePutKnifeAway: false,
+        bodeKnifeStage: 'cleaning',
+      },
+    },
+    '015'
+  );
+  const cond015Clean = resolveBeatConduction(cleanup015);
+  assert.equal(cond015Clean.conductionOwner, 'bode_action');
+  assert.equal(cond015Clean.autonomousAdvanceChoiceId, 'c015_aguardar_faca');
+  assert.equal(cond015Clean.visibleDialogueChoices.length, 0);
+
+  // Cup 016: cellar shelf never surfaces an auto-select Medo button before real lantern discovery
+  const shelf016 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '016' },
+      encounter016: {
+        ...base.encounter016,
+        stepId: 'm016_prateleira_porao',
+        descentView: 'cellar_steps',
+        lanternLit: true,
+        stepsIlluminated: true,
+        shelfIlluminated: true,
+        inspectedShelfItems: [],
+      },
+    },
+    '016'
+  );
+  const cond016Shelf = resolveBeatConduction(shelf016);
+  assert.equal(cond016Shelf.conductionOwner, 'player_action');
+  assert.equal(cond016Shelf.visibleDialogueChoices.length, 0);
+
+  // Cup 017: Bode's interventions (rotating marked cup, shifting adult chair) unfold autonomously as bode_action
+  const arrival017 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '017' },
+      encounter017: { ...base.encounter017, stepId: 'm017_chegada_fileira' },
+    },
+    '017'
+  );
+  assert.equal(resolveBeatConduction(arrival017).conductionOwner, 'bode_action');
+  assert.equal(resolveBeatConduction(arrival017).autonomousAdvanceChoiceId, 'c017_aproximar_mesa');
+
+  const shift017 = getPortal1LateMorningStep(
+    {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '017' },
+      encounter017: {
+        ...base.encounter017,
+        stepId: 'm017_xicara_marcada',
+        markedCupRotated: true,
+      },
+    },
+    '017'
+  );
+  assert.equal(resolveBeatConduction(shift017).conductionOwner, 'bode_action');
+  assert.equal(resolveBeatConduction(shift017).autonomousAdvanceChoiceId, 'c017_ouvir_voz_porta');
+});
+

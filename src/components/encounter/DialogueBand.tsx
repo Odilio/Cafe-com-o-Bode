@@ -480,12 +480,12 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     currentText,
   ]);
 
-  // Item 1 & Item 8: Autonomous Bode action / environment event conduction once reading completes
+  // Item 1, Item 8 & Item 28: Autonomous Bode action / environment event conduction once reading completes.
+  // Intentionally omits `paused` from deps so `experienceClock` freezes and preserves remaining time on pause/resume.
   useEffect(() => {
     if (
       !conduction.autonomousAdvanceChoiceId ||
       !allUnitsRevealed ||
-      paused ||
       isDwellingInSilence ||
       isFreeLingering ||
       isHallContemplation ||
@@ -503,7 +503,6 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     conduction.autonomousAdvanceChoiceId,
     conduction.autonomousDelayMs,
     allUnitsRevealed,
-    paused,
     isDwellingInSilence,
     isFreeLingering,
     isHallContemplation,

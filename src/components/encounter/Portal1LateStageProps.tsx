@@ -1286,16 +1286,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </div>
         )}
 
-        {/* Calm voice visual accompaniment near the door strictly once stability is reached */}
+        {/* Calm voice accessible cue strictly once stability is reached (no floating status box over the painting) */}
         {enc.voiceSpokeCalmly && enc.boundaryStage === 'stabilized' && (
-          <div
+          <span
             data-testid="cup012-calm-voice-cue"
-            aria-hidden="true"
-            className="pointer-events-none absolute right-[10%] top-[44%] flex items-center gap-1.5 rounded-sm bg-[#14110e]/72 px-2.5 py-1 text-[11px] font-serif-editorial italic text-[#D9C7A8]/85 shadow-[0_4px_14px_rgba(0,0,0,0.65)]"
+            aria-live="polite"
+            className="sr-only"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#D8B579]/75" />
-            <span>A voz respira baixa</span>
-          </div>
+            A voz respira baixa junto à porta entreaberta.
+          </span>
         )}
 
         <button
@@ -2495,26 +2494,20 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           />
         </div>
 
-        {/* Direct progression control on door_threshold: step down onto cellar_steps once threshold step is illuminated */}
-        {!inDeepCellar && (
+        {/* Direct progression control on door_threshold: appears cleanly once the lantern actually reveals the first damp stone step */}
+        {!inDeepCellar && enc.stepsIlluminated && (
           <button
             type="button"
             data-testid="cup016-descend-steps-btn"
-            data-ready={enc.stepsIlluminated ? 'true' : 'false'}
+            data-ready="true"
             onClick={(e) => {
               e.stopPropagation();
               if (paused) return;
               onSetCellarDescentView016?.('cellar_steps');
             }}
-            className={`pointer-events-auto absolute left-[62%] top-[54%] -translate-x-1/2 cursor-pointer rounded-md border px-4 py-2 font-serif text-xs shadow-[0_12px_28px_rgba(0,0,0,0.85)] transition ${
-              enc.stepsIlluminated
-                ? 'border-amber-200/60 bg-[#120d09]/92 text-amber-100 hover:border-amber-200/90'
-                : 'border-stone-500/35 bg-[#120d09]/80 text-stone-300/85 hover:border-amber-200/45'
-            }`}
+            className="pointer-events-auto absolute left-[62%] top-[54%] -translate-x-1/2 cursor-pointer rounded-sm border border-amber-200/55 bg-[#120d09]/90 px-4 py-2 font-serif text-xs text-amber-100 shadow-[0_12px_28px_rgba(0,0,0,0.85)] transition hover:border-amber-200/90"
           >
-            {enc.stepsIlluminated
-              ? 'Descer os primeiros degraus'
-              : 'Ilumine o primeiro degrau na fresta'}
+            Descer os primeiros degraus
           </button>
         )}
 
@@ -2656,9 +2649,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           draggable={false}
         />
         {enc17.smallChairNoticedImmobile && (
-          <span className="mt-1 rounded bg-[#120d09]/85 px-2 py-0.5 font-serif text-[10px] italic text-stone-200">
-            Imóvel junto à parede
-          </span>
+          <span className="sr-only">A Cadeira Pequena permanece imóvel junto à parede.</span>
         )}
       </button>
 
@@ -2679,27 +2670,6 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             className="pointer-events-none absolute left-[8%] right-[8%] top-[54%] h-[1px] bg-gradient-to-r from-transparent via-[#D8B579]/24 to-transparent"
           />
         )}
-        <button
-          type="button"
-          data-testid="cup017-marked-cup"
-          aria-label={
-            enc17.markedCupRotated
-              ? 'Xícara marcada com a lasca visível'
-              : 'Girar a xícara marcada para ver a lasca'
-          }
-          onClick={() => {
-            if (paused) return;
-            onRotateMarkedCup017?.();
-          }}
-          style={{
-            left: `${enc17.objectPositions.xicara_marcada.x}%`,
-            top: `${Math.min(90, enc17.objectPositions.xicara_marcada.y + 18)}%`,
-            transform: 'translate(-50%, -50%)',
-          }}
-          className="pointer-events-auto absolute z-20 rounded border border-amber-200/30 bg-[#140e0a]/80 px-2 py-0.5 text-[10px] text-amber-100/90 opacity-85 transition-[left,top,opacity] duration-500 hover:border-amber-200/65 hover:opacity-100"
-        >
-          {enc17.markedCupRotated ? 'Lasca à vista' : 'Girar xícara'}
-        </button>
 
         {(Object.keys(OBJECT_017_ACCESSIBLE_LABELS) as Portal1ObjectId017[]).map((objId) => {
           const pos = enc17.objectPositions[objId];

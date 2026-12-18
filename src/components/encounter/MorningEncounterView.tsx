@@ -839,14 +839,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAdvanceChalkboardErase003,
   ]);
 
-  // §2 Visual-first discovery in Cup 002: do NOT force-open the close-up reflection panel automatically;
-  // let the tabletop silver spoon and coffee meniscus respond visibly first while keeping close-up aid one click away.
-  useEffect(() => {
-    if (episodeId !== '002') {
-      setShowOpticalAid002(false);
-    }
-  }, [episodeId]);
-
   useEffect(() => {
     if (coffeeRippleNonce === 0) return;
     setIsCoffeeRippling(true);
@@ -3626,18 +3618,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2"
                         />
                       )}
-                      {/* Calm tactile orientation cue — technical angle/fill kept strictly in data-* attributes */}
-                      <div
+                      {/* Accessible orientation state — porcelain artwork visibly shows all 4 perspectives */}
+                      <span
                         data-testid="cup-fill-indicator-014"
                         data-fill={cup.fill.toFixed(2)}
-                        className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#14161B]/88 border border-[#B17D43]/35 rounded-sm font-serif text-[12px] italic text-[#E6D5BA] whitespace-nowrap"
+                        className="sr-only"
                       >
                         {render014.perspective === 'intact_front'
                           ? 'Borda intacta voltada para você'
                           : render014.perspective === 'oblique_transition'
                             ? 'Lasca na curva lateral da borda'
                             : 'Lasca e fissura à vista'}
-                      </div>
+                      </span>
                     </div>
 
                     {/* Direct free rotation controls (never auto-conclude!) */}
@@ -3660,7 +3652,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         Girar à direita
                         <RotateCw className="w-3.5 h-3.5 text-[#D8B579]" />
                       </button>
-                      {(enc014.stepId === 'm014_gesto_beber' || enc014.stepId === 'm014_fechamento') && (
+                      {(enc014.stepId === 'm014_decisao_uso' ||
+                        enc014.stepId === 'm014_gesto_beber' ||
+                        enc014.stepId === 'm014_fechamento') && (
                         <button
                           type="button"
                           data-testid="sip-cup-014"
@@ -4390,82 +4384,33 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           );
         })()}
 
-      {/* Persistent Environmental POI Close-Up Inspection (Items 20-21 — physical visual framing without altering progression) */}
+      {/* Item 27: Direct environmental focus on persistent café objects — camera frames the real object, zero floating encyclopedia card */}
       {!hudHidden && activePersistentPoi && (
-        <aside
+        <div
           role="region"
+          aria-live="polite"
           aria-label={`Observação aproximada: ${activePersistentPoi.title}`}
           data-testid="persistent-poi-inspection"
           data-poi-id={activePersistentPoi.id}
           data-poi-preserved-label={activePersistentPoi.preservedLabel ?? undefined}
-          className="pointer-events-auto fixed bottom-6 left-1/2 z-[34] w-[min(92vw,33rem)] -translate-x-1/2 rounded-sm border border-[#B17D43]/34 bg-[#100d0a]/92 px-4 py-3.5 shadow-[0_22px_56px_rgba(0,0,0,0.88)] backdrop-blur-[4px]"
+          className="pointer-events-none fixed inset-x-0 bottom-7 z-[34] flex justify-center"
         >
-          <div className="flex items-center gap-4">
-            <div className="relative flex h-[108px] w-[108px] shrink-0 items-center justify-center overflow-hidden rounded-sm border border-[#B17D43]/28 bg-[#090705] shadow-[inset_0_0_24px_rgba(0,0,0,0.85)]">
-              {activePersistentPoi.id === 'medo_jar' && (
-                <div className="relative flex h-[96px] w-[72px] items-end justify-center">
-                  <img
-                    src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
-                    alt="Frasco de vidro âmbar fechado com rolha e rótulo manuscrito Medo"
-                    draggable={false}
-                    className="h-[90px] w-auto object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.92)]"
-                  />
-                  <span
-                    data-testid="persistent-poi-medo-label"
-                    className="pointer-events-none absolute bottom-[24px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/90 bg-[#e6d5b6] px-2 py-[1.5px] font-serif text-[10px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_2px_5px_rgba(0,0,0,0.78)]"
-                  >
-                    {activePersistentPoi.preservedLabel ?? 'Medo'}
-                  </span>
-                </div>
-              )}
-              {activePersistentPoi.id === 'adult_chair' && (
-                <img
-                  src={ASSETS.cadeiraAdulta004}
-                  alt="Cadeira adulta vazia de carvalho escuro conservada junto à mesa"
-                  draggable={false}
-                  className="h-[98px] w-auto object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.92)]"
-                />
-              )}
-              {activePersistentPoi.id === 'cellar_door' && (
-                <img
-                  src={ASSETS.porao}
-                  alt="Porta arqueada do porão em madeira escura ao fundo do salão"
-                  draggable={false}
-                  className="h-full w-full object-cover object-center brightness-[0.9] contrast-[1.08]"
-                />
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-[10px] uppercase tracking-[0.2em] text-[#C6A26E]">
-                {activePersistentPoi.subtitle}
-              </p>
-              <h3 className="font-display text-base font-semibold text-[#F4E7CF] leading-snug">
-                {activePersistentPoi.title}
-              </h3>
-              <p className="font-serif-editorial text-[12.5px] leading-snug text-[#E5D7BF]">
-                {activePersistentPoi.observationNote}
-              </p>
-              <p className="font-serif-editorial italic text-[11.5px] leading-snug text-[#BFA98B]">
-                {activePersistentPoi.continuityNote}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-2.5 flex justify-end border-t border-[#B17D43]/16 pt-2">
-            <button
-              type="button"
-              data-testid="persistent-poi-close-btn"
-              onClick={() => {
-                cafeAudio.playUiTick();
-                setActivePersistentPoiId(null);
-              }}
-              className="px-3 py-1 text-[11px] text-[#E8D8BC] bg-[#1C1611] hover:bg-[#2A2018] border border-[#B17D43]/30 rounded-sm transition-colors cursor-pointer"
-            >
-              Afastar olhar
-            </button>
-          </div>
-        </aside>
+          <span className="sr-only">
+            {activePersistentPoi.title}. {activePersistentPoi.observationNote}{' '}
+            {activePersistentPoi.continuityNote}
+          </span>
+          <button
+            type="button"
+            data-testid="persistent-poi-close-btn"
+            onClick={() => {
+              cafeAudio.playUiTick();
+              setActivePersistentPoiId(null);
+            }}
+            className="pointer-events-auto px-4 py-1.5 text-[11px] tracking-[0.06em] text-[#EADCC4] bg-[#120e0b]/84 hover:bg-[#1e1812]/92 border border-[#B17D43]/34 rounded-sm shadow-[0_12px_28px_rgba(0,0,0,0.78)] backdrop-blur-[2px] transition-colors cursor-pointer"
+          >
+            Voltar à mesa
+          </button>
+        </div>
       )}
 
       {/* Fleeting Non-Blocking Tabletop Material Sensory Whisper (Mesa Viva tactile impression) */}
