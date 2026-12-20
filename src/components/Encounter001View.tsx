@@ -1632,9 +1632,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         />
       </div>
 
-      {/* CONTEXTUAL TOP-LEFT STACK — Focus / Wide-Hall Return + quiet sensory whisper (zero overlap) */}
-      <div className="fixed top-3 left-3 sm:top-4 sm:left-5 z-30 flex flex-col items-start gap-2 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-none">
-        {(showContextualFramingReturn || isSalonContemplation) && (
+      {/* CONTEXTUAL TOP-CENTER RETURN — Focus / Wide-Hall Return */}
+      {(showContextualFramingReturn || isSalonContemplation) && (
+        <div className="fixed top-3.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
           <button
             type="button"
             data-testid="return-framing-btn"
@@ -1647,22 +1647,26 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             <ArrowLeft className="w-3.5 h-3.5" />
             Voltar à mesa
           </button>
-        )}
+        </div>
+      )}
 
-        {!isSalonContemplation &&
-          world.lastObservation &&
-          (step.isFreeLingering ||
-            enc.cupTouched ||
-            enc.isDwellingInSilence ||
-            doorWhisperNonce > 0 ||
-            Boolean(enc.activeEverydayReply)) && (
-            <div data-testid="encounter-sensory-note">
-              <p className="text-xs italic text-[#E0CCAC]/84 bg-[#17191E]/76 px-3 py-1.5 rounded-sm border-l border-[#B17D43]/40">
-                {world.lastObservation}
-              </p>
-            </div>
-          )}
-      </div>
+      {/* QUIET SENSORY WHISPER — bottom-right corner matching later mornings, zero overlap with dialogue or table center */}
+      {!isSalonContemplation &&
+        world.lastObservation &&
+        (step.isFreeLingering ||
+          enc.cupTouched ||
+          enc.isDwellingInSilence ||
+          doorWhisperNonce > 0 ||
+          Boolean(enc.activeEverydayReply)) && (
+          <div
+            data-testid="encounter-sensory-note"
+            className="pointer-events-none fixed bottom-6 right-6 z-[29] max-w-[min(84vw,340px)]"
+          >
+            <p className="text-xs italic text-[#E0CCAC]/84 bg-[#17191E]/82 px-3 py-1.5 rounded-sm border border-[#B17D43]/24 shadow-[0_12px_28px_rgba(0,0,0,0.75)]">
+              {world.lastObservation}
+            </p>
+          </div>
+        )}
 
       {/* Diegetic Caderno prop on the oak table when Cup 001 Último Gole is available (§5) */}
       {!isSalonContemplation &&

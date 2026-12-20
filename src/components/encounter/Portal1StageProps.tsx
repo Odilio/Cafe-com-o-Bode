@@ -1194,13 +1194,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   ? 'Vitrola antiga com disco preso no mesmo sulco ao fundo'
                   : 'Vitrola em silêncio após o estalo na porcelana'
               }
-              className="pointer-events-none absolute left-[284px] top-[250px] w-[166px] h-[222px] z-[13] flex flex-col items-center"
+              className="pointer-events-none absolute left-[1312px] top-[452px] w-[158px] h-[212px] z-[17] flex flex-col items-center"
             >
               <div className="relative w-full h-full">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-[6px] left-1/2 -translate-x-1/2 w-[126px] h-[22px] rounded-full blur-[5px] opacity-80"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at center, rgba(6,5,4,0.92) 0%, rgba(10,8,6,0.45) 58%, transparent 100%)',
+                  }}
+                />
                 <img
                   src={gramophoneSrc}
                   alt="Vitrola antiga de madeira escura e latão"
-                  className={`w-full h-full object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.9)] transition-transform duration-150 ${
+                  className={`w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-transform duration-150 ${
                     vinylGroovePulse && visualVinylActive006 ? 'translate-x-[1px] -rotate-[0.6deg]' : ''
                   }`}
                 />

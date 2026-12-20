@@ -4319,35 +4319,37 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       />
 
-      {/* Quiet Unboxed Top-Left Morning Whisper + Contextual Focus / Hall Return (hidden in HUD-free contemplation §11) */}
+      {/* Quiet Unboxed Top-Left Morning Whisper (hidden in HUD-free contemplation §11) */}
       {!hudHidden && (
-        <div className="fixed top-4 left-5 z-30 flex flex-col items-start gap-2 pointer-events-none">
+        <div className="fixed top-3.5 left-4 lg:left-5 z-30 pointer-events-none">
           <p className="font-serif-editorial text-xs tracking-[0.08em] text-[#E6D6BC]/70 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
             {episodeHeaderLabel}
           </p>
-          {showContextualFramingReturn && (
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="return-framing-btn"
-                onClick={() => onChangeFraming('plano_encontro')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 rounded-sm transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Voltar à mesa
-              </button>
-            </div>
+        </div>
+      )}
+
+      {/* Contextual Focus / Hall Return positioned cleanly in the dark ceiling center */}
+      {!hudHidden && showContextualFramingReturn && (
+        <div className="fixed top-3.5 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 pointer-events-none">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+            <button
+              type="button"
+              data-testid="return-framing-btn"
+              onClick={() => onChangeFraming('plano_encontro')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E0CCAC]/90 hover:text-[#D8B579] bg-[#15171D]/82 border border-[#B17D43]/26 rounded-sm transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Voltar à mesa
+            </button>
+          </div>
+          {encState.framing === 'plano_detalhe' && resolvedCamera.activeObservationCue && (
+            <p
+              data-testid="contextual-detail-observation-cue"
+              className="max-w-md text-center font-serif-editorial italic text-[11.5px] leading-snug text-[#DFCEB2]/85 bg-[#121419]/76 border border-[#B17D43]/22 px-2.5 py-1 rounded-sm backdrop-blur-[2px]"
+            >
+              {resolvedCamera.activeObservationCue}
+            </p>
           )}
-          {showContextualFramingReturn &&
-            encState.framing === 'plano_detalhe' &&
-            resolvedCamera.activeObservationCue && (
-              <p
-                data-testid="contextual-detail-observation-cue"
-                className="max-w-md font-serif-editorial italic text-[11.5px] leading-snug text-[#DFCEB2]/85 bg-[#121419]/76 border border-[#B17D43]/22 px-2.5 py-1 rounded-sm backdrop-blur-[2px]"
-              >
-                {resolvedCamera.activeObservationCue}
-              </p>
-            )}
         </div>
       )}
 

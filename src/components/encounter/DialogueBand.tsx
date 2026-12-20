@@ -630,16 +630,16 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   if (isHallContemplation) return null;
 
-  // MODE A: True Dwelling Silence — collapsed into a minimal, calm bottom bar
+  // MODE A: True Dwelling Silence — docked calmly in the upper-left window margin on desktop, keeping table & Bode unobstructed
   if (isDwellingInSilence && !isFreeLingering) {
     return (
       <div
         data-testid="dwelling-silence-strip"
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,620px)]"
+        className="fixed bottom-4 left-1/2 -translate-x-1/2 md:top-12 md:bottom-auto md:left-4 lg:left-5 md:translate-x-0 z-30 w-[min(92vw,620px)] md:w-[min(28vw,356px)] lg:w-[min(26.5vw,364px)]"
       >
         <div
           data-testid="dwelling-silence-bar"
-          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#111318]/86 backdrop-blur-xs border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.78)]"
+          className="flex flex-wrap md:flex-col md:items-start items-center justify-between gap-2.5 px-4 py-2.5 bg-[#0F1117]/86 backdrop-blur-[4px] border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.78)]"
         >
           <span className="font-serif-editorial italic text-[13px] text-[#D4C4AA]">
             A chuva segue nos vidros altos. O café esfria no seu ritmo.
@@ -677,14 +677,14 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     );
   }
 
-  // MODE B: Free Lingering After Conclusion — collapsed discreet bar keeping stage wide open
+  // MODE B: Free Lingering After Conclusion — docked cleanly in the upper-left window margin on desktop
   if (isFreeLingering) {
     return (
       <div
         data-testid="encounter-contemplative-bar"
-        className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,700px)]"
+        className="fixed bottom-3.5 left-1/2 -translate-x-1/2 md:top-12 md:bottom-auto md:left-4 lg:left-5 md:translate-x-0 z-30 w-[min(94vw,700px)] md:w-[min(28vw,356px)] lg:w-[min(26.5vw,364px)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 bg-[#111318]/86 backdrop-blur-xs border border-[#B17D43]/28 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.8)]">
+        <div className="flex flex-wrap md:flex-col md:items-start items-center justify-between gap-2.5 px-4 py-2.5 bg-[#0F1117]/86 backdrop-blur-[4px] border border-[#B17D43]/28 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.8)]">
           <p className="font-serif-editorial italic text-[12.5px] text-[#CEBEA4]">
             {isCompleted
               ? 'Permanência livre. Fique à mesa no seu ritmo.'
@@ -768,10 +768,10 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   const textToneClass =
     currentUnit?.isSensoryContext || currentUnit?.speakerRole === 'narrator'
-      ? 'font-serif-editorial italic text-[15px] sm:text-[16px] leading-[1.55] text-[#DDD0BA]'
+      ? 'font-serif-editorial italic text-[14.5px] sm:text-[15px] leading-[1.54] text-[#DDD0BA]'
       : isManifestationUnit
-        ? 'font-serif-editorial italic text-[17px] sm:text-[18.5px] leading-[1.5] text-[#F4E6CC]'
-        : 'font-serif-editorial text-[16.5px] sm:text-[18px] leading-[1.52] text-[#F5EAD6]';
+        ? 'font-serif-editorial italic text-[16px] sm:text-[16.5px] leading-[1.5] text-[#F4E6CC]'
+        : 'font-serif-editorial text-[15.5px] sm:text-[16px] leading-[1.52] text-[#F5EAD6]';
 
   const renderHistoryDrawer = () => {
     if (!historyOpen || conversationHistory.length === 0) return null;
@@ -779,7 +779,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       <div
         data-testid="dialogue-history-panel"
         onClick={(e) => e.stopPropagation()}
-        className="mb-2 px-4 py-3 bg-[#101218]/94 backdrop-blur-xs border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.88)] max-h-48 overflow-y-auto"
+        className="px-4 py-3 bg-[#0F1117]/94 backdrop-blur-[4px] border border-[#B17D43]/30 rounded-sm shadow-[0_14px_34px_rgba(0,0,0,0.88)] max-h-40 md:max-h-44 overflow-y-auto nigredo-scroll"
       >
         <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-[#B17D43]/20">
           <span className="font-serif-editorial text-[10px] uppercase tracking-[0.2em] text-[#D8B579]">
@@ -923,18 +923,13 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
         data-testid="dialogue-retracted-bar"
         data-pending-decision={hasPendingPersonalDecision ? 'true' : 'false'}
         data-conduction-owner={conduction.conductionOwner}
-        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[min(92vw,540px)] transition-opacity duration-200 ${
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 md:top-12 md:bottom-auto md:left-4 lg:left-5 md:translate-x-0 z-30 flex flex-col items-center md:items-start gap-1.5 w-[min(92vw,540px)] md:w-[min(28vw,356px)] lg:w-[min(26.5vw,364px)] transition-opacity duration-200 ${
           isManipulatingObject ? 'opacity-25 pointer-events-none' : 'opacity-100'
         }`}
       >
-        {progressiveHint && hintLevel >= 1 && (
-          <div className="w-full px-3.5 pb-2.5 pt-0.5 bg-[#111318]/92 backdrop-blur-[2px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.84)]">
-            {renderProgressiveHintStrip()}
-          </div>
-        )}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 bg-[#111318]/86 backdrop-blur-[2px] border border-[#B17D43]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
+          className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 px-3.5 py-1.5 bg-[#0F1117]/86 backdrop-blur-[4px] border border-[#B17D43]/30 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.82)] text-[11.5px] text-[#E6D6BC]"
         >
           <button
             type="button"
@@ -993,18 +988,21 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             </button>
           )}
         </div>
+        {progressiveHint && hintLevel >= 1 && (
+          <div className="w-full px-3.5 pb-2.5 pt-0.5 bg-[#0F1117]/92 backdrop-blur-[4px] border border-[#B17D43]/34 rounded-sm shadow-[0_12px_30px_rgba(0,0,0,0.84)]">
+            {renderProgressiveHintStrip()}
+          </div>
+        )}
       </div>
     );
   }
 
   return (
     <div
-      className={`fixed bottom-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,664px)] transition-opacity duration-200 ${
+      className={`fixed bottom-2.5 left-1/2 -translate-x-1/2 md:top-12 md:bottom-auto md:left-4 lg:left-5 md:translate-x-0 z-30 w-[min(94vw,640px)] md:w-[min(28vw,356px)] lg:w-[min(26.5vw,364px)] flex flex-col-reverse md:flex-col gap-2 transition-opacity duration-200 ${
         isManipulatingObject ? 'opacity-35 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {renderHistoryDrawer()}
-
       <div
         data-testid={cardTestId}
         data-unit-index={safeUnitIndex}
@@ -1018,7 +1016,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             handleAdvanceReading();
           }
         }}
-        className="bg-[#111318]/90 backdrop-blur-[3px] border border-[#B17D43]/34 rounded-sm shadow-[0_18px_46px_rgba(0,0,0,0.88)] px-4 sm:px-5 py-2.5 transition-all duration-200"
+        className="bg-[#0F1117]/86 backdrop-blur-[4px] border border-[#B17D43]/32 rounded-sm shadow-[0_18px_46px_rgba(0,0,0,0.84)] px-4 py-3 md:max-h-[calc(60vh-48px)] md:overflow-y-auto nigredo-scroll transition-all duration-200"
       >
         {/* Top Row: Current Interlocutor + Minimal Discreet Literary Controls (zero focus/framing/optical toolbars) */}
         <div className="flex items-center justify-between gap-3 mb-1.5">
@@ -1288,6 +1286,8 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
             );
           })()}
       </div>
+
+      {renderHistoryDrawer()}
     </div>
   );
 };
