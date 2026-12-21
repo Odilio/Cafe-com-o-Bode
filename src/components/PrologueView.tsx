@@ -18,13 +18,16 @@ import {
   computePrologueLayerTransforms,
   computePrologueSubjectMotion,
   computePrologueWindGust,
+  getAllPrologueAssetUrls,
   getPrologueMovementAssetUrls,
+  getPrologueShotSpec,
   PROLOGUE_TRANSITION_TIMING,
   projectPaintingPointToStage,
   PrologueFragmentPlateOverride,
   PrologueLayerTransforms,
   PrologueMovementStaging,
   ProloguePlaneName,
+  PrologueShotMotionSpec,
   PrologueSubjectMotion,
   resolvePrologueEffectiveStaging,
 } from '../game/prologueStaging';
@@ -48,6 +51,7 @@ interface PrologueViewProps {
 interface MovementLayerContentProps {
   movement: PrologueMovement;
   staging: PrologueMovementStaging;
+  shotSpec: PrologueShotMotionSpec;
   fragmentPlate?: PrologueFragmentPlateOverride | null;
   initialTransforms: PrologueLayerTransforms;
   initialSubjectMotion: PrologueSubjectMotion;
@@ -58,6 +62,7 @@ interface MovementLayerContentProps {
   subjectMotionRef?: React.RefObject<HTMLDivElement | null>;
   fgPlaneRef?: React.RefObject<HTMLDivElement | null>;
   cloudBandRef?: React.RefObject<HTMLDivElement | null>;
+  lightShaftRef?: React.RefObject<HTMLDivElement | null>;
   midAtmoCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   windowRainCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   lightRefs?: React.MutableRefObject<(HTMLDivElement | null)[]>;
@@ -92,6 +97,7 @@ function preloadImageUrls(urls: string[]): void {
 const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
   movement,
   staging,
+  shotSpec,
   fragmentPlate = null,
   initialTransforms,
   initialSubjectMotion,
@@ -102,6 +108,7 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
   subjectMotionRef,
   fgPlaneRef,
   cloudBandRef,
+  lightShaftRef,
   midAtmoCanvasRef,
   windowRainCanvasRef,
   lightRefs,
@@ -110,6 +117,36 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
     () => computeObjectCoverRect(staging.paintingSize, stageSize, staging.objectPosition),
     [staging.paintingSize, stageSize, staging.objectPosition]
   );
+
+  const renderVolumetricLightAndGrade = () => {
+    const shaft = shotSpec.lightShaft;
+    return (
+      <>
+        {/* Subtle cinematic color-grade wash unifying painting & living atmosphere */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{ background: shotSpec.filmTint }}
+        />
+        {shaft && (
+          <div
+            ref={isActive ? lightShaftRef : undefined}
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-[18%] -bottom-[18%] mix-blend-screen will-change-transform"
+            style={{
+              left: `${shaft.xPct - shaft.widthPct * 0.5}%`,
+              width: `${shaft.widthPct}%`,
+              opacity: shaft.opacity * 0.72,
+              transform: `rotate(${shaft.angleDeg}deg)`,
+              background: `linear-gradient(90deg, rgba(0,0,0,0) 0%, ${shaft.color} 44%, ${shaft.color} 56%, rgba(0,0,0,0) 100%)`,
+              maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 55%, rgba(0,0,0,0) 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 55%, rgba(0,0,0,0) 100%)',
+            }}
+          />
+        )}
+      </>
+    );
+  };
 
   const renderPlaneLights = (targetPlane: ProloguePlaneName) => {
     const planeLights = staging.lights
@@ -199,6 +236,7 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
             }}
           />
           {renderPlaneLights('background')}
+          {renderVolumetricLightAndGrade()}
         </div>
 
         {/* Plane 2: Serene, crisp alchemical emblem & Portal I title card */}
@@ -388,13 +426,30 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
           </div>
         )}
 
+        {/* Volumetric light shaft & atmospheric film color grade */}
+        {renderVolumetricLightAndGrade()}
+
+        {/* Crushing upper storm-sky weight over M3 desert to heighten solitude & gravity */}
+        {isDesert && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(7, 9, 14, 0.44) 0%, rgba(7, 9, 14, 0.16) 36%, rgba(0, 0, 0, 0) 68%)',
+            }}
+          />
+        )}
+
         {/* Restrained framing vignette */}
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background: isBodeReturn
               ? 'radial-gradient(ellipse 84% 88% at 50% 42%, rgba(0, 0, 0, 0) 60%, rgba(8, 7, 8, 0.50) 100%)'
-              : 'radial-gradient(ellipse 82% 80% at 50% 46%, rgba(0, 0, 0, 0) 56%, rgba(8, 7, 7, 0.58) 100%)',
+              : isDesert
+                ? 'radial-gradient(ellipse 78% 76% at 46% 52%, rgba(0, 0, 0, 0) 48%, rgba(6, 7, 10, 0.68) 100%)'
+                : 'radial-gradient(ellipse 82% 80% at 50% 46%, rgba(0, 0, 0, 0) 56%, rgba(8, 7, 7, 0.58) 100%)',
           }}
         />
       </div>
@@ -458,6 +513,7 @@ const MovementScenePlanes: React.FC<MovementLayerContentProps> = ({
           }}
         />
       </div>
+      {renderVolumetricLightAndGrade()}
     </div>
   );
 };
@@ -475,6 +531,7 @@ interface ParticleStore {
   steamPuffs: Array<{ age: number; driftSeed: number; size: number; speed: number; alpha: number }>;
   smokeWisps: Array<{ age: number; offsetSeed: number; driftSeed: number; size: number; speed: number; alpha: number }>;
   streetRipples: Array<{ x: number; y: number; age: number; maxR: number; speed: number; alpha: number }>;
+  bokehOrbs: Array<{ x: number; y: number; r: number; vx: number; vy: number; alpha: number; phase: number }>;
 }
 
 function createPersistentParticles(): ParticleStore {
@@ -578,6 +635,15 @@ function createPersistentParticles(): ParticleStore {
       speed: 0.38 + Math.random() * 0.28,
       alpha: 0.14 + Math.random() * 0.16,
     })),
+    bokehOrbs: Array.from({ length: 16 }, () => ({
+      x: Math.random(),
+      y: 0.08 + Math.random() * 0.82,
+      r: 8 + Math.random() * 20,
+      vx: (Math.random() - 0.35) * 0.018,
+      vy: -(0.006 + Math.random() * 0.014),
+      alpha: 0.025 + Math.random() * 0.045,
+      phase: Math.random() * Math.PI * 2,
+    })),
   };
 }
 
@@ -603,6 +669,11 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     fragmentIndex: number;
     visualKey: string;
     crossfadeMs: number;
+    beatElapsedSec: number;
+    driftSeconds: number;
+    fragmentProgress: number;
+    pointer: { nx: number; ny: number };
+    movementElapsedSec: number;
   } | null>(null);
   const [activeCrossfadeMs, setActiveCrossfadeMs] = useState<number>(
     PROLOGUE_TRANSITION_TIMING.crossfadeMs
@@ -629,7 +700,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const subjectMotionRef = useRef<HTMLDivElement | null>(null);
   const fgPlaneRef = useRef<HTMLDivElement | null>(null);
   const cloudBandRef = useRef<HTMLDivElement | null>(null);
+  const lightShaftRef = useRef<HTMLDivElement | null>(null);
   const mistVeilRef = useRef<HTMLDivElement | null>(null);
+  const beatProgressFillRef = useRef<HTMLSpanElement | null>(null);
   const lightRefs = useRef<(HTMLDivElement | null)[]>([]);
   const entranceZoomPlaneRef = useRef<HTMLDivElement | null>(null);
   const entranceDoorGlowRef = useRef<HTMLDivElement | null>(null);
@@ -643,6 +716,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   }
   const elapsedSecRef = useRef<number>(0);
   const movementElapsedSecRef = useRef<number>(0);
+  const beatElapsedSecRef = useRef<number>(0);
+  const beatDurationEstSecRef = useRef<number>(7.5);
   const lastStepIndexRef = useRef<number>(0);
   const hoofSpawnCooldownRef = useRef<number>(0);
   const entranceObservationRef = useRef<boolean>(false);
@@ -651,6 +726,17 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const entranceLastAudioRainRef = useRef<number>(-1);
   const onCompleteRef = useRef<() => void>(onComplete);
   const lastClockMsRef = useRef<number>(experienceClock.nowMs());
+  const liveAtmoRef = useRef({
+    dustStrength: 0.46,
+    groundSandStrength: 0.14,
+    windStreaksStrength: 0.36,
+    cloudDriftStrength: 0.44,
+    emberStrength: 0.82,
+    rainStrength: 0,
+    mistStrength: 0.24,
+    smokeStrength: 0.68,
+    streetReflectionStrength: 0,
+  });
 
   // Smoothly eased pointer & fragment-dolly state (single source of truth; returns smoothly to 0 on pointer leave)
   const targetPointerRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
@@ -667,6 +753,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
   const staging = resolvedVisual.staging;
   const activeFragmentPlate = resolvedVisual.fragmentPlate;
   const visualKey = resolvedVisual.visualKey;
+  const activeShotSpec = useMemo(() => getPrologueShotSpec(visualKey), [visualKey]);
 
   const outgoingResolved = useMemo(
     () =>
@@ -675,10 +762,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         : null,
     [outgoingSnapshot]
   );
+  const outgoingShotSpec = useMemo(
+    () => (outgoingSnapshot ? getPrologueShotSpec(outgoingSnapshot.visualKey) : null),
+    [outgoingSnapshot]
+  );
 
   // Live reactive refs so animation & transition effects never reset unnecessarily
   const pausedRef = useRef<boolean>(paused);
   const reducedMotionRef = useRef<boolean>(reducedMotion);
+  const visualKeyRef = useRef<string>(visualKey);
+  const activeShotSpecRef = useRef<PrologueShotMotionSpec>(activeShotSpec);
   const prevVisualRef = useRef<{ movementIndex: number; fragmentIndex: number; visualKey: string }>({
     movementIndex: cursor.movementIndex,
     fragmentIndex: cursor.fragmentIndex,
@@ -719,10 +812,27 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
   useEffect(() => {
     stagingRef.current = staging;
+    visualKeyRef.current = visualKey;
+    activeShotSpecRef.current = activeShotSpec;
     if (lightRefs.current.length > staging.lights.length) {
       lightRefs.current.length = staging.lights.length;
     }
-  }, [staging]);
+  }, [staging, visualKey, activeShotSpec]);
+
+  // Estimate live beat total duration (reveal + contemplative auto-hold) for smooth continuous hairline scrub
+  useEffect(() => {
+    const revealMs = cadence.immediate
+      ? 0
+      : (fullFragmentText.length / Math.max(1, cadence.stepChars)) * cadence.intervalMs * 1.15;
+    const holdMs = computePrologueAutoHoldMs({
+      movementId: movement.id,
+      fragmentIndex: cursor.fragmentIndex,
+      textLength: fullFragmentText.length,
+      textSpeed,
+      immediate: cadence.immediate,
+    });
+    beatDurationEstSecRef.current = Math.max(3.5, (revealMs + holdMs) / 1000);
+  }, [movement.id, cursor.fragmentIndex, fullFragmentText.length, textSpeed, cadence]);
 
   useEffect(() => {
     stageSizeRef.current = stageSize;
@@ -754,7 +864,12 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     return () => window.removeEventListener('resize', updateSize);
   }, []);
 
-  // Preload current + next movement's separated layers so transitions never flash empty frames
+  // Eagerly preload ALL 12 prologue beats on mount so every optical lap-dissolve is instant with zero decode stutter
+  useEffect(() => {
+    preloadImageUrls(getAllPrologueAssetUrls());
+  }, []);
+
+  // Also ensure current + next movement's separated layers stay warm
   useEffect(() => {
     const currentUrls = getPrologueMovementAssetUrls(movement.id, movement.plateAssetSrc);
     preloadImageUrls(currentUrls);
@@ -790,8 +905,10 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
         fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
         stagingOverride: staging,
+        visualKey,
+        beatElapsedSec: reducedMotion ? 0 : 0,
       }),
-    [movement.id, staging, reducedMotion]
+    [movement.id, staging, visualKey, reducedMotion]
   );
 
   const initialSubjectMotion = useMemo(
@@ -809,12 +926,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       outgoingSnapshot && outgoingResolved
         ? computePrologueLayerTransforms(
             outgoingSnapshot.movement.id,
-            reducedMotion ? { nx: 0, ny: 0 } : currentPointerRef.current,
+            reducedMotion ? { nx: 0, ny: 0 } : outgoingSnapshot.pointer,
             {
               reducedMotion,
-              driftSeconds: reducedMotion ? 0 : elapsedSecRef.current,
-              fragmentProgress: reducedMotion ? 0 : currentFragProgRef.current,
+              driftSeconds: reducedMotion ? 0 : outgoingSnapshot.driftSeconds,
+              fragmentProgress: reducedMotion ? 0 : outgoingSnapshot.fragmentProgress,
               stagingOverride: outgoingResolved.staging,
+              visualKey: outgoingSnapshot.visualKey,
+              beatElapsedSec: reducedMotion ? 0 : outgoingSnapshot.beatElapsedSec,
             }
           )
         : null,
@@ -825,7 +944,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
     () =>
       outgoingSnapshot && outgoingResolved
         ? computePrologueSubjectMotion(outgoingSnapshot.movement.id, {
-            elapsedSec: reducedMotion ? 0 : movementElapsedSecRef.current,
+            elapsedSec: reducedMotion ? 0 : outgoingSnapshot.movementElapsedSec,
             fragmentIndex: outgoingSnapshot.fragmentIndex,
             reducedMotion: reducedMotion || Boolean(outgoingResolved.fragmentPlate),
           })
@@ -872,6 +991,16 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       visualKey,
     };
 
+    // Capture exact live camera state of the outgoing beat BEFORE resetting beatElapsedSecRef,
+    // so the outgoing layer dissolves out seamlessly from its real moving frame with zero snap-back!
+    const snapshotBeatElapsed = beatElapsedSecRef.current;
+    const snapshotDriftSeconds = elapsedSecRef.current;
+    const snapshotFragProg = currentFragProgRef.current;
+    const snapshotPointer = { ...currentPointerRef.current };
+    const snapshotMovementElapsed = movementElapsedSecRef.current;
+
+    beatElapsedSecRef.current = 0;
+
     if (movementChanged) {
       // Reset per-movement walking journey clock, footstep counter & hoof dust cleanly on movement change (never on pause!)
       movementElapsedSecRef.current = 0;
@@ -914,6 +1043,11 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       fragmentIndex: prevFragmentIndex,
       visualKey: prevVisualKey,
       crossfadeMs: durationMs,
+      beatElapsedSec: snapshotBeatElapsed,
+      driftSeconds: snapshotDriftSeconds,
+      fragmentProgress: snapshotFragProg,
+      pointer: snapshotPointer,
+      movementElapsedSec: snapshotMovementElapsed,
     });
     setIsTransitioning(true);
 
@@ -1154,9 +1288,48 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
     const drawFrame = (dt: number) => {
       const currentStaging = stagingRef.current;
-      const atmo = currentStaging.atmosphere;
+      const targetAtmo = currentStaging.atmosphere;
       const lights = currentStaging.lights;
       const isReduced = reducedMotionRef.current;
+
+      // Smoothly cross-blend atmospheric intensities across cuts so dust, embers, smoke,
+      // wind streaks, and rain organically swell & recede instead of popping in 1 frame
+      const liveAtmo = liveAtmoRef.current;
+      if (isReduced || dt <= 0) {
+        liveAtmo.dustStrength = targetAtmo.dustStrength;
+        liveAtmo.groundSandStrength = targetAtmo.groundSandStrength;
+        liveAtmo.windStreaksStrength = targetAtmo.windStreaksStrength;
+        liveAtmo.cloudDriftStrength = targetAtmo.cloudDriftStrength;
+        liveAtmo.emberStrength = targetAtmo.emberStrength;
+        liveAtmo.rainStrength = targetAtmo.rainStrength;
+        liveAtmo.mistStrength = targetAtmo.mistStrength;
+        liveAtmo.smokeStrength = targetAtmo.smokeStrength;
+        liveAtmo.streetReflectionStrength = targetAtmo.streetReflectionStrength;
+      } else {
+        const atmoLerp = 1 - Math.exp(-dt * 2.2);
+        liveAtmo.dustStrength += (targetAtmo.dustStrength - liveAtmo.dustStrength) * atmoLerp;
+        liveAtmo.groundSandStrength += (targetAtmo.groundSandStrength - liveAtmo.groundSandStrength) * atmoLerp;
+        liveAtmo.windStreaksStrength += (targetAtmo.windStreaksStrength - liveAtmo.windStreaksStrength) * atmoLerp;
+        liveAtmo.cloudDriftStrength += (targetAtmo.cloudDriftStrength - liveAtmo.cloudDriftStrength) * atmoLerp;
+        liveAtmo.emberStrength += (targetAtmo.emberStrength - liveAtmo.emberStrength) * atmoLerp;
+        liveAtmo.rainStrength += (targetAtmo.rainStrength - liveAtmo.rainStrength) * atmoLerp;
+        liveAtmo.mistStrength += (targetAtmo.mistStrength - liveAtmo.mistStrength) * atmoLerp;
+        liveAtmo.smokeStrength += (targetAtmo.smokeStrength - liveAtmo.smokeStrength) * atmoLerp;
+        liveAtmo.streetReflectionStrength +=
+          (targetAtmo.streetReflectionStrength - liveAtmo.streetReflectionStrength) * atmoLerp;
+      }
+      const atmo = {
+        ...targetAtmo,
+        dustStrength: liveAtmo.dustStrength,
+        groundSandStrength: liveAtmo.groundSandStrength,
+        windStreaksStrength: liveAtmo.windStreaksStrength,
+        cloudDriftStrength: liveAtmo.cloudDriftStrength,
+        emberStrength: liveAtmo.emberStrength,
+        rainStrength: liveAtmo.rainStrength,
+        mistStrength: liveAtmo.mistStrength,
+        smokeStrength: liveAtmo.smokeStrength,
+        streetReflectionStrength: liveAtmo.streetReflectionStrength,
+      };
 
       const isEntranceObs = entranceObservationRef.current;
 
@@ -1168,6 +1341,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           elapsedSecRef.current += dt;
           if (!isEntranceObs) {
             movementElapsedSecRef.current += dt;
+            beatElapsedSecRef.current += dt;
           }
           hoofSpawnCooldownRef.current = Math.max(0, hoofSpawnCooldownRef.current - dt);
           // Smooth exponential ease toward targetPointerRef & targetFragProgRef
@@ -1186,6 +1360,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
 
       const elapsedSec = elapsedSecRef.current;
       const movementElapsedSec = movementElapsedSecRef.current;
+      const beatElapsedSec = beatElapsedSecRef.current;
       const ptr = isReduced || isEntranceObs ? { nx: 0, ny: 0 } : currentPointerRef.current;
       const wind = computePrologueWindGust(elapsedSec, currentStaging.movementId, isReduced);
 
@@ -1288,6 +1463,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         driftSeconds: isReduced ? 0 : elapsedSec,
         fragmentProgress: isReduced ? 0 : currentFragProgRef.current,
         stagingOverride: currentStaging,
+        visualKey: visualKeyRef.current,
+        beatElapsedSec: isReduced ? 0 : beatElapsedSec,
       });
       const hasSeparatedSubject = Boolean(currentStaging.separatedLayers?.midgroundSrc);
       const subjectMotion = computePrologueSubjectMotion(currentStaging.movementId, {
@@ -1295,6 +1472,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         fragmentIndex: fragmentIndexRef.current,
         reducedMotion: isReduced || !hasSeparatedSubject,
       });
+
+      // Update continuous cinema timeline scrub bar without React re-renders
+      if (beatProgressFillRef.current) {
+        const beatRatio = isReduced
+          ? 1
+          : Math.max(0.06, Math.min(1, beatElapsedSec / Math.max(2.5, beatDurationEstSecRef.current)));
+        beatProgressFillRef.current.style.transform = `scaleX(${beatRatio.toFixed(4)})`;
+      }
 
       // Trigger subtle, authentic footstep sound strictly once per discrete planted step (1.3s on M3, 1.65s on M4)
       // strictly when the separated walking subject plane is on screen (never on companion still plates)
@@ -1325,6 +1510,20 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       if (fgPlaneRef.current) {
         fgPlaneRef.current.style.transform = liveTransforms.foreground.cssTransform;
         fgPlaneRef.current.style.transformOrigin = liveTransforms.foreground.transformOrigin;
+      }
+
+      // Drifting volumetric light shaft gliding across painted surfaces for cinema lighting life
+      const activeShaft = activeShotSpecRef.current.lightShaft;
+      if (lightShaftRef.current && activeShaft) {
+        const shaftWave = isReduced
+          ? 0
+          : Math.sin((elapsedSec * Math.PI * 2) / activeShaft.periodSec);
+        const shaftDx = shaftWave * activeShaft.driftPx + liveTransforms.midground.x * 0.42;
+        const shaftOpacity = isReduced
+          ? activeShaft.opacity * 0.65
+          : activeShaft.opacity * (0.64 + 0.36 * (0.5 + 0.5 * Math.sin(elapsedSec * 0.72 + 0.6)));
+        lightShaftRef.current.style.transform = `translate3d(${shaftDx.toFixed(1)}px, 0, 0) rotate(${activeShaft.angleDeg}deg)`;
+        lightShaftRef.current.style.opacity = shaftOpacity.toFixed(3);
       }
 
       // Drifting sky cloud bank (M1 dusk clouds, M3 desert storm sky, M4 threshold clouds, M6 dawn clouds)
@@ -1879,6 +2078,45 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           fgCtx.fill();
         }
       }
+
+      // 10. Soft foreground out-of-focus cinematic bokeh/light motes (gives unmistakable 2.5D film depth
+      //     across all 12 beats, especially single-plate ritual paintings)
+      if (!isReduced) {
+        const bokehTone = activeShotSpecRef.current.bokehTone;
+        const bokehRgb =
+          bokehTone === 'amber'
+            ? '244, 186, 108'
+            : bokehTone === 'ochre'
+              ? '234, 178, 114'
+              : bokehTone === 'hearth'
+                ? '242, 198, 134'
+                : '188, 212, 232';
+        for (const orb of particles.bokehOrbs) {
+          if (dt > 0) {
+            orb.x += (orb.vx + wind.directionX * 0.006 * wind.intensity) * dt;
+            orb.y += orb.vy * dt;
+            if (orb.x > 1.08) orb.x = -0.08;
+            if (orb.x < -0.08) orb.x = 1.08;
+            if (orb.y < -0.08) {
+              orb.y = 1.06;
+              orb.x = Math.random();
+            }
+          }
+          const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 0.9 + orb.phase);
+          const alpha = orb.alpha * pulse;
+          if (alpha <= 0.008) continue;
+          const bx = orb.x * w + fgShiftX * 1.18;
+          const by = orb.y * h + fgShiftY * 0.9;
+          const bGrad = fgCtx.createRadialGradient(bx, by, 0, bx, by, orb.r);
+          bGrad.addColorStop(0, `rgba(${bokehRgb}, ${alpha.toFixed(3)})`);
+          bGrad.addColorStop(0.5, `rgba(${bokehRgb}, ${(alpha * 0.42).toFixed(3)})`);
+          bGrad.addColorStop(1, `rgba(${bokehRgb}, 0)`);
+          fgCtx.fillStyle = bGrad;
+          fgCtx.beginPath();
+          fgCtx.arc(bx, by, orb.r, 0, Math.PI * 2);
+          fgCtx.fill();
+        }
+      }
     };
 
     // Paint initial settled frame immediately
@@ -1905,7 +2143,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', syncCanvasSizes);
     };
-  }, [staging, reducedMotion]);
+  }, [reducedMotion]);
 
   const advanceAutomatically = useCallback(() => {
     if (entranceObservationRef.current) return;
@@ -2169,6 +2407,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
         <div className="absolute inset-0 overflow-hidden">
           {outgoingSnapshot &&
             outgoingResolved &&
+            outgoingShotSpec &&
             outgoingTransforms &&
             outgoingSubjectMotion &&
             !reducedMotion && (
@@ -2179,15 +2418,17 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                 style={{
                   animationName: 'prologueFadeOut',
                   animationDuration: outgoingCrossfadeDuration,
-                  animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  animationTimingFunction: 'cubic-bezier(0.32, 0.02, 0.24, 1)',
                   animationFillMode: 'forwards',
                   animationPlayState,
+                  transformOrigin: outgoingResolved.staging.subjectSafety ? '50% 0%' : '50% 50%',
                   zIndex: 1,
                 }}
               >
                 <MovementScenePlanes
                   movement={outgoingSnapshot.movement}
                   staging={outgoingResolved.staging}
+                  shotSpec={outgoingShotSpec}
                   fragmentPlate={outgoingResolved.fragmentPlate}
                   initialTransforms={outgoingTransforms}
                   initialSubjectMotion={outgoingSubjectMotion}
@@ -2201,17 +2442,24 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             key={`in-${visualKey}`}
             className="prologue-fade-in absolute inset-0 overflow-hidden"
             style={{
-              animationName: isTransitioning && !reducedMotion ? 'prologueFadeIn' : 'none',
+              animationName:
+                isTransitioning && !reducedMotion
+                  ? staging.subjectSafety
+                    ? 'prologueFadeInTopSafe'
+                    : 'prologueFadeIn'
+                  : 'none',
               animationDuration: crossfadeDuration,
-              animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              animationTimingFunction: 'cubic-bezier(0.24, 0.08, 0.22, 1)',
               animationFillMode: 'forwards',
               animationPlayState,
+              transformOrigin: staging.subjectSafety ? '50% 0%' : '50% 50%',
               zIndex: 2,
             }}
           >
             <MovementScenePlanes
               movement={movement}
               staging={staging}
+              shotSpec={activeShotSpec}
               fragmentPlate={activeFragmentPlate}
               initialTransforms={initialTransforms}
               initialSubjectMotion={initialSubjectMotion}
@@ -2222,6 +2470,7 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
               subjectMotionRef={subjectMotionRef}
               fgPlaneRef={fgPlaneRef}
               cloudBandRef={cloudBandRef}
+              lightShaftRef={lightShaftRef}
               midAtmoCanvasRef={midAtmoCanvasRef}
               windowRainCanvasRef={windowRainCanvasRef}
               lightRefs={lightRefs}
@@ -2255,6 +2504,32 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           ref={fgCanvasRef}
           className="absolute inset-0 h-full w-full pointer-events-none"
           aria-hidden="true"
+        />
+        {/* Subtle GPU cinema atmosphere breath unifying painted artwork & animated atmospheric canvas */}
+        {!reducedMotion && (
+          <div
+            aria-hidden="true"
+            className="prologue-film-grain pointer-events-none absolute inset-0"
+            style={{ animationPlayState }}
+          />
+        )}
+        {/* Sleek understated cinema letterbox bars (softened on horn-critical top-safe scenes; retracting on entrance zoom) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-700"
+          style={{
+            height: staging.subjectSafety ? '10px' : '14px',
+            opacity: entranceObservationActive ? 0 : staging.subjectSafety ? 0.55 : 0.88,
+            background: 'linear-gradient(to bottom, rgba(7, 6, 5, 0.96) 0%, rgba(7, 6, 5, 0) 100%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-3.5 transition-opacity duration-700"
+          style={{
+            opacity: entranceObservationActive ? 0 : 0.9,
+            background: 'linear-gradient(to top, rgba(7, 6, 5, 0.98) 0%, rgba(7, 6, 5, 0) 100%)',
+          }}
         />
       </div>
 
@@ -2310,8 +2585,14 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
             }}
           />
 
-          {/* Top minimal bar: movement indicator + optional narration + mute + skip + pause */}
-          <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-10 pt-5 sm:pt-6">
+          {/* Top minimal bar: gently recedes during autoplay so the viewport reads like a gothic film */}
+          <header
+            className={`relative z-20 flex items-center justify-between gap-3 px-4 sm:px-10 pt-5 sm:pt-6 transition-opacity duration-500 ${
+              autoAdvanceMode && !readingPaused
+                ? 'opacity-65 hover:opacity-100 focus-within:opacity-100'
+                : 'opacity-100'
+            }`}
+          >
             <div className="flex items-center gap-2.5 text-xs text-[#C7B18F]/90 min-w-0">
               <span className="tracking-[0.18em] uppercase truncate">{movement.orderLabel}</span>
               <span aria-hidden="true">·</span>
@@ -2367,9 +2648,9 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
           <section
             className="relative z-20 max-w-2xl mx-auto w-[92%] pb-10 sm:pb-14 text-center"
             style={{
-              opacity: textHoldActive && !cadence.immediate ? 0.35 : 1,
-              transform: textHoldActive && !cadence.immediate ? 'translateY(4px)' : 'translateY(0)',
-              transition: reducedMotion || paused ? 'none' : 'opacity 420ms ease, transform 420ms ease',
+              opacity: textHoldActive && !cadence.immediate ? 0.72 : 1,
+              transform: 'translateY(0)',
+              transition: reducedMotion || paused ? 'none' : 'opacity 360ms ease',
             }}
           >
             {movement.visualKind !== 'portal_title_card' && (
@@ -2387,8 +2668,8 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
               ))}
             </div>
 
-            {/* Quiet progress hairlines (movements + subtle fragment dots when multi-fragment) */}
-            <div className="mt-6 flex flex-col items-center gap-2" aria-hidden="true">
+            {/* Quiet live film timeline hairlines (active segment smoothly fills in real time via RAF) */}
+            <div className="mt-5 flex flex-col items-center gap-2" aria-hidden="true">
               {movement.fragments.length > 1 && (
                 <div className="flex items-center gap-1.5">
                   {movement.fragments.map((_, fi) => (
@@ -2402,25 +2683,39 @@ export const PrologueView: React.FC<PrologueViewProps> = ({
                 </div>
               )}
               <div className="flex items-center justify-center gap-2">
-                {PROLOGUE_MOVEMENTS.map((m, i) => (
-                  <span
-                    key={m.id}
-                    className={`h-[2px] transition-all duration-300 ${
-                      i === cursor.movementIndex
-                        ? 'w-9 bg-[#D8B579]'
-                        : i < cursor.movementIndex
-                          ? 'w-5 bg-[#B17D43]/60'
-                          : 'w-4 bg-[#E0CCAC]/20'
-                    }`}
-                  />
-                ))}
+                {PROLOGUE_MOVEMENTS.map((m, i) =>
+                  i === cursor.movementIndex ? (
+                    <span
+                      key={m.id}
+                      className="relative h-[2px] w-12 overflow-hidden bg-[#E0CCAC]/22"
+                    >
+                      <span
+                        ref={beatProgressFillRef}
+                        data-testid="prologue-live-timeline-fill"
+                        className="absolute inset-0 origin-left bg-[#D8B579] will-change-transform"
+                        style={{ transform: 'scaleX(0.06)' }}
+                      />
+                    </span>
+                  ) : (
+                    <span
+                      key={m.id}
+                      className={`h-[2px] transition-all duration-300 ${
+                        i < cursor.movementIndex ? 'w-5 bg-[#B17D43]/65' : 'w-4 bg-[#E0CCAC]/20'
+                      }`}
+                    />
+                  )
+                )}
               </div>
             </div>
 
-            {/* Discreet optional reading controls — keeps hands-free cadence by default while allowing calm pace control */}
+            {/* Discreet optional reading controls — gently recede while film plays automatically, crisp on hover/pause/manual */}
             <div
               data-testid="prologue-reading-controls"
-              className="mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px] text-[#BFB09A]/80"
+              className={`mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px] text-[#BFB09A]/85 transition-opacity duration-500 ${
+                autoAdvanceMode && !readingPaused
+                  ? 'opacity-30 hover:opacity-100 focus-within:opacity-100'
+                  : 'opacity-100'
+              }`}
             >
               <button
                 type="button"

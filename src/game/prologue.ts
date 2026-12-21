@@ -113,7 +113,7 @@ export const PROLOGUE_MOVEMENTS: readonly PrologueMovement[] = [
       ],
     ],
     imageAlt:
-      'O bode caminhando sozinho de costas pelo deserto de pedras ocres em direção a ruínas distantes sob um céu incendiado ao pôr do sol',
+      'O bode negro caminhando sozinho de costas por um deserto vasto e vazio de pedras ocres sob um céu tempestuoso e pesado',
     continueLabel: 'Continuar',
   }),
   makeMovement({

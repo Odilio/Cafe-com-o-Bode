@@ -271,15 +271,62 @@ export interface ResolvedPrologueFragmentStaging {
   visualKey: string;
 }
 
+export interface PrologueLightShaftSpec {
+  /** Horizontal anchor in % of stage width */
+  xPct: number;
+  /** Beam width in % of stage width */
+  widthPct: number;
+  /** Slant angle in degrees */
+  angleDeg: number;
+  /** Primary volumetric beam tint (soft rgba) */
+  color: string;
+  /** Peak opacity (subtle cinematic depth, never harsh) */
+  opacity: number;
+  /** Slow horizontal sway amplitude in px */
+  driftPx: number;
+  /** Breathing period in seconds */
+  periodSec: number;
+}
+
+export interface PrologueShotMotionSpec {
+  /** Nominal continuous shot travel duration in seconds */
+  durationSec: number;
+  /** Additive scale offset at start of beat (>= 0.014 so edges never bleed during pan) */
+  startScaleDelta: number;
+  /** Additive scale offset at end of beat */
+  endScaleDelta: number;
+  /** Directed horizontal pan from startX -> endX in CSS px */
+  startX: number;
+  endX: number;
+  /** Directed vertical crane/tilt travel from startY -> endY in CSS px (strictly 0 on M4) */
+  startY: number;
+  endY: number;
+  /** Optional subtle diagonal volumetric light beam for moving depth over painted surfaces */
+  lightShaft: PrologueLightShaftSpec | null;
+  /** Subtle atmospheric cinema color-grade tint */
+  filmTint: string;
+  /** Warm vs cool foreground bokeh/mote tone for 2.5D depth on single-plate beats */
+  bokehTone: 'amber' | 'ochre' | 'rain' | 'hearth';
+}
+
+export interface ComputedPrologueShotCamera {
+  scaleDelta: number;
+  dxPx: number;
+  dyPx: number;
+  /** 0..1 continuous normalized shot progress */
+  progress: number;
+  spec: PrologueShotMotionSpec;
+}
+
 export const PROLOGUE_TRANSITION_TIMING = {
-  /** Overlapping visual fade & subtle depth shift between movements */
-  crossfadeMs: 740,
-  /** Overlapping quiet crossfade between companion storyboard frames inside the same movement */
-  fragmentCrossfadeMs: 640,
+  /** Seamless overlapping optical lap-dissolve between movements */
+  crossfadeMs: 1000,
+  /** Seamless overlapping optical dissolve between companion storyboard frames inside the same movement */
+  fragmentCrossfadeMs: 960,
   /** Brief contemplative ritual pause before new movement text begins revealing */
-  textRevealPauseMs: 440,
-  /** Subtle downward settle travel (strictly non-negative so top-critical subjects never clip) */
-  shiftPx: 6,
+  textRevealPauseMs: 320,
+  /** Zero vertical slide-drop — smooth optical lap-dissolve keeps horizon & horn tips steady */
+  shiftPx: 0,
 } as const;
 
 /**
@@ -441,7 +488,7 @@ export const PROLOGUE_MOVEMENT_STAGING: Record<string, PrologueMovementStaging> 
     baseScale: 1.058,
     topScrimStyle: 'standard',
     parallax: {
-      // Genuine 3-plane depth: distant sky/ruins < walking animal goat < foreground desert rocks
+      // Genuine 3-plane depth: distant empty horizon & heavy storm sky < solitary walking goat < foreground desert rocks
       background: { maxX: 7, maxY: 3 },
       midground: { maxX: 16, maxY: 6 },
       foreground: { maxX: 28, maxY: 11 },
@@ -454,23 +501,23 @@ export const PROLOGUE_MOVEMENT_STAGING: Record<string, PrologueMovementStaging> 
         plane: 'background',
         radiusXPct: 38,
         radiusYPct: 28,
-        coreColor: 'rgba(232, 162, 82, 0.22)',
-        midColor: 'rgba(170, 98, 44, 0.08)',
-        minOpacity: 0.58,
-        maxOpacity: 1,
-        periodSec: 6.4,
+        coreColor: 'rgba(222, 154, 78, 0.20)',
+        midColor: 'rgba(156, 90, 40, 0.07)',
+        minOpacity: 0.56,
+        maxOpacity: 0.96,
+        periodSec: 6.8,
       },
     ],
     atmosphere: {
-      dustStrength: 0.92,
-      groundSandStrength: 0.92,
-      windStreaksStrength: 0.88,
-      cloudDriftStrength: 0.78,
+      dustStrength: 0.94,
+      groundSandStrength: 0.96,
+      windStreaksStrength: 0.90,
+      cloudDriftStrength: 0.88,
       emberStrength: 0,
       emberOrigin: null,
       rainStrength: 0,
       rainZone: 'none',
-      mistStrength: 0.28,
+      mistStrength: 0.36,
       smokeStrength: 0,
       smokeOrigin: null,
       steamOrigin: null,
@@ -1091,6 +1138,354 @@ export function getPrologueMovementAssetUrls(
   return urls;
 }
 
+/**
+ * Returns every image URL across all 6 movements and all 6 companion plates plus
+ * the rainy street entrance plate so PrologueView can eagerly decode the full
+ * 12-beat sequence on mount with zero transition stutter.
+ */
+export function getAllPrologueAssetUrls(): string[] {
+  const urls: string[] = [];
+  const push = (u?: string | null) => {
+    if (u && !urls.includes(u)) urls.push(u);
+  };
+
+  push(ASSETS.prologoDoisBodes);
+  push(ASSETS.prologoMaosFaltas);
+  push(ASSETS.prologoDeserto);
+  push(ASSETS.prologoRetorno);
+  push(ASSETS.prologoMesaCadeiraAdulta);
+  push(ASSETS.ruaChuvosa);
+
+  for (const movementId of Object.keys(PROLOGUE_MOVEMENT_STAGING)) {
+    for (const u of getPrologueMovementAssetUrls(movementId)) {
+      push(u);
+    }
+  }
+  return urls;
+}
+
+/**
+ * Per-beat directed cinema camera choreography organized into 3 continuous narrative camera arcs
+ * so consecutive optical dissolves stitch together like ONE unbroken animated film:
+ *
+ * - Act I (Ritual & Weight — M1 f0, M1 f1, M1 f2, M2 f0):
+ *   Continuous solemn forward push-in deeper into firelight, incense, and ritual weight.
+ * - Act II (Exile & Vast Solitude — M2 f1, M3 f0, M3 f1):
+ *   Continuous lonely rightward tracking drift leaving the stone gate behind into an infinite
+ *   empty wasteland under crushing storm clouds, then steady intimate push-in onto the goat's eyes.
+ * - Act III (Return & Sanctuary — M4 f0, M4 f1, M5 f0, M5 f1, M6):
+ *   Continuous homing forward push-in out of the storm toward the warm glowing doorway, inside to
+ *   the pouring kettle, closer to the steaming cup, and across the rainy street into the entrance zoom.
+ *
+ * Safety invariants:
+ * - `startScaleDelta` & `endScaleDelta` stay >= 0.016 so panning never exposes viewport edges.
+ * - `m4_retorno:default` and `m4_retorno:m4_f1_limiar_porta` enforce `startY = endY = 0` so
+ *   Bode's horn tips stay 100% unclipped across 1280x720, 1440x900, 1920x1080, and 2560x1080.
+ */
+export const PROLOGUE_SHOT_CHOREOGRAPHY: Readonly<Record<string, PrologueShotMotionSpec>> = {
+  // ── ACT I: Continuous solemn forward push-in into the ancient ritual ──
+  'm1_dois_bodes:m1_f0_cascos_umbral': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.092,
+    startX: -12,
+    endX: 12,
+    startY: -6,
+    endY: 4,
+    lightShaft: {
+      xPct: 38,
+      widthPct: 26,
+      angleDeg: 18,
+      color: 'rgba(246, 176, 88, 0.14)',
+      opacity: 0.72,
+      driftPx: 26,
+      periodSec: 9.5,
+    },
+    filmTint: 'linear-gradient(135deg, rgba(168, 96, 38, 0.09) 0%, rgba(12, 11, 14, 0.02) 55%, rgba(28, 36, 48, 0.10) 100%)',
+    bokehTone: 'amber',
+  },
+  'm1_dois_bodes:default': {
+    durationSec: 10.0,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.088,
+    startX: -14,
+    endX: 14,
+    startY: -4,
+    endY: 4,
+    lightShaft: {
+      xPct: 34,
+      widthPct: 30,
+      angleDeg: 16,
+      color: 'rgba(242, 164, 76, 0.13)',
+      opacity: 0.68,
+      driftPx: 28,
+      periodSec: 10.2,
+    },
+    filmTint: 'linear-gradient(125deg, rgba(196, 118, 44, 0.08) 0%, rgba(14, 12, 11, 0) 58%, rgba(20, 26, 36, 0.08) 100%)',
+    bokehTone: 'amber',
+  },
+  'm1_dois_bodes:m1_f2_sorte_altar': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.092,
+    startX: -14,
+    endX: 14,
+    startY: -4,
+    endY: 5,
+    lightShaft: {
+      xPct: 56,
+      widthPct: 24,
+      angleDeg: 14,
+      color: 'rgba(246, 174, 86, 0.14)',
+      opacity: 0.68,
+      driftPx: 22,
+      periodSec: 8.8,
+    },
+    filmTint: 'linear-gradient(135deg, rgba(188, 108, 40, 0.09) 0%, rgba(10, 10, 12, 0.02) 64%, rgba(18, 22, 30, 0.08) 100%)',
+    bokehTone: 'amber',
+  },
+  'm2_maos_faltas:default': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.090,
+    startX: -11,
+    endX: 11,
+    startY: -3,
+    endY: 5,
+    lightShaft: {
+      xPct: 45,
+      widthPct: 24,
+      angleDeg: 10,
+      color: 'rgba(248, 192, 102, 0.16)',
+      opacity: 0.76,
+      driftPx: 18,
+      periodSec: 8.4,
+    },
+    filmTint: 'radial-gradient(ellipse 75% 70% at 46% 18%, rgba(214, 146, 62, 0.09) 0%, rgba(10, 9, 10, 0.08) 100%)',
+    bokehTone: 'amber',
+  },
+
+  // ── ACT II: Continuous lonely rightward exile tracking from the gate into the endless empty wasteland ──
+  'm2_maos_faltas:m2_f1_expulsao_portao': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.076,
+    startX: 22,
+    endX: -22,
+    startY: 3,
+    endY: -3,
+    lightShaft: {
+      xPct: 62,
+      widthPct: 30,
+      angleDeg: 22,
+      color: 'rgba(232, 176, 104, 0.13)',
+      opacity: 0.66,
+      driftPx: 30,
+      periodSec: 11.0,
+    },
+    filmTint: 'linear-gradient(105deg, rgba(164, 96, 38, 0.08) 0%, rgba(14, 12, 11, 0.02) 48%, rgba(36, 44, 56, 0.11) 100%)',
+    bokehTone: 'ochre',
+  },
+  'm3_deserto:default': {
+    durationSec: 12.0,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.074,
+    startX: 24,
+    endX: -24,
+    startY: 3,
+    endY: -3,
+    lightShaft: {
+      xPct: 24,
+      widthPct: 32,
+      angleDeg: 24,
+      color: 'rgba(226, 162, 86, 0.13)',
+      opacity: 0.64,
+      driftPx: 34,
+      periodSec: 12.0,
+    },
+    filmTint: 'linear-gradient(115deg, rgba(196, 128, 60, 0.08) 0%, rgba(14, 13, 13, 0.04) 52%, rgba(18, 24, 34, 0.18) 100%)',
+    bokehTone: 'ochre',
+  },
+  'm3_deserto:m3_f1_olhos_retorno': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.096,
+    startX: 12,
+    endX: -12,
+    startY: 4,
+    endY: -4,
+    lightShaft: {
+      xPct: 24,
+      widthPct: 28,
+      angleDeg: 22,
+      color: 'rgba(230, 168, 92, 0.13)',
+      opacity: 0.64,
+      driftPx: 24,
+      periodSec: 10.2,
+    },
+    filmTint: 'linear-gradient(115deg, rgba(190, 124, 58, 0.08) 0%, rgba(12, 11, 11, 0.03) 56%, rgba(18, 24, 34, 0.16) 100%)',
+    bokehTone: 'ochre',
+  },
+
+  // ── ACT III: Continuous homing forward push-in out of the storm into the warm sanctuary ──
+  'm4_retorno:default': {
+    durationSec: 11.5,
+    startScaleDelta: 0.02,
+    endScaleDelta: 0.064,
+    startX: 16,
+    endX: -16,
+    startY: 0,
+    endY: 0,
+    lightShaft: {
+      xPct: 86,
+      widthPct: 24,
+      angleDeg: -18,
+      color: 'rgba(246, 182, 88, 0.14)',
+      opacity: 0.66,
+      driftPx: 20,
+      periodSec: 9.2,
+    },
+    filmTint: 'linear-gradient(90deg, rgba(188, 122, 54, 0.08) 0%, rgba(14, 15, 19, 0.02) 48%, rgba(84, 118, 148, 0.10) 100%)',
+    bokehTone: 'rain',
+  },
+  'm4_retorno:m4_f1_limiar_porta': {
+    durationSec: 10.5,
+    startScaleDelta: 0.016,
+    endScaleDelta: 0.056,
+    startX: 16,
+    endX: -16,
+    startY: 0,
+    endY: 0,
+    lightShaft: {
+      xPct: 88,
+      widthPct: 26,
+      angleDeg: -20,
+      color: 'rgba(248, 182, 86, 0.16)',
+      opacity: 0.72,
+      driftPx: 18,
+      periodSec: 8.6,
+    },
+    filmTint: 'linear-gradient(95deg, rgba(64, 92, 120, 0.09) 0%, rgba(12, 13, 16, 0.02) 55%, rgba(212, 144, 62, 0.10) 100%)',
+    bokehTone: 'rain',
+  },
+  'm5_cadeira_xicara:m5_f0_servindo_cafe': {
+    durationSec: 10.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.086,
+    startX: 14,
+    endX: -14,
+    startY: -4,
+    endY: 5,
+    lightShaft: {
+      xPct: 18,
+      widthPct: 26,
+      angleDeg: 24,
+      color: 'rgba(176, 206, 232, 0.13)',
+      opacity: 0.66,
+      driftPx: 22,
+      periodSec: 10.4,
+    },
+    filmTint: 'linear-gradient(105deg, rgba(96, 132, 164, 0.07) 0%, rgba(18, 14, 11, 0) 46%, rgba(214, 146, 66, 0.09) 100%)',
+    bokehTone: 'hearth',
+  },
+  'm5_cadeira_xicara:default': {
+    durationSec: 11.0,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.078,
+    startX: 14,
+    endX: -14,
+    startY: 4,
+    endY: -4,
+    lightShaft: {
+      xPct: 16,
+      widthPct: 28,
+      angleDeg: 26,
+      color: 'rgba(174, 206, 232, 0.15)',
+      opacity: 0.72,
+      driftPx: 24,
+      periodSec: 10.8,
+    },
+    filmTint: 'linear-gradient(108deg, rgba(102, 138, 168, 0.08) 0%, rgba(16, 13, 10, 0) 48%, rgba(214, 146, 66, 0.08) 100%)',
+    bokehTone: 'hearth',
+  },
+  'm6_portal_abertura:default': {
+    durationSec: 11.5,
+    startScaleDelta: 0.018,
+    endScaleDelta: 0.086,
+    startX: 14,
+    endX: -14,
+    startY: 4,
+    endY: -4,
+    lightShaft: {
+      xPct: 50,
+      widthPct: 34,
+      angleDeg: -10,
+      color: 'rgba(226, 186, 122, 0.13)',
+      opacity: 0.64,
+      driftPx: 26,
+      periodSec: 11.2,
+    },
+    filmTint: 'radial-gradient(ellipse 74% 68% at 50% 42%, rgba(214, 174, 108, 0.07) 0%, rgba(14, 18, 24, 0.12) 100%)',
+    bokehTone: 'rain',
+  },
+};
+
+const FALLBACK_SHOT_SPEC: PrologueShotMotionSpec = PROLOGUE_SHOT_CHOREOGRAPHY['m1_dois_bodes:default'];
+
+export function getPrologueShotSpec(visualKey: string): PrologueShotMotionSpec {
+  return PROLOGUE_SHOT_CHOREOGRAPHY[visualKey] ?? FALLBACK_SHOT_SPEC;
+}
+
+/**
+ * Computes continuous, directed film-camera motion for the active prologue beat.
+ *
+ * Uses a silky cinema curve (smooth initial glide + gentle tail momentum past `durationSec`
+ * via asymptotic easing) so the frame feels alive like a real camera dolly shot and NEVER
+ * hits a sudden mechanical stop even if the viewer pauses reading.
+ */
+export function computePrologueShotCamera(
+  visualKey: string,
+  beatElapsedSec: number,
+  reducedMotion = false
+): ComputedPrologueShotCamera {
+  const spec = getPrologueShotSpec(visualKey);
+  if (reducedMotion) {
+    return {
+      scaleDelta: 0,
+      dxPx: 0,
+      dyPx: 0,
+      progress: 0,
+      spec,
+    };
+  }
+
+  const t = Math.max(0, beatElapsedSec);
+  const dur = Math.max(1, spec.durationSec);
+  const rawU = t / dur;
+  // Blend smooth S-curve within 0..1 with gentle asymptotic continuation beyond durationSec
+  // so camera motion stays velvety and never snaps to a dead halt.
+  let eased: number;
+  if (rawU <= 1) {
+    const smooth = 0.5 - 0.5 * Math.cos(Math.PI * rawU);
+    eased = rawU * 0.32 + smooth * 0.68;
+  } else {
+    const overflow = rawU - 1;
+    eased = 1 + 0.14 * (1 - Math.exp(-overflow * 0.85));
+  }
+
+  const scaleDelta = Number((spec.startScaleDelta + (spec.endScaleDelta - spec.startScaleDelta) * eased).toFixed(4));
+  const dxPx = round2(spec.startX + (spec.endX - spec.startX) * eased);
+  const dyPx = round2(spec.startY + (spec.endY - spec.startY) * eased);
+
+  return {
+    scaleDelta,
+    dxPx,
+    dyPx,
+    progress: Number(Math.min(1, rawU).toFixed(4)),
+    spec,
+  };
+}
+
 function clampUnit(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(-1, Math.min(1, value));
@@ -1228,10 +1623,11 @@ export function computePrologueSubjectMotion(
     const plantOffsetSec = stepPeriod * (1 - (stanceEnd + (1 - stanceEnd) * 0.86));
     const stepIndex = Math.min(maxSteps, Math.floor((t + plantOffsetSec) / stepPeriod));
 
-    // Follow the exact desert trail vector from (36%, 84%) toward the sandstone ruins — ZERO rotation!
-    const dxPx = round2(walkProgress * 102);
-    const dyPx = round2(-walkProgress * 44 + subtleWeightSettleY);
-    const scaleFactor = Number((1.0 - walkProgress * 0.165).toFixed(4));
+    // Follow the lonely rocky desert trail into the vast empty horizon — slightly smaller
+    // against the crushing storm sky so solitude and weight dominate the frame, ZERO rotation!
+    const dxPx = round2(walkProgress * 108);
+    const dyPx = round2(-walkProgress * 46 + subtleWeightSettleY);
+    const scaleFactor = Number((0.90 - walkProgress * 0.22).toFixed(4));
 
     return {
       dxPx,
@@ -1473,6 +1869,9 @@ export function computePrologueLayerTransforms(
     driftSeconds?: number;
     fragmentProgress?: number;
     stagingOverride?: PrologueMovementStaging;
+    /** Optional per-beat visual key & elapsed time to drive directed film-camera motion */
+    visualKey?: string;
+    beatElapsedSec?: number;
   } = {}
 ): PrologueLayerTransforms {
   const staging = options.stagingOverride ?? getPrologueMovementStaging(movementId);
@@ -1488,6 +1887,12 @@ export function computePrologueLayerTransforms(
   const driftScale = reducedMotion
     ? 0
     : ((Math.sin(t * driftOmega * 0.5 - Math.PI / 2) + 1) * 0.5) * staging.cameraDrift.scaleDelta;
+
+  // Optional directed cinema shot choreography (active whenever beatElapsedSec is supplied by live RAF)
+  const hasShotClock = !reducedMotion && typeof options.beatElapsedSec === 'number';
+  const shotCamera = hasShotClock
+    ? computePrologueShotCamera(options.visualKey ?? `${movementId}:default`, options.beatElapsedSec!, false)
+    : null;
 
   // Gentle cinematic camera advance across fragments (e.g. slight pan toward live goat in M1, glide toward cup in M5)
   const fragPanX =
@@ -1509,17 +1914,32 @@ export function computePrologueLayerTransforms(
     plane: ProloguePlaneName,
     spec: ParallaxDepthSpec,
     driftMultiplier: number,
-    scaleMultiplier: number
+    scaleMultiplier: number,
+    shotPanMultiplier: number,
+    shotScaleMultiplier: number
   ): ComputedLayerTransform => {
     const isBodeSubject = Boolean(staging.subjectSafety && plane === 'midground');
     const isPortalTitleCard = movementId === 'm6_portal_abertura' && plane === 'midground';
 
     const restOffsetY = isBodeSubject ? (staging.subjectSafety?.restOffsetYPx ?? 0) : 0;
+    const shotDx = shotCamera && !isPortalTitleCard ? shotCamera.dxPx * shotPanMultiplier : 0;
+    // Strictly zero vertical shot travel on top-critical Bode subject or Portal title card
+    const shotDy =
+      shotCamera && !isPortalTitleCard && !isBodeSubject && staging.cameraDrift.dyPx > 0
+        ? shotCamera.dyPx * shotPanMultiplier
+        : 0;
+    const shotScale = shotCamera && !isPortalTitleCard ? shotCamera.scaleDelta * shotScaleMultiplier : 0;
+
     const rawX =
       -nx * spec.maxX +
       driftSin * staging.cameraDrift.dxPx * driftMultiplier +
-      fragPanX * driftMultiplier;
-    const rawY = -ny * spec.maxY + driftCos * staging.cameraDrift.dyPx * driftMultiplier + restOffsetY;
+      fragPanX * driftMultiplier +
+      shotDx;
+    const rawY =
+      -ny * spec.maxY +
+      driftCos * staging.cameraDrift.dyPx * driftMultiplier +
+      shotDy +
+      restOffsetY;
 
     const x = round2(rawX);
     const y = round2(rawY);
@@ -1528,12 +1948,13 @@ export function computePrologueLayerTransforms(
     if (reducedMotion) {
       baseLayerScale = isBodeSubject ? (staging.subjectSafety?.restScale ?? 1) : 1;
     } else if (isBodeSubject) {
-      baseLayerScale = (staging.subjectSafety?.restScale ?? 1) + driftScale * 0.45;
+      // Strictly bounded top-safe scale so Bode's horn tips keep full headroom across all viewports
+      baseLayerScale = (staging.subjectSafety?.restScale ?? 1) + driftScale * 0.45 + Math.min(0.012, shotScale * 0.22);
     } else if (isPortalTitleCard) {
       // Keep Portal I title typography completely crisp & stable (no zoom wobble)
       baseLayerScale = 1;
     } else {
-      baseLayerScale = staging.baseScale + (driftScale + fragScaleBoost) * scaleMultiplier;
+      baseLayerScale = staging.baseScale + (driftScale + fragScaleBoost) * scaleMultiplier + shotScale;
     }
 
     const scale = Number(baseLayerScale.toFixed(4));
@@ -1549,8 +1970,8 @@ export function computePrologueLayerTransforms(
   };
 
   return {
-    background: buildLayer('background', staging.parallax.background, 0.45, 0.65),
-    midground: buildLayer('midground', staging.parallax.midground, 1.0, 1.0),
-    foreground: buildLayer('foreground', staging.parallax.foreground, 1.48, 1.18),
+    background: buildLayer('background', staging.parallax.background, 0.45, 0.65, 0.56, 0.72),
+    midground: buildLayer('midground', staging.parallax.midground, 1.0, 1.0, 1.0, 1.0),
+    foreground: buildLayer('foreground', staging.parallax.foreground, 1.48, 1.18, 1.45, 1.2),
   };
 }

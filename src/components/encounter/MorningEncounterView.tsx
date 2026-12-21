@@ -85,6 +85,13 @@ import {
 import { KettlePourMaterialContext } from '../../game/kettlePourCommand';
 import { CUP_VISUAL_EMPTY_THRESHOLD } from '../../game/encounterEngine';
 import {
+  PlayerHandGestureKind,
+  PlayerHandTimedTrigger,
+  resolveMorningHandAnchor,
+  resolveMorningSustainedHandGesture,
+} from '../../game/playerHandsChoreography';
+import { PlayerHandsOverlay } from './PlayerHandsOverlay';
+import {
   getCafeAuthorialTraces,
   getDiegeticUltimoGolePropForEpisode,
   getPersistentObjectsAtLocation,
@@ -387,8 +394,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onInterruptAssistedHint,
 }) => {
   const [selectedDetailTarget, setSelectedDetailTarget] = useState<string | null>(null);
+  const [handTimedTrigger, setHandTimedTrigger] = useState<PlayerHandTimedTrigger | null>(null);
+  const handTriggerNonceRef = useRef<number>(0);
+  const triggerPlayerHand = (
+    gesture: Exclude<PlayerHandGestureKind, 'idle'>,
+    holdMs?: number
+  ) => {
+    handTriggerNonceRef.current += 1;
+    setHandTimedTrigger({ gesture, nonce: handTriggerNonceRef.current, holdMs });
+  };
   useEffect(() => {
     setSelectedDetailTarget(null);
+    setHandTimedTrigger(null);
   }, [episodeId]);
   const isPortal1 = isPortal1MorningId(episodeId);
   const isPortal1Late = isPortal1LateMorningId(episodeId);
@@ -879,6 +896,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   // cup sliding speaks directly through saucer physics, coffee ripple, oak ring & ceramic sound)
   const handleMaterialGesture = (gesture: TabletopMaterialGesture) => {
     const feedback = evaluateTabletopMaterialGesture(world, episodeId, gesture);
+    if (gesture === 'warm_hands_on_cup') {
+      triggerPlayerHand('cup_embrace', 2200);
+    } else if (gesture === 'nudge_cup_on_oak') {
+      triggerPlayerHand('saucer_nudge', 1050);
+    }
     if (gesture === 'nudge_cup_on_oak' && onNudgeCupOnTable) {
       onNudgeCupOnTable();
       if (feedback.rippleCoffee) {
@@ -3454,8 +3476,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onNoticeSmallNapkin005={() => onNoticeSmallNapkin005?.()}
               onRotateContrastCup006={(d) => onRotateContrastCup006?.(d)}
               onOrientMirror006={(d) => onOrientMirror006?.(d)}
-              onHoldWarmCup006={() => onHoldWarmCup006?.()}
-              onToggleBlackLid007={() => onToggleBlackLid007?.()}
+              onHoldWarmCup006={() => {
+                triggerPlayerHand('cup_embrace', 2250);
+                onHoldWarmCup006?.();
+              }}
+              onToggleBlackLid007={() => {
+                triggerPlayerHand('fingertip_touch', 1350);
+                onToggleBlackLid007?.();
+              }}
               onMoveBlackLid007={onMoveBlackLid007}
               onTouchRustyKey007={() => onTouchRustyKey007?.()}
               onUseKeyOnCellarDoor007={onUseKeyOnCellarDoor007}
@@ -3666,7 +3694,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       <button
                         type="button"
                         data-testid="rotate-cup-left-014"
-                        onClick={() => onRotateCup014(-36)}
+                        onClick={() => {
+                          triggerPlayerHand('fingertip_touch', 1100);
+                          onRotateCup014(-36);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#17191E]/92 hover:bg-[#23262E] border border-[#B17D43]/45 text-[12px] text-[#EADBC2] rounded-sm cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5 text-[#D8B579]" />
@@ -3675,7 +3706,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       <button
                         type="button"
                         data-testid="rotate-cup-right-014"
-                        onClick={() => onRotateCup014(36)}
+                        onClick={() => {
+                          triggerPlayerHand('fingertip_touch', 1100);
+                          onRotateCup014(36);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#17191E]/92 hover:bg-[#23262E] border border-[#B17D43]/45 text-[12px] text-[#EADBC2] rounded-sm cursor-pointer"
                       >
                         Girar à direita
@@ -3804,6 +3838,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     return;
                   }
                   if (episodeId === '003' && enc003.stepId === 'm003_resistencia_xicara') {
+                    triggerPlayerHand('fingertip_touch', 1900);
                     onTouchCrack003();
                     focusWorldDetailTarget('crack');
                   } else if (episodeId === '002') {
@@ -4173,7 +4208,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   <button
                     type="button"
                     data-testid="touch-crack-btn-003"
-                    onClick={onTouchCrack003}
+                    onClick={() => {
+                      triggerPlayerHand('fingertip_touch', 1900);
+                      onTouchCrack003();
+                    }}
                     className="px-2 py-0.5 text-[10px] bg-[#16181E]/90 hover:bg-[#232630] text-[#D8B579] rounded-sm cursor-pointer"
                   >
                     Tocar fissura
@@ -4305,8 +4343,42 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </button>
             )}
 
-          {/* Organic Steam Layer */}
-          <canvas ref={steamCanvasRef} className="absolute inset-0 pointer-events-none z-20" />
+          {/* First-person painted human hands reaching & cradling the porcelain cup across Mornings */}
+          <PlayerHandsOverlay
+            anchor={resolveMorningHandAnchor(
+              episodeId,
+              seatedCupStagePos,
+              playerPourPhaseState.cupAlignDx,
+              episodeId === '014' && enc014.orientationDecision === 'other_cup'
+            )}
+            sustainedGesture={resolveMorningSustainedHandGesture({
+              episodeId,
+              stepId: encState.stepId,
+              isHallContemplation,
+              isAwayFromTable: isAwayFromTable007 || isSubterranean016 || isDoorPerspective011,
+              isDraggingCup,
+              isSippingAnim,
+              bodeServingOrDrinking: Boolean(bodeCoffeeService) || isPouringAny,
+              cupHeldBothHands006: world.encounter006.cupHeldBothHands,
+            })}
+            timedTrigger={handTimedTrigger}
+            hidden={
+              isHallContemplation ||
+              isAwayFromTable007 ||
+              isSubterranean016 ||
+              isDoorPerspective011 ||
+              isDraggingCup ||
+              Boolean(bodeCoffeeService) ||
+              isPouringAny
+            }
+            cupHeat={cup.heat}
+            cupFill={cup.fill}
+            reducedMotion={world.reducedMotion}
+            testId={`player-hands-overlay-${episodeId}`}
+          />
+
+          {/* Organic Steam Layer (above hands so warm steam rises naturally between palms) */}
+          <canvas ref={steamCanvasRef} className="absolute inset-0 pointer-events-none z-[25]" />
         </div>
       </div>
 

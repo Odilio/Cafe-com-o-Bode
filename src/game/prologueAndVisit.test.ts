@@ -14,14 +14,17 @@ import {
   computePrologueAutoHoldMs,
   computePrologueEntranceZoom,
   computePrologueLayerTransforms,
+  computePrologueShotCamera,
   computePrologueSubjectMotion,
   computePrologueWindGust,
+  getAllPrologueAssetUrls,
   getPrologueFragmentPlate,
   getPrologueMovementAssetUrls,
   getPrologueMovementStaging,
   PROLOGUE_DESERT_STEP_SEC,
   PROLOGUE_ENTRANCE_APPROACH_SEC,
   PROLOGUE_FRAGMENT_PLATES,
+  PROLOGUE_SHOT_CHOREOGRAPHY,
   projectPaintingPointToStage,
   PROLOGUE_MOVEMENT_STAGING,
   PROLOGUE_TRANSITION_TIMING,
@@ -1632,6 +1635,107 @@ test('Prologue per-fragment storyboard succession: every text block reveals a di
   assert.ok(desertWalkBeat >= 5000, 'M3 walking desert beat grants extra room for deliberate desert footsteps');
   assert.ok(titleCardBeat >= 4500, 'Portal I title card holds solemnly before entering the wordless entrance zoom');
 });
+
+test('Prologue continuous video choreography: all 12 beats execute directed camera motion, eager preloader covers all plates, reducedMotion freezes cleanly, and M4 horn headroom holds across shot playback', () => {
+  // 1. Collect all 12 visualKeys from the real prologue cursor and verify every single beat has authored shot choreography
+  let cursor = { movementIndex: 0, fragmentIndex: 0 };
+  const beatKeys: string[] = [];
+  for (let guard = 0; guard < 30; guard++) {
+    const mov = getPrologueMovement(cursor.movementIndex);
+    const resolved = resolvePrologueEffectiveStaging(mov.id, cursor.fragmentIndex);
+    beatKeys.push(resolved.visualKey);
+    const next = advancePrologueCursor(cursor);
+    if (next.completed) break;
+    cursor = next.cursor;
+  }
+  assert.equal(beatKeys.length, 12);
+
+  for (const key of beatKeys) {
+    assert.ok(PROLOGUE_SHOT_CHOREOGRAPHY[key], `Missing film shot choreography for beat ${key}`);
+    const s0 = computePrologueShotCamera(key, 0);
+    const sMid = computePrologueShotCamera(key, 4.5);
+    const sLate = computePrologueShotCamera(key, 9.5);
+    const sTail = computePrologueShotCamera(key, 15.0);
+
+    // Meaningful continuous camera motion across the beat (scale OR pan clearly moves)
+    const scaleSpan = Math.abs(sLate.scaleDelta - s0.scaleDelta);
+    const panSpan = Math.abs(sLate.dxPx - s0.dxPx);
+    assert.ok(scaleSpan >= 0.03, `${key}: shot scale travel too weak (${scaleSpan})`);
+    assert.ok(panSpan >= 15, `${key}: shot horizontal travel too weak (${panSpan})`);
+    assert.notEqual(sMid.dxPx, s0.dxPx, `${key}: shot must be moving by t=4.5s`);
+    assert.notEqual(sTail.dxPx, sLate.dxPx, `${key}: shot should retain subtle tail momentum past nominal duration`);
+
+    // Reduced motion returns strictly neutral camera state
+    const frozen = computePrologueShotCamera(key, 6.0, true);
+    assert.equal(frozen.scaleDelta, 0);
+    assert.equal(frozen.dxPx, 0);
+    assert.equal(frozen.dyPx, 0);
+  }
+
+  // 2. Eager preloader collects all 6 companion plates, separated layers, and rainy street entrance
+  const allUrls = getAllPrologueAssetUrls();
+  assert.ok(allUrls.length >= 14, `Expected eager preloader to gather all prologue art layers (got ${allUrls.length})`);
+  assert.ok(allUrls.includes(ASSETS.prologoM1CascosUmbral));
+  assert.ok(allUrls.includes(ASSETS.prologoM4LimiarPorta));
+  assert.ok(allUrls.includes(ASSETS.prologoM5ServindoCafe));
+  assert.ok(allUrls.includes(ASSETS.ruaChuvosa));
+
+  // 3. M4 horn headroom holds strictly >= 1px across ALL 4 viewports x 5 pointers x shot timestamps on BOTH M4 beats
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1080 },
+  ];
+  const pointers = [
+    { nx: 0, ny: 0 },
+    { nx: -1, ny: -1 },
+    { nx: 1, ny: -1 },
+    { nx: -1, ny: 1 },
+    { nx: 1, ny: 1 },
+  ];
+  const shotTimes = [0, 3, 6, 10, 14];
+
+  for (const fragIdx of [0, 1] as const) {
+    const resolved = resolvePrologueEffectiveStaging('m4_retorno', fragIdx);
+    const criticalTopY = resolved.staging.subjectSafety?.criticalTopYPct ?? 3.89;
+    for (const t of shotTimes) {
+      for (const vp of viewports) {
+        for (const ptr of pointers) {
+          const layers = computePrologueLayerTransforms('m4_retorno', ptr, {
+            driftSeconds: t,
+            stagingOverride: resolved.staging,
+            visualKey: resolved.visualKey,
+            beatElapsedSec: t,
+          });
+          const motion = computePrologueSubjectMotion('m4_retorno', {
+            elapsedSec: t,
+            fragmentIndex: fragIdx,
+            reducedMotion: Boolean(resolved.fragmentPlate),
+          });
+          const combinedMid = {
+            x: layers.midground.x + motion.dxPx * layers.midground.scale,
+            y: layers.midground.y + motion.dyPx * layers.midground.scale,
+            scale: layers.midground.scale * motion.scaleFactor,
+            transformOrigin: layers.midground.transformOrigin,
+          };
+          const hornTop = projectPaintingPointToStage(
+            { xPct: 50, yPct: criticalTopY },
+            resolved.staging.paintingSize,
+            vp,
+            resolved.staging.objectPosition,
+            combinedMid
+          );
+          assert.ok(
+            hornTop.y >= 1,
+            `m4_retorno[${fragIdx}] horn clipped during shot choreography at t=${t}s ${vp.width}x${vp.height} ptr=(${ptr.nx},${ptr.ny}): y=${hornTop.y}`
+          );
+        }
+      }
+    }
+  }
+});
+
 
 
 

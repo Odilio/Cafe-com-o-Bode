@@ -101,6 +101,10 @@ export const ASSETS = {
   colherSprite: '/assets/runtime/objetos/colher.webp',
   plantaSprite: '/assets/runtime/objetos/planta.webp',
   panoSprite: '/assets/runtime/objetos/pano.webp',
+  // First-person painterly human hands interacting with ceramic cups & tabletop props
+  maoJogadorEsquerdaXicara: '/assets/runtime/objetos/mao_jogador_esquerda_xicara.webp',
+  maoJogadorDireitaXicara: '/assets/runtime/objetos/mao_jogador_direita_xicara.webp',
+  maoJogadorDireitaToque: '/assets/runtime/objetos/mao_jogador_direita_toque.webp',
 
   // Dedicated 002 pictorial reflection plates (apparently serene under glare / tense smile in metal / calm settled final face)
   reflexoCafe002: '/assets/runtime/objetos/reflexo_002_sereno.jpg',
@@ -702,7 +706,10 @@ export function preloadSceneAssets(
       ASSETS.cafeteriaHabitada,
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
-      ASSETS.bodeSentadoRepousoFrente
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.maoJogadorEsquerdaXicara,
+      ASSETS.maoJogadorDireitaXicara,
+      ASSETS.maoJogadorDireitaToque
     );
   } else if (context === 'table') {
     urls.push(ASSETS.mesa, ASSETS.xicara);
@@ -888,7 +895,19 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoEscutaFrente,
       ASSETS.bodeSentadoMaosJuntas,
       ASSETS.bodeSentadoMaosJuntasFrente,
-      ASSETS.xicara
+      ASSETS.xicara,
+      ASSETS.maoJogadorEsquerdaXicara,
+      ASSETS.maoJogadorDireitaXicara,
+      ASSETS.maoJogadorDireitaToque
+    );
+  }
+
+  // Always keep first-person player hand sprites warm across every café encounter
+  if (context !== 'home' && context !== 'limiar' && context !== 'ruptura_1') {
+    urls.push(
+      ASSETS.maoJogadorEsquerdaXicara,
+      ASSETS.maoJogadorDireitaXicara,
+      ASSETS.maoJogadorDireitaToque
     );
   }
 

@@ -45,6 +45,12 @@ import {
   useNaturalBodeCupCycle,
 } from './encounter/LivingBodeActor';
 import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
+import { PlayerHandsOverlay } from './encounter/PlayerHandsOverlay';
+import {
+  PlayerHandGestureKind,
+  PlayerHandTimedTrigger,
+  resolveEncounter001SustainedHandGesture,
+} from '../game/playerHandsChoreography';
 import {
   BODE_CUP_STAGE_POS,
   CANDLE_STAGE_POS,
@@ -194,6 +200,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const [steamFormationRatio, setSteamFormationRatio] = useState<number>(
     enc.steamStaircaseActive ? 1 : 0
   );
+  const [handTimedTrigger, setHandTimedTrigger] = useState<PlayerHandTimedTrigger | null>(null);
+  const handTriggerNonceRef = useRef<number>(0);
+  const triggerPlayerHand = (
+    gesture: Exclude<PlayerHandGestureKind, 'idle'>,
+    holdMs?: number
+  ) => {
+    handTriggerNonceRef.current += 1;
+    setHandTimedTrigger({ gesture, nonce: handTriggerNonceRef.current, holdMs });
+  };
 
   useEffect(() => {
     if (workshopRequestNonce > 0 && workshopAvailability.allowed) {
@@ -774,6 +789,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       onTouchCup();
       setWarmthPulse(true);
       experienceClock.setTimeout(() => setWarmthPulse(false), 900);
+      triggerPlayerHand('cup_embrace', 2150);
       setCupMenuOpen((prev) => !prev);
     }
     try {
@@ -1396,6 +1412,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 onTouchCup();
+                triggerPlayerHand('cup_embrace', 2150);
                 setCupMenuOpen((prev) => !prev);
               }
             }}
@@ -1525,7 +1542,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 data-testid="encounter-cup-actions"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="absolute left-full top-1/2 -translate-y-1/2 ml-4 flex flex-col gap-1 min-w-[172px] px-3.5 py-3 bg-[#17191E]/94 backdrop-blur-xs border-l border-[#B17D43]/48 shadow-[0_14px_34px_rgba(0,0,0,0.88)]"
+                className="absolute left-full top-1/2 -translate-y-1/2 ml-14 flex flex-col gap-1 min-w-[172px] px-3.5 py-3 bg-[#17191E]/94 backdrop-blur-xs border-l border-[#B17D43]/48 shadow-[0_14px_34px_rgba(0,0,0,0.88)]"
               >
                 <button
                   type="button"
@@ -1534,6 +1551,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                     onTouchCup();
                     setWarmthPulse(true);
                     experienceClock.setTimeout(() => setWarmthPulse(false), 900);
+                    triggerPlayerHand('cup_embrace', 2250);
                   }}
                   className="text-left text-xs text-[#E0CCAC] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
                 >
@@ -1558,6 +1576,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                         onClick={() => {
                           onStirCup();
                           setIsStirringAnim(true);
+                          triggerPlayerHand('fingertip_touch', 1200);
                           experienceClock.setTimeout(() => setIsStirringAnim(false), 780);
                         }}
                         className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
@@ -1572,6 +1591,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                         onClick={() => {
                           onSweetenCup();
                           setIsStirringAnim(true);
+                          triggerPlayerHand('fingertip_touch', 1200);
                           experienceClock.setTimeout(() => setIsStirringAnim(false), 780);
                         }}
                         className="text-left text-xs text-[#D8C6AA] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
@@ -1623,6 +1643,35 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             )}
           </div>
         )}
+
+        {/* LAYER 4.5: First-person painted human hands reaching & cradling the warm ceramic cup */}
+        <PlayerHandsOverlay
+          anchor={{
+            x: cupStagePos.x + pourPhaseState.cupAlignDx,
+            y: cupStagePos.y,
+            cupWidthPx: 188,
+          }}
+          sustainedGesture={resolveEncounter001SustainedHandGesture({
+            stepId: enc.stepId,
+            showWideHallScene,
+            showPlayerCup,
+            isDraggingCup: draggingCup,
+            isSippingAnim,
+            bodeServingOrDrinking: Boolean(bodeCoffeeService) || isPouringAnim,
+          })}
+          timedTrigger={handTimedTrigger}
+          hidden={
+            showWideHallScene ||
+            !showPlayerCup ||
+            draggingCup ||
+            Boolean(bodeCoffeeService) ||
+            isPouringAnim
+          }
+          cupHeat={cup.heat}
+          cupFill={cup.fill}
+          reducedMotion={world.reducedMotion}
+          testId="player-hands-overlay-001"
+        />
 
         {/* LAYER 5: Procedural Steam, Early Foreshadowing & Ascending Steam Staircase */}
         <canvas
