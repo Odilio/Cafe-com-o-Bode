@@ -4287,6 +4287,7 @@ export function moveSecondCupIn004(
     comparedNow &&
     enc.stepId === 'm004_reflexo_traco';
 
+  const isPostDiscoveryMove = (enc.cupsCompared || enc.isDwellingInSilence) && !comparedNow;
   const obs = comparedNow
     ? 'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.'
     : !canCompareNow && inComparisonRange
@@ -4296,7 +4297,7 @@ export function moveSecondCupIn004(
   return {
     world: {
       ...world,
-      lastObservation: obs,
+      lastObservation: isPostDiscoveryMove ? world.lastObservation : obs,
       dramaturgia: {
         ...world.dramaturgia,
         sceneRuntime: {

@@ -1192,6 +1192,30 @@ export function canLegitimatelySipInActiveScene(world: WorldState): LegitimateSi
 }
 
 /**
+ * Pure sensory refusal note for rejected sip attempts (Part I — Item 1).
+ * Keeps visual refusal strictly decoupled from material consumption (`onSipCup`),
+ * returning a quiet diegetic cue without mutating world state or advancing sip nonces.
+ */
+export function getRejectedSipObservation(
+  reason?: LegitimateSipCheckResult['reason']
+): string | null {
+  switch (reason) {
+    case 'lid_covered_007':
+      return 'A tampa preta ainda repousa sobre a borda da xícara; antes de beber, é preciso erguê-la.';
+    case 'cup_empty':
+      return 'A porcelana está vazia; resta apenas o calor fino no fundo da xícara.';
+    case 'not_served_001':
+      return 'A xícara ainda espera o café quente do bule.';
+    case 'orientation_pending_014':
+      return 'A alça continua voltada para o outro lado; você gira a porcelana antes de levá-la aos lábios.';
+    case 'dwelling_silence_014':
+      return 'Você deixa a porcelana repousar no silêncio final desta manhã.';
+    default:
+      return null;
+  }
+}
+
+/**
  * Single authoritative effective visual pose resolver for O Bode (Item 17 & Part III Item 9).
  * The returned pose governs sprite image, breathing motion, foreground table-crossing layer,
  * object visibility (cup attached to hand while drinking, kettle while pouring), and acting motion.

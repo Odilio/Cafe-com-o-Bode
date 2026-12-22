@@ -2747,7 +2747,10 @@ export function startSugarActionIn013(
   };
 }
 
-export function ringBrassBellIn013(world: WorldState): EncounterTransitionResult {
+export function ringBrassBellIn013(
+  world: WorldState,
+  liveSpoonPos?: { x: number; y: number }
+): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '013') {
     return { world, audioCue: 'none', changed: false };
   }
@@ -2769,7 +2772,14 @@ export function ringBrassBellIn013(world: WorldState): EncounterTransitionResult
     };
   }
 
-  const interruptedPos = enc.sugarInterruptedAtPos ?? enc.spoonPos ?? { x: 56, y: 60 };
+  const clampedLivePos = liveSpoonPos
+    ? {
+        x: Number(Math.max(12, Math.min(88, liveSpoonPos.x)).toFixed(2)),
+        y: Number(Math.max(20, Math.min(88, liveSpoonPos.y)).toFixed(2)),
+      }
+    : null;
+  const interruptedPos =
+    clampedLivePos ?? enc.sugarInterruptedAtPos ?? enc.spoonPos ?? { x: 56, y: 60 };
   return {
     world: {
       ...world,
@@ -2796,9 +2806,39 @@ export function ringBrassBellIn013(world: WorldState): EncounterTransitionResult
   };
 }
 
+/**
+ * Resolves a physical post-bell drop of the suspended silver spoon in Episode 013 (Part VI — Item 17):
+ * - Bringing the spoon onto the coffee cup continues the gesture permitted by the manuscript ('used_later').
+ * - Returning the spoon to the sugar bowl or setting it calmly down on the oak table completes 'set_down'.
+ * - Releasing mid-air between them returns null so the spoon stays poised without forcing any choice.
+ */
+export function resolveCup013PostBellDropDecision(
+  dropPos: { x: number; y: number },
+  cupStagePct: { x: number; y: number } = { x: 60, y: 72.2 }
+): Exclude<SugarAfterNoDecision013, 'none'> | null {
+  const sugarBowlPos = { x: 52, y: 65 };
+  const distToCup = Math.hypot(dropPos.x - cupStagePct.x, dropPos.y - cupStagePct.y);
+  const distToBowl = Math.hypot(dropPos.x - sugarBowlPos.x, dropPos.y - sugarBowlPos.y);
+
+  // If clearly closer to the sugar bowl and inside its drop radius, return to the bowl
+  if (distToBowl <= 10.5 && distToBowl <= distToCup) {
+    return 'set_down';
+  }
+  // Bringing the spoon over or directly into the player's coffee cup continues sweetening
+  if (distToCup <= 12.5) {
+    return 'used_later';
+  }
+  // Setting the spoon calmly down on the oak table (lowered near the table surface or beside the bowl/napkin)
+  if (dropPos.y >= 70 || (dropPos.x <= 46 && dropPos.y >= 58)) {
+    return 'set_down';
+  }
+  return null;
+}
+
 export function chooseSugarAfterNoIn013(
   world: WorldState,
-  decision: Exclude<SugarAfterNoDecision013, 'none'>
+  decision: Exclude<SugarAfterNoDecision013, 'none'>,
+  finalSpoonPos?: { x: number; y: number }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '013') {
     return { world, audioCue: 'none', changed: false };
@@ -2823,6 +2863,12 @@ export function chooseSugarAfterNoIn013(
     };
   }
   const sweetenedLater = decision === 'used_later';
+  const clampedFinalPos = finalSpoonPos
+    ? {
+        x: Math.max(18, Math.min(82, Math.round(finalSpoonPos.x))),
+        y: Math.max(56, Math.min(82, Math.round(finalSpoonPos.y))),
+      }
+    : null;
   const nextCurrentDrink =
     sweetenedLater && world.currentDrink
       ? {
@@ -2846,15 +2892,15 @@ export function chooseSugarAfterNoIn013(
       : world.tableObjects,
     lastObservation:
       decision === 'set_down'
-        ? 'Você pousa o açucareiro sem justificativa. O não foi ouvido antes de virar culpa.'
-        : 'Você pousa o açucareiro em paz — e depois adoça a xícara sem culpa nem pressa.',
+        ? 'Você pousa a colher sem justificativa. O não foi ouvido antes de virar culpa.'
+        : 'Você prossegue o gesto sem pressa nem culpa, adoçando a xícara em silêncio.',
     encounter013: {
       ...enc,
       stepId: 'm013_silencio_livre',
       sugarDecision: decision,
       sugarSpoonLifted: false,
       spoonHasSugar: false,
-      spoonPos: sweetenedLater ? { x: 46, y: 72 } : { x: 64, y: 74 },
+      spoonPos: clampedFinalPos ?? (sweetenedLater ? { x: 46, y: 72 } : { x: 52, y: 65 }),
       coffeeSweetenedLater: sweetenedLater,
       voiceThanked: true,
       conversationFinished: true,

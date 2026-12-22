@@ -634,23 +634,32 @@ export function toggleClothFilterIn002(
           ? 'm002_pano_retirado'
           : enc.stepId;
 
+  const isPostDiscoveryExperiment =
+    enc.hadFilteredLamp ||
+    enc.lampFlickered ||
+    enc.isDwellingInSilence ||
+    enc.reflectionSmileState === 'settled_true';
+  const shouldRecordDiscovery = !isPostDiscoveryExperiment || nextStepId !== enc.stepId;
+
   const next: WorldState = {
     ...world,
-    lastObservation: obs,
+    lastObservation: shouldRecordDiscovery ? obs : world.lastObservation,
     tableObjects: {
       ...world.tableObjects,
       pano: { ...world.tableObjects.pano, active: nextOnLamp },
     },
-    narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
-      status: nextOnLamp
-        ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
-        : 'Devolvido à mesa com uma mancha escura de uso',
-      addProperties: ['manchado'],
-      event: {
-        episodeId: '002',
-        text: 'Usado para amortecer o clarão branco da luminária sobre a xícara e a colher.',
-      },
-    }),
+    narrativeObjects: shouldRecordDiscovery
+      ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
+          status: nextOnLamp
+            ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
+            : 'Devolvido à mesa com uma mancha escura de uso',
+          addProperties: ['manchado'],
+          event: {
+            episodeId: '002',
+            text: 'Usado para amortecer o clarão branco da luminária sobre a xícara e a colher.',
+          },
+        })
+      : world.narrativeObjects,
     dramaturgia: {
       ...world.dramaturgia,
       sceneRuntime: {
@@ -679,7 +688,11 @@ export function toggleClothFilterIn002(
         ])
       ),
       bodeAdjustedCloth: enc.bodeAdjustedCloth || byBode,
-      bodePose: byBode ? 'manipular_objeto' : isEarly ? enc.bodePose : 'inclinacao_cabeca',
+      bodePose: byBode
+        ? 'manipular_objeto'
+        : isEarly || !shouldRecordDiscovery
+          ? enc.bodePose
+          : 'inclinacao_cabeca',
       stepId: nextStepId,
     },
   };
@@ -727,6 +740,14 @@ export function setClothCoverageIn002(
   const reachedFilter = !isEarly && nextOnLamp && !wasOnLamp;
   const loweredBack = !isEarly && !nextOnLamp && wasOnLamp;
   const effectiveOnLamp = !isEarly && nextOnLamp;
+  const isPostDiscoveryExperiment =
+    enc.hadFilteredLamp ||
+    enc.lampFlickered ||
+    enc.isDwellingInSilence ||
+    enc.reflectionSmileState === 'settled_true';
+  const shouldRecordDiscovery =
+    (!isPostDiscoveryExperiment || nextStepId !== enc.stepId) &&
+    (reachedFilter || loweredBack);
   const obs = reachedFilter
     ? 'Você ergue o pano bordô sob a luminária branca: o clarão cede, os contornos na mesa ficam mais nítidos e o tecido absorve uma mancha escura.'
     : loweredBack
@@ -739,26 +760,26 @@ export function setClothCoverageIn002(
 
   const next: WorldState = {
     ...world,
-    lastObservation: reachedFilter || loweredBack || (isEarly && clamped >= 0.2) ? obs : world.lastObservation,
+    lastObservation:
+      shouldRecordDiscovery || (isEarly && clamped >= 0.2) ? obs : world.lastObservation,
     tableObjects: {
       ...world.tableObjects,
       pano: { ...world.tableObjects.pano, active: effectiveOnLamp },
     },
-    narrativeObjects:
-      reachedFilter || loweredBack
-        ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
-            status: effectiveOnLamp
-              ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
-              : 'Devolvido à mesa com uma mancha escura de uso',
-            addProperties: ['manchado'],
-            event: {
-              episodeId: '002',
-              text: effectiveOnLamp
-                ? 'Posicionado diretamente sob a luminária branca para abrandar o clarão.'
-                : 'Recolhido de volta ao carvalho após filtrar a luz branca.',
-            },
-          })
-        : world.narrativeObjects,
+    narrativeObjects: shouldRecordDiscovery
+      ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
+          status: effectiveOnLamp
+            ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
+            : 'Devolvido à mesa com uma mancha escura de uso',
+          addProperties: ['manchado'],
+          event: {
+            episodeId: '002',
+            text: effectiveOnLamp
+              ? 'Posicionado diretamente sob a luminária branca para abrandar o clarão.'
+              : 'Recolhido de volta ao carvalho após filtrar a luz branca.',
+          },
+        })
+      : world.narrativeObjects,
     dramaturgia: {
       ...world.dramaturgia,
       sceneRuntime: {
@@ -790,9 +811,10 @@ export function setClothCoverageIn002(
               : 'before',
         ])
       ),
-      bodePose: reachedFilter
-        ? 'inclinacao_cabeca'
-        : loweredBack && nextStepId === 'm002_pano_retirado'
+      bodePose:
+        shouldRecordDiscovery && reachedFilter
+          ? 'inclinacao_cabeca'
+          : loweredBack && nextStepId === 'm002_pano_retirado'
           ? 'olhar_xicara'
           : enc.bodePose,
       framing: nextStepId === 'm002_filtrar_luz' ? 'plano_detalhe' : enc.framing,

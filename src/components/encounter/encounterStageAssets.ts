@@ -345,7 +345,7 @@ export function computeDynamicPourArc(
   };
 }
 
-export type NarrativeFocusTarget = 'default' | 'cup' | 'door' | 'shelf';
+export type NarrativeFocusTarget = 'default' | 'cup' | 'door' | 'shelf' | 'chair';
 
 /**
  * Unified dark gothic Nigredo Bode pose library shared across 001–017.
@@ -742,8 +742,14 @@ export function getSharedCameraTransform(
     case 'plano_amplo':
       return `scale(${(1 + z * 0.45).toFixed(3)}) translate3d(0px, 0px, 0)`;
     case 'plano_encontro':
+      if (focusTarget === 'chair') {
+        return `scale(${(1.055 + z).toFixed(3)}) translate3d(-40px, 8px, 0)`;
+      }
       return `scale(${(1.03 + z).toFixed(3)}) translate3d(0px, 6px, 0)`;
     case 'plano_aproximado':
+      if (focusTarget === 'chair') {
+        return `scale(${(1.095 + z).toFixed(3)}) translate3d(-52px, 14px, 0)`;
+      }
       if (focusTarget === 'door') {
         return `scale(${(1.12 + z).toFixed(3)}) translate3d(-64px, 10px, 0)`;
       }
@@ -752,6 +758,9 @@ export function getSharedCameraTransform(
       }
       return `scale(${(1.12 + z).toFixed(3)}) translate3d(0px, 22px, 0)`;
     case 'plano_detalhe':
+      if (focusTarget === 'chair') {
+        return `scale(${(1.16 + z).toFixed(3)}) translate3d(-86px, -6px, 0)`;
+      }
       if (focusTarget === 'door') {
         return `scale(${(1.17 + z).toFixed(3)}) translate3d(-108px, 8px, 0)`;
       }

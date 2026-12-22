@@ -64,6 +64,7 @@ import {
   getAutonomousCafeIntervalMs,
   getBodeActingPhaseTransform,
   getDirectDoorListenChoiceFor010,
+  getRejectedSipObservation,
   resolveBodeBehavioralRegime,
   getReplayEventFor010,
   isBlackCatPresentInCafe,
@@ -117,6 +118,7 @@ import {
 import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import {
   BodePose,
+  EpisodeId,
   CameraFraming,
   CellarShelfItemId016,
   CoffeeAromaId,
@@ -185,7 +187,7 @@ interface MorningEncounterViewProps {
   onExitSilence: () => void;
   onCycleBodeIdle: () => void;
   onChangeFraming: (framing: CameraFraming) => void;
-  onSipCup: () => void;
+  onSipCup: (expectedEpisodeId?: EpisodeId) => void;
   onRefillCup: () => void;
   onMoveCup?: (logicalX: number, logicalY: number) => void;
   onSettleCup?: () => void;
@@ -268,7 +270,11 @@ interface MorningEncounterViewProps {
   onTraceSaltSegment012?: () => void;
   onMoveCupToSaltBoundary012?: (targetX?: number) => void;
   onStartSugarAction013?: (spoonPos?: { x: number; y: number }) => void;
-  onRingBrassBell013?: () => void;
+  onRingBrassBell013?: (liveSpoonPos?: { x: number; y: number }) => void;
+  onChooseSugarAfterNo013?: (
+    decision: 'set_down' | 'used_later',
+    finalSpoonPos?: { x: number; y: number }
+  ) => void;
   onTestCupCordTension015?: (dragPos?: { x: number; y: number }) => void;
   onCutCord015?: (
     actor: 'player' | 'bode',
@@ -385,6 +391,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onMoveCupToSaltBoundary012,
   onStartSugarAction013,
   onRingBrassBell013,
+  onChooseSugarAfterNo013,
   onTestCupCordTension015,
   onCutCord015,
   onFinishBodeKnifeCleanup015,
@@ -470,6 +477,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const sipCeremonyRef = useRef<{
     active: boolean;
     committed: boolean;
+    originEpisodeId: EpisodeId;
     preSipFill: number;
     startProgress: number;
     entryOrigin?: UnifiedSipEntryOrigin | null;
@@ -924,16 +932,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     entryOrigin: UnifiedSipEntryOrigin | null = null
   ) => {
     if (sipProgress !== null || paused) return;
-    const check = canLegitimatelySipInActiveScene(latestWorldRef.current);
+    const currentWorld = latestWorldRef.current;
+    const check = canLegitimatelySipInActiveScene(currentWorld);
     if (!check.canSip) {
-      if (check.reason !== 'bode_service_active') {
-        onSipCup();
+      const note = getRejectedSipObservation(check.reason);
+      if (note) {
+        setMaterialWhisper({ id: Date.now(), text: note });
       }
       return;
     }
     sipCeremonyRef.current = {
       active: true,
       committed: false,
+      originEpisodeId: currentWorld.dramaturgia.activeEpisodeId,
       preSipFill: cup.fill,
       startProgress: initialProgress,
       entryOrigin,
@@ -951,6 +962,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       sipCeremonyRef.current = {
         active: true,
         committed: true,
+        originEpisodeId: episodeId,
         preSipFill: Math.min(1, cup.fill + 0.25),
         startProgress: 0,
         entryOrigin: null,
@@ -965,6 +977,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
 
   useEffect(() => {
     sipCeremonyRef.current = null;
+    selfTriggeredSipNonceRef.current = 0;
     dragSipIntentRef.current = null;
     setDragSipIntent(null);
     setSipProgress(null);
@@ -981,11 +994,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     let elapsedMs = startProgress * durationMs;
 
     const commitSipAtApexIfLegitimate = () => {
-      if (!sipCeremonyRef.current?.active || sipCeremonyRef.current.committed) return;
-      sipCeremonyRef.current.committed = true;
-      if (canLegitimatelySipInActiveScene(latestWorldRef.current).canSip) {
+      const ceremony = sipCeremonyRef.current;
+      if (!ceremony?.active || ceremony.committed) return;
+      ceremony.committed = true;
+      const currentWorld = latestWorldRef.current;
+      if (
+        ceremony.originEpisodeId === currentWorld.dramaturgia.activeEpisodeId &&
+        canLegitimatelySipInActiveScene(currentWorld).canSip
+      ) {
         selfTriggeredSipNonceRef.current += 1;
-        onSipCupRef.current();
+        onSipCupRef.current(ceremony.originEpisodeId);
       }
     };
 
@@ -1552,26 +1570,43 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     }
 
     const remainingMs = Math.max(120, targetDeadlineMs - nowMs);
+    let cupSettleCancel: (() => void) | null = null;
     let followUpCancel: (() => void) | null = null;
     const primaryCancel = experienceClock.setTimeout(() => {
-      // Part IV — Item 14: Environmental sound breaks room stillness first — Bode halts immediately into 'escuta'
-      // with a brief natural breath before sound lands, while DialogueBand preserves unread units.
-      setBodeLivingActivity(null);
-      setAcousticHalt010(true);
+      // Part IV — Item 12: Environmental sound breaks room stillness while preserving material continuity.
+      // If Bode currently has his own cup lifted mid-sip, lower it onto the oak table via 'retorno' first
+      // so the porcelain never teleports out of his hand before entering 'escuta'.
       const commitSoundStep = () => {
         acousticSchedule010Ref.current = null;
         onAdvanceRef.current(situationalAcoustic010.choiceId);
       };
-      if (world.reducedMotion) {
-        commitSoundStep();
+      const enterListeningHaltAndCommit = () => {
+        setBodeLivingActivity(null);
+        setAcousticHalt010(true);
+        if (world.reducedMotion) {
+          commitSoundStep();
+        } else {
+          const preSoundBreathMs = !textFullyRevealedRef.current ? 680 : 260;
+          followUpCancel = experienceClock.setTimeout(commitSoundStep, preSoundBreathMs);
+        }
+      };
+
+      if (bodeCupLiftedRef.current && !world.reducedMotion) {
+        setBodeActingPhase('retorno');
+        cupSettleCancel = experienceClock.setTimeout(() => {
+          if (!latestWorldRef.current.muted) {
+            cafeAudio.playMaterialTouch('ceramic');
+          }
+          enterListeningHaltAndCommit();
+        }, 360);
       } else {
-        const preSoundBreathMs = !textFullyRevealedRef.current ? 680 : 260;
-        followUpCancel = experienceClock.setTimeout(commitSoundStep, preSoundBreathMs);
+        enterListeningHaltAndCommit();
       }
     }, remainingMs);
 
     return () => {
       primaryCancel();
+      cupSettleCancel?.();
       followUpCancel?.();
     };
   }, [
@@ -1937,9 +1972,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
           ? 'door'
           : episodeId === '009' &&
-              world.encounter009.chairCreaked &&
-              world.encounter009.stepId === 'm009_silencio_rangido'
-            ? 'door'
+              (chairCreakReaction009 !== 'none' ||
+                (world.encounter009.chairCreaked &&
+                  world.encounter009.stepId === 'm009_silencio_rangido'))
+            ? 'chair'
             : episodeId === '010' && world.encounter010.spatialZone === 'behind_chair_door'
               ? 'door'
               : 'default';
@@ -2254,6 +2290,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-testid={`morning-encounter-${episodeId}`}
       data-step={encState.stepId}
       data-framing={encState.framing}
+      data-focus-target={focusTarget}
       data-detail-target={encState.framing === 'plano_detalhe' ? resolvedCamera.activeTargetId : undefined}
       data-salon-contemplation={isHallContemplation ? 'true' : 'false'}
       data-backdrop={
@@ -4064,6 +4101,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onMoveCupToSaltBoundary012={onMoveCupToSaltBoundary012}
               onStartSugarAction013={onStartSugarAction013}
               onRingBrassBell013={onRingBrassBell013}
+              onChooseSugarAfterNo013={onChooseSugarAfterNo013}
+              playerCupStagePct={{
+                x: Number(((seatedCupStagePos.x / 1600) * 100).toFixed(1)),
+                y: Number(((seatedCupStagePos.y / 900) * 100).toFixed(1)),
+              }}
               onTestCupCordTension015={onTestCupCordTension015}
               onCutCord015={onCutCord015}
               onFinishBodeKnifeCleanup015={onFinishBodeKnifeCleanup015}

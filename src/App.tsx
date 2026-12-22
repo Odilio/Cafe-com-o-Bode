@@ -97,6 +97,7 @@ import {
   wipeStickySugarIn005,
 } from './game/morningsPortal1';
 import {
+  canLegitimatelySipInActiveScene,
   loadSugarOntoSpoon,
   moveHeldKettle,
   moveTabletopCupFreely,
@@ -202,6 +203,7 @@ import {
   advancePortal1LateMorning,
   approachAnimalAbruptlyIn011,
   askEverydayTopicInPortal1LateMorning,
+  chooseSugarAfterNoIn013,
   clearTemporaryAssistedStates,
   computeCordGeometry015,
   cutCordWithCleanKnifeIn015,
@@ -1497,7 +1499,8 @@ export default function App() {
 
   const handleEncounterSipCup = useCallback(() => {
     setWorld((prev) => {
-      if (prev.bodeCoffeeService?.active) return prev;
+      if (prev.dramaturgia.activeEpisodeId !== '001') return prev;
+      if (!canLegitimatelySipInActiveScene(prev).canSip) return prev;
       const res = sipCupInEncounter001(prev);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
@@ -1606,9 +1609,10 @@ export default function App() {
     );
   }, []);
 
-  const handleMorningSip = useCallback(() => {
+  const handleMorningSip = useCallback((expectedEpisodeId?: EpisodeId) => {
     setWorld((prev) => {
-      if (prev.bodeCoffeeService?.active) return prev;
+      if (expectedEpisodeId && prev.dramaturgia.activeEpisodeId !== expectedEpisodeId) return prev;
+      if (!canLegitimatelySipInActiveScene(prev).canSip) return prev;
       const res = isPortal1MorningId(prev.dramaturgia.activeEpisodeId)
         ? sipCoffeeInPortal1Morning(prev)
         : isPortal1LateMorningId(prev.dramaturgia.activeEpisodeId)
@@ -2592,14 +2596,26 @@ export default function App() {
     });
   }, [clearAssistedHintSequence]);
 
-  const handleRingBrassBell013 = useCallback(() => {
+  const handleRingBrassBell013 = useCallback((liveSpoonPos?: { x: number; y: number }) => {
     clearAssistedHintSequence();
     setWorld((prev) => {
-      const res = ringBrassBellIn013(prev);
+      const res = ringBrassBellIn013(prev, liveSpoonPos);
       if (res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, [clearAssistedHintSequence]);
+
+  const handleChooseSugarAfterNo013 = useCallback(
+    (decision: 'set_down' | 'used_later', finalSpoonPos?: { x: number; y: number }) => {
+      clearAssistedHintSequence();
+      setWorld((prev) => {
+        const res = chooseSugarAfterNoIn013(prev, decision, finalSpoonPos);
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    [clearAssistedHintSequence]
+  );
 
   const handleTestCupCordTension015 = useCallback((dragPos?: { x: number; y: number }) => {
     clearAssistedHintSequence();
@@ -4204,6 +4220,7 @@ export default function App() {
                 onMoveCupToSaltBoundary012={handleMoveCupToSaltBoundary012}
                 onStartSugarAction013={handleStartSugarAction013}
                 onRingBrassBell013={handleRingBrassBell013}
+                onChooseSugarAfterNo013={handleChooseSugarAfterNo013}
                 onTestCupCordTension015={handleTestCupCordTension015}
                 onCutCord015={handleCutCord015}
                 onFinishBodeKnifeCleanup015={handleFinishBodeKnifeCleanup015}

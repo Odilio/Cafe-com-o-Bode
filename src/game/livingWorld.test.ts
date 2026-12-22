@@ -31,6 +31,7 @@ import {
   getBodeCupCyclePoses,
   getDirectDoorListenChoiceFor010,
   getNextAutonomousListeningChoice010,
+  getRejectedSipObservation,
   getReplayEventFor010,
   isBodeCupLifted,
   isVesselCoveredForDrinking,
@@ -1141,4 +1142,279 @@ test('Part V Item 17 & Part VII Item 20: post-discovery free material experiment
   assert.equal(moved015.world.lastObservation, 'Repouso quieto.');
   assert.equal(moved015.world.encounter015.cupX, 46);
 });
+
+test('Continuidade Part I Item 1: getRejectedSipObservation pairs with canLegitimatelySipInActiveScene without mutating consumption', () => {
+  assert.ok(getRejectedSipObservation('lid_covered_007')?.includes('tampa preta'));
+  assert.ok(getRejectedSipObservation('cup_empty')?.includes('vazia'));
+  assert.ok(getRejectedSipObservation('not_served_001')?.includes('bule'));
+  assert.ok(getRejectedSipObservation('orientation_pending_014')?.includes('alça'));
+  assert.ok(getRejectedSipObservation('dwelling_silence_014')?.includes('silêncio'));
+  assert.equal(getRejectedSipObservation('bode_service_active'), null);
+  assert.equal(getRejectedSipObservation('away_from_table'), null);
+  assert.equal(getRejectedSipObservation(undefined), null);
+});
+
+test('Continuidade Part I Item 2: Cup 002 cloth & Cup 004 second cup allow post-discovery material freedom without re-recording discovery or clobbering lastObservation', async () => {
+  const { toggleClothFilterIn002, setClothCoverageIn002 } = await import('./mornings');
+  const { moveSecondCupIn004 } = await import('./morningsPortal1');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  // Cup 002 post-discovery cloth play updates lighting live while preserving lastObservation & pano_bordo history
+  let w002 = enterEpisode(createInitialWorldState(), '002');
+  w002 = {
+    ...w002,
+    lastObservation: 'A manhã repousa em silêncio após a luz assentar.',
+    encounter002: {
+      ...w002.encounter002,
+      stepId: 'm002_silencio_livre',
+      hadFilteredLamp: true,
+      lampFlickered: true,
+      reflectionSmileState: 'settled_true',
+      clothOnLamp: false,
+      clothCoverage: 0,
+      isDwellingInSilence: true,
+    },
+  };
+  const prevClothEvents = w002.narrativeObjects.pano_bordo?.history.length ?? 0;
+  const toggled = toggleClothFilterIn002(w002, false, false);
+  assert.equal(toggled.changed, true);
+  assert.equal(toggled.world.encounter002.clothOnLamp, true);
+  assert.equal(toggled.world.encounter002.lampHarshness, 0.32);
+  assert.equal(toggled.world.lastObservation, 'A manhã repousa em silêncio após a luz assentar.');
+  assert.equal(toggled.world.narrativeObjects.pano_bordo?.history.length ?? 0, prevClothEvents);
+
+  const dragged = setClothCoverageIn002(toggled.world, 0.1, { allowStepAdvance: true });
+  assert.equal(dragged.changed, true);
+  assert.equal(dragged.world.encounter002.clothOnLamp, false);
+  assert.equal(dragged.world.lastObservation, 'A manhã repousa em silêncio após a luz assentar.');
+  assert.equal(dragged.world.narrativeObjects.pano_bordo?.history.length ?? 0, prevClothEvents);
+
+  // Cup 004 post-discovery second cup movement preserves lastObservation
+  let w004 = enterEpisode(createInitialWorldState(), '004');
+  w004 = {
+    ...w004,
+    lastObservation: 'As duas superfícies já devolveram o mesmo traço.',
+    encounter004: {
+      ...w004.encounter004,
+      stepId: 'm004_comparacao',
+      cupsCompared: true,
+      secondCupPos: { x: 640, y: 440 },
+    },
+  };
+  const moved004 = moveSecondCupIn004(w004, 780, 450);
+  assert.equal(moved004.changed, true);
+  assert.equal(moved004.world.lastObservation, 'As duas superfícies já devolveram o mesmo traço.');
+  assert.ok((moved004.world.encounter004.secondCupPos?.x ?? 0) > 740);
+});
+
+test('Continuidade Part I Item 3: Cup 009 chair focus target produces dedicated chair framing distinct from door framing', async () => {
+  const { getSharedCameraTransform } = await import('../components/encounter/encounterStageAssets');
+  const encontroDefault = getSharedCameraTransform('plano_encontro', 0, 'default');
+  const encontroChair = getSharedCameraTransform('plano_encontro', 0, 'chair');
+  const aproxChair = getSharedCameraTransform('plano_aproximado', 0, 'chair');
+  const aproxDoor = getSharedCameraTransform('plano_aproximado', 0, 'door');
+  assert.notEqual(encontroChair, encontroDefault);
+  assert.notEqual(aproxChair, aproxDoor);
+  assert.ok(aproxChair.includes('translate3d(-52px, 14px, 0)'));
+});
+
+test('Continuidade Part I Item 4: ringBrassBellIn013 preserves exact live dragged spoon coordinates without snapping back', async () => {
+  const { startSugarActionIn013, ringBrassBellIn013 } = await import('./morningsPortal1Late');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  let w013 = enterEpisode(createInitialWorldState(), '013');
+  w013 = startSugarActionIn013(w013, { x: 56, y: 57 }).world;
+  const rung = ringBrassBellIn013(w013, { x: 64.4, y: 52.8 });
+  assert.equal(rung.changed, true);
+  assert.equal(rung.world.encounter013.bellRung, true);
+  assert.deepEqual(rung.world.encounter013.spoonPos, { x: 64.4, y: 52.8 });
+  assert.deepEqual(rung.world.encounter013.sugarInterruptedAtPos, { x: 64.4, y: 52.8 });
+
+  // Clamps out-of-bounds coordinates safely
+  const clamped = ringBrassBellIn013(w013, { x: 99, y: 5 });
+  assert.deepEqual(clamped.world.encounter013.sugarInterruptedAtPos, { x: 88, y: 20 });
+});
+
+test('Continuidade Part III Item 9: Cup 007 spatial return preserves detached black lid, lid position, steam, and key state on the table', async () => {
+  const { toggleBlackLidIn007, moveBlackLidIn007, stepSpatialStageIn007, useKeyOnCellarDoorIn007 } = await import('./morningsPortal1');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  let w007 = enterEpisode(createInitialWorldState(), '007');
+  w007 = {
+    ...w007,
+    encounter007: {
+      ...w007.encounter007,
+      doorRecognized: true,
+      keyPresented: true,
+      darkSteamObserved: true,
+    },
+  };
+  w007 = toggleBlackLidIn007(w007).world;
+  w007 = moveBlackLidIn007(w007, 310, 470).world;
+  const lidPosBefore = { ...w007.encounter007.blackLidPos! };
+  const cupFillBefore = w007.tableObjects.xicara.fill;
+
+  w007 = stepSpatialStageIn007(w007, 'hall_mid').world;
+  assert.equal(w007.encounter007.spatialStage, 'hall_mid');
+  w007 = stepSpatialStageIn007(w007, 'cellar_threshold').world;
+  assert.equal(w007.encounter007.spatialStage, 'cellar_threshold');
+  w007 = useKeyOnCellarDoorIn007(w007).world;
+  assert.equal(w007.encounter007.latchTested, true);
+
+  const backAtTable = stepSpatialStageIn007(w007, 'table').world;
+  assert.equal(backAtTable.encounter007.spatialStage, 'table');
+  assert.equal(backAtTable.encounter007.blackLidOnCup, false);
+  assert.deepEqual(backAtTable.encounter007.blackLidPos, lidPosBefore);
+  assert.equal(backAtTable.encounter007.darkSteamObserved, true);
+  assert.equal(backAtTable.encounter007.latchTested, true);
+  assert.equal(backAtTable.tableObjects.xicara.fill, cupFillBefore);
+});
+
+test('Continuidade Part V Item 15: Cup 011 settled repose decouples animal position from subsequent water bowl moves', async () => {
+  const { computeAnimal011StagePlacement } = await import('./morningsPortal1Late');
+  const drinkingNear = computeAnimal011StagePlacement('consumption', { x: 64, y: 78 }, {
+    eyesVisible: true,
+    approachProgress: 1,
+    consumptionSettled: false,
+  });
+  const drinkingMoved = computeAnimal011StagePlacement('consumption', { x: 48, y: 80 }, {
+    eyesVisible: true,
+    approachProgress: 1,
+    consumptionSettled: false,
+  });
+  assert.equal(drinkingNear.isBowlAnchored, true);
+  assert.notEqual(drinkingNear.leftPct, drinkingMoved.leftPct);
+
+  const settledA = computeAnimal011StagePlacement('consumption', { x: 64, y: 78 }, {
+    eyesVisible: true,
+    approachProgress: 1,
+    consumptionSettled: true,
+  });
+  const settledB = computeAnimal011StagePlacement('consumption', { x: 40, y: 82 }, {
+    eyesVisible: true,
+    approachProgress: 1,
+    consumptionSettled: true,
+  });
+  assert.equal(settledA.isBowlAnchored, false);
+  assert.equal(settledA.spriteKey, 'observando');
+  assert.equal(settledA.leftPct, settledB.leftPct);
+  assert.equal(settledA.topPct, settledB.topPct);
+});
+
+test('Continuidade Part VI Item 17: Cup 013 post-bell spoon drop resolves return/set-down, continue-to-cup, or calm mid-air pause without forcing a choice', async () => {
+  const {
+    resolveCup013PostBellDropDecision,
+    startSugarActionIn013,
+    ringBrassBellIn013,
+    chooseSugarAfterNoIn013,
+  } = await import('./morningsPortal1Late');
+
+  const cupPct = { x: 64, y: 72 };
+  // Return to sugar bowl -> set_down
+  assert.equal(resolveCup013PostBellDropDecision({ x: 52, y: 65 }, cupPct), 'set_down');
+  // Set down calmly on oak table away from cup -> set_down
+  assert.equal(resolveCup013PostBellDropDecision({ x: 42, y: 74 }, cupPct), 'set_down');
+  // Continue onto the player's coffee cup -> used_later
+  assert.equal(resolveCup013PostBellDropDecision({ x: 64, y: 70 }, cupPct), 'used_later');
+  // Released mid-air between bowl and cup -> null (remains suspended without forcing)
+  assert.equal(resolveCup013PostBellDropDecision({ x: 58, y: 52 }, cupPct), null);
+
+  // End-to-end physical return preserves player's final placement
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    visit: { ...w.visit, episodeId: '013', phase: 'active' },
+    dramaturgia: { ...w.dramaturgia, activeEpisodeId: '013' },
+  };
+  w = startSugarActionIn013(w, { x: 57, y: 56 }).world;
+  w = ringBrassBellIn013(w, { x: 59, y: 55 }).world;
+  const setDownRes = chooseSugarAfterNoIn013(w, 'set_down', { x: 44, y: 75 });
+  assert.equal(setDownRes.changed, true);
+  assert.equal(setDownRes.world.encounter013.sugarDecision, 'set_down');
+  assert.deepEqual(setDownRes.world.encounter013.spoonPos, { x: 44, y: 75 });
+  assert.equal(setDownRes.world.encounter013.coffeeSweetenedLater, false);
+
+  const continueRes = chooseSugarAfterNoIn013(w, 'used_later', { x: 64, y: 72 });
+  assert.equal(continueRes.changed, true);
+  assert.equal(continueRes.world.encounter013.sugarDecision, 'used_later');
+  assert.equal(continueRes.world.encounter013.coffeeSweetenedLater, true);
+});
+
+test('Continuidade Part VII Items 20–21: Cup 016 lantern stays continuously responsive after discovery and 1 illuminated shelf vestige suffices while unlit vestiges remain in shadow', async () => {
+  const {
+    lightLanternIn016,
+    setCellarDescentViewIn016,
+    moveLanternBeamIn016,
+    inspectCellarShelfItemIn016,
+    evaluateCellarObjectReveal016,
+    advancePortal1LateMorning,
+    DOOR_THRESHOLD_STEP_TARGET_016,
+    SHELF_ITEM_POSITIONS_016,
+  } = await import('./morningsPortal1Late');
+
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    visit: { ...w.visit, episodeId: '016', phase: 'active' },
+    dramaturgia: { ...w.dramaturgia, activeEpisodeId: '016' },
+  };
+  w = lightLanternIn016(w).world;
+  w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
+  assert.equal(w.encounter016.stepsIlluminated, true);
+
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+  // Initially beam is near steps (34, 72) — far-wall vestiges remain dimly veiled in shadow
+  const shadowedBefore = evaluateCellarObjectReveal016(w.encounter016, 'frasco_medo');
+  assert.equal(shadowedBefore.inBeamRange, false);
+  assert.equal(shadowedBefore.revealClarity, 0.14);
+
+  // Sweep lantern onto frasco_medo (62, 20)
+  const frascoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
+  w = moveLanternBeamIn016(w, frascoPos.x, frascoPos.y).world;
+  const litFrasco = evaluateCellarObjectReveal016(w.encounter016, 'frasco_medo');
+  assert.equal(litFrasco.inBeamRange, true);
+  assert.ok(litFrasco.revealClarity >= 0.9);
+  // Far lower-right knife (74, 55) stays dim while beam points at upper-left jar
+  const dimKnife = evaluateCellarObjectReveal016(w.encounter016, 'faca_limpa');
+  assert.equal(dimKnife.inBeamRange, false);
+  assert.ok(dimKnife.revealClarity < 0.4);
+
+  w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
+  assert.deepEqual(w.encounter016.inspectedShelfItems, ['frasco_medo']);
+
+  // Sweeping beam AFTER recognition remains continuously live
+  const afterSweep = moveLanternBeamIn016(w, 74, 55);
+  assert.equal(afterSweep.changed, true);
+  assert.equal(afterSweep.world.encounter016.lanternX, 74);
+  assert.equal(afterSweep.world.encounter016.lanternY, 55);
+
+  // 1 vestige suffices for canonical conclusion without pressuring all 4
+  const concluded = advancePortal1LateMorning(afterSweep.world, '016', 'c016_concluir');
+  assert.equal(concluded.changed, true);
+  assert.equal(concluded.world.encounter016.stepId, 'm016_silencio_livre');
+});
+
+test('Continuidade Part VIII Item 22: Cup 017 allows free rearrangement with no correct configuration and concludes into Ruptura I passage', async () => {
+  const { moveTableObjectIn017, advancePortal1LateMorning } = await import('./morningsPortal1Late');
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    visit: { ...w.visit, episodeId: '017', phase: 'active' },
+    dramaturgia: { ...w.dramaturgia, activeEpisodeId: '017' },
+  };
+  w = moveTableObjectIn017(w, 'sal', 22, 68).world;
+  assert.equal(w.portal1.tableReorganizedFreely, true);
+  assert.deepEqual(w.encounter017.objectPositions.sal, { x: 22, y: 68 });
+
+  w = advancePortal1LateMorning(w, '017', 'c017_seguir_xicara_marcada').world;
+  w = advancePortal1LateMorning(w, '017', 'c017_ouvir_voz_porta').world;
+  const done = advancePortal1LateMorning(w, '017', 'c017_concluir');
+  assert.equal(done.changed, true);
+  assert.equal(done.world.encounter017.stepId, 'm017_silencio_livre');
+  assert.equal(done.world.encounter017.bodeCupNudgedOutOfLine, true);
+  assert.equal(done.world.encounter017.bodeShiftedAdultChair, true);
+});
+
+
 

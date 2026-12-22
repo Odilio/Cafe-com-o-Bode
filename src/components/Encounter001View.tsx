@@ -14,6 +14,7 @@ import {
   BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
   canLegitimatelySipInActiveScene,
+  getRejectedSipObservation,
   resolveBodeBehavioralRegime,
   resolveMusicalMoodForEncounter,
   resolveSynchronizedBodePose,
@@ -211,6 +212,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     entryOrigin?: UnifiedSipEntryOrigin | null;
   } | null>(null);
   const selfTriggeredSipNonceRef = useRef<number>(0);
+  const [rejectedSipNote, setRejectedSipNote] = useState<{ id: number; text: string } | null>(null);
   const onSipCupRef = useRef(onSipCup);
   onSipCupRef.current = onSipCup;
   const latestWorldRef = useRef(world);
@@ -307,6 +309,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
+  useEffect(() => {
+    if (!rejectedSipNote) return;
+    return experienceClock.setTimeout(() => {
+      setRejectedSipNote((cur) => (cur && cur.id === rejectedSipNote.id ? null : cur));
+    }, 3800);
+  }, [rejectedSipNote]);
+
   // Part I — Items 1 & 3: Share exact domain sip guard & preserve drag-reached lift/tilt/scale origin with zero snap-back.
   const sipEligibility = canLegitimatelySipInActiveScene(world);
   const initiateUnifiedSip = (
@@ -316,11 +325,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     if (sipProgress !== null || paused) return;
     const check = canLegitimatelySipInActiveScene(latestWorldRef.current);
     if (!check.canSip) {
-      if (check.reason !== 'bode_service_active') {
-        onSipCup();
+      const note = getRejectedSipObservation(check.reason);
+      if (note) {
+        setRejectedSipNote({ id: Date.now(), text: note });
       }
       return;
     }
+    setRejectedSipNote(null);
     setCupMenuOpen(false);
     sipCeremonyRef.current = {
       active: true,
@@ -369,7 +380,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     const commitSipAtApexIfLegitimate = () => {
       if (!sipCeremonyRef.current?.active || sipCeremonyRef.current.committed) return;
       sipCeremonyRef.current.committed = true;
-      if (canLegitimatelySipInActiveScene(latestWorldRef.current).canSip) {
+      const currentWorld = latestWorldRef.current;
+      if (
+        currentWorld.dramaturgia.activeEpisodeId === '001' &&
+        canLegitimatelySipInActiveScene(currentWorld).canSip
+      ) {
         selfTriggeredSipNonceRef.current += 1;
         onSipCupRef.current();
       }
@@ -2140,6 +2155,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             />
           </div>
         )}
+
+      {/* Discreet non-mutating sensory cue when a sip gesture is physically unavailable */}
+      {!hudHidden && rejectedSipNote && !showWideHallScene && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="rejected-sip-whisper-001"
+          className="pointer-events-none fixed bottom-6 right-6 z-[29] max-w-[min(84vw,340px)] px-3.5 py-2 bg-[#121419]/84 border border-[#B17D43]/24 rounded-sm shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
+        >
+          <p className="font-serif-editorial italic text-[12.5px] leading-relaxed text-[#E4D5BC]">
+            {rejectedSipNote.text}
+          </p>
+        </div>
+      )}
 
       {/* MINIMAL ESSENTIAL CORNER CONTROLS — Hidden in HUD-free contemplation mode (§11) */}
       {!hudHidden && (

@@ -15,6 +15,7 @@ import {
   isKnifeOnCordZone015,
   KNIFE_SPRITE_GEOMETRY_015,
   Portal1LateMorningId,
+  resolveCup013PostBellDropDecision,
   SALT_BOUNDARY_X_012,
   SALT_REST_CUP_X_012,
   SHELF_ITEM_POSITIONS_016,
@@ -44,7 +45,12 @@ interface Portal1LateStagePropsProps {
   onTraceSaltSegment012?: () => void;
   onMoveCupToSaltBoundary012?: (targetX?: number) => void;
   onStartSugarAction013?: (spoonPos?: { x: number; y: number }) => void;
-  onRingBrassBell013?: () => void;
+  onRingBrassBell013?: (liveSpoonPos?: { x: number; y: number }) => void;
+  onChooseSugarAfterNo013?: (
+    decision: 'set_down' | 'used_later',
+    finalSpoonPos?: { x: number; y: number }
+  ) => void;
+  playerCupStagePct?: { x: number; y: number };
   onTestCupCordTension015?: (dragPos?: { x: number; y: number }) => void;
   onCutCord015?: (
     actor: 'player' | 'bode',
@@ -146,6 +152,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   onMoveCupToSaltBoundary012,
   onStartSugarAction013,
   onRingBrassBell013,
+  onChooseSugarAfterNo013,
+  playerCupStagePct,
   onTestCupCordTension015,
   onCutCord015,
   onFinishBodeKnifeCleanup015,
@@ -200,6 +208,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     y: number;
     moved: boolean;
   } | null>(null);
+  const dragSpoon013Ref = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    offsetX: number;
+    offsetY: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
+  const midTransferSent013Ref = useRef<boolean>(false);
+  const [postBellHoverPos013, setPostBellHoverPos013] = useState<{ x: number; y: number } | null>(null);
+  const saltContactSound012Ref = useRef<boolean>(false);
 
   const [drag015, setDrag015] = useState<{
     kind: 'cup' | 'knife';
@@ -296,17 +317,6 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     if (episodeId === '013') {
       const enc013 = world.encounter013;
       const spoonFrozenByBell = Boolean(enc013.bellRung && enc013.sugarDecision === 'none');
-      if (spoonFrozenByBell) {
-        const frozenPos = enc013.sugarInterruptedAtPos ?? enc013.spoonPos ?? { x: 55, y: 56 };
-        onHandTargetChange({
-          x: (frozenPos.x / 100) * 1600 + 22,
-          y: (frozenPos.y / 100) * 900 - 8,
-          objectKind: 'spoon',
-          suspendedMidAir: true,
-          objectRotateDeg: -18,
-        });
-        return;
-      }
       if (dragSpoon013) {
         onHandTargetChange({
           x: (dragSpoon013.x / 100) * 1600 + 22,
@@ -314,6 +324,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           objectKind: 'spoon',
           activeDrag: true,
           objectRotateDeg: -16,
+        });
+        return;
+      }
+      if (spoonFrozenByBell) {
+        const frozenPos =
+          postBellHoverPos013 ?? enc013.sugarInterruptedAtPos ?? enc013.spoonPos ?? { x: 55, y: 56 };
+        onHandTargetChange({
+          x: (frozenPos.x / 100) * 1600 + 22,
+          y: (frozenPos.y / 100) * 900 - 8,
+          objectKind: 'spoon',
+          suspendedMidAir: true,
+          objectRotateDeg: -18,
         });
         return;
       }
@@ -389,6 +411,30 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       });
       return;
     }
+    if (episodeId === '017' && drag017) {
+      const objPos = world.encounter017.objectPositions[drag017.objId];
+      if (objPos) {
+        // table017Ref occupies left 10%..90% and top 53%..85% (bottom 15%, height 32%)
+        const stageX = ((10 + objPos.x * 0.8) / 100) * 1600;
+        const stageY = ((53 + objPos.y * 0.32) / 100) * 900;
+        const objectKind: PlayerHandAnchorPoint['objectKind'] =
+          drag017.objId === 'xicara_marcada' || drag017.objId === 'tigela_agua'
+            ? 'cup'
+            : drag017.objId === 'faca_limpa'
+              ? 'knife'
+              : drag017.objId === 'lampiao'
+                ? 'lantern'
+                : 'napkin';
+        onHandTargetChange({
+          x: stageX,
+          y: stageY,
+          cupWidthPx: drag017.objId === 'xicara_marcada' ? 120 : 132,
+          objectKind,
+          activeDrag: true,
+        });
+        return;
+      }
+    }
     onHandTargetChange(null);
   }, [
     onHandTargetChange,
@@ -396,6 +442,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     isHallContemplation,
     episodeId,
     dragSpoon013,
+    postBellHoverPos013,
     world.encounter013.bellRung,
     world.encounter013.sugarDecision,
     world.encounter013.sugarInterruptedAtPos,
@@ -407,6 +454,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     world.encounter016.lanternX,
     world.encounter016.lanternY,
     dragCup012,
+    drag017,
+    world.encounter017.objectPositions,
   ]);
 
   // Cancel all transient drag states cleanly on episode change, perspective change, or unmount
@@ -414,6 +463,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     cancelLanternSweep016();
     setDrag011(null);
     setDragCup012(null);
+    dragSpoon013Ref.current = null;
     setDragSpoon013(null);
     setDrag015(null);
     setDraggingLantern016(null);
@@ -444,24 +494,37 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     }
   }, [paused, onManipulatingChange]);
 
-  // Part V — Item 19: Cup 013 — when the player lifts the sugar spoon toward the coffee,
-  // the brass bell organically rings to interrupt the gesture mid-air (and freezes any active spoon drag in place).
+  // Part V — Item 19 & Part I — Item 4 & Part VI — Item 17:
+  // Cup 013 — when the player lifts the sugar spoon toward the coffee, the brass bell rings mid-air
+  // and halts the gesture at the exact live dragged coordinates during m013_silencio_sineta.
+  // Once the sound ends and the authorial voice arrives (m013_hoje_nao), the player may physically
+  // resume dragging the suspended spoon to return/set it down or continue toward the cup.
   useEffect(() => {
+    if (episodeId !== '013' || !world.encounter013.sugarActionStarted) {
+      midTransferSent013Ref.current = false;
+    }
+    if (episodeId !== '013' || world.encounter013.sugarDecision !== 'none' || !world.encounter013.bellRung) {
+      setPostBellHoverPos013(null);
+    }
     if (episodeId !== '013') return;
     const enc013 = world.encounter013;
-    if (enc013.bellRung && enc013.sugarDecision === 'none') {
+    if (enc013.bellRung && enc013.sugarDecision === 'none' && enc013.stepId === 'm013_silencio_sineta') {
       // Freeze active pointer drag the instant the bell rings so hand + spoon + sugar hold mid-air together
+      dragSpoon013Ref.current = null;
       setDragSpoon013(null);
       return;
     }
     if (enc013.sugarActionStarted && !enc013.bellRung && enc013.sugarDecision === 'none' && onRingBrassBell013) {
       const delayMs = world.reducedMotion ? 160 : 780;
       return experienceClock.setTimeout(() => {
-        onRingBrassBell013();
+        const liveDrag = dragSpoon013Ref.current;
+        const livePos = liveDrag ? { x: liveDrag.x, y: liveDrag.y } : undefined;
+        onRingBrassBell013(livePos);
       }, delayMs);
     }
   }, [
     episodeId,
+    world.encounter013.stepId,
     world.encounter013.sugarActionStarted,
     world.encounter013.bellRung,
     world.encounter013.sugarDecision,
@@ -482,9 +545,31 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onManipulatingChange,
   ]);
 
-  // Cup 011: Continuous approach displacement [0..1] & contact-coupled drinking consumption [0..1] via experienceClock (Item 11)
+  // Cup 011: Continuous approach displacement [0..1], contact-coupled drinking [0..1], & bowl settle slosh via experienceClock (Items 13–15)
   const [approachProgress011, setApproachProgress011] = useState<number>(0);
   const [drinkProgress011, setDrinkProgress011] = useState<number>(0);
+  const [bowlSettlePulse011, setBowlSettlePulse011] = useState<boolean>(false);
+  const bowlSettleCancel011Ref = useRef<(() => void) | null>(null);
+  const placeWaterBowlWithResponse011 = (pos?: { x: number; y: number }) => {
+    onPlaceWaterBowl011?.(pos);
+    if (!world.muted) {
+      cafeAudio.playMaterialTouch('ceramic');
+    }
+    if (!world.reducedMotion) {
+      bowlSettleCancel011Ref.current?.();
+      setBowlSettlePulse011(true);
+      bowlSettleCancel011Ref.current = experienceClock.setTimeout(() => {
+        setBowlSettlePulse011(false);
+        bowlSettleCancel011Ref.current = null;
+      }, 520);
+    }
+  };
+  useEffect(() => {
+    return () => {
+      bowlSettleCancel011Ref.current?.();
+      bowlSettleCancel011Ref.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (episodeId !== '011') {
@@ -692,7 +777,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       presence011.stage === 'consumption'
         ? Number((1 - (1 - targetWaterLevel) * drinkProgress011).toFixed(3))
         : targetWaterLevel;
-    const waterRippleLive = isActivelyDrinking011;
+    const waterRippleLive =
+      isActivelyDrinking011 || bowlSettlePulse011 || drag011?.kind === 'bowl';
     const eyesVisible = presence011.stage !== 'defensive_retreat' && enc.animalState !== 'hidden';
 
     const read011Pointer = (clientX: number, clientY: number) => {
@@ -732,11 +818,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
 
       if (doorView) {
         if (cur.moved) {
-          if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: cur.x, y: cur.y });
+          if (cur.kind === 'bowl') placeWaterBowlWithResponse011({ x: cur.x, y: cur.y });
           else onPlaceCleanCloth011?.({ x: cur.x, y: cur.y });
         } else if (cur.surface === 'table') {
           // Clicking an item in the side tray brings it onto the threshold floor
-          if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: 66, y: 78 });
+          if (cur.kind === 'bowl') placeWaterBowlWithResponse011({ x: 66, y: 78 });
           else onPlaceCleanCloth011?.({ x: 54, y: 80 });
         }
         return;
@@ -744,7 +830,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
 
       // On table view: dragging bowl or cloth toward the low doorway card carries it to the floor
       if (cur.moved && cur.x <= 26 && cur.y <= 70) {
-        if (cur.kind === 'bowl') onPlaceWaterBowl011?.({ x: 66, y: 78 });
+        if (cur.kind === 'bowl') placeWaterBowlWithResponse011({ x: 66, y: 78 });
         else onPlaceCleanCloth011?.({ x: 54, y: 80 });
       } else if (!cur.moved) {
         // Gentle click on table item opens the low door perspective so player can place it on the floor
@@ -1041,7 +1127,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                             draggable={false}
                             style={{
                               opacity: isActive ? 1 : 0,
-                              transition: world.reducedMotion ? 'none' : 'opacity 110ms ease-out',
+                              transition: world.reducedMotion ? 'none' : 'opacity 240ms ease-out',
                             }}
                             className="pointer-events-none absolute inset-0 h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.88)]"
                           />
@@ -1057,6 +1143,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 <button
                   type="button"
                   data-testid="cup011-water-bowl"
+                  data-bowl-settling={bowlSettlePulse011 ? 'true' : 'false'}
                   aria-label={
                     enc.bowlPlacedNearDoor
                       ? 'Tigela rasa de água junto à soleira'
@@ -1088,15 +1175,24 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     if (paused) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onPlaceWaterBowl011?.({ x: 66, y: 78 });
+                      placeWaterBowlWithResponse011({ x: 66, y: 78 });
                     }
                   }}
                   style={{
                     left: `${activeBowlPos.x}%`,
                     top: `${activeBowlPos.y}%`,
-                    transform: `translate(-50%, -50%) scale(${drag011?.kind === 'bowl' ? 1.07 : 1})`,
+                    transform:
+                      drag011?.kind === 'bowl'
+                        ? 'translate(-50%, -50%) scale(1.07)'
+                        : bowlSettlePulse011
+                          ? 'translate(-50%, calc(-50% + 2px)) scale(0.975)'
+                          : 'translate(-50%, -50%) scale(1)',
                   }}
-                  className={`pointer-events-auto absolute z-[12] h-[84px] w-[112px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+                  className={`pointer-events-auto absolute z-[12] h-[84px] w-[112px] cursor-grab ${
+                    drag011?.kind === 'bowl'
+                      ? 'transition-none'
+                      : 'transition-[left,top,transform] duration-250'
+                  } active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
                     activeHintTarget === 'bowl_and_cloth_011' && !enc.bowlPlacedNearDoor
                       ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.4)]'
                       : ''
@@ -1455,6 +1551,14 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         const shiftedX = pos.x + prev.offsetX;
         const boundedX = Math.max(16, Math.min(SALT_REST_CUP_X_012, shiftedX));
         const moved = prev.moved || Math.abs(pos.x - prev.startX) > 1.2;
+        if (shiftedX >= SALT_REST_CUP_X_012 && !saltContactSound012Ref.current) {
+          saltContactSound012Ref.current = true;
+          if (!world.muted) {
+            cafeAudio.playMaterialTouch('ceramic');
+          }
+        } else if (shiftedX < SALT_REST_CUP_X_012 - 2) {
+          saltContactSound012Ref.current = false;
+        }
         return {
           ...prev,
           rawX: shiftedX,
@@ -1467,6 +1571,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     const finish012Cup = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
       if (!dragCup012 || e.pointerId !== dragCup012.pointerId) return;
       const cur = dragCup012;
+      saltContactSound012Ref.current = false;
       setDragCup012(null);
       if (cancelled || paused) return;
       // Plain click without dragging does NOT trigger the salt boundary
@@ -1661,7 +1766,9 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             top: '68%',
             transform: `translate(-50%, -50%) scale(${dragCup012 ? 1.05 : 1})`,
           }}
-          className={`pointer-events-auto absolute h-[106px] w-[106px] cursor-grab transition-[left,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+          className={`pointer-events-auto absolute h-[106px] w-[106px] cursor-grab ${
+            dragCup012 ? 'transition-none' : 'transition-[left,transform] duration-200'
+          } active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
             activeHintTarget === 'cup_and_salt_012' ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]' : ''
           }`}
         >
@@ -1734,50 +1841,77 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   // =========================================================================
   if (episodeId === '013') {
     const enc = world.encounter013;
+    const spoonFrozenByBell = Boolean(enc.bellRung && enc.sugarDecision === 'none');
+    const isBellResonating013 = Boolean(spoonFrozenByBell && enc.stepId === 'm013_silencio_sineta');
+    const canResumeSuspendedSpoon013 = Boolean(spoonFrozenByBell && enc.stepId === 'm013_hoje_nao');
+    const effectiveCupPct = playerCupStagePct ?? { x: 60, y: 72.2 };
+
     const baseSpoonPos =
-      enc.bellRung && enc.sugarDecision === 'none' && enc.sugarInterruptedAtPos
-        ? enc.sugarInterruptedAtPos
-        : enc.spoonPos ?? (enc.sugarSpoonLifted ? { x: 55, y: 56 } : { x: 52, y: 63 });
+      canResumeSuspendedSpoon013 && postBellHoverPos013
+        ? postBellHoverPos013
+        : enc.bellRung && enc.sugarDecision === 'none' && enc.sugarInterruptedAtPos
+          ? enc.sugarInterruptedAtPos
+          : enc.spoonPos ?? (enc.sugarSpoonLifted ? { x: 55, y: 56 } : { x: 52, y: 63 });
 
     const spoonPos = dragSpoon013 ? { x: dragSpoon013.x, y: dragSpoon013.y } : baseSpoonPos;
-    const spoonFrozenByBell = Boolean(enc.bellRung && enc.sugarDecision === 'none');
     const spoonHasSugar = Boolean(
       dragSpoon013?.moved || enc.spoonHasSugar || (enc.sugarSpoonLifted && enc.sugarDecision !== 'set_down')
     );
+    const livePostBellIntent =
+      canResumeSuspendedSpoon013 && dragSpoon013?.moved
+        ? resolveCup013PostBellDropDecision({ x: dragSpoon013.x, y: dragSpoon013.y }, effectiveCupPct)
+        : null;
 
     const handle013PointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-      if (paused || !dragSpoon013 || e.pointerId !== dragSpoon013.pointerId) return;
+      const activeDrag = dragSpoon013Ref.current;
+      if (paused || !activeDrag || e.pointerId !== activeDrag.pointerId) return;
       const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
       if (!pos) return;
-      let triggeredMidTransfer = false;
-      let triggerPos: { x: number; y: number } | null = null;
-      setDragSpoon013((prev) => {
-        if (!prev) return null;
-        const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 2.2;
-        const nextPos = applyGrabOffset(pos, { dx: prev.offsetX, dy: prev.offsetY }, {
-          xMin: 12,
-          xMax: 88,
-          yMin: 20,
-          yMax: 88,
-        });
-        // Item 15: Once the loaded sugar spoon starts traveling toward the cup, register sugar gesture live so bell can interrupt mid-air
-        if (moved && !enc.sugarSpoonLifted && (nextPos.x >= 56 || nextPos.y <= 56)) {
-          triggeredMidTransfer = true;
-          triggerPos = nextPos;
-        }
-        return { ...prev, x: nextPos.x, y: nextPos.y, moved };
+      const totalTravel = Math.hypot(pos.x - activeDrag.startX, pos.y - activeDrag.startY);
+      const moved = activeDrag.moved || totalTravel > 2.2;
+      const nextPos = applyGrabOffset(pos, { dx: activeDrag.offsetX, dy: activeDrag.offsetY }, {
+        xMin: 12,
+        xMax: 88,
+        yMin: 20,
+        yMax: 88,
       });
-      if (triggeredMidTransfer && triggerPos) {
-        onStartSugarAction013?.(triggerPos);
+      const nextDrag = { ...activeDrag, x: nextPos.x, y: nextPos.y, moved };
+      dragSpoon013Ref.current = nextDrag;
+      setDragSpoon013(nextDrag);
+
+      // Part I — Item 4: Compute mid-transfer trigger synchronously from ref so both slow and fast drags
+      // reliably begin the sugar gesture and preserve exact live coordinates when the bell strikes.
+      if (
+        moved &&
+        !enc.sugarSpoonLifted &&
+        !midTransferSent013Ref.current &&
+        (totalTravel >= 5.5 || nextPos.x >= 55.5 || nextPos.y <= 57.5)
+      ) {
+        midTransferSent013Ref.current = true;
+        onStartSugarAction013?.(nextPos);
       }
     };
 
     const finish013Spoon = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
-      if (!dragSpoon013 || e.pointerId !== dragSpoon013.pointerId) return;
-      const cur = dragSpoon013;
+      const cur = dragSpoon013Ref.current ?? dragSpoon013;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      dragSpoon013Ref.current = null;
       setDragSpoon013(null);
-      if (cancelled || paused) return;
+      if (cancelled || paused || isBellResonating013) return;
+      if (canResumeSuspendedSpoon013) {
+        if (!cur.moved) return;
+        const decision = resolveCup013PostBellDropDecision({ x: cur.x, y: cur.y }, effectiveCupPct);
+        if (decision) {
+          setPostBellHoverPos013(null);
+          onChooseSugarAfterNo013?.(decision, { x: cur.x, y: cur.y });
+        } else {
+          // Released calmly in mid-air: keep spoon and hand poised where paused without forcing a choice
+          setPostBellHoverPos013({ x: cur.x, y: cur.y });
+        }
+        return;
+      }
       if (cur.moved) {
+        midTransferSent013Ref.current = true;
         onStartSugarAction013?.({ x: cur.x, y: cur.y });
       }
     };
@@ -1790,6 +1924,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         onPointerCancel={(e) => finish013Spoon(e, true)}
         className="pointer-events-none absolute inset-0 z-[26] select-none"
       >
+        {/* Part VI — Item 17: Subtle suspended stillness veil while the brass bell rings and halts the room */}
+        {isBellResonating013 && (
+          <div
+            aria-hidden="true"
+            data-testid="cup013-bell-hush"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                'radial-gradient(ellipse 58% 58% at 48% 56%, rgba(232,194,126,0.06) 0%, rgba(12,9,7,0.28) 72%, rgba(6,5,4,0.48) 100%)',
+            }}
+          />
+        )}
+
         {/* Quiet visual continuity: subtle salt trace still visible along the wood from Morning 012 */}
         <svg
           viewBox="0 0 80 200"
@@ -1807,7 +1954,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           aria-label="Tocar a sineta de latão"
           onClick={() => {
             if (paused) return;
-            onRingBrassBell013?.();
+            const liveDrag = dragSpoon013Ref.current;
+            onRingBrassBell013?.(liveDrag ? { x: liveDrag.x, y: liveDrag.y } : undefined);
           }}
           className="pointer-events-auto group absolute left-[36%] top-[64%] h-[96px] w-[84px] -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-300 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
         >
@@ -1849,8 +1997,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         {/* Antique ceramic sugar bowl on the oak table */}
         <div
           data-testid="cup013-sugar-bowl"
+          data-return-ready={livePostBellIntent === 'set_down' ? 'true' : undefined}
           aria-label="Açucareiro sobre a mesa"
-          className="pointer-events-none absolute left-[52%] top-[65%] h-[108px] w-[108px] -translate-x-1/2 -translate-y-1/2"
+          className="pointer-events-none absolute left-[52%] top-[65%] h-[108px] w-[108px] -translate-x-1/2 -translate-y-1/2 transition-transform duration-200"
+          style={{
+            filter:
+              livePostBellIntent === 'set_down'
+                ? 'drop-shadow(0 0 14px rgba(226,188,124,0.34))'
+                : undefined,
+          }}
         >
           <span className="pointer-events-none absolute inset-x-3 bottom-2 h-4 rounded-full bg-black/75 blur-[6px]" />
           <svg viewBox="0 0 110 110" className="relative h-full w-full drop-shadow-[0_12px_16px_rgba(0,0,0,0.82)]">
@@ -1873,25 +2028,28 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </svg>
         </div>
 
-        {/* Tactile draggable silver spoon — drag/lift to begin sweetening; freezes mid-air if bell rings */}
+        {/* Tactile draggable silver spoon — suspends mid-air on the bell, then lets the player physically return/set down or continue to the cup */}
         <button
           type="button"
           data-testid="cup013-sugar-spoon"
           data-spoon-suspended={spoonFrozenByBell ? 'true' : 'false'}
+          data-can-resume={canResumeSuspendedSpoon013 ? 'true' : 'false'}
           aria-label={
-            spoonFrozenByBell
+            isBellResonating013
               ? 'Colher de prata suspensa no ar pelo som da sineta'
-              : 'Ergue e arrasta a colher do açucareiro em direção à xícara'
+              : canResumeSuspendedSpoon013
+                ? 'Colher suspensa com açúcar — devolva ao açucareiro, pouse sobre a mesa ou prossiga até a xícara'
+                : 'Ergue e arrasta a colher do açucareiro em direção à xícara'
           }
           onPointerDown={(e) => {
             onInterruptAssistedHint?.();
-            if (paused || spoonFrozenByBell) return;
+            if (paused || isBellResonating013) return;
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
             const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
             const ptr = pos ?? spoonPos;
             const off = computeGrabOffset(spoonPos, ptr);
-            setDragSpoon013({
+            const nextDrag = {
               pointerId: e.pointerId,
               startX: ptr.x,
               startY: ptr.y,
@@ -1900,11 +2058,23 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               x: spoonPos.x,
               y: spoonPos.y,
               moved: false,
-            });
+            };
+            dragSpoon013Ref.current = nextDrag;
+            setDragSpoon013(nextDrag);
           }}
           onLostPointerCapture={(e) => finish013Spoon(e, true)}
           onKeyDown={(e) => {
-            if (paused || spoonFrozenByBell) return;
+            if (paused || isBellResonating013) return;
+            if (canResumeSuspendedSpoon013) {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                onChooseSugarAfterNo013?.('set_down', { x: 52, y: 65 });
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                onChooseSugarAfterNo013?.('used_later', effectiveCupPct);
+              }
+              return;
+            }
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               onStartSugarAction013?.({ x: 56, y: 55 });
@@ -1917,8 +2087,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               dragSpoon013 || spoonFrozenByBell || enc.sugarSpoonLifted ? -18 : 10
             }deg) scale(${dragSpoon013 ? 1.08 : 1})`,
           }}
-          className={`pointer-events-auto absolute h-[62px] w-[84px] transition-[left,top,transform] duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
-            spoonFrozenByBell ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+          className={`pointer-events-auto absolute h-[62px] w-[84px] ${
+            dragSpoon013 ? 'transition-none' : 'transition-[left,top,transform] duration-300'
+          } focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+            isBellResonating013 ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
           }`}
         >
           <svg viewBox="0 0 88 56" className="h-full w-full drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]">
@@ -2662,7 +2834,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 onClick={(e) => {
                   e.stopPropagation();
                   if (paused) return;
-                  sweepLanternBeamTo016(stepTarget.x, stepTarget.y);
+                  if (!inDeepCellar && enc.stepsIlluminated) {
+                    onSetCellarDescentView016?.('cellar_steps');
+                  } else {
+                    sweepLanternBeamTo016(stepTarget.x, stepTarget.y);
+                  }
                 }}
                 style={{
                   left: `${stepRegion.xMin}%`,
@@ -2670,7 +2846,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   width: `${stepRegion.xMax - stepRegion.xMin}%`,
                   height: `${stepRegion.yMax - stepRegion.yMin}%`,
                 }}
-                className={`pointer-events-auto absolute cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45 rounded-sm ${
+                className={`pointer-events-auto absolute cursor-none bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45 rounded-sm ${
                   activeHintTarget === 'cellar_steps_016'
                     ? 'ring-1 ring-[#D8B579]/85 bg-[#D8B579]/10 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
                     : ''
@@ -2699,10 +2875,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               {/* Localized warm lantern specular wash across the wooden shelf planks when beam nears right wall */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300"
+                className={`pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300 ${
+                  activeHintTarget === 'cellar_shelf_016'
+                    ? 'rounded-sm border border-[#D8B579]/34 shadow-[inset_0_0_28px_rgba(216,181,121,0.18)]'
+                    : ''
+                }`}
                 style={{
-                  opacity: enc.shelfIlluminated ? 0.52 : 0.16,
-                  background: `radial-gradient(ellipse 74% 64% at ${Math.max(10, Math.min(90, ((enc.lanternX - 52) / 36) * 100))}% ${Math.max(10, Math.min(90, ((enc.lanternY - 18) / 44) * 100))}%, rgba(242,190,108,0.24) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
+                  opacity:
+                    activeHintTarget === 'cellar_shelf_016'
+                      ? 0.72
+                      : enc.shelfIlluminated
+                        ? 0.56
+                        : 0.14,
+                  background: `radial-gradient(ellipse 74% 64% at ${Math.max(10, Math.min(90, ((enc.lanternX - 52) / 36) * 100))}% ${Math.max(10, Math.min(90, ((enc.lanternY - 18) / 44) * 100))}%, rgba(242,190,108,0.26) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
                 }}
               />
               {/* Right-wall wooden shelf items — only the 4 canonical Portal I vestiges resting physically on the planks, progressively illuminated by the moving lantern cone (BLOCO VI #28) */}
@@ -2752,9 +2937,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       opacity: Number((0.92 + reveal.revealClarity * 0.08).toFixed(2)),
                       filter: `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) blur(${blurPx.toFixed(2)}px)`,
                     }}
-                    className={`pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-pointer items-end justify-center pb-0.5 transition-[filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70 ${
-                      activeHintTarget === 'cellar_shelf_016' ? 'ring-1 ring-[#D8B579]/55 rounded-sm' : ''
-                    }`}
+                    className="pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-none items-end justify-center pb-0.5 transition-[filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
                   >
                     {/* Anchored wood-plank contact shadow & warm lantern rim catchlight */}
                     <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]" />
@@ -2886,7 +3069,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   data-flame-y={flameOriginY.toFixed(1)}
                   className="pointer-events-none absolute inset-0 transition-opacity duration-300"
                   style={{
-                    background: `radial-gradient(ellipse ${inDeepCellar ? 270 : 230}px ${inDeepCellar ? 240 : 205}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(244,188,100,0.22) 0%, rgba(20,13,8,0.32) 45%, rgba(5,4,3,0.95) 100%)`,
+                    background: [
+                      `radial-gradient(circle ${inDeepCellar ? 128 : 108}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(248,200,114,0.20) 0%, rgba(232,166,76,0.08) 52%, transparent 100%)`,
+                      `radial-gradient(ellipse ${inDeepCellar ? 300 : 250}px ${inDeepCellar ? 264 : 220}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(244,188,100,0.14) 0%, rgba(20,13,8,0.34) 48%, rgba(5,4,3,0.95) 100%)`,
+                    ].join(', '),
                   }}
                 />
 
@@ -3105,7 +3291,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         style={{
           transform: `translate(${adultChairShift}px, 0px)`,
         }}
-        className="pointer-events-none absolute left-[15%] top-[34%] h-[230px] w-auto opacity-90 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)] transition-transform duration-700 ease-out"
+        className="pointer-events-none absolute left-[15%] top-[41%] h-[230px] w-auto opacity-90 drop-shadow-[0_18px_28px_rgba(0,0,0,0.88)] transition-transform duration-700 ease-out"
         draggable={false}
       />
 
@@ -3118,7 +3304,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           if (paused) return;
           onInspectSmallChair017?.();
         }}
-        className="pointer-events-auto group absolute right-[25%] top-[44%] flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+        className="pointer-events-auto group absolute right-[24%] top-[47%] flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
       >
         <span className="pointer-events-none absolute -bottom-1 h-4 w-20 rounded-full bg-black/75 blur-[6px]" />
         <img

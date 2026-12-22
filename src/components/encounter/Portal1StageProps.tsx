@@ -225,24 +225,36 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [isDraggingLid007, setIsDraggingLid007] = useState(false);
   const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDraggingKey007, setIsDraggingKey007] = useState(false);
-  const [latchRecoilActive007, setLatchRecoilActive007] = useState(false);
+  const [latchContactPhase007, setLatchContactPhase007] = useState<'idle' | 'contact' | 'recoil'>('idle');
+  const latchRecoilActive007 = latchContactPhase007 !== 'idle';
   const latchRecoilCancelRef = useRef<(() => void) | null>(null);
+  const latchRecoilStep2CancelRef = useRef<(() => void) | null>(null);
   const triggerLatchContact007 = () => {
     onInterruptAssistedHint?.();
     onUseKeyOnCellarDoor007?.();
+    if (!world.muted) {
+      cafeAudio.playMaterialTouch('silver');
+    }
     if (!world.reducedMotion) {
       latchRecoilCancelRef.current?.();
-      setLatchRecoilActive007(true);
+      latchRecoilStep2CancelRef.current?.();
+      setLatchContactPhase007('contact');
       latchRecoilCancelRef.current = experienceClock.setTimeout(() => {
-        setLatchRecoilActive007(false);
+        setLatchContactPhase007('recoil');
+        latchRecoilStep2CancelRef.current = experienceClock.setTimeout(() => {
+          setLatchContactPhase007('idle');
+          latchRecoilStep2CancelRef.current = null;
+        }, 310);
         latchRecoilCancelRef.current = null;
-      }, 360);
+      }, 150);
     }
   };
   useEffect(() => {
     return () => {
       latchRecoilCancelRef.current?.();
+      latchRecoilStep2CancelRef.current?.();
       latchRecoilCancelRef.current = null;
+      latchRecoilStep2CancelRef.current = null;
     };
   }, []);
   const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
@@ -310,10 +322,20 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
       return;
     }
     if (episodeId === '007' && (isDraggingKey007 || latchRecoilActive007)) {
-      const rawKeyX = latchRecoilActive007 ? 958 : 1086 + keyDragOffset007.x;
-      const rawKeyY = latchRecoilActive007 ? 484 : 538 + keyDragOffset007.y;
+      const rawKeyX =
+        latchContactPhase007 === 'contact'
+          ? 892
+          : latchContactPhase007 === 'recoil'
+            ? 952
+            : 1086 + keyDragOffset007.x;
+      const rawKeyY =
+        latchContactPhase007 === 'contact'
+          ? 448
+          : latchContactPhase007 === 'recoil'
+            ? 480
+            : 538 + keyDragOffset007.y;
       const distToLock = Math.hypot(rawKeyX - 886, rawKeyY - 444);
-      const nearLockTension = distToLock < 95 || latchRecoilActive007;
+      const nearLockTension = distToLock < 110 || latchRecoilActive007;
       onHandTargetChange({
         x: rawKeyX,
         y: rawKeyY,
@@ -321,7 +343,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
         objectKind: 'key',
         contactRegion: 'object_pinch',
         activeDrag: true,
-        objectRotateDeg: latchRecoilActive007 ? -22 : nearLockTension ? -17 : -10,
+        objectRotateDeg:
+          latchContactPhase007 === 'contact'
+            ? -24
+            : latchContactPhase007 === 'recoil'
+              ? -16
+              : nearLockTension
+                ? -18
+                : -10,
       });
       return;
     }
@@ -350,6 +379,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     world.tableObjects.xicara.x,
     world.tableObjects.xicara.y,
     isDraggingKey007,
+    latchContactPhase007,
     latchRecoilActive007,
     keyDragOffset007.x,
     keyDragOffset007.y,
@@ -2047,12 +2077,40 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           data-spatial-stage="hall_mid"
           className="absolute inset-0 z-[22] pointer-events-none"
         >
-          <div className="pointer-events-auto absolute left-1/2 top-[28%] -translate-x-1/2 flex items-center gap-3">
+          {/* Cool spatial hall depth drawing gaze toward the recessed cellar door at the back right */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 64% 72% at 78% 54%, rgba(164, 184, 206, 0.08) 0%, rgba(12, 15, 22, 0.24) 52%, rgba(7, 9, 14, 0.56) 100%)',
+            }}
+          />
+
+          {/* Direct clickable architectural doorway hotspot in hall_mid so player walks straight to the door */}
+          <button
+            type="button"
+            data-testid="hall-mid-door-hotspot-007"
+            aria-label="Aproximar-se da porta do porão nos fundos do salão"
+            title="Aproximar-se da porta do porão"
+            onClick={() => onStepSpatialStage007?.('cellar_threshold')}
+            className="pointer-events-auto group absolute left-[1210px] top-[340px] w-[250px] h-[440px] cursor-pointer rounded-t-full bg-transparent transition-all duration-500 hover:bg-[#C9AE82]/[0.05] focus-visible:outline-2 focus-visible:outline-[#D8B579]/70"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-3 rounded-t-full border border-[#D8B579]/0 group-hover:border-[#D8B579]/28 transition-colors duration-500"
+            />
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-300 absolute bottom-6 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-[#121419]/92 border border-[#B17D43]/30 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+              Aproximar-se da porta
+            </span>
+          </button>
+
+          <div className="pointer-events-auto absolute right-[148px] top-[104px] flex items-center gap-2">
             <button
               type="button"
               data-testid="step-back-table-007"
               onClick={() => onStepSpatialStage007?.('table')}
-              className="px-3.5 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/90 hover:bg-[#232630] border border-[#B17D43]/40 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.75)] cursor-pointer"
+              className="px-3 py-1.5 text-xs text-[#E6D6BC] bg-[#15171D]/88 hover:bg-[#232630] border border-[#B17D43]/38 rounded-sm shadow-[0_10px_24px_rgba(0,0,0,0.72)] cursor-pointer"
             >
               Voltar à mesa
             </button>
@@ -2060,7 +2118,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               type="button"
               data-testid="step-to-cellar-007"
               onClick={() => onStepSpatialStage007?.('cellar_threshold')}
-              className="px-3.5 py-1.5 text-xs text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium shadow-[0_10px_24px_rgba(0,0,0,0.75)] cursor-pointer"
+              className="px-3 py-1.5 text-xs text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm font-medium shadow-[0_10px_24px_rgba(0,0,0,0.72)] cursor-pointer"
             >
               Chegar ao limiar da porta
             </button>
@@ -2070,50 +2128,67 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     }
 
     if (spatialStage007 === 'cellar_threshold') {
+      const keyDistanceToLock007 = Math.hypot(
+        1086 + keyDragOffset007.x - 886,
+        538 + keyDragOffset007.y - 444
+      );
+      const keyNearLockNow007 = isDraggingKey007 && keyDistanceToLock007 < 130;
+
       return (
         <div
           data-testid="cellar-threshold-007"
           data-outcome={enc007.outcome}
           data-key-used={enc007.keyUsed ? 'true' : 'false'}
+          data-latch-phase={latchContactPhase007}
           className="absolute inset-0 z-[22] pointer-events-none"
         >
-          {/* Direct interactive wrought-iron keyhole & ring latch target aligned to gothic porta_porao.webp (886, 444) */}
-          {(() => {
-            const keyNearLock =
-              isDraggingKey007 &&
-              Math.hypot(1086 + keyDragOffset007.x - 886, 538 + keyDragOffset007.y - 444) < 120;
-            return (
-              <button
-                type="button"
-                data-testid="cellar-door-lock-007"
-                data-key-contact={keyNearLock ? 'true' : 'false'}
-                data-latch-recoil={latchRecoilActive007 ? 'true' : 'false'}
-                onClick={triggerLatchContact007}
-                title="Tocar a fechadura da porta do porão com a chave"
-                className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-200 ${
-                  activeHintTarget === 'rusty_key_007'
-                    ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
-                    : ''
-                } ${latchRecoilActive007 ? 'scale-[0.96] ring-2 ring-[#C58C52]/80' : ''}`}
-                style={{
-                  background: keyNearLock || latchRecoilActive007
-                    ? 'radial-gradient(circle, rgba(232,196,132,0.54) 0%, rgba(192,144,82,0.22) 58%, transparent 80%)'
-                    : spatial007.latchContactState !== 'idle'
-                      ? 'radial-gradient(circle, rgba(188,136,78,0.34) 0%, rgba(124,84,48,0.12) 55%, transparent 78%)'
-                      : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
-                  opacity: keyNearLock || latchRecoilActive007 ? 1 : enc007.latchTested ? 0.92 : 0.65,
-                }}
-              >
-                <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                  {spatial007.latchContactState !== 'idle'
-                    ? 'Ferro pesado · trinco firme'
-                    : 'Encostar a chave no trinco'}
-                </span>
-              </button>
-            );
-          })()}
+          {/* Cool stone draft & deep shadow vignette marking threshold atmosphere apart from the warm table */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 68% 68% at 55% 48%, rgba(145, 170, 196, 0.05) 0%, transparent 36%, rgba(6, 9, 14, 0.62) 100%)',
+            }}
+          />
 
-          {/* Draggable rusty key in hand at cellar threshold — drag onto lock (missed drags NEVER trigger click!) */}
+          {/* Direct interactive wrought-iron keyhole & ring latch target aligned to gothic porta_porao.webp (886, 444) */}
+          <button
+            type="button"
+            data-testid="cellar-door-lock-007"
+            data-key-contact={keyNearLockNow007 || latchContactPhase007 === 'contact' ? 'true' : 'false'}
+            data-latch-recoil={latchRecoilActive007 ? 'true' : 'false'}
+            onClick={triggerLatchContact007}
+            title="Tocar a fechadura da porta do porão com a chave"
+            className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-150 ${
+              activeHintTarget === 'rusty_key_007'
+                ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
+                : ''
+            } ${
+              latchContactPhase007 === 'contact'
+                ? 'scale-[0.94] translate-x-[2px] ring-2 ring-[#D8A566]/90'
+                : latchContactPhase007 === 'recoil'
+                  ? 'scale-[0.98] ring-1 ring-[#C58C52]/70'
+                  : ''
+            }`}
+            style={{
+              background:
+                keyNearLockNow007 || latchRecoilActive007
+                  ? 'radial-gradient(circle, rgba(232,196,132,0.56) 0%, rgba(192,144,82,0.24) 58%, transparent 80%)'
+                  : spatial007.latchContactState !== 'idle'
+                    ? 'radial-gradient(circle, rgba(188,136,78,0.34) 0%, rgba(124,84,48,0.12) 55%, transparent 78%)'
+                    : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
+              opacity: keyNearLockNow007 || latchRecoilActive007 ? 1 : enc007.latchTested ? 0.92 : 0.65,
+            }}
+          >
+            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
+              {spatial007.latchContactState !== 'idle'
+                ? 'Ferro pesado · trancada'
+                : 'Encostar a chave na fechadura'}
+            </span>
+          </button>
+
+          {/* Draggable rusty key in hand at cellar threshold — same iron key from the table, held by pinching hand */}
           {enc007.keyPresented && (
             <button
               type="button"
@@ -2153,9 +2228,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 setKeyDragOffset007({ x: 0, y: 0 });
                 if (paused) return;
                 if (drag?.moved) {
-                  // Always suppress trailing click after any drag so missed drags never unlock the door!
+                  // Always suppress trailing click after any drag so missed drags never touch the lock!
                   e.currentTarget.dataset.dragged = '1';
-                  if (distToLock < 120) {
+                  if (distToLock < 130) {
                     triggerLatchContact007();
                   }
                 }
@@ -2177,10 +2252,19 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
               } ${activeHintTarget === 'rusty_key_007' ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.42)]' : ''}`}
               style={{
-                transform: latchRecoilActive007
-                  ? 'translate(-128px, -54px) rotate(-14deg)'
-                  : `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px)`,
-                transition: isDraggingKey007 ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transform:
+                  latchContactPhase007 === 'contact'
+                    ? 'translate(-194px, -90px) rotate(-18deg)'
+                    : latchContactPhase007 === 'recoil'
+                      ? 'translate(-134px, -58px) rotate(-12deg)'
+                      : `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px) rotate(${
+                          keyNearLockNow007 ? -12 : 0
+                        }deg)`,
+                transition: isDraggingKey007
+                  ? 'none'
+                  : latchContactPhase007 === 'contact'
+                    ? 'transform 130ms cubic-bezier(0.25, 0.9, 0.3, 1)'
+                    : 'transform 310ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               {keyPlate ? (
