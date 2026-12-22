@@ -3,6 +3,8 @@ import { ASSETS, resolveArtSlot } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  advanceNapkinAdhesionAnchor005,
+  computeNapkinTensionCreases005,
   evaluatePerspectiveStudy006,
   resolveSupportedObjectPosition,
   TabletopMaterialGesture,
@@ -836,7 +838,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }
               }}
               onPointerMove={(e) => {
-                if (!chalkDragRef.current?.active || e.buttons === 0) return;
+                if (paused || !chalkDragRef.current?.active || e.buttons === 0) return;
                 handleChalkPointer(e);
               }}
               onPointerUp={(e) => {
@@ -847,6 +849,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 } catch {
                   // Ignore
                 }
+                if (paused) return;
                 if (drag?.moved) {
                   e.currentTarget.dataset.wiped = '1';
                 }
@@ -1062,33 +1065,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           const visualShiftY = isAdheredNow && napkinAdhesionAnchor005
             ? napkinAdhesionAnchor005.y + pullDy * 0.74
             : napkinDragOffset.y;
-          const scaleX = 1 + Math.min(0.24, Math.abs(pullDx) * 0.0032 + adhesionTension * 0.08);
-          const scaleY = 1 + Math.min(0.18, Math.abs(pullDy) * 0.0028);
-          const skewXDeg = Math.max(-14, Math.min(14, -pullDx * 0.16));
-          const rotDeg = Math.max(-10, Math.min(10, pullDy * 0.11));
+          const scaleX = 1 + Math.min(0.22, Math.abs(pullDx) * 0.0028 + adhesionTension * 0.07);
+          const scaleY = 1 + Math.min(0.16, Math.abs(pullDy) * 0.0024);
+          const skewXDeg = Math.max(-13, Math.min(13, -pullDx * 0.14));
+          const rotDeg = Math.max(-9, Math.min(9, pullDy * 0.1));
+          const tensionCreases005 = computeNapkinTensionCreases005(pullDx, pullDy, adhesionTension);
 
           return (
             <>
-              {/* Subtle translucent damp paper fiber tension tether stretching between adhered stain anchor and held napkin */}
-              {isAdheredNow && napkinAdhesionAnchor005 && pullMag > 10 && (
-                <svg
-                  data-testid="napkin-adhesion-bridge-005"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 w-full h-full z-[22]"
-                  viewBox="0 0 1600 900"
-                >
-                  <line
-                    x1={676 + 52 + napkinAdhesionAnchor005.x}
-                    y1={620 + 39 + napkinAdhesionAnchor005.y}
-                    x2={676 + 52 + visualShiftX}
-                    y2={620 + 39 + visualShiftY}
-                    stroke="#DDD0B8"
-                    strokeWidth={Math.max(4, 18 - adhesionTension * 9)}
-                    strokeLinecap="round"
-                    opacity={Number((0.46 + adhesionTension * 0.28).toFixed(2))}
-                  />
-                </svg>
-              )}
               <button
                 type="button"
                 data-testid="napkin-005"
@@ -1116,6 +1100,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     originOffsetY: napkinDragOffset.y,
                     lastClientX: e.clientX,
                     lastClientY: e.clientY,
+                    lastEventAtMs: experienceClock.nowMs(),
                     accumStageDist: 0,
                     moved: false,
                   } as typeof napkinDragRef.current & {
@@ -1123,6 +1108,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     originOffsetY: number;
                     lastClientX: number;
                     lastClientY: number;
+                    lastEventAtMs: number;
                     accumStageDist: number;
                   };
                   setIsDraggingNapkin005(true);
@@ -1141,19 +1127,23 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                         originOffsetY?: number;
                         lastClientX?: number;
                         lastClientY?: number;
+                        lastEventAtMs?: number;
                         accumStageDist?: number;
                         moved: boolean;
                       })
                     | null;
-                  if (!drag || e.buttons === 0) return;
+                  if (paused || !drag || e.buttons === 0) return;
                   const scale = Math.max(0.25, stageScale);
                   const stepStageDist =
                     Math.hypot(
                       e.clientX - (drag.lastClientX ?? drag.startX),
                       e.clientY - (drag.lastClientY ?? drag.startY)
                     ) / scale;
+                  const nowMs = experienceClock.nowMs();
+                  const dtMs = Math.max(0, nowMs - (drag.lastEventAtMs ?? nowMs));
                   drag.lastClientX = e.clientX;
                   drag.lastClientY = e.clientY;
+                  drag.lastEventAtMs = nowMs;
                   drag.accumStageDist = (drag.accumStageDist ?? 0) + stepStageDist;
 
                   const dx = (e.clientX - drag.startX) / scale;
@@ -1167,17 +1157,18 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   const clampedY = Math.max(-120, Math.min(120, (drag.originOffsetY ?? 0) + dy));
                   setNapkinDragOffset({ x: clampedX, y: clampedY });
 
-                  // Engage physical sugar adhesion anchor when intact napkin overlaps the sticky stain
+                  // Part V — Item 16: Advance sugar-adhered region by actual displacement & elapsed time
+                  // rather than per-event fraction so high-Hz and low-Hz devices feel identical.
                   const overSugarZone = clampedX > 46 && clampedX < 235 && Math.abs(clampedY) < 92;
                   if (!isTornNow && overSugarZone) {
-                    setNapkinAdhesionAnchor005((prev) => {
-                      if (!prev) return { x: clampedX, y: clampedY };
-                      // Adhered patch creeps heavily at ~22% toward pull direction while holding onto sticky sugar
-                      return {
-                        x: Number((prev.x + (clampedX - prev.x) * 0.22).toFixed(1)),
-                        y: Number((prev.y + (clampedY - prev.y) * 0.22).toFixed(1)),
-                      };
-                    });
+                    setNapkinAdhesionAnchor005((prev) =>
+                      advanceNapkinAdhesionAnchor005(
+                        prev,
+                        { x: clampedX, y: clampedY },
+                        stepStageDist,
+                        dtMs
+                      )
+                    );
                   } else {
                     setNapkinAdhesionAnchor005(null);
                   }
@@ -1200,6 +1191,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   napkinDragRef.current = null;
                   setIsDraggingNapkin005(false);
                   setNapkinAdhesionAnchor005(null);
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  if (paused) return;
                   // Flush any tiny final motion tail before release so final position & wear match pointer end
                   if (drag?.moved && (drag.accumStageDist ?? 0) > 0.4) {
                     const logicalNapkinX = Math.round(325 + napkinDragOffset.x * 1.4);
@@ -1207,11 +1204,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                     onWipeStickySugar005({ napkinPos: { x: logicalNapkinX, y: logicalNapkinY } });
                   }
                   // Part III — Item 11: NEVER snap napkin back to {0,0} on release — keep where dropped!
-                  try {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  } catch {
-                    // Ignore
-                  }
                   if (drag?.moved) {
                     e.currentTarget.dataset.dragged = '1';
                   }
@@ -1267,23 +1259,49 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                             : 'none',
                     }}
                   />
-                  {napkinWearStage !== 'dry' && (
+                  {(napkinWearStage !== 'dry' || tensionCreases005.length > 0) && (
                     <svg
                       viewBox="0 0 104 78"
                       aria-hidden="true"
+                      data-testid="napkin-paper-tension-surface-005"
                       className="pointer-events-none absolute inset-0 w-full h-full"
                     >
-                      <ellipse
-                        cx="52"
-                        cy="41"
-                        rx={12 + wipeProg005 * 16}
-                        ry={6 + wipeProg005 * 8}
-                        fill={`rgba(132,88,46,${(0.18 + wipeProg005 * 0.36).toFixed(2)})`}
-                      />
-                      {/* Adhered sugar crystals carried onto the damp napkin */}
-                      <circle cx="44" cy="39" r="1.4" fill="#FFF8EB" opacity={Math.min(0.85, wipeProg005 * 0.9)} />
-                      <circle cx="57" cy="43" r="1.6" fill="#FAF0DE" opacity={Math.min(0.82, wipeProg005 * 0.9)} />
-                      <circle cx="50" cy="46" r="1.3" fill="#FFF8EB" opacity={Math.min(0.76, wipeProg005 * 0.85)} />
+                      {napkinWearStage !== 'dry' && (
+                        <>
+                          <ellipse
+                            cx="52"
+                            cy="41"
+                            rx={12 + wipeProg005 * 16}
+                            ry={6 + wipeProg005 * 8}
+                            fill={`rgba(132,88,46,${(0.18 + wipeProg005 * 0.36).toFixed(2)})`}
+                          />
+                          {/* Adhered sugar crystals carried onto the damp napkin */}
+                          <circle cx="44" cy="39" r="1.4" fill="#FFF8EB" opacity={Math.min(0.85, wipeProg005 * 0.9)} />
+                          <circle cx="57" cy="43" r="1.6" fill="#FAF0DE" opacity={Math.min(0.82, wipeProg005 * 0.9)} />
+                          <circle cx="50" cy="46" r="1.3" fill="#FFF8EB" opacity={Math.min(0.76, wipeProg005 * 0.85)} />
+                        </>
+                      )}
+                      {/* Part V — Item 16: Directional paper folds & tension pleats integrated directly into the napkin surface */}
+                      {tensionCreases005.map((crease, idx) => (
+                        <g key={idx}>
+                          <path
+                            d={`M ${crease.x1} ${crease.y1} Q ${crease.cx} ${crease.cy} ${crease.x2} ${crease.y2}`}
+                            fill="none"
+                            stroke="rgba(68,48,30,0.72)"
+                            strokeWidth={crease.strokeWidth}
+                            strokeLinecap="round"
+                            opacity={crease.opacity}
+                          />
+                          <path
+                            d={`M ${crease.x1 + 1} ${crease.y1 + 0.8} Q ${crease.cx + 1} ${crease.cy + 0.8} ${crease.x2 + 1} ${crease.y2 + 0.8}`}
+                            fill="none"
+                            stroke="rgba(248,236,214,0.44)"
+                            strokeWidth={0.7}
+                            strokeLinecap="round"
+                            opacity={crease.opacity * 0.78}
+                          />
+                        </g>
+                      ))}
                       {(napkinWearStage === 'creased' || napkinWearStage === 'fraying') && (
                         <path
                           d="M36 28 L52 40 L67 34 M42 52 L56 43 L68 50"
@@ -2111,6 +2129,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }
               }}
               onPointerMove={(e) => {
+                if (paused) return;
                 const drag = keyDragRef.current;
                 if (!drag || e.buttons === 0) return;
                 const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
@@ -2132,6 +2151,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   538 + keyDragOffset007.y - 444
                 );
                 setKeyDragOffset007({ x: 0, y: 0 });
+                if (paused) return;
                 if (drag?.moved) {
                   // Always suppress trailing click after any drag so missed drags never unlock the door!
                   e.currentTarget.dataset.dragged = '1';
@@ -2263,6 +2283,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }
               }}
               onPointerMove={(e) => {
+                if (paused) return;
                 const drag = lidDragRef.current;
                 if (!drag || e.buttons === 0 || !onMoveBlackLid007) return;
                 const dxPx = e.clientX - drag.startX;
@@ -2284,6 +2305,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 } catch {
                   // Ignore
                 }
+                if (paused) return;
                 if (drag?.moved) {
                   e.currentTarget.dataset.dragged = '1';
                 }
@@ -2550,6 +2572,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }
               }}
               onPointerMove={(e) => {
+                if (paused) return;
                 const drag = spoonDrag008Ref.current;
                 if (!drag || e.buttons === 0) return;
                 const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
@@ -2578,6 +2601,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 const dropY = 584 + sugarSpoonOffset008.y;
                 const distToCup = Math.hypot(dropX - cupStage008.x, dropY - cupStage008.y);
                 setSugarSpoonOffset008({ x: 0, y: 0 });
+                if (paused) return;
                 if (drag?.moved) {
                   e.currentTarget.dataset.dropped = '1';
                   if (distToCup < 126) {

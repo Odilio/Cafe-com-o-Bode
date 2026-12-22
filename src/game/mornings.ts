@@ -522,7 +522,7 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
 }
 
 export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '002') {
     return { world, audioCue: 'none', changed: false };
   }
   const nextAngle = normalizeAngle(world.tableObjects.colher.angle + deltaDeg);
@@ -551,24 +551,27 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
     ? prevPhases
     : [...prevPhases, optical.comparisonPhase];
 
+  const alreadyDiscovered = enc.spoonObserved || enc.reflectionSmileState === 'settled_true';
   const next: WorldState = {
     ...world,
-    lastObservation: obs,
+    lastObservation: enc.isDwellingInSilence ? world.lastObservation : obs,
     tableObjects: {
       ...world.tableObjects,
       colher: { ...world.tableObjects.colher, angle: nextAngle },
     },
-    narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
-      status: filteredNow
-        ? 'Prata sob luz filtrada, livre do brilho ofuscante'
-        : optical.spoonDeflectsGlare
-          ? 'Inclinada fora do clarão direto, expondo a tensão sob o sorriso'
-          : 'Devolvendo um sorriso tenso sob a lâmpada branca',
-      event: {
-        episodeId: '002',
-        text: 'Girada sob a lâmpada branca, revelando um reflexo tenso distinto da calma do café.',
-      },
-    }),
+    narrativeObjects: alreadyDiscovered
+      ? world.narrativeObjects
+      : updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
+          status: filteredNow
+            ? 'Prata sob luz filtrada, livre do brilho ofuscante'
+            : optical.spoonDeflectsGlare
+              ? 'Inclinada fora do clarão direto, expondo a tensão sob o sorriso'
+              : 'Devolvendo um sorriso tenso sob a lâmpada branca',
+          event: {
+            episodeId: '002',
+            text: 'Girada sob a lâmpada branca, revelando um reflexo tenso distinto da calma do café.',
+          },
+        }),
     dramaturgia: {
       ...world.dramaturgia,
       sceneRuntime: {
@@ -582,7 +585,7 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
       earlySpoonTouched: enc.earlySpoonTouched || isEarly,
       spoonRotationCount: enc.spoonRotationCount + 1,
       observedOpticalPhases: nextPhases,
-      bodePose: isEarly ? enc.bodePose : 'olhar_xicara',
+      bodePose: isEarly || enc.isDwellingInSilence || alreadyDiscovered ? enc.bodePose : 'olhar_xicara',
       // Never skip m002_chegada or m002_luz_excessiva on early table interaction!
       stepId: enc.stepId,
     },
@@ -601,7 +604,7 @@ export function toggleClothFilterIn002(
   byBode = false,
   allowStepAdvance = false
 ): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '002') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter002;
@@ -694,7 +697,7 @@ export function setClothCoverageIn002(
   coverage: number,
   options?: { allowStepAdvance?: boolean }
 ): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '002') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter002;
@@ -2662,12 +2665,13 @@ export function getEncounter014Step(world: WorldState): EncounterBeatView<Encoun
  * and NEVER auto-concludes 014, NEVER locks a narrative decision, and NEVER consumes liquid!
  */
 export function rotateCupIn014(world: WorldState, deltaDeg: number): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '014' || world.encounter014.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '014') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter014;
   const nextAngle = normalizeAngle(enc.cupAngle + deltaDeg);
   const intactNow = isIntactRimOriented(nextAngle);
+  const postClosing = enc.stepId === 'm014_fechamento' || enc.isDwellingInSilence;
 
   const obs = intactNow
     ? 'Você girou a porcelana até a borda lisa e intacta ficar voltada para você; a lasca, a mancha e a fissura seguem visíveis no lado oposto.'
@@ -2675,7 +2679,7 @@ export function rotateCupIn014(world: WorldState, deltaDeg: number): EncounterTr
 
   const next: WorldState = {
     ...world,
-    lastObservation: obs,
+    lastObservation: postClosing ? world.lastObservation : obs,
     tableObjects: {
       ...world.tableObjects,
       xicara: {

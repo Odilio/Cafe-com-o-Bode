@@ -7,7 +7,7 @@ import {
   MusicalMood,
   WorldState,
 } from './types';
-import { EncounterAudioCue } from './encounterEngine';
+import { EncounterAudioCue, MIN_DRINKABLE_VOLUME } from './encounterEngine';
 import { transferKettleLiquidToCup } from './liquidTransfer';
 import { createCoffeeDrink } from './simulation';
 import {
@@ -1116,20 +1116,98 @@ export const PROTECTED_BODE_ACTION_POSES: ReadonlySet<BodePose> = new Set<BodePo
   'olhar_janela',
 ]);
 
+export interface LegitimateSipCheckResult {
+  canSip: boolean;
+  reason?:
+    | 'bode_service_active'
+    | 'cup_empty'
+    | 'not_served_001'
+    | 'not_at_table_001'
+    | 'lid_covered_007'
+    | 'dwelling_silence_014'
+    | 'orientation_pending_014'
+    | 'away_from_table';
+}
+
 /**
- * Single authoritative effective visual pose resolver for O Bode (Item 17).
+ * Single shared domain guard for legitimate coffee consumption across Encounter 001 and
+ * Mornings 002–017 (Part I — Item 3).
+ * Used identically by direct click-to-sip, pull-to-sip drag intent, DialogueBand availability,
+ * and unified sip apex commit so UI animations and `selfTriggeredSipNonceRef` NEVER fire on a
+ * rejected sip (e.g., Cup 007 black lid, Cup 014 pre-orientation, Cup 001 unserved, or active Bode service).
+ */
+export function canLegitimatelySipInActiveScene(world: WorldState): LegitimateSipCheckResult {
+  if (world.bodeCoffeeService?.active) {
+    return { canSip: false, reason: 'bode_service_active' };
+  }
+  const cup = world.tableObjects.xicara;
+  if (!cup || cup.fill < MIN_DRINKABLE_VOLUME) {
+    return { canSip: false, reason: 'cup_empty' };
+  }
+  const active = world.dramaturgia.activeEpisodeId;
+  if (active === '001') {
+    const enc = world.encounter001;
+    if (enc.stepId === 'mov1_rua' || enc.stepId === 'mov2_limiar') {
+      return { canSip: false, reason: 'not_at_table_001' };
+    }
+    if (!enc.coffeeServedInEncounter) {
+      return { canSip: false, reason: 'not_served_001' };
+    }
+    return { canSip: true };
+  }
+  if (active === '007') {
+    if (world.encounter007.blackLidOnCup) {
+      return { canSip: false, reason: 'lid_covered_007' };
+    }
+    if (world.encounter007.spatialStage && world.encounter007.spatialStage !== 'table') {
+      return { canSip: false, reason: 'away_from_table' };
+    }
+    return { canSip: true };
+  }
+  if (active === '014') {
+    const enc14 = world.encounter014;
+    if (enc14.isDwellingInSilence) {
+      return { canSip: false, reason: 'dwelling_silence_014' };
+    }
+    if (
+      enc14.stepId !== 'm014_decisao_uso' &&
+      enc14.stepId !== 'm014_gesto_beber' &&
+      enc14.stepId !== 'm014_fechamento'
+    ) {
+      return { canSip: false, reason: 'orientation_pending_014' };
+    }
+    return { canSip: true };
+  }
+  if (active === '011' && world.encounter011.doorPerspectiveActive) {
+    return { canSip: false, reason: 'away_from_table' };
+  }
+  if (
+    active === '016' &&
+    world.encounter016.descentView &&
+    world.encounter016.descentView !== 'table'
+  ) {
+    return { canSip: false, reason: 'away_from_table' };
+  }
+  return { canSip: true };
+}
+
+/**
+ * Single authoritative effective visual pose resolver for O Bode (Item 17 & Part III Item 9).
  * The returned pose governs sprite image, breathing motion, foreground table-crossing layer,
  * object visibility (cup attached to hand while drinking, kettle while pouring), and acting motion.
  * - Never interrupts a protected pose (`servir_cafe`, `beber`, `manipular_objeto`, etc.).
- * - Never reacts indiscriminately with `olhar_xicara` to every prop manipulation; only turns gaze
- *   softly when the player directly handles the shared coffee cup/saucer during an unguarded idle beat.
- * - Halts calmly into `'escuta'` when a sudden acoustic interruption (Cup 010) breaks the stillness.
+ * - Responds to dramatic significance (meaningful shared-cup lift/pour, 003 cork/Medo, 009 chair creak,
+ *   010 acoustic halt) rather than mechanically twitching to every routine cup nudge or spoon test.
  */
 export function resolveUnifiedBodeEffectivePose(input: {
   synchronizedPose: BodePose;
   isPouringAny: boolean;
   isBodeBehindCounter: boolean;
   isManipulatingPlayerCup: boolean;
+  /** Distinguishes routine tabletop sliding ('routine') from a clear lift/pour/shared-cup gesture ('meaningful') */
+  cupInteractionSignificance?: 'routine' | 'meaningful';
+  /** Optional dramatic scene cue (e.g., cork uncorked, chair creak, bell interruption) */
+  dramaticAttentionPose?: BodePose | null;
   acousticInterruptionHalt?: boolean;
 }): BodePose {
   if (input.isPouringAny || input.synchronizedPose === 'servir_cafe') {
@@ -1144,7 +1222,11 @@ export function resolveUnifiedBodeEffectivePose(input: {
   if (PROTECTED_BODE_ACTION_POSES.has(input.synchronizedPose)) {
     return input.synchronizedPose;
   }
-  if (input.isManipulatingPlayerCup) {
+  if (input.dramaticAttentionPose) {
+    return input.dramaticAttentionPose;
+  }
+  const significance = input.cupInteractionSignificance ?? 'meaningful';
+  if (input.isManipulatingPlayerCup && significance === 'meaningful') {
     return 'olhar_xicara';
   }
   return input.synchronizedPose;
@@ -2944,6 +3026,98 @@ export function selectNextAutonomousCatBehavior(
       ? AUTONOMOUS_CAT_ORDER[1]
       : AUTONOMOUS_CAT_ORDER[(idx + 1) % AUTONOMOUS_CAT_ORDER.length];
   return AUTONOMOUS_CAT_BEHAVIORS[nextId];
+}
+
+// =============================================================================
+// PART V — ITEM 16: DEVICE-INDEPENDENT NAPKIN ADHESION & PAPER TENSION CREASES
+// =============================================================================
+
+export interface NapkinPoint005 {
+  x: number;
+  y: number;
+}
+
+/**
+ * Advances the sugar-adhered region of Cup 005's paper napkin strictly as a function of
+ * effective displacement (`stepStageDist`) and elapsed time (`dtMs`), avoiding pointer-event
+ * polling rate differences between 60Hz trackpads and 240Hz mice.
+ *
+ * Uses continuous exponential decay `1 - exp(-(dist / distScale + dt / timeScale))` so
+ * moving 80px in 2 events or 32 events yields consistent damp-sugar adhesion creep.
+ */
+export function advanceNapkinAdhesionAnchor005(
+  prevAnchor: NapkinPoint005 | null,
+  targetPos: NapkinPoint005,
+  stepStageDist: number,
+  dtMs: number
+): NapkinPoint005 {
+  if (!prevAnchor) {
+    return {
+      x: Number(targetPos.x.toFixed(1)),
+      y: Number(targetPos.y.toFixed(1)),
+    };
+  }
+  const safeDist = Math.max(0, Number.isFinite(stepStageDist) ? stepStageDist : 0);
+  const safeDt = Math.max(0, Math.min(120, Number.isFinite(dtMs) ? dtMs : 0));
+  const decayArg = safeDist / 72 + safeDt / 540;
+  const alpha = Math.max(0, Math.min(0.65, 1 - Math.exp(-decayArg)));
+  return {
+    x: Number((prevAnchor.x + (targetPos.x - prevAnchor.x) * alpha).toFixed(1)),
+    y: Number((prevAnchor.y + (targetPos.y - prevAnchor.y) * alpha).toFixed(1)),
+  };
+}
+
+export interface NapkinTensionCrease005 {
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  opacity: number;
+  strokeWidth: number;
+}
+
+/**
+ * Generates directional paper-surface fold & fiber tension creases rendered directly across
+ * the 104x78 napkin texture, replacing any external elastic SVG tether line.
+ */
+export function computeNapkinTensionCreases005(
+  pullDx: number,
+  pullDy: number,
+  tension: number
+): NapkinTensionCrease005[] {
+  const clampedTension = Math.max(0, Math.min(1, tension));
+  const mag = Math.hypot(pullDx, pullDy);
+  if (clampedTension < 0.08 || mag < 4) return [];
+
+  const ux = pullDx / mag;
+  const uy = pullDy / mag;
+  const px = -uy;
+  const py = ux;
+
+  const anchorX = 52 - ux * 26;
+  const anchorY = 39 - uy * 18;
+  const spread = 12 + clampedTension * 10;
+
+  return [-1, 0, 1].map((lane, idx) => {
+    const startX = anchorX + px * lane * 4.5;
+    const startY = anchorY + py * lane * 3.5;
+    const endX = anchorX + ux * (28 + clampedTension * 24) + px * lane * spread;
+    const endY = anchorY + uy * (20 + clampedTension * 16) + py * lane * (spread * 0.72);
+    const midX = (startX + endX) * 0.5 + px * lane * 2.2;
+    const midY = (startY + endY) * 0.5 + py * lane * 1.8;
+    return {
+      x1: Number(startX.toFixed(1)),
+      y1: Number(startY.toFixed(1)),
+      cx: Number(midX.toFixed(1)),
+      cy: Number(midY.toFixed(1)),
+      x2: Number(endX.toFixed(1)),
+      y2: Number(endY.toFixed(1)),
+      opacity: Number(((idx === 1 ? 0.56 : 0.38) * clampedTension).toFixed(2)),
+      strokeWidth: idx === 1 ? 1.35 : 0.95,
+    };
+  });
 }
 
 

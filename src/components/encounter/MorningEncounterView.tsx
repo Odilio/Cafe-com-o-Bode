@@ -57,6 +57,7 @@ import {
   BodeLivingActivitySpec,
   BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
+  canLegitimatelySipInActiveScene,
   computeBodeActingTimeline,
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
@@ -96,6 +97,7 @@ import {
   resolveMorningSustainedHandGesture,
   UNIFIED_SIP_DURATION_MS,
   UNIFIED_SIP_REDUCED_DURATION_MS,
+  UnifiedSipEntryOrigin,
 } from '../../game/playerHandsChoreography';
 import { PlayerHandsOverlay } from './PlayerHandsOverlay';
 import {
@@ -470,10 +472,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     committed: boolean;
     preSipFill: number;
     startProgress: number;
+    entryOrigin?: UnifiedSipEntryOrigin | null;
   } | null>(null);
   const selfTriggeredSipNonceRef = useRef<number>(0);
   const onSipCupRef = useRef(onSipCup);
   onSipCupRef.current = onSipCup;
+  const latestWorldRef = useRef(world);
+  latestWorldRef.current = world;
   const [pourPhase, setPourPhase] = useState<PourSequencePhase>('idle');
   const [silentPourPhase009, setSilentPourPhase009] = useState<PourSequencePhase>('idle');
   const [silentPourFillProgress009, setSilentPourFillProgress009] = useState<number>(() =>
@@ -526,6 +531,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   );
   // Item 19: Brief Bode stillness halt when an acoustic event breaks the silence in Cup 010
   const [acousticHalt010, setAcousticHalt010] = useState(false);
+  // Part VI — Item 19: Brief Bode physical stillness & directional turn toward the empty chair when wood creaks in Cup 009
+  const [chairCreakReaction009, setChairCreakReaction009] = useState<
+    'none' | 'startle_halt' | 'watching_chair'
+  >('none');
+  const prevChairCreaked009Ref = useRef<boolean>(world.encounter009.chairCreaked);
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -907,13 +917,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAdvance(choiceId);
   };
 
-  // Part II — Items 5, 6, 7: Distinguish initiating the physical sip gesture from committing consumption at sip apex.
-  const initiateUnifiedSip = (initialProgress = 0) => {
-    if (sipProgress !== null) return;
-    const isCovered007 = episodeId === '007' && world.encounter007.blackLidOnCup;
-    const canDrinkNow = cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD && !isCovered007;
-    if (!canDrinkNow) {
-      onSipCup();
+  // Part I — Items 1 & 3: Shared domain sip guard & drag-origin continuation without snap-back.
+  const sipEligibility = canLegitimatelySipInActiveScene(world);
+  const initiateUnifiedSip = (
+    initialProgress = 0,
+    entryOrigin: UnifiedSipEntryOrigin | null = null
+  ) => {
+    if (sipProgress !== null || paused) return;
+    const check = canLegitimatelySipInActiveScene(latestWorldRef.current);
+    if (!check.canSip) {
+      if (check.reason !== 'bode_service_active') {
+        onSipCup();
+      }
       return;
     }
     sipCeremonyRef.current = {
@@ -921,6 +936,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       committed: false,
       preSipFill: cup.fill,
       startProgress: initialProgress,
+      entryOrigin,
     };
     setSipProgress(initialProgress);
   };
@@ -937,6 +953,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         committed: true,
         preSipFill: Math.min(1, cup.fill + 0.25),
         startProgress: 0,
+        entryOrigin: null,
       };
       setSipProgress(0);
     } else if (encState.sipAnimationNonce < prevSipNonceRef.current) {
@@ -962,6 +979,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     let rafId = 0;
     let lastClockMs = experienceClock.nowMs();
     let elapsedMs = startProgress * durationMs;
+
+    const commitSipAtApexIfLegitimate = () => {
+      if (!sipCeremonyRef.current?.active || sipCeremonyRef.current.committed) return;
+      sipCeremonyRef.current.committed = true;
+      if (canLegitimatelySipInActiveScene(latestWorldRef.current).canSip) {
+        selfTriggeredSipNonceRef.current += 1;
+        onSipCupRef.current();
+      }
+    };
+
     const tick = () => {
       const nowClockMs = experienceClock.nowMs();
       const dtMs = Math.max(0, Math.min(80, nowClockMs - lastClockMs));
@@ -969,18 +996,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       if (dtMs > 0) {
         elapsedMs += dtMs;
         const next = Math.min(1, elapsedMs / durationMs);
-        const sample = evaluateUnifiedSipTrajectory(next, { reducedMotion: world.reducedMotion });
-        if (sample.hasCrossedSipApex && sipCeremonyRef.current?.active && !sipCeremonyRef.current.committed) {
-          sipCeremonyRef.current.committed = true;
-          selfTriggeredSipNonceRef.current += 1;
-          onSipCupRef.current();
+        const sample = evaluateUnifiedSipTrajectory(next, {
+          reducedMotion: world.reducedMotion,
+          entryOrigin: sipCeremonyRef.current?.entryOrigin ?? null,
+        });
+        if (sample.hasCrossedSipApex) {
+          commitSipAtApexIfLegitimate();
         }
         if (next >= 1) {
-          if (sipCeremonyRef.current?.active && !sipCeremonyRef.current.committed) {
-            sipCeremonyRef.current.committed = true;
-            selfTriggeredSipNonceRef.current += 1;
-            onSipCupRef.current();
-          }
+          commitSipAtApexIfLegitimate();
           sipCeremonyRef.current = null;
           setSipProgress(null);
           return;
@@ -996,7 +1020,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const sipSample = useMemo(
     () =>
       sipProgress !== null
-        ? evaluateUnifiedSipTrajectory(sipProgress, { reducedMotion: world.reducedMotion })
+        ? evaluateUnifiedSipTrajectory(sipProgress, {
+            reducedMotion: world.reducedMotion,
+            entryOrigin: sipCeremonyRef.current?.entryOrigin ?? null,
+          })
         : null,
     [sipProgress, world.reducedMotion]
   );
@@ -1430,13 +1457,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     onAutonomousSilentPour009,
   ]);
 
-  // Items 2, 3 & 18: Subtle wooden chair creak in Cup 009 — unfolds ONLY after the silent iron-kettle pour
-  // has visibly settled, as the sole scene authority (zero competing timer with DialogueBand).
+  // Items 2, 3, 18 & Part VI Item 19: Subtle wooden chair creak in Cup 009 — unfolds ONLY after the silent iron-kettle pour
+  // has visibly settled, immediately ceasing any ongoing Bode gesture and shifting his attention toward the empty chair.
   const eligibleForChairCreak009 = shouldTriggerAutonomousChairCreakIn009(world);
   useEffect(() => {
     if (!onListenChairCreak009 || !eligibleForChairCreak009 || isSilentPourAnimating009) return;
     const delayMs = world.encounter009.isDwellingInSilence ? 3200 : 4400;
     return experienceClock.setTimeout(() => {
+      setBodeLivingActivity(null);
       onListenChairCreak009();
     }, delayMs);
   }, [
@@ -1449,6 +1477,37 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.encounter009.isDwellingInSilence,
     onListenChairCreak009,
   ]);
+
+  // Part VI — Item 19: Physical creak reaction beat when Cup 009's empty chair creaks —
+  // halts any ongoing Bode idle gesture into quiet 'startle_halt' -> 'watching_chair' composure (zero apparition).
+  useEffect(() => {
+    const isCreaked = episodeId === '009' && world.encounter009.chairCreaked;
+    const wasCreaked = prevChairCreaked009Ref.current;
+    prevChairCreaked009Ref.current = isCreaked;
+    if (!isCreaked) {
+      setChairCreakReaction009('none');
+      return;
+    }
+    if (!wasCreaked) {
+      setBodeLivingActivity(null);
+      if (world.reducedMotion) {
+        setChairCreakReaction009('watching_chair');
+        return experienceClock.setTimeout(() => setChairCreakReaction009('none'), 1400);
+      }
+      setChairCreakReaction009('startle_halt');
+      let cancelSettle: (() => void) | null = null;
+      const cancelHalt = experienceClock.setTimeout(() => {
+        setChairCreakReaction009('watching_chair');
+        cancelSettle = experienceClock.setTimeout(() => {
+          setChairCreakReaction009('none');
+        }, 2800);
+      }, 920);
+      return () => {
+        cancelHalt();
+        cancelSettle?.();
+      };
+    }
+  }, [episodeId, world.encounter009.chairCreaked, world.reducedMotion]);
 
   // Part V — Item 18: Cup 010 environmental acoustic interruption governed by `experienceClock`.
   // Preserves `resolveSituationalAcoustic010` while keeping temporal identity stable across perspective toggles
@@ -1495,18 +1554,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     const remainingMs = Math.max(120, targetDeadlineMs - nowMs);
     let followUpCancel: (() => void) | null = null;
     const primaryCancel = experienceClock.setTimeout(() => {
-      // Environmental sound breaks the room stillness first: Bode halts to listen right away
+      // Part IV — Item 14: Environmental sound breaks room stillness first — Bode halts immediately into 'escuta'
+      // with a brief natural breath before sound lands, while DialogueBand preserves unread units.
       setBodeLivingActivity(null);
       setAcousticHalt010(true);
       const commitSoundStep = () => {
         acousticSchedule010Ref.current = null;
         onAdvanceRef.current(situationalAcoustic010.choiceId);
       };
-      // If a spoken line is mid-reveal, give a brief natural breath while preserving unread units in DialogueBand
-      if (!textFullyRevealedRef.current && !world.reducedMotion) {
-        followUpCancel = experienceClock.setTimeout(commitSoundStep, 680);
-      } else {
+      if (world.reducedMotion) {
         commitSoundStep();
+      } else {
+        const preSoundBreathMs = !textFullyRevealedRef.current ? 680 : 260;
+        followUpCancel = experienceClock.setTimeout(commitSoundStep, preSoundBreathMs);
       }
     }, remainingMs);
 
@@ -1811,14 +1871,32 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const bodePosture: BodePostureRegime =
     isHallContemplation || isHallMid007 || isBodeBehindCounter007 ? 'standing' : 'seated';
 
-  // Item 17: SINGLE unified effective visual pose governing image, breathing, foreground layers,
-  // object visibility (cup attached to hand while drinking), and acting motion — never interrupts protected poses!
+  // Item 17 & Part III Item 9: SINGLE unified effective visual pose governing image, breathing,
+  // foreground layers, object visibility, and acting motion — responds to dramatic significance rather
+  // than twitching mechanically to every routine small cup nudge or spoon test!
+  const kettleServiceActive = Boolean(world.kettleService && world.kettleService.phase !== 'resting');
+  const dramaticAttentionPose: BodePose | null =
+    episodeId === '003' && isDraggingCork003
+      ? 'olhar_xicara'
+      : episodeId === '009' &&
+          (chairCreakReaction009 !== 'none' ||
+            (world.encounter009.chairCreaked && encState.stepId === 'm009_silencio_rangido'))
+        ? 'escuta'
+        : episodeId === '013' &&
+            world.encounter013.bellRung &&
+            world.encounter013.sugarDecision === 'none'
+          ? 'escuta'
+          : episodeId === '015' && world.encounter015.bodeKnifeStage === 'cleaning'
+            ? 'manipular_objeto'
+            : null;
   const effectiveBodePose: BodePose = resolveUnifiedBodeEffectivePose({
     synchronizedPose,
     isPouringAny,
     isBodeBehindCounter: isBodeBehindCounter007,
-    isManipulatingPlayerCup:
-      isDraggingCup || Boolean(world.kettleService && world.kettleService.phase !== 'resting'),
+    isManipulatingPlayerCup: isDraggingCup || kettleServiceActive,
+    cupInteractionSignificance:
+      kettleServiceActive || (dragSipIntent?.intentRatio ?? 0) >= 0.35 ? 'meaningful' : 'routine',
+    dramaticAttentionPose,
     acousticInterruptionHalt: acousticHalt010,
   });
   const poseMeta = SHARED_BODE_POSE_MAP[effectiveBodePose] ?? SHARED_BODE_POSE_MAP.repouso;
@@ -1848,13 +1926,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           ? 0.012
           : 0.055
         : 0;
+  // Part IV — Item 13: Do NOT force-lock camera to 'shelf' when Medo reappears during jar/cup/free inspection
+  // so chalkboard, jar, and porcelain remain co-present in the living scene.
   const focusTarget: NarrativeFocusTarget =
     isHallContemplation || isAwayFromTable007
       ? 'default'
       : episodeId === '003' &&
-          (enc003.stepId === 'm003_quadro_palavras' ||
-            enc003.stepId === 'm003_rotulo_medo' ||
-            enc003.chalkBoardStage === 'reappeared')
+          (enc003.stepId === 'm003_quadro_palavras' || enc003.stepId === 'm003_rotulo_medo')
         ? 'shelf'
         : episodeId === '003' && enc003.stepId === 'm003_nome_dito'
           ? 'door'
@@ -2017,12 +2095,20 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     silentPourPhaseState009.cupAlignDx
   ).steamOrigin;
 
+  const chairCreakTurnCss009 =
+    episodeId === '009' && !isHallContemplation && chairCreakReaction009 === 'startle_halt'
+      ? ' translate3d(10px, -2px, 0) rotate(1.35deg)'
+      : episodeId === '009' && !isHallContemplation && chairCreakReaction009 === 'watching_chair'
+        ? ' translate3d(6px, 0px, 0) rotate(0.7deg)'
+        : '';
   const bodeUnifiedTransform =
     activePourPhaseState.bodeShiftX !== 0 || activePourPhaseState.bodeShiftY !== 0
       ? `${poseMeta.transformStyle} translate3d(${activePourPhaseState.bodeShiftX}px, ${activePourPhaseState.bodeShiftY}px, 0)`
-      : bodeLivingActivity && !isHallContemplation && !isHallMid007
-        ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
-        : poseMeta.transformStyle;
+      : chairCreakTurnCss009
+        ? `${poseMeta.transformStyle}${chairCreakTurnCss009}`
+        : bodeLivingActivity && !isHallContemplation && !isHallMid007
+          ? `${poseMeta.transformStyle} translate(${actingTransform.shiftX}px, ${actingTransform.shiftY}px) rotate(${actingTransform.tiltDeg}deg) scale(${actingTransform.scale})`
+          : poseMeta.transformStyle;
   const bodeTransitionCss = world.reducedMotion
     ? 'none'
     : isPouringAny
@@ -2750,6 +2836,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-living-activity={bodeLivingActivity?.id ?? 'base'}
               data-acting-phase={bodeLivingActivity ? bodeActingPhase : 'base'}
               data-coffee-service-phase={bodeCoffeeService?.phase ?? 'idle'}
+              data-bode-chair-attention={
+                episodeId === '009' && chairCreakReaction009 !== 'none'
+                  ? chairCreakReaction009
+                  : undefined
+              }
               data-behind-counter={isBodeBehindCounter007 && !isHallContemplation && !isHallMid007 ? 'true' : 'false'}
               role={!isHallContemplation && !isHallMid007 && encState.isDwellingInSilence ? 'button' : undefined}
               tabIndex={!isHallContemplation && !isHallMid007 && encState.isDwellingInSilence ? 0 : undefined}
@@ -3153,6 +3244,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   setIsDraggingCloth002(true);
                 }}
                 onPointerMove={(e) => {
+                  if (paused) return;
                   const drag = clothDragRef.current;
                   if (!drag || drag.pointerId !== e.pointerId || !onSetClothCoverage002) return;
                   const dyStage = (e.clientY - drag.startY) / Math.max(0.25, effectiveStageScale);
@@ -3170,6 +3262,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     e.currentTarget.releasePointerCapture(e.pointerId);
                   } catch {
                     // Ignore
+                  }
+                  if (paused) {
+                    clothDragRef.current = null;
+                    return;
                   }
                   if (drag && drag.moved) {
                     clothDragRef.current = { ...drag, pointerId: -1 };
@@ -3288,6 +3384,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   setIsDraggingSpoon002(true);
                 }}
                 onPointerMove={(e) => {
+                  if (paused) return;
                   const drag = spoonDragRef.current;
                   if (!drag || drag.pointerId !== e.pointerId) return;
                   const dxFromCenter = e.clientX - drag.centerX;
@@ -3315,6 +3412,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 onPointerUp={(e) => {
                   const drag = spoonDragRef.current;
                   if (drag && drag.pointerId === e.pointerId) {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore if not captured
+                    }
+                    if (paused) {
+                      spoonDragRef.current = null;
+                      setIsDraggingSpoon002(false);
+                      return;
+                    }
                     const dragged = drag.justDragged && drag.totalMovedPx > 5;
                     if (dragged) {
                       const nextWhisper =
@@ -3327,11 +3434,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                               : 'A prata gira sob a lâmpada branca e devolve o clarão seco da mesa.';
                       whisperNonceRef.current += 1;
                       setMaterialWhisper({ id: whisperNonceRef.current, text: nextWhisper });
-                    }
-                    try {
-                      e.currentTarget.releasePointerCapture(e.pointerId);
-                    } catch {
-                      // Ignore if not captured
                     }
                     spoonDragRef.current = { ...drag, pointerId: -1, justDragged: dragged };
                     setIsDraggingSpoon002(false);
@@ -3620,6 +3722,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 setIsDraggingJar003(true);
               }}
               onPointerMove={(e) => {
+                if (paused) return;
                 const drag = jarDragRef.current;
                 if (!drag || drag.pointerId !== e.pointerId || !onRotateJar003 || jarShelvingTransition003) return;
                 const dx = e.clientX - drag.lastX;
@@ -3636,6 +3739,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   e.currentTarget.releasePointerCapture(e.pointerId);
                 } catch {
                   // Ignore
+                }
+                if (paused) {
+                  jarDragRef.current = null;
+                  return;
                 }
                 if (drag && !drag.moved && !jarShelvingTransition003) {
                   // Clicking the glass body examines / gently rotates & focuses the jar — ONLY the cork uncorks (§4 & Item 5)!
@@ -3775,6 +3882,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     setIsDraggingCork003(true);
                   }}
                   onPointerMove={(e) => {
+                    if (paused) return;
                     const drag = corkDragRef.current;
                     if (!drag || drag.pointerId !== e.pointerId) return;
                     e.stopPropagation();
@@ -3810,6 +3918,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       e.currentTarget.releasePointerCapture(e.pointerId);
                     } catch {
                       // Ignore
+                    }
+                    if (paused) {
+                      corkDragRef.current = null;
+                      return;
                     }
                     if (drag && !drag.pulled && threeElement003?.corkState !== 'resealed') {
                       triggerPlayerHand('pinch_hold', 680, {
@@ -4223,7 +4335,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               data-pour-phase={pourPhase}
               data-cup-align-dx={playerPourPhaseState.cupAlignDx}
               onPointerDown={(e) => {
-                if (paused || !onMoveCup || bodeCoffeeService || isSippingAnim) return;
+                if (paused || !onMoveCup || bodeCoffeeService || isSippingAnim || isPouringAny) return;
                 if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
                 onInterruptAssistedHint?.();
                 const rect = e.currentTarget.getBoundingClientRect();
@@ -4268,15 +4380,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 if (!drag.moved) return;
                 const dxStage = dxPx / Math.max(0.25, effectiveStageScale);
                 const dyStage = dyPx / Math.max(0.25, effectiveStageScale);
-                const canSipNow =
-                  cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD &&
-                  !(episodeId === '007' && world.encounter007.blackLidOnCup);
+                const canSipNow = canLegitimatelySipInActiveScene(latestWorldRef.current).canSip;
                 const intent = evaluateCupDragSipIntent({
                   startStageX: drag.startStageX,
                   startStageY: drag.startStageY,
                   curStageX: drag.startStageX + dxStage,
                   curStageY: drag.startStageY + dyStage,
                   canSip: canSipNow,
+                  isComparingCups: episodeId === '004',
                   reducedMotion: world.reducedMotion,
                 });
                 dragSipIntentRef.current = intent.intentRatio > 0 ? intent : null;
@@ -4294,6 +4405,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 onMoveCup(nextX, nextY);
               }}
               onPointerUp={(e) => {
+                // Part I — Item 4: Never commit a sip or settle while paused!
+                if (paused) {
+                  if (cupDragRef.current && cupDragRef.current.pointerId !== -1) {
+                    cupReleasedWhilePausedRef.current = true;
+                  }
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  return;
+                }
                 const drag = cupDragRef.current;
                 const committedIntent = dragSipIntentRef.current;
                 dragSipIntentRef.current = null;
@@ -4305,11 +4428,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 } catch {
                   // Ignore
                 }
-                if (drag && drag.moved && committedIntent?.readyToSip) {
-                  onMoveCup?.(drag.origLogicalX, drag.origLogicalY);
+                if (
+                  drag &&
+                  drag.moved &&
+                  committedIntent?.readyToSip &&
+                  canLegitimatelySipInActiveScene(latestWorldRef.current).canSip
+                ) {
+                  // Part I — Item 1: Continue directly from the exact drag-reached lift/tilt/scale with ZERO snap-back!
                   cupDragRef.current = { ...drag, pointerId: -1, justDragged: true };
                   if (episodeId === '002') triggerCoffeeRipple();
-                  initiateUnifiedSip(0.2);
+                  initiateUnifiedSip(0.2, {
+                    liftY: committedIntent.previewLiftY,
+                    tiltDeg: committedIntent.previewTiltDeg,
+                    scale: committedIntent.previewScale,
+                    offsetX: 0,
+                  });
                 } else if (drag && drag.moved) {
                   onSettleCup?.();
                   cupDragRef.current = { ...drag, pointerId: -1, justDragged: true };
@@ -4394,7 +4527,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               >
                 {/* Clean grounded stoneware saucer remains on oak tabletop while cup bowl lifts during unified sip or pull-to-sip preview (Item 5) */}
                 {((sipSample && sipSample.saucerDetachedRatio > 0.04) ||
-                  (dragSipIntent && dragSipIntent.intentRatio > 0.22)) && (
+                  (dragSipIntent && dragSipIntent.saucerDetachedRatio > 0.04)) && (
                   <div
                     aria-hidden="true"
                     data-testid={`morning-grounded-saucer-${episodeId}`}
@@ -4403,7 +4536,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       opacity: Number(
                         Math.min(
                           1,
-                          (sipSample ? sipSample.saucerDetachedRatio : (dragSipIntent?.intentRatio ?? 0) * 0.7) * 3.2
+                          (sipSample
+                            ? sipSample.saucerDetachedRatio
+                            : (dragSipIntent?.saucerDetachedRatio ?? 0) * 0.85) * 3.2
                         ).toFixed(2)
                       ),
                     }}
@@ -4449,7 +4584,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         ? {
                             transform: `translate3d(0px, ${dragSipIntent.previewLiftY}px, 0) rotate(${dragSipIntent.previewTiltDeg}deg) scale(${dragSipIntent.previewScale})`,
                             clipPath:
-                              dragSipIntent.intentRatio > 0.28
+                              dragSipIntent.saucerDetachedRatio > 0.08
                                 ? 'polygon(24% 12%, 75% 12%, 93% 26%, 93% 54%, 76% 56%, 67% 66%, 49% 71%, 31% 66%, 22% 52%)'
                                 : undefined,
                             transition: 'none',
@@ -4999,6 +5134,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 grabOffsetX: cupGrabOffset?.x ?? 0,
                 grabOffsetY: cupGrabOffset?.y ?? 0,
                 objectRotateDeg: dragSipIntent?.previewTiltDeg ?? 0,
+                liftIntentRatio: dragSipIntent?.intentRatio ?? 0,
                 activeDrag: true,
               };
             }
@@ -5374,7 +5510,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }
         onExploreCafe={onExploreCafe}
         onDepartVisit={onDepartVisit ?? onStartNextMorning}
-        canSipNow={cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD}
+        canSipNow={sipEligibility.canSip}
         canAskForCoffee={cup.fill < 0.45}
         coffeeServed={cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD}
         onSipCup={() => initiateUnifiedSip(0)}

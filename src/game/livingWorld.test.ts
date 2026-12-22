@@ -15,10 +15,13 @@ import {
 } from './bodeVitality';
 import { createInitialWorldState } from './storage';
 import {
+  advanceNapkinAdhesionAnchor005,
   BODE_ACTING_TIMING,
   BODE_LIVING_ACTIVITIES,
+  canLegitimatelySipInActiveScene,
   computeBodeActingTimeline,
   computeDetachedLidPosition007,
+  computeNapkinTensionCreases005,
   evaluateLightReflectionStudy002,
   evaluatePerspectiveStudy006,
   evaluateTabletopMaterialGesture,
@@ -877,3 +880,265 @@ test('Item 19: resolveSituationalAcoustic010 interrupts naturally in 5-event ord
   // After the 5th acoustic event, situational controller stops cleanly before napkin choice
   assert.equal(resolveSituationalAcoustic010(w, { paused: false }), null);
 });
+
+test('Part I Item 3: canLegitimatelySipInActiveScene shares exact domain sip guards across 001, 007, 014, empty cup, and Bode service', () => {
+  const base = createInitialWorldState();
+
+  // Episode 001: blocked on mov2_limiar and before coffee is served, allowed once served with liquid
+  const arrival001 = {
+    ...base,
+    dramaturgia: { ...base.dramaturgia, activeEpisodeId: '001' as const },
+    encounter001: { ...base.encounter001, stepId: 'mov2_limiar' as const, coffeeServedInEncounter: false },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(arrival001).canSip, false);
+
+  const unserved001 = {
+    ...arrival001,
+    tableObjects: { ...base.tableObjects, xicara: { ...base.tableObjects.xicara, fill: 0.72 } },
+    encounter001: { ...arrival001.encounter001, stepId: 'mov4_oferta_cafe' as const, coffeeServedInEncounter: false },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(unserved001).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(unserved001).reason, 'not_served_001');
+
+  const served001 = {
+    ...unserved001,
+    encounter001: { ...unserved001.encounter001, coffeeServedInEncounter: true },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(served001).canSip, true);
+
+  const emptyServed001 = {
+    ...served001,
+    tableObjects: { ...base.tableObjects, xicara: { ...base.tableObjects.xicara, fill: 0 } },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(emptyServed001).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(emptyServed001).reason, 'cup_empty');
+
+  // Active Bode coffee service blocks sipping everywhere
+  const duringService = {
+    ...served001,
+    bodeCoffeeService: {
+      active: true,
+      phase: 'drinking' as const,
+      reaction: 'Forte.',
+      sipConsumed: false,
+      originCupPos: { x: 500, y: 400 },
+      servingCupPos: { x: 500, y: 310 },
+      drinkSnapshot: base.currentDrink!,
+    },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(duringService).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(duringService).reason, 'bode_service_active');
+
+  // Episode 007: black porcelain lid blocks sipping until lifted
+  const lidCovered007 = {
+    ...base,
+    dramaturgia: { ...base.dramaturgia, activeEpisodeId: '007' as const },
+    tableObjects: { ...base.tableObjects, xicara: { ...base.tableObjects.xicara, fill: 0.8 } },
+    encounter007: { ...base.encounter007, blackLidOnCup: true, spatialStage: 'table' as const },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(lidCovered007).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(lidCovered007).reason, 'lid_covered_007');
+  assert.equal(
+    canLegitimatelySipInActiveScene({
+      ...lidCovered007,
+      encounter007: { ...lidCovered007.encounter007, blackLidOnCup: false },
+    }).canSip,
+    true
+  );
+
+  // Episode 014: blocked before orientation decision and in silence, allowed at decisao_uso / gesto_beber
+  const early014 = {
+    ...base,
+    dramaturgia: { ...base.dramaturgia, activeEpisodeId: '014' as const },
+    tableObjects: { ...base.tableObjects, xicara: { ...base.tableObjects.xicara, fill: 0.8 } },
+    encounter014: { ...base.encounter014, stepId: 'm014_examinar_porcelana' as const, isDwellingInSilence: false },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(early014).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(early014).reason, 'orientation_pending_014');
+
+  const ready014 = {
+    ...early014,
+    encounter014: { ...early014.encounter014, stepId: 'm014_gesto_beber' as const },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(ready014).canSip, true);
+
+  const silence014 = {
+    ...ready014,
+    encounter014: { ...ready014.encounter014, isDwellingInSilence: true },
+  };
+  assert.equal(canLegitimatelySipInActiveScene(silence014).canSip, false);
+  assert.equal(canLegitimatelySipInActiveScene(silence014).reason, 'dwelling_silence_014');
+});
+
+test('Part III Item 9: resolveUnifiedBodeEffectivePose ignores routine cup nudges and responds to dramatic significance', () => {
+  // Routine small cup slide on the oak surface does not mechanically snap Bode to olhar_xicara
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: true,
+      cupInteractionSignificance: 'routine',
+    }),
+    'repouso'
+  );
+
+  // Meaningful cup lift/pour gently draws Bode's gaze when unguarded
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: true,
+      cupInteractionSignificance: 'meaningful',
+    }),
+    'olhar_xicara'
+  );
+
+  // Dramatic cue (e.g., 009 chair creak or 013 bell) shifts unguarded pose while respecting protected actions
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: false,
+      dramaticAttentionPose: 'escuta',
+    }),
+    'escuta'
+  );
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'beber',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: false,
+      dramaticAttentionPose: 'escuta',
+    }),
+    'beber'
+  );
+});
+
+test('Part V Item 16: napkin adhesion creep is frequency-invariant and tension creases derive from pull direction', () => {
+  // Simulate dragging 96px over 320ms at 4 coarse events (low-Hz) vs 32 fine events (high-Hz)
+  const simulateDrag = (steps: number) => {
+    let anchor = advanceNapkinAdhesionAnchor005(null, { x: 60, y: 0 }, 0, 0);
+    const totalDist = 96;
+    const totalMs = 320;
+    for (let i = 1; i <= steps; i++) {
+      const targetX = 60 + (totalDist * i) / steps;
+      anchor = advanceNapkinAdhesionAnchor005(
+        anchor,
+        { x: targetX, y: 0 },
+        totalDist / steps,
+        totalMs / steps
+      );
+    }
+    return anchor;
+  };
+
+  const coarseAnchor = simulateDrag(4);
+  const fineAnchor = simulateDrag(32);
+
+  // Must resist (stay well behind target 156) and stay closely consistent across polling rates
+  assert.ok(coarseAnchor.x > 65 && coarseAnchor.x < 135, `coarseAnchor.x=${coarseAnchor.x}`);
+  assert.ok(fineAnchor.x > 65 && fineAnchor.x < 135, `fineAnchor.x=${fineAnchor.x}`);
+  assert.ok(
+    Math.abs(coarseAnchor.x - fineAnchor.x) < 12,
+    `Expected frequency-invariant creep, got coarse=${coarseAnchor.x} vs fine=${fineAnchor.x}`
+  );
+
+  // Paper-surface directional tension creases
+  assert.equal(computeNapkinTensionCreases005(0, 0, 0).length, 0);
+  const creases = computeNapkinTensionCreases005(48, 12, 0.72);
+  assert.equal(creases.length, 3);
+  assert.ok(creases[1].x2 > creases[1].x1, 'Crease should radiate along pull direction');
+  assert.ok(creases[1].opacity > creases[0].opacity, 'Central stress pleat should be strongest');
+});
+
+test('Part V Item 17 & Part VII Item 20: post-discovery free material experimentation works without restarting manifestations', async () => {
+  const { rotateSpoonIn002, rotateCupIn014 } = await import('./mornings');
+  const { moveSecondCupIn004 } = await import('./morningsPortal1');
+  const { moveCupFreelyAfterCutIn015 } = await import('./morningsPortal1Late');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  // Cup 002: rotate spoon after discovery & in silence without duplicating discovery events or changing step
+  let w002 = enterEpisode(createInitialWorldState(), '002');
+  w002 = {
+    ...w002,
+    encounter002: {
+      ...w002.encounter002,
+      stepId: 'm002_silencio_livre',
+      spoonObserved: true,
+      reflectionSmileState: 'settled_true',
+      isDwellingInSilence: true,
+    },
+  };
+  const prevSpoonEvents = w002.narrativeObjects.colher_prata?.history.length ?? 0;
+  const rot002 = rotateSpoonIn002(w002, 34);
+  assert.equal(rot002.changed, true);
+  assert.equal(rot002.world.encounter002.stepId, 'm002_silencio_livre');
+  assert.equal(
+    rot002.world.narrativeObjects.colher_prata?.history.length ?? 0,
+    prevSpoonEvents
+  );
+
+  // Cup 004: separate second cup freely after comparison & in silence without re-registering discovery
+  let w004 = enterEpisode(createInitialWorldState(), '004');
+  w004 = {
+    ...w004,
+    encounter004: {
+      ...w004.encounter004,
+      stepId: 'm004_comparacao',
+      cupsCompared: true,
+      isDwellingInSilence: true,
+      secondCupPos: { x: 640, y: 440 },
+    },
+  };
+  const moved004 = moveSecondCupIn004(w004, 760, 460);
+  assert.equal(moved004.changed, true);
+  assert.equal(moved004.world.encounter004.stepId, 'm004_comparacao');
+  assert.ok((moved004.world.encounter004.secondCupPos?.x ?? 0) > 700);
+
+  // Cup 014: rotate porcelain freely on closing / silence without consuming coffee or resetting step
+  let w014 = enterEpisode(createInitialWorldState(), '014');
+  w014 = {
+    ...w014,
+    tableObjects: {
+      ...w014.tableObjects,
+      xicara: { ...w014.tableObjects.xicara, fill: 0.62 },
+    },
+    encounter014: {
+      ...w014.encounter014,
+      stepId: 'm014_fechamento',
+      markExamined: true,
+      isDwellingInSilence: true,
+    },
+  };
+  const rot014 = rotateCupIn014(w014, 36);
+  assert.equal(rot014.changed, true);
+  assert.equal(rot014.world.encounter014.stepId, 'm014_fechamento');
+  assert.equal(rot014.world.tableObjects.xicara.fill, 0.62);
+
+  // Cup 015: move cup freely again after resolution without re-triggering knife cleanup or announcement
+  let w015 = enterEpisode(createInitialWorldState(), '015');
+  w015 = {
+    ...w015,
+    lastObservation: 'Repouso quieto.',
+    encounter015: {
+      ...w015.encounter015,
+      stepId: 'm015_silencio_livre',
+      cordCut: true,
+      cupMovedFreelyAfterCut: true,
+      bodePutKnifeAway: true,
+      bodeKnifeStage: 'put_away',
+      cupX: 28,
+      cupY: 60,
+    },
+  };
+  const moved015 = moveCupFreelyAfterCutIn015(w015, { x: 46, y: 64 });
+  assert.equal(moved015.changed, true);
+  assert.equal(moved015.world.encounter015.bodeKnifeStage, 'put_away');
+  assert.equal(moved015.world.lastObservation, 'Repouso quieto.');
+  assert.equal(moved015.world.encounter015.cupX, 46);
+});
+

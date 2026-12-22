@@ -257,6 +257,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   } | null>(null);
   const [chairAnchorNote015, setChairAnchorNote015] = useState<string | null>(null);
   const [bodeKnifeCleanupProgress015, setBodeKnifeCleanupProgress015] = useState<number>(0);
+  const [cordCutRecoil015, setCordCutRecoil015] = useState<number>(1);
+  const prevCordCut015Ref = useRef<boolean>(world.encounter015.cordCut);
   const knifeCleanupOrigin015Ref = useRef<{ x: number; y: number; angleDeg: number }>({
     x: 63,
     y: 63,
@@ -564,7 +566,43 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onAdvanceBoundaryStage012,
   ]);
 
-  // Cup 015 (Item 16): Continuous 3-beat Bode knife cleanup starting from the knife's real resting position
+  // Part V — Item 17: Visible fiber separation & slack recoil the moment the clean blade cuts the hemp cord
+  useEffect(() => {
+    const isCut = episodeId === '015' && world.encounter015.cordCut;
+    const wasCut = prevCordCut015Ref.current;
+    prevCordCut015Ref.current = isCut;
+    if (!isCut) {
+      setCordCutRecoil015(1);
+      return;
+    }
+    if (!wasCut) {
+      if (world.reducedMotion) {
+        setCordCutRecoil015(1);
+        return;
+      }
+      setCordCutRecoil015(0);
+      let rafId = 0;
+      let lastMs = experienceClock.nowMs();
+      let elapsedMs = 0;
+      const durationMs = 360;
+      const tick = () => {
+        const nowMs = experienceClock.nowMs();
+        const dt = Math.max(0, Math.min(80, nowMs - lastMs));
+        lastMs = nowMs;
+        if (dt > 0) {
+          elapsedMs += dt;
+          const p = Math.min(1, elapsedMs / durationMs);
+          setCordCutRecoil015(p);
+          if (p >= 1) return;
+        }
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [episodeId, world.encounter015.cordCut, world.reducedMotion]);
+
+  // Cup 015 (Item 16 & Part V Item 17): Continuous 3-beat Bode knife cleanup starting from the knife's real resting position
   // (reach_from_table 0..0.32 -> wipe_blade 0.32..0.78 -> stow_away 0.78..1.00), driven by experienceClock so pause preserves exact frame.
   useEffect(() => {
     if (episodeId !== '015' || world.encounter015.bodeKnifeStage !== 'cleaning') {
@@ -582,6 +620,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     let lastClockMs = experienceClock.nowMs();
     let elapsedMs = 0;
     let finished = false;
+    let playedWipeCue = false;
     setBodeKnifeCleanupProgress015(0.01);
 
     const tick = () => {
@@ -592,6 +631,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         elapsedMs += dtMs;
         const p = Math.min(1, elapsedMs / totalDurationMs);
         setBodeKnifeCleanupProgress015(p);
+        if (!playedWipeCue && p >= 0.34) {
+          playedWipeCue = true;
+          cafeAudio.playMaterialTouch('cloth');
+        }
         if (p >= 1 && !finished) {
           finished = true;
           onFinishBodeKnifeCleanup015?.();
@@ -2155,83 +2198,107 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           <ellipse
             cx={CORD_ANCHOR_015.x}
             cy={CORD_ANCHOR_015.y}
-            rx="1.45"
-            ry="1.1"
+            rx="0.95"
+            ry="1.75"
             fill="#5e462d"
             stroke="#c59f6e"
-            strokeWidth="0.38"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
           />
-          {enc.cordCut ? (
+          {enc.cordCut ? (() => {
+            const recoilEase = 1 - Math.pow(1 - Math.max(0, Math.min(1, cordCutRecoil015)), 3);
+            const handleX = cordGeo015.start.x + 1.8;
+            const handleY = cordGeo015.start.y + 0.5;
+            const cupTailMidX = handleX + 8.4 + (3.8 - 8.4) * recoilEase;
+            const cupTailMidY = handleY + 1.1 + (6.2 - 1.1) * recoilEase;
+            const cupTailEndX = handleX + 13.6 + (6.4 - 13.6) * recoilEase;
+            const cupTailEndY = handleY + 1.6 + (9.4 - 1.6) * recoilEase;
+            const chairTailMidX = CORD_ANCHOR_015.x - 8.2 + (-1.4 + 8.2) * recoilEase;
+            const chairTailMidY = CORD_ANCHOR_015.y + 1.6 + (7.2 - 1.6) * recoilEase;
+            const chairTailEndX = CORD_ANCHOR_015.x - 12.8 + (-2.8 + 12.8) * recoilEase;
+            const chairTailEndY = CORD_ANCHOR_015.y + 2.4 + (13.8 - 2.4) * recoilEase;
+            return (
             <>
-              {/* Severed end anchored to the porcelain cup handle — moves freely with the cup */}
+              {/* Severed end anchored to the porcelain cup handle — recoils slackly on cut, then moves freely with the cup */}
               <g data-testid="cup015-cord-end-cup">
-                <circle
-                  cx={cordGeo015.start.x + 1.8}
-                  cy={cordGeo015.start.y + 0.4}
-                  r="0.85"
+                <ellipse
+                  cx={handleX}
+                  cy={handleY}
+                  rx="0.45"
+                  ry="0.85"
                   fill="#6e5336"
                   stroke="#c29c6b"
-                  strokeWidth="0.28"
+                  strokeWidth="1.2"
+                  vectorEffect="non-scaling-stroke"
                 />
                 <path
-                  d={`M ${cordGeo015.start.x + 1.8} ${cordGeo015.start.y + 0.4} Q ${cordGeo015.start.x + 6.5} ${cordGeo015.start.y + 6.5} ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6}`}
-                  stroke="#3d2c1b"
-                  strokeWidth="0.95"
+                  d={`M ${handleX} ${handleY} Q ${cupTailMidX.toFixed(2)} ${cupTailMidY.toFixed(2)} ${cupTailEndX.toFixed(2)} ${cupTailEndY.toFixed(2)}`}
+                  stroke="#2a1d11"
+                  strokeWidth="4.2"
                   fill="none"
-                  opacity="0.55"
+                  opacity="0.6"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
                 <path
-                  d={`M ${cordGeo015.start.x + 1.8} ${cordGeo015.start.y + 0.4} Q ${cordGeo015.start.x + 6.5} ${cordGeo015.start.y + 6.5} ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6}`}
+                  d={`M ${handleX} ${handleY} Q ${cupTailMidX.toFixed(2)} ${cupTailMidY.toFixed(2)} ${cupTailEndX.toFixed(2)} ${cupTailEndY.toFixed(2)}`}
                   stroke="#b38d5f"
-                  strokeWidth="0.62"
-                  strokeDasharray="1.1 0.4"
+                  strokeWidth="2.4"
+                  strokeDasharray="5 2.5"
                   fill="none"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
                 {/* Frayed cut fibers on cup end */}
                 <path
-                  d={`M ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6} L ${cordGeo015.start.x + 11.4} ${cordGeo015.start.y + 8.1} M ${cordGeo015.start.x + 10.2} ${cordGeo015.start.y + 8.6} L ${cordGeo015.start.x + 11.1} ${cordGeo015.start.y + 9.6}`}
+                  d={`M ${cupTailEndX.toFixed(2)} ${cupTailEndY.toFixed(2)} L ${(cupTailEndX + 0.9).toFixed(2)} ${(cupTailEndY - 0.5).toFixed(2)} M ${cupTailEndX.toFixed(2)} ${cupTailEndY.toFixed(2)} L ${(cupTailEndX + 0.7).toFixed(2)} ${(cupTailEndY + 1.0).toFixed(2)}`}
                   stroke="#c8a576"
-                  strokeWidth="0.28"
+                  strokeWidth="1.15"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               </g>
-              {/* Severed end knotted to the adult chair leg — hangs slackly by gravity */}
+              {/* Severed end knotted to the adult chair leg — recoils off tension and hangs slackly by gravity */}
               <g data-testid="cup015-cord-end-chair">
                 <path
-                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${CORD_ANCHOR_015.x - 1.4} ${CORD_ANCHOR_015.y + 7.2} ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8}`}
-                  stroke="#3d2c1b"
-                  strokeWidth="0.95"
+                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${chairTailMidX.toFixed(2)} ${chairTailMidY.toFixed(2)} ${chairTailEndX.toFixed(2)} ${chairTailEndY.toFixed(2)}`}
+                  stroke="#2a1d11"
+                  strokeWidth="4.2"
                   fill="none"
-                  opacity="0.55"
+                  opacity="0.6"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
                 <path
-                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${CORD_ANCHOR_015.x - 1.4} ${CORD_ANCHOR_015.y + 7.2} ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8}`}
+                  d={`M ${CORD_ANCHOR_015.x} ${CORD_ANCHOR_015.y} Q ${chairTailMidX.toFixed(2)} ${chairTailMidY.toFixed(2)} ${chairTailEndX.toFixed(2)} ${chairTailEndY.toFixed(2)}`}
                   stroke="#9c7950"
-                  strokeWidth="0.62"
-                  strokeDasharray="1.1 0.4"
+                  strokeWidth="2.4"
+                  strokeDasharray="5 2.5"
                   fill="none"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
                 {/* Frayed cut fibers on chair-leg end */}
                 <path
-                  d={`M ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8} L ${CORD_ANCHOR_015.x - 4.1} ${CORD_ANCHOR_015.y + 14.9} M ${CORD_ANCHOR_015.x - 3.2} ${CORD_ANCHOR_015.y + 13.8} L ${CORD_ANCHOR_015.x - 2.3} ${CORD_ANCHOR_015.y + 15.1}`}
+                  d={`M ${chairTailEndX.toFixed(2)} ${chairTailEndY.toFixed(2)} L ${(chairTailEndX - 0.7).toFixed(2)} ${(chairTailEndY + 1.2).toFixed(2)} M ${chairTailEndX.toFixed(2)} ${chairTailEndY.toFixed(2)} L ${(chairTailEndX + 0.7).toFixed(2)} ${(chairTailEndY + 1.4).toFixed(2)}`}
                   stroke="#ba9668"
-                  strokeWidth="0.28"
+                  strokeWidth="1.15"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               </g>
             </>
-          ) : (
+            );
+          })() : (
             <>
               <path
                 d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${cordMidX} ${cordMidY} ${cordGeo015.end.x} ${cordGeo015.end.y}`}
-                stroke="#3d2c1b"
-                strokeWidth="1.05"
+                stroke="#2a1d11"
+                strokeWidth="4.5"
                 fill="none"
-                opacity="0.6"
+                opacity="0.65"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
               />
               <path
                 d={`M ${cordGeo015.start.x} ${cordGeo015.start.y} Q ${cordMidX} ${cordMidY} ${cordGeo015.end.x} ${cordGeo015.end.y}`}
@@ -2242,10 +2309,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       ? '#d4ad7a'
                       : '#be9766'
                 }
-                strokeWidth={isBladeTouchingCord015 ? '0.78' : '0.62'}
-                strokeDasharray="1.2 0.45"
+                strokeWidth={isBladeTouchingCord015 ? '3.1' : '2.4'}
+                strokeDasharray="6 2.5"
                 fill="none"
                 strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
               />
               {/* Cut-point indicator is STRICTLY hidden unless explicitly requested via progressive hint, placed ON the curved trajectory */}
               {showCutHintCue015 && (
@@ -2253,11 +2321,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   data-testid="cup015-hint-cut-zone"
                   cx={cordGeo015.curveMidpoint.x}
                   cy={cordGeo015.curveMidpoint.y}
-                  r="2.6"
+                  r="2.2"
                   fill="rgba(216,181,121,0.16)"
                   stroke="rgba(216,181,121,0.75)"
-                  strokeWidth="0.35"
-                  strokeDasharray="0.9 0.7"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3"
+                  vectorEffect="non-scaling-stroke"
                 />
               )}
             </>

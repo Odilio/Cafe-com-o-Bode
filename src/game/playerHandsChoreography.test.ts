@@ -655,4 +655,95 @@ describe('playerHandsChoreography', () => {
       'Hand shifts toward real vertical grab point on mirror cloth'
     );
   });
+
+  it('continues evaluateUnifiedSipTrajectory seamlessly from drag-reached entryOrigin with zero snap-back (Part I — Item 1)', () => {
+    const intent = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 660,
+      curStageX: 804,
+      curStageY: 742,
+      canSip: true,
+    });
+    assert.equal(intent.readyToSip, true);
+    assert.equal(intent.liftStage, 'poised_to_sip');
+    assert.ok(intent.saucerDetachedRatio > 0.8);
+
+    const entryOrigin = {
+      liftY: intent.previewLiftY,
+      tiltDeg: intent.previewTiltDeg,
+      scale: intent.previewScale,
+      offsetX: 0,
+    };
+
+    const atStart = evaluateUnifiedSipTrajectory(0.2, { entryOrigin });
+    assert.equal(atStart.phase, 'lifting');
+    assert.equal(atStart.cupLiftY, entryOrigin.liftY, 'Lift start must match drag preview liftY exactly');
+    assert.equal(atStart.cupRotateDeg, entryOrigin.tiltDeg, 'Lift start must match drag preview tiltDeg exactly');
+    assert.equal(atStart.cupScale, entryOrigin.scale, 'Lift start must match drag preview scale exactly');
+    assert.ok(atStart.saucerDetachedRatio > 0.5, 'Saucer remains detached seamlessly at handoff');
+
+    const midLift = evaluateUnifiedSipTrajectory(0.32, { entryOrigin });
+    assert.ok(midLift.cupLiftY < atStart.cupLiftY, 'Cup continues rising smoothly toward lips');
+    assert.ok(midLift.cupRotateDeg < atStart.cupRotateDeg, 'Cup continues tilting toward lips');
+
+    const atReturn = evaluateUnifiedSipTrajectory(0.9, { entryOrigin });
+    assert.equal(atReturn.cupLiftY, 0, 'Cup returns cleanly to the oak surface after drinking');
+    assert.equal(atReturn.saucerDetachedRatio, 0);
+  });
+
+  it('protects Cup 004 two-cup comparison repositioning from accidental pull-to-sip while allowing deliberate lifts (Part I — Item 2)', () => {
+    // Repositioning downward/diagonally during Cup 004 comparison must remain pure table sliding
+    const compareReposition = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 640,
+      curStageX: 774,
+      curStageY: 682,
+      canSip: true,
+      isComparingCups: true,
+    });
+    assert.equal(compareReposition.intentRatio, 0);
+    assert.equal(compareReposition.liftStage, 'sliding');
+    assert.equal(compareReposition.readyToSip, false);
+
+    // Even a moderate 42px downward nudge in Cup 004 stays safe
+    const moderatePull004 = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 640,
+      curStageX: 802,
+      curStageY: 682,
+      canSip: true,
+      isComparingCups: true,
+    });
+    assert.equal(moderatePull004.intentRatio, 0);
+    assert.equal(moderatePull004.readyToSip, false);
+
+    // A deliberate vertical pull toward the foreground rim in Cup 004 detaches and prepares a sip
+    const deliberatePull004 = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 640,
+      curStageX: 804,
+      curStageY: 752,
+      canSip: true,
+      isComparingCups: true,
+    });
+    assert.equal(deliberatePull004.readyToSip, true);
+    assert.equal(deliberatePull004.liftStage, 'poised_to_sip');
+    assert.ok(deliberatePull004.saucerDetachedRatio > 0.8);
+
+    // Hand adapts visibly from tabletop drag grip into fuller lifted support posture
+    const slideHand = computePlayerHandTransforms(
+      'cup_drag_hold',
+      'resting',
+      { x: 800, y: 660, cupWidthPx: 188, activeDrag: true, liftIntentRatio: 0 },
+      { reducedMotion: false }
+    );
+    const liftHand = computePlayerHandTransforms(
+      'cup_drag_hold',
+      'resting',
+      { x: 800, y: 636, cupWidthPx: 188, activeDrag: true, objectRotateDeg: -6.5, liftIntentRatio: 0.92 },
+      { reducedMotion: false }
+    );
+    assert.ok(liftHand.rightHand.scale > slideHand.rightHand.scale);
+    assert.equal(liftHand.showTableShadow, false, 'Tabletop wrist shadow lifts away as cup detaches');
+  });
 });

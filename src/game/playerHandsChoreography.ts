@@ -160,6 +160,8 @@ export interface PlayerHandAnchorPoint {
   strainDy?: number;
   /** Subtle wrist strain angle (deg) when pulling against a taut tether */
   strainRotateDeg?: number;
+  /** 0..1 pull-toward-self lift intent ratio separating tabletop slide from poised drinking grip */
+  liftIntentRatio?: number;
 }
 
 export interface PlayerHandTimedTrigger {
@@ -273,17 +275,32 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+export interface UnifiedSipEntryOrigin {
+  liftY: number;
+  tiltDeg: number;
+  scale: number;
+  offsetX?: number;
+}
+
 /**
  * Single authoritative sip trajectory shared between porcelain cup, liquid level, steam origin,
  * grounded saucer, and first-person right hand. Driven strictly by `experienceClock` progress [0..1].
+ * When `entryOrigin` is supplied (committing a pull-to-sip from a live drag gesture), the lifting phase
+ * (`0.20..0.44`) continues directly from the exact lift/tilt/scale already reached by the player's hand
+ * with zero snap-back or positional jump.
  */
 export function evaluateUnifiedSipTrajectory(
   rawProgress: number,
-  options?: { reducedMotion?: boolean; cupWidthPx?: number }
+  options?: {
+    reducedMotion?: boolean;
+    cupWidthPx?: number;
+    entryOrigin?: UnifiedSipEntryOrigin | null;
+  }
 ): UnifiedSipTrajectorySample {
   const p = clamp01(rawProgress);
   const reduced = Boolean(options?.reducedMotion);
   const scaleRatio = (options?.cupWidthPx ?? 188) / 188;
+  const entry = options?.entryOrigin ?? null;
 
   const maxLiftPx = (reduced ? 18 : 82) * scaleRatio;
   const maxOffsetXPx = (reduced ? -4 : -18) * scaleRatio;
@@ -294,41 +311,88 @@ export function evaluateUnifiedSipTrajectory(
   let handEngagement = 0;
   let liftT = 0;
   let tiltT = 0;
+  let cupLiftY = 0;
+  let cupOffsetX = 0;
+  let cupRotateDeg = 0;
+  let cupScale = 1;
+  let saucerDetachedRatio = 0;
 
   if (p < 0.2) {
     phase = 'reaching';
     handEngagement = easeOutCubic(p / 0.2);
     liftT = 0;
     tiltT = 0;
+    cupLiftY = 0;
+    cupOffsetX = 0;
+    cupRotateDeg = 0;
+    cupScale = 1;
+    saucerDetachedRatio = 0;
   } else if (p < 0.44) {
     phase = 'lifting';
     handEngagement = 1;
-    liftT = easeInOutCubic((p - 0.2) / 0.24);
-    tiltT = easeInOutCubic((p - 0.24) / 0.24) * 0.72;
+    const localLiftT = easeInOutCubic((p - 0.2) / 0.24);
+    const localTiltT = easeInOutCubic((p - 0.24) / 0.24);
+    const targetApexLiftY = -maxLiftPx;
+    const targetApexOffsetX = maxOffsetXPx;
+    const targetApexTiltDeg = 0.72 * maxTiltDeg;
+    const targetApexScale = 1 + maxScaleBoost;
+
+    if (entry) {
+      const entryOffsetX = entry.offsetX ?? 0;
+      const entryDetach = clamp01(Math.abs(entry.liftY) / Math.max(1, maxLiftPx * 0.35));
+      cupLiftY = entry.liftY + (targetApexLiftY - entry.liftY) * localLiftT;
+      cupOffsetX = entryOffsetX + (targetApexOffsetX - entryOffsetX) * localLiftT;
+      cupRotateDeg = entry.tiltDeg + (targetApexTiltDeg - entry.tiltDeg) * localLiftT;
+      cupScale = entry.scale + (targetApexScale - entry.scale) * localLiftT;
+      saucerDetachedRatio = Math.max(entryDetach, clamp01(Math.abs(cupLiftY) / Math.max(1, maxLiftPx)));
+    } else {
+      liftT = localLiftT;
+      tiltT = localTiltT * 0.72;
+      cupLiftY = -liftT * maxLiftPx;
+      cupOffsetX = liftT * maxOffsetXPx;
+      cupRotateDeg = tiltT * maxTiltDeg;
+      cupScale = 1 + liftT * maxScaleBoost;
+      saucerDetachedRatio = clamp01(liftT);
+    }
   } else if (p < 0.64) {
     phase = 'sipping';
     handEngagement = 1;
     const apexWave = Math.sin(((p - 0.44) / 0.2) * Math.PI);
     liftT = 1 + apexWave * 0.06;
     tiltT = 0.72 + apexWave * 0.28;
+    cupLiftY = -liftT * maxLiftPx;
+    cupOffsetX = liftT * maxOffsetXPx;
+    cupRotateDeg = tiltT * maxTiltDeg;
+    cupScale = 1 + liftT * maxScaleBoost;
+    saucerDetachedRatio = 1;
   } else if (p < 0.84) {
     phase = 'returning';
     handEngagement = 1;
     const downT = 1 - easeInOutCubic((p - 0.64) / 0.2);
     liftT = downT;
     tiltT = downT * 0.72;
+    cupLiftY = -liftT * maxLiftPx;
+    cupOffsetX = liftT * maxOffsetXPx;
+    cupRotateDeg = tiltT * maxTiltDeg;
+    cupScale = 1 + liftT * maxScaleBoost;
+    saucerDetachedRatio = clamp01(liftT);
   } else {
     phase = 'releasing';
     handEngagement = 1 - easeInOutCubic((p - 0.84) / 0.16);
     liftT = 0;
     tiltT = 0;
+    cupLiftY = 0;
+    cupOffsetX = 0;
+    cupRotateDeg = 0;
+    cupScale = 1;
+    saucerDetachedRatio = 0;
   }
 
-  const cupLiftY = Number((-liftT * maxLiftPx).toFixed(2));
-  const cupOffsetX = Number((liftT * maxOffsetXPx).toFixed(2));
-  const cupRotateDeg = Number((tiltT * maxTiltDeg).toFixed(2));
-  const cupScale = Number((1 + liftT * maxScaleBoost).toFixed(4));
-  const saucerDetachedRatio = Number(clamp01(liftT).toFixed(3));
+  cupLiftY = Number(cupLiftY.toFixed(2));
+  cupOffsetX = Number(cupOffsetX.toFixed(2));
+  cupRotateDeg = Number(cupRotateDeg.toFixed(2));
+  cupScale = Number(cupScale.toFixed(4));
+  saucerDetachedRatio = Number(clamp01(saucerDetachedRatio).toFixed(3));
   const liquidSipDropRatio = Number(clamp01((p - 0.46) / 0.16).toFixed(3));
   const hasCrossedSipApex = p >= 0.54;
 
@@ -360,11 +424,21 @@ export interface CupDragSipIntentInput {
   curStageY: number;
   canSip: boolean;
   reducedMotion?: boolean;
+  /**
+   * True when the scene invites side-by-side cup comparison (e.g., Cup 004).
+   * Prevents casual downward repositioning from triggering an involuntary sip while still allowing
+   * a deliberate vertical lift toward the foreground edge.
+   */
+  isComparingCups?: boolean;
 }
 
 export interface CupDragSipIntentResult {
   /** 0 = pure table slide / rearrangement, 0..1 = progressive pull-toward-self lift intent */
   intentRatio: number;
+  /** Distinct physical stage: sliding across oak -> detaching off saucer -> poised to sip */
+  liftStage: 'sliding' | 'detaching' | 'poised_to_sip';
+  /** 0..1 visual detachment of cup bowl from grounded saucer during pull-to-sip */
+  saucerDetachedRatio: number;
   /** True once the player has clearly pulled the cup toward themselves enough to commit a sip on release */
   readyToSip: boolean;
   /** Subtle upward cup preview lift while pulling toward self (px, negative = upward) */
@@ -376,51 +450,71 @@ export interface CupDragSipIntentResult {
 }
 
 /**
- * Pure material classifier separating normal lateral cup rearrangement on the oak table from an
- * intentional pull-toward-self gesture to drink (Part II — Item 5).
- * Moving sideways or upward across the table yields `intentRatio = 0` so there is never an accidental sip;
- * pulling distinctly downward toward the foreground gradually previews the lift (cancelable by sliding
- * back onto the table before release).
+ * Pure material classifier separating normal lateral/rearrangement cup movement on the oak table from
+ * an intentional pull-toward-self gesture to drink (Part I — Item 2).
+ * Moving sideways, upward, or gently rearranging cups (especially during Cup 004 two-cup comparison)
+ * yields `intentRatio = 0` (`liftStage: 'sliding'`) so there is never an involuntary sip;
+ * pulling distinctly downward toward the foreground progressively detaches the porcelain off its saucer
+ * and tilts it into a clear, cancelable lift posture without requiring any confirmation dialog.
  */
 export function evaluateCupDragSipIntent(input: CupDragSipIntentInput): CupDragSipIntentResult {
+  const neutral: CupDragSipIntentResult = {
+    intentRatio: 0,
+    liftStage: 'sliding',
+    saucerDetachedRatio: 0,
+    readyToSip: false,
+    previewLiftY: 0,
+    previewTiltDeg: 0,
+    previewScale: 1,
+  };
   if (!input.canSip) {
-    return {
-      intentRatio: 0,
-      readyToSip: false,
-      previewLiftY: 0,
-      previewTiltDeg: 0,
-      previewScale: 1,
-    };
+    return neutral;
   }
   const dx = input.curStageX - input.startStageX;
   const dy = input.curStageY - input.startStageY;
   const absDx = Math.abs(dx);
 
-  // Must move toward the viewer (+Y in 1600×900 stage) and be predominantly downward rather than sideways
-  const isTowardSelf = dy > 22 && (dy >= absDx * 1.1 || (input.curStageY >= 720 && dy >= 30 && dy >= absDx * 0.85));
+  // During two-cup comparison (Cup 004), require a clearly deliberate vertical pull near the foreground rim
+  // so aligning or bringing the player's cup closer to compare never fires an accidental sip.
+  const minPullDy = input.isComparingCups ? 48 : 26;
+  const verticalDominance = input.isComparingCups ? 1.65 : 1.25;
+  const edgeDominance = input.isComparingCups ? 1.35 : 0.95;
+  const edgeMinY = input.isComparingCups ? 736 : 724;
+  const edgeMinDy = input.isComparingCups ? 52 : 34;
+
+  const isTowardSelf =
+    dy > minPullDy &&
+    (dy >= absDx * verticalDominance ||
+      (input.curStageY >= edgeMinY && dy >= edgeMinDy && dy >= absDx * edgeDominance));
   if (!isTowardSelf) {
-    return {
-      intentRatio: 0,
-      readyToSip: false,
-      previewLiftY: 0,
-      previewTiltDeg: 0,
-      previewScale: 1,
-    };
+    return neutral;
   }
 
-  // Smooth ramp from 22px -> 76px downward pull (or reaching lower foreground edge past y=742)
-  const pullProgress = clamp01((dy - 22) / 54);
-  const edgeBoost = input.curStageY >= 730 ? clamp01((input.curStageY - 730) / 36) * 0.35 : 0;
+  // Smooth ramp from minPullDy -> minPullDy + 58px downward pull (or reaching lower foreground edge)
+  const rampSpan = input.isComparingCups ? 62 : 56;
+  const pullProgress = clamp01((dy - minPullDy) / rampSpan);
+  const edgeBoost =
+    input.curStageY >= edgeMinY + 8
+      ? clamp01((input.curStageY - (edgeMinY + 8)) / 38) * (input.isComparingCups ? 0.2 : 0.3)
+      : 0;
   const intentRatio = Number(clamp01(pullProgress + edgeBoost).toFixed(3));
   const readyToSip = intentRatio >= 0.85;
   const motionScale = input.reducedMotion ? 0.35 : 1;
+  const saucerDetachedRatio = Number(clamp01((intentRatio - 0.16) / 0.54).toFixed(3));
+  const liftStage: CupDragSipIntentResult['liftStage'] = readyToSip
+    ? 'poised_to_sip'
+    : intentRatio >= 0.18
+      ? 'detaching'
+      : 'sliding';
 
   return {
     intentRatio,
+    liftStage,
+    saucerDetachedRatio,
     readyToSip,
-    previewLiftY: Number((-intentRatio * 22 * motionScale).toFixed(2)),
-    previewTiltDeg: Number((-intentRatio * 6.2 * motionScale).toFixed(2)),
-    previewScale: Number((1 + intentRatio * 0.042 * motionScale).toFixed(4)),
+    previewLiftY: Number((-intentRatio * 28 * motionScale).toFixed(2)),
+    previewTiltDeg: Number((-intentRatio * 6.8 * motionScale).toFixed(2)),
+    previewScale: Number((1 + intentRatio * 0.048 * motionScale).toFixed(4)),
   };
 }
 
@@ -788,10 +882,13 @@ export function computePlayerHandTransforms(
     // Blend the player's actual grab spot on the porcelain toward the natural handle/side grip without snapping the cup
     const rawGrabX = anchor.x + (anchor.grabOffsetX ?? (handlePt.x - anchor.x));
     const rawGrabY = anchor.y + (anchor.grabOffsetY ?? (handlePt.y - anchor.y));
+    const liftIntent = clamp01(anchor.liftIntentRatio ?? 0);
+    // As liftIntent increases, fingers gather smoothly onto the handle/support grip so transition into cup_sip_hold is seamless
+    const grabBlend = 0.52 * (1 - liftIntent * 0.78);
     const maxReachX = Math.round(32 * scaleRatio);
     const maxReachY = Math.round(24 * scaleRatio);
-    const settledDx = Math.max(-maxReachX, Math.min(maxReachX, (rawGrabX - handlePt.x) * 0.52));
-    const settledDy = Math.max(-maxReachY, Math.min(maxReachY, (rawGrabY - handlePt.y) * 0.52));
+    const settledDx = Math.max(-maxReachX, Math.min(maxReachX, (rawGrabX - handlePt.x) * grabBlend));
+    const settledDy = Math.max(-maxReachY, Math.min(maxReachY, (rawGrabY - handlePt.y) * grabBlend));
     const strainDx = Math.max(-6, Math.min(6, anchor.strainDx ?? 0));
     const strainDy = Math.max(-6, Math.min(6, anchor.strainDy ?? 0));
     const contactTarget = {
@@ -803,15 +900,20 @@ export function computePlayerHandTransforms(
       'thumbIndexPinch',
       contactTarget,
       baseHandSize,
-      { dx: -Math.round(8 * scaleRatio), dy: Math.round(4 * scaleRatio) }
+      {
+        dx: -Math.round((8 - liftIntent * 2) * scaleRatio),
+        dy: Math.round((4 - liftIntent * 2) * scaleRatio),
+      }
     );
     const entryTx = reducedMotion ? 0 : Math.round(48 * scaleRatio);
     const entryTy = reducedMotion ? 0 : Math.round(74 * scaleRatio);
     const tx = isSettled ? 0 : entryTx;
     const ty = isSettled ? 0 : entryTy;
-    const objectTilt = Math.max(-14, Math.min(14, (anchor.objectRotateDeg ?? 0) * 0.85));
+    const objectTilt = Math.max(-14, Math.min(14, (anchor.objectRotateDeg ?? 0) * (0.85 + liftIntent * 0.15)));
     const strainRot = Math.max(-7, Math.min(7, anchor.strainRotateDeg ?? 0));
-    const rot = isSettled ? Number((-4 + objectTilt + strainRot).toFixed(2)) : 6;
+    const baseDragRot = -4 * (1 - liftIntent);
+    const rot = isSettled ? Number((baseDragRot + objectTilt + strainRot).toFixed(2)) : 6;
+    const dragScale = isSettled ? Number((1.01 + liftIntent * 0.038).toFixed(4)) : 0.97;
     const opacityVal = isRetreating ? 0 : isSettled ? 0.97 : 0.01;
 
     return {
@@ -828,7 +930,7 @@ export function computePlayerHandTransforms(
         translateX: tx,
         translateY: ty,
         rotateDeg: rot,
-        scale: isSettled ? 1.01 : 0.97,
+        scale: dragScale,
         opacity: opacityVal,
         wristStageX: rightAlign.wristStageX,
         wristStageY: rightAlign.wristStageY,
@@ -836,8 +938,8 @@ export function computePlayerHandTransforms(
       },
       showWarmthGlow: false,
       warmthOpacity: 0,
-      showTableShadow: isSettled,
-      tableShadowOpacity: isSettled ? 0.42 : 0,
+      showTableShadow: isSettled && liftIntent < 0.45,
+      tableShadowOpacity: isSettled ? Number((0.42 * (1 - liftIntent)).toFixed(2)) : 0,
     };
   }
 

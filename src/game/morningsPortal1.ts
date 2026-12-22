@@ -4257,7 +4257,7 @@ export function moveSecondCupIn004(
   logicalY: number,
   options?: { allowStepAdvance?: boolean }
 ): EncounterTransitionResult {
-  if (world.dramaturgia.activeEpisodeId !== '004' || world.encounter004.isDwellingInSilence) {
+  if (world.dramaturgia.activeEpisodeId !== '004') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter004;

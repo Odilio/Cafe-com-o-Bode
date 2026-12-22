@@ -3124,12 +3124,31 @@ export function moveCupFreelyAfterCutIn015(
     };
   }
 
+  const alreadyMovedFreely = Boolean(enc.cupMovedFreelyAfterCut);
+  if (alreadyMovedFreely) {
+    // Part VII — Item 20: Allow moving the freed porcelain cup again after discovery without
+    // restarting narrative steps, re-triggering cleanup, or repeating any announcement.
+    return {
+      world: {
+        ...world,
+        encounter015: {
+          ...enc,
+          cupX: nextX,
+          cupY: nextY,
+          cutOriginPos: enc.cutOriginPos ?? cutOrigin,
+          postCutTravel: nextTravel,
+        },
+      },
+      audioCue: stepDist > 1.5 ? 'ceramic' : 'none',
+      changed: stepDist > 0.5,
+    };
+  }
+
   const nextKnifeStage = enc.bodePutKnifeAway ? 'put_away' : 'cleaning';
   return {
     world: {
       ...world,
-      lastObservation:
-        'A xícara desliza livremente pela madeira. O Bode limpa e guarda a faca pequena.',
+      lastObservation: 'A xícara desliza sem resistência pela madeira.',
       encounter015: {
         ...enc,
         stepId:

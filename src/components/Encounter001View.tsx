@@ -13,9 +13,11 @@ import { getEncounter001Step } from '../game/encounter001';
 import {
   BodeReadingUnitCue,
   canAddSugarFreelyInActiveEpisode,
+  canLegitimatelySipInActiveScene,
   resolveBodeBehavioralRegime,
   resolveMusicalMoodForEncounter,
   resolveSynchronizedBodePose,
+  resolveUnifiedBodeEffectivePose,
 } from '../game/livingWorld';
 import { evaluateTableSimulation } from '../game/simulation';
 import { canOpenUltimoGoleForEpisode } from '../game/ultimoGole';
@@ -55,6 +57,7 @@ import {
   resolveEncounter001SustainedHandGesture,
   UNIFIED_SIP_DURATION_MS,
   UNIFIED_SIP_REDUCED_DURATION_MS,
+  UnifiedSipEntryOrigin,
 } from '../game/playerHandsChoreography';
 import {
   BODE_CUP_STAGE_POS,
@@ -205,10 +208,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     committed: boolean;
     preSipFill: number;
     startProgress: number;
+    entryOrigin?: UnifiedSipEntryOrigin | null;
   } | null>(null);
   const selfTriggeredSipNonceRef = useRef<number>(0);
   const onSipCupRef = useRef(onSipCup);
   onSipCupRef.current = onSipCup;
+  const latestWorldRef = useRef(world);
+  latestWorldRef.current = world;
   const [devilReactionPhase, setDevilReactionPhase] = useState<
     'idle' | 'finishing_prep' | 'setting_kettle' | 'turning_gaze' | 'ready'
   >('idle');
@@ -301,12 +307,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
-  // Part II — Items 5, 6, 7: Distinguish initiating the physical sip gesture from committing consumption at sip apex.
-  const initiateUnifiedSip = (initialProgress = 0) => {
-    if (sipProgress !== null) return;
-    const canDrink = enc.coffeeServedInEncounter && cup.fill > 0.08;
-    if (!canDrink) {
-      onSipCup();
+  // Part I — Items 1 & 3: Share exact domain sip guard & preserve drag-reached lift/tilt/scale origin with zero snap-back.
+  const sipEligibility = canLegitimatelySipInActiveScene(world);
+  const initiateUnifiedSip = (
+    initialProgress = 0,
+    entryOrigin: UnifiedSipEntryOrigin | null = null
+  ) => {
+    if (sipProgress !== null || paused) return;
+    const check = canLegitimatelySipInActiveScene(latestWorldRef.current);
+    if (!check.canSip) {
+      if (check.reason !== 'bode_service_active') {
+        onSipCup();
+      }
       return;
     }
     setCupMenuOpen(false);
@@ -315,6 +327,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       committed: false,
       preSipFill: cup.fill,
       startProgress: initialProgress,
+      entryOrigin,
     };
     setSipProgress(initialProgress);
   };
@@ -332,6 +345,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         committed: true,
         preSipFill: Math.min(1, cup.fill + 0.25),
         startProgress: 0,
+        entryOrigin: null,
       };
       setSipProgress(0);
     } else if (enc.sipAnimationNonce < prevSipNonceRef.current) {
@@ -352,6 +366,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     let lastClockMs = experienceClock.nowMs();
     let rafId = 0;
 
+    const commitSipAtApexIfLegitimate = () => {
+      if (!sipCeremonyRef.current?.active || sipCeremonyRef.current.committed) return;
+      sipCeremonyRef.current.committed = true;
+      if (canLegitimatelySipInActiveScene(latestWorldRef.current).canSip) {
+        selfTriggeredSipNonceRef.current += 1;
+        onSipCupRef.current();
+      }
+    };
+
     const tick = () => {
       const nowClockMs = experienceClock.nowMs();
       const dtMs = Math.max(0, Math.min(80, nowClockMs - lastClockMs));
@@ -362,18 +385,13 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         const sample = evaluateUnifiedSipTrajectory(next, {
           reducedMotion: world.reducedMotion,
           cupWidthPx: 188,
+          entryOrigin: sipCeremonyRef.current?.entryOrigin ?? null,
         });
-        if (sample.hasCrossedSipApex && sipCeremonyRef.current?.active && !sipCeremonyRef.current.committed) {
-          sipCeremonyRef.current.committed = true;
-          selfTriggeredSipNonceRef.current += 1;
-          onSipCupRef.current();
+        if (sample.hasCrossedSipApex) {
+          commitSipAtApexIfLegitimate();
         }
         if (next >= 1) {
-          if (sipCeremonyRef.current?.active && !sipCeremonyRef.current.committed) {
-            sipCeremonyRef.current.committed = true;
-            selfTriggeredSipNonceRef.current += 1;
-            onSipCupRef.current();
-          }
+          commitSipAtApexIfLegitimate();
           sipCeremonyRef.current = null;
           setSipProgress(null);
           return;
@@ -388,7 +406,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     };
   }, [sipProgress !== null, world.reducedMotion]);
 
-  // Item 7: Genuine physical Bode acting on mov3_pergunta_diabo (finish kettle prep -> set kettle down -> turn calm gaze)
+  // Part II — Item 6: Genuine physical Bode acting on mov3_pergunta_diabo (finish kettle prep -> set copper kettle down -> turn calm gaze)
   useEffect(() => {
     if (enc.stepId !== 'mov3_pergunta_diabo') {
       setDevilReactionPhase('idle');
@@ -396,20 +414,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
     if (world.reducedMotion) {
       setDevilReactionPhase('turning_gaze');
-      const tDone = experienceClock.setTimeout(() => setDevilReactionPhase('ready'), 420);
+      const tDone = experienceClock.setTimeout(() => setDevilReactionPhase('ready'), 360);
       return () => tDone();
     }
     setDevilReactionPhase('finishing_prep');
     const tSet = experienceClock.setTimeout(() => {
       cafeAudio.playMaterialTouch('copper');
       setDevilReactionPhase('setting_kettle');
-    }, 520);
+    }, 420);
     const tTurn = experienceClock.setTimeout(() => {
       setDevilReactionPhase('turning_gaze');
-    }, 1080);
+    }, 880);
     const tReady = experienceClock.setTimeout(() => {
       setDevilReactionPhase('ready');
-    }, 1580);
+    }, 1260);
     return () => {
       tSet();
       tTurn();
@@ -617,6 +635,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         ? evaluateUnifiedSipTrajectory(sipProgress, {
             reducedMotion: world.reducedMotion,
             cupWidthPx: 188,
+            entryOrigin: sipCeremonyRef.current?.entryOrigin ?? null,
           })
         : null,
     [sipProgress, world.reducedMotion]
@@ -900,9 +919,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     cupStagePos.y,
   ]);
 
-  // Direct pointer drag manipulation of the real ceramic cup on the oak surface (preserves grab point & pull-to-sip intent)
+  // Direct pointer drag manipulation of the real ceramic cup on the oak surface (locked steadily while Bode pours)
   const handleCupPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!showPlayerCup || paused || bodeCoffeeService || isSippingAnim) return;
+    if (!showPlayerCup || paused || bodeCoffeeService || isSippingAnim || isPouringAnim) return;
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
     const grabDxStage = (e.clientX - (rect.left + rect.width / 2)) / Math.max(0.25, stageScale);
@@ -974,7 +993,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       startStageY: start.startStageY,
       curStageX: start.startStageX + dxStage,
       curStageY: start.startStageY + dyStage,
-      canSip: enc.coffeeServedInEncounter && cup.fill > 0.08,
+      canSip: canLegitimatelySipInActiveScene(latestWorldRef.current).canSip,
       reducedMotion: world.reducedMotion,
     });
     dragSipIntentRef.current = intent.intentRatio > 0 ? intent : null;
@@ -991,6 +1010,19 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   };
 
   const handleCupPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Part I — Item 4: Never trigger sip, touch, menu, or settle while paused!
+    // Mark release so the resume effect cleanly settles without an accidental gesture completion.
+    if (paused) {
+      if (dragStartRef.current) {
+        cupReleasedWhilePausedRef.current = true;
+      }
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer already released
+      }
+      return;
+    }
     const start = dragStartRef.current;
     const committedSipIntent = dragSipIntentRef.current;
     dragStartRef.current = null;
@@ -998,10 +1030,19 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     setDraggingCup(false);
     setDragSipIntent(null);
     setCupGrabOffset({ x: 0, y: 0 });
-    if (start && start.moved && committedSipIntent?.readyToSip) {
-      // Gently return saucer origin and seamlessly continue from lifting phase (hand already holds handle!)
-      onMoveCup(start.origLogicalX, start.origLogicalY);
-      initiateUnifiedSip(0.2);
+    if (
+      start &&
+      start.moved &&
+      committedSipIntent?.readyToSip &&
+      canLegitimatelySipInActiveScene(latestWorldRef.current).canSip
+    ) {
+      // Part I — Item 1: Continue directly from the exact lift/tilt/scale reached during drag with ZERO snap-back!
+      initiateUnifiedSip(0.2, {
+        liftY: committedSipIntent.previewLiftY,
+        tiltDeg: committedSipIntent.previewTiltDeg,
+        scale: committedSipIntent.previewScale,
+        offsetX: 0,
+      });
     } else if (start && start.moved) {
       onSettleCup?.();
     } else if (start && !start.moved) {
@@ -1029,7 +1070,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     enc.stepId === 'mov7_olhar_porta' ||
     enc.stepId === 'mov8_empurra_xicara' ||
     enc.steamManifestationPhase === 'hesitating';
-  const effectiveBodePose: BodePose = resolveSynchronizedBodePose({
+  const synchronizedBodePose: BodePose = resolveSynchronizedBodePose({
     episodeId: '001',
     stepId: enc.stepId,
     basePose: enc.bodePose,
@@ -1041,12 +1082,10 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     isDwellingInSilence: enc.isDwellingInSilence,
     isFreeLingering: step.isFreeLingering,
   });
-  bodeCupLiftedRef.current = effectiveBodePose === 'beber';
 
-  const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
-  const isManipulatingTableObject =
-    draggingCup || Boolean(world.kettleService && world.kettleService.phase !== 'resting');
+  const kettleActive = Boolean(world.kettleService && world.kettleService.phase !== 'resting');
+  const isManipulatingTableObject = draggingCup || kettleActive;
 
   const canClickDoor =
     step.canInspectDoor || enc.doorAttentionDirected || enc.doorDiscovered;
@@ -1061,7 +1100,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     (enc.isDwellingInSilence || step.isFreeLingering);
   const showWideHallScene =
     isEstablishingArrival || isSalonContemplation || (enc.framing === 'plano_amplo' && !isDoorFocus);
-  // Item 7: Physical Bode acting override during mov3_pergunta_diabo + silent gaze on cup drag
+  // Part II — Items 5 & 6 + Part III — Item 9: Single unified effective visual pose governing sprite,
+  // foreground layer, breathing, cup visibility, and acting motion.
   const devilActingPose: BodePose | null =
     enc.stepId === 'mov3_pergunta_diabo'
       ? devilReactionPhase === 'finishing_prep'
@@ -1070,17 +1110,22 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           ? 'maos_juntas'
           : 'escuta'
       : null;
-  const responsiveBodePose: BodePose =
+  const effectiveBodePose: BodePose =
     devilActingPose ??
-    (draggingCup &&
-    !isPouringAnim &&
-    effectiveBodePose !== 'direcionar_porta' &&
-    effectiveBodePose !== 'servir_cafe' &&
-    effectiveBodePose !== 'beber'
-      ? 'olhar_xicara'
-      : effectiveBodePose);
+    (isEstablishingArrival
+      ? 'servir_cafe'
+      : resolveUnifiedBodeEffectivePose({
+          synchronizedPose: synchronizedBodePose,
+          isPouringAny: isPouringAnim,
+          isBodeBehindCounter: showWideHallScene,
+          isManipulatingPlayerCup: draggingCup || kettleActive,
+          cupInteractionSignificance:
+            kettleActive || (dragSipIntent?.intentRatio ?? 0) >= 0.35 ? 'meaningful' : 'routine',
+        }));
+  bodeCupLiftedRef.current = effectiveBodePose === 'beber';
+  const activePose = POSE_ASSET_MAP[effectiveBodePose] ?? POSE_ASSET_MAP.repouso;
   const bodePosture: BodePostureRegime = showWideHallScene ? 'standing' : 'seated';
-  const bodeSpriteSrc = resolveBodePoseAsset(responsiveBodePose, undefined, bodePosture);
+  const bodeSpriteSrc = resolveBodePoseAsset(effectiveBodePose, undefined, bodePosture);
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
   const pourGeometry =
@@ -1105,7 +1150,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       ? ' translate3d(-6px, 4px, 0)'
       : enc.stepId === 'mov3_pergunta_diabo' && devilReactionPhase === 'setting_kettle'
         ? ' translate3d(0px, 6px, 0)'
-        : '';
+        : enc.stepId === 'mov3_pergunta_diabo' && devilReactionPhase === 'turning_gaze'
+          ? ' translate3d(2px, -2px, 0) scale(1.008)'
+          : '';
   const bodeTransformCss =
     pourPhaseState.bodeShiftX !== 0 || pourPhaseState.bodeShiftY !== 0
       ? `${activePose.transformStyle} translate3d(${pourPhaseState.bodeShiftX}px, ${pourPhaseState.bodeShiftY}px, 0)`
@@ -1669,7 +1716,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 setCupMenuOpen((prev) => !prev);
               }
             }}
-            className={`group absolute z-[21] touch-none focus-visible:outline-2 rounded-full ${
+            className={`group absolute z-[21] touch-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/55 rounded-full ${
               draggingCup ? 'cursor-grabbing' : 'cursor-grab'
             }`}
             data-service-phase={bodeCoffeeService?.phase ?? 'idle'}
@@ -1702,7 +1749,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
 
             {/* Item 5: Clean stoneware ceramic saucer remains grounded on oak table while cup + hand lift together */}
             {((sipSample && sipSample.saucerDetachedRatio > 0.02) ||
-              (dragSipIntent && dragSipIntent.intentRatio > 0.22)) && (
+              (dragSipIntent && dragSipIntent.saucerDetachedRatio > 0.04)) && (
               <div
                 data-testid="encounter-grounded-saucer-001"
                 aria-hidden="true"
@@ -1711,7 +1758,9 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   opacity: Number(
                     Math.min(
                       1,
-                      (sipSample ? sipSample.saucerDetachedRatio : (dragSipIntent?.intentRatio ?? 0) * 0.7) * 3.2
+                      (sipSample
+                        ? sipSample.saucerDetachedRatio
+                        : (dragSipIntent?.saucerDetachedRatio ?? 0) * 0.85) * 3.2
                     ).toFixed(2)
                   ),
                 }}
@@ -1771,7 +1820,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                         transform: `translate3d(0px, ${dragSipIntent.previewLiftY}px, 0) rotate(${dragSipIntent.previewTiltDeg}deg) scale(${dragSipIntent.previewScale})`,
                         transition: 'none',
                         clipPath:
-                          dragSipIntent.intentRatio > 0.28
+                          dragSipIntent.saucerDetachedRatio > 0.08
                             ? 'polygon(24% 12%, 75% 12%, 93% 26%, 93% 54%, 76% 56%, 67% 66%, 49% 71%, 31% 66%, 22% 52%)'
                             : undefined,
                       }
@@ -1965,6 +2014,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             grabOffsetX: cupGrabOffset.x,
             grabOffsetY: cupGrabOffset.y,
             objectRotateDeg: dragSipIntent?.previewTiltDeg ?? 0,
+            liftIntentRatio: dragSipIntent?.intentRatio ?? 0,
             activeDrag: draggingCup,
           }}
           sustainedGesture={resolveEncounter001SustainedHandGesture({
@@ -2225,7 +2275,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         onExploreCafe={onExploreCafe ?? (() => onChangeFraming('vista_superior'))}
         onDepartVisit={onDepartVisit ?? onStartNextMorning}
         canAskForCoffee={step.canAskForCoffee}
-        canSipNow={enc.coffeeServedInEncounter && cup.fill > 0.08}
+        canSipNow={sipEligibility.canSip}
         coffeeServed={enc.coffeeServedInEncounter}
         onSipCup={() => initiateUnifiedSip(0)}
         onRefillCup={onRefillCup}
