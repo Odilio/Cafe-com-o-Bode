@@ -154,6 +154,12 @@ export interface PlayerHandAnchorPoint {
   activeDrag?: boolean;
   /** True when gesture is halted mid-air by an interruption (e.g. Episode 013 brass bell) */
   suspendedMidAir?: boolean;
+  /** Subtle coupled effort offset (px) when pulling against a physical restraint without detaching from handle */
+  strainDx?: number;
+  /** Subtle coupled effort offset (px) when pulling against a physical restraint without detaching from handle */
+  strainDy?: number;
+  /** Subtle wrist strain angle (deg) when pulling against a taut tether */
+  strainRotateDeg?: number;
 }
 
 export interface PlayerHandTimedTrigger {
@@ -345,6 +351,115 @@ export function evaluateUnifiedSipTrajectory(
     steamOffsetX,
     steamOffsetY,
   };
+}
+
+export interface CupDragSipIntentInput {
+  startStageX: number;
+  startStageY: number;
+  curStageX: number;
+  curStageY: number;
+  canSip: boolean;
+  reducedMotion?: boolean;
+}
+
+export interface CupDragSipIntentResult {
+  /** 0 = pure table slide / rearrangement, 0..1 = progressive pull-toward-self lift intent */
+  intentRatio: number;
+  /** True once the player has clearly pulled the cup toward themselves enough to commit a sip on release */
+  readyToSip: boolean;
+  /** Subtle upward cup preview lift while pulling toward self (px, negative = upward) */
+  previewLiftY: number;
+  /** Subtle rim tilt toward the viewer during pull-to-sip preview (deg) */
+  previewTiltDeg: number;
+  /** Subtle perspective scale boost during pull-to-sip preview */
+  previewScale: number;
+}
+
+/**
+ * Pure material classifier separating normal lateral cup rearrangement on the oak table from an
+ * intentional pull-toward-self gesture to drink (Part II — Item 5).
+ * Moving sideways or upward across the table yields `intentRatio = 0` so there is never an accidental sip;
+ * pulling distinctly downward toward the foreground gradually previews the lift (cancelable by sliding
+ * back onto the table before release).
+ */
+export function evaluateCupDragSipIntent(input: CupDragSipIntentInput): CupDragSipIntentResult {
+  if (!input.canSip) {
+    return {
+      intentRatio: 0,
+      readyToSip: false,
+      previewLiftY: 0,
+      previewTiltDeg: 0,
+      previewScale: 1,
+    };
+  }
+  const dx = input.curStageX - input.startStageX;
+  const dy = input.curStageY - input.startStageY;
+  const absDx = Math.abs(dx);
+
+  // Must move toward the viewer (+Y in 1600×900 stage) and be predominantly downward rather than sideways
+  const isTowardSelf = dy > 22 && (dy >= absDx * 1.1 || (input.curStageY >= 720 && dy >= 30 && dy >= absDx * 0.85));
+  if (!isTowardSelf) {
+    return {
+      intentRatio: 0,
+      readyToSip: false,
+      previewLiftY: 0,
+      previewTiltDeg: 0,
+      previewScale: 1,
+    };
+  }
+
+  // Smooth ramp from 22px -> 76px downward pull (or reaching lower foreground edge past y=742)
+  const pullProgress = clamp01((dy - 22) / 54);
+  const edgeBoost = input.curStageY >= 730 ? clamp01((input.curStageY - 730) / 36) * 0.35 : 0;
+  const intentRatio = Number(clamp01(pullProgress + edgeBoost).toFixed(3));
+  const readyToSip = intentRatio >= 0.85;
+  const motionScale = input.reducedMotion ? 0.35 : 1;
+
+  return {
+    intentRatio,
+    readyToSip,
+    previewLiftY: Number((-intentRatio * 22 * motionScale).toFixed(2)),
+    previewTiltDeg: Number((-intentRatio * 6.2 * motionScale).toFixed(2)),
+    previewScale: Number((1 + intentRatio * 0.042 * motionScale).toFixed(4)),
+  };
+}
+
+export interface HandOcclusionMasks {
+  hasBackOcclusion: boolean;
+  backClipPath?: string;
+  frontClipPath?: string;
+}
+
+/**
+ * Returns strictly complementary, non-overlapping anatomical clip-paths for the back-occlusion layer
+ * (`z-[19]`, fingers curling behind the porcelain handle/wall) and the foreground layer (`z-[23]`,
+ * thumb, outer palm, wrist, and wool cuff). Both layers share the EXACT same CSS transform so zero
+ * fingers are ever duplicated (Part I — Item 3).
+ */
+export function computeHandOcclusionMasks(
+  spriteKey: PlayerHandSpriteKey,
+  wrapsBehindPorcelain: boolean
+): HandOcclusionMasks {
+  if (!wrapsBehindPorcelain) {
+    return { hasBackOcclusion: false };
+  }
+  if (spriteKey === 'rightCup') {
+    return {
+      hasBackOcclusion: true,
+      backClipPath: 'polygon(28% 0%, 57% 0%, 58% 47%, 42% 47%, 28% 43%)',
+      frontClipPath:
+        'polygon(0% 0%, 28% 0%, 28% 43%, 42% 47%, 58% 47%, 57% 0%, 100% 0%, 100% 100%, 0% 100%)',
+    };
+  }
+  if (spriteKey === 'leftCup') {
+    return {
+      hasBackOcclusion: true,
+      backClipPath: 'polygon(43% 0%, 72% 0%, 72% 43%, 58% 47%, 42% 47%)',
+      frontClipPath:
+        'polygon(0% 0%, 43% 0%, 42% 47%, 58% 47%, 72% 43%, 72% 0%, 100% 0%, 100% 100%, 0% 100%)',
+    };
+  }
+  return { hasBackOcclusion: false };
 }
 
 /**
@@ -667,15 +782,21 @@ export function computePlayerHandTransforms(
     };
   }
 
-  // 2. LIVE CUP DRAG HOLD (`cup_drag_hold`) — tracks cup continuously preserving grab point!
+  // 2. LIVE CUP DRAG HOLD (`cup_drag_hold`) — preserves actual grab point with gentle anatomical settling
   if (gesture === 'cup_drag_hold') {
     const handlePt = resolvePorcelainContactPoint(anchor, 'handle');
-    // Preserve grab-point feel gently without detaching from porcelain handle/side
-    const clampedGrabDx = Math.max(-22, Math.min(22, (anchor.grabOffsetX ?? 0) * 0.35));
-    const clampedGrabDy = Math.max(-16, Math.min(16, (anchor.grabOffsetY ?? 0) * 0.35));
+    // Blend the player's actual grab spot on the porcelain toward the natural handle/side grip without snapping the cup
+    const rawGrabX = anchor.x + (anchor.grabOffsetX ?? (handlePt.x - anchor.x));
+    const rawGrabY = anchor.y + (anchor.grabOffsetY ?? (handlePt.y - anchor.y));
+    const maxReachX = Math.round(32 * scaleRatio);
+    const maxReachY = Math.round(24 * scaleRatio);
+    const settledDx = Math.max(-maxReachX, Math.min(maxReachX, (rawGrabX - handlePt.x) * 0.52));
+    const settledDy = Math.max(-maxReachY, Math.min(maxReachY, (rawGrabY - handlePt.y) * 0.52));
+    const strainDx = Math.max(-6, Math.min(6, anchor.strainDx ?? 0));
+    const strainDy = Math.max(-6, Math.min(6, anchor.strainDy ?? 0));
     const contactTarget = {
-      x: handlePt.x + clampedGrabDx,
-      y: handlePt.y + clampedGrabDy,
+      x: handlePt.x + settledDx + strainDx,
+      y: handlePt.y + settledDy + strainDy,
     };
     const rightAlign = alignHandSpriteToContact(
       'rightCup',
@@ -688,7 +809,9 @@ export function computePlayerHandTransforms(
     const entryTy = reducedMotion ? 0 : Math.round(74 * scaleRatio);
     const tx = isSettled ? 0 : entryTx;
     const ty = isSettled ? 0 : entryTy;
-    const rot = isSettled ? -4 : 6;
+    const objectTilt = Math.max(-14, Math.min(14, (anchor.objectRotateDeg ?? 0) * 0.85));
+    const strainRot = Math.max(-7, Math.min(7, anchor.strainRotateDeg ?? 0));
+    const rot = isSettled ? Number((-4 + objectTilt + strainRot).toFixed(2)) : 6;
     const opacityVal = isRetreating ? 0 : isSettled ? 0.97 : 0.01;
 
     return {
@@ -795,10 +918,15 @@ export function computePlayerHandTransforms(
 
   // 4. OBJECT-SPECIFIC PRECISION GRIP (`pinch_hold` — fabric edge, knife handle, lantern bail, spoon/cork/key/lid/napkin pinch)
   if (gesture === 'pinch_hold') {
+    const clampedGrabX = Math.max(-24, Math.min(24, (anchor.grabOffsetX ?? 0) * 0.56));
+    const clampedGrabY = Math.max(-20, Math.min(20, (anchor.grabOffsetY ?? 0) * 0.56));
     const contactPoint =
       anchor.objectKind === 'cup' || !anchor.objectKind
         ? resolvePorcelainContactPoint(anchor, 'rim')
-        : { x: anchor.x + (anchor.grabOffsetX ?? 0) * 0.25, y: anchor.y + (anchor.grabOffsetY ?? 0) * 0.25 };
+        : {
+            x: anchor.x + clampedGrabX + Math.max(-5, Math.min(5, anchor.strainDx ?? 0)),
+            y: anchor.y + clampedGrabY + Math.max(-5, Math.min(5, anchor.strainDy ?? 0)),
+          };
 
     const gripSpriteKey: PlayerHandSpriteKey =
       anchor.objectKind === 'cloth_002' || anchor.objectKind === 'mirror_cloth'
@@ -940,6 +1068,8 @@ export interface InterpolatedHandPose {
   wristStageX: number;
   wristStageY: number;
   wrapsBehindPorcelain: boolean;
+  /** True once hand has established firm physical contact on a manipulated object (zero lag on object transform) */
+  contactLocked?: boolean;
 }
 
 export interface HandAnimationPlaybackState {
@@ -956,12 +1086,19 @@ function expApproach(current: number, target: number, dtMs: number, halfLifeMs: 
   return Math.abs(target - next) < 0.01 ? target : next;
 }
 
+function clampDelta(value: number, target: number, maxDrift: number): number {
+  const diff = value - target;
+  if (Math.abs(diff) <= maxDrift) return value;
+  return target + Math.sign(diff) * maxDrift;
+}
+
 function advanceSingleHandPose(
   prev: InterpolatedHandPose,
   target: SingleHandVisualTransform,
   dtMs: number,
   options: {
     fastTrack?: boolean;
+    contactLock?: boolean;
     directDrive?: boolean;
     reducedMotion?: boolean;
   }
@@ -970,28 +1107,36 @@ function advanceSingleHandPose(
     return prev;
   }
   if (options.directDrive) {
-    return { ...target };
+    return { ...target, contactLocked: target.visible };
   }
   if (!prev.visible && target.visible && prev.opacity <= 0.015) {
     // First visible frame of a newly entering hand: start at entry offset so it glides smoothly in
     if (options.reducedMotion) {
-      return { ...target, opacity: Math.min(target.opacity, 0.98) };
+      return {
+        ...target,
+        opacity: Math.min(target.opacity, 0.98),
+        contactLocked: Boolean(options.contactLock),
+      };
     }
+    const entryScale = options.contactLock ? 0.55 : 1;
     return {
       ...target,
-      translateX: target.translateX === 0 ? (target.spriteKey === 'leftCup' ? -64 : 64) : target.translateX,
-      translateY: target.translateY === 0 ? 104 : target.translateY,
-      rotateDeg: target.rotateDeg + (target.spriteKey === 'leftCup' ? -8 : 8),
-      scale: 0.96,
-      opacity: 0.02,
+      translateX:
+        target.translateX === 0
+          ? Math.round((target.spriteKey === 'leftCup' ? -64 : 64) * entryScale)
+          : target.translateX,
+      translateY: target.translateY === 0 ? Math.round(104 * entryScale) : target.translateY,
+      rotateDeg: target.rotateDeg + (target.spriteKey === 'leftCup' ? -7 : 7),
+      scale: 0.97,
+      opacity: options.contactLock ? 0.22 : 0.02,
+      contactLocked: false,
     };
   }
 
-  const posHalfLife = options.reducedMotion ? 1 : options.fastTrack ? 36 : 92;
-  const rotHalfLife = options.reducedMotion ? 1 : options.fastTrack ? 48 : 105;
-  const opHalfLife = options.reducedMotion ? 45 : options.fastTrack ? 42 : 95;
+  const posHalfLife = options.reducedMotion ? 1 : options.contactLock ? 20 : options.fastTrack ? 36 : 92;
+  const rotHalfLife = options.reducedMotion ? 1 : options.contactLock ? 28 : options.fastTrack ? 48 : 105;
+  const opHalfLife = options.reducedMotion ? 45 : options.contactLock ? 26 : options.fastTrack ? 42 : 95;
 
-  // When sprite swaps between hands while visible, adopt new sprite cleanly
   const nextOpacity = expApproach(prev.opacity, target.visible ? target.opacity : 0, dtMs, opHalfLife);
   const nextVisible = target.visible || nextOpacity > 0.015;
 
@@ -1008,10 +1153,61 @@ function advanceSingleHandPose(
       scale: expApproach(prev.scale, 0.96, dtMs, 115),
       opacity: nextVisible ? nextOpacity : 0,
       wrapsBehindPorcelain: prev.wrapsBehindPorcelain && nextOpacity > 0.25,
+      contactLocked: false,
     };
   }
 
-  // Track target center tightly during active pointer drags (zero lag behind dragged object!)
+  // PART I — Item 1: Separate approach (interpolated) from established physical contact (direct 1:1 tracking).
+  // Once contact is engaged during an active drag, centerX/centerY/sizePx/rotateDeg/scale derive
+  // directly from the manipulated object's live transform with ZERO exponential lag; subtle damping
+  // remains only on wrist/forearm continuity.
+  if (options.contactLock) {
+    if (prev.contactLocked || options.reducedMotion) {
+      const dampedWristX = clampDelta(expApproach(prev.wristStageX, target.wristStageX, dtMs, 16), target.wristStageX, 10);
+      const dampedWristY = clampDelta(expApproach(prev.wristStageY, target.wristStageY, dtMs, 16), target.wristStageY, 10);
+      return {
+        visible: true,
+        spriteKey: target.spriteKey,
+        src: target.src,
+        centerX: target.centerX,
+        centerY: target.centerY,
+        sizePx: target.sizePx,
+        translateX: target.translateX,
+        translateY: target.translateY,
+        rotateDeg: target.rotateDeg,
+        scale: target.scale,
+        opacity: nextOpacity,
+        wristStageX: Number(dampedWristX.toFixed(2)),
+        wristStageY: Number(dampedWristY.toFixed(2)),
+        wrapsBehindPorcelain: target.wrapsBehindPorcelain,
+        contactLocked: true,
+      };
+    }
+
+    // Approach phase into an active drag: anchor directly to live object position immediately while
+    // rapidly closing the entry offset so the player never has to wait before dragging!
+    const nextTx = expApproach(prev.translateX, target.translateX, dtMs, posHalfLife);
+    const nextTy = expApproach(prev.translateY, target.translateY, dtMs, posHalfLife);
+    const hasSettledOnObject = Math.hypot(nextTx - target.translateX, nextTy - target.translateY) <= 7 && nextOpacity >= 0.72;
+    return {
+      visible: nextVisible,
+      spriteKey: target.spriteKey,
+      src: target.src,
+      centerX: target.centerX,
+      centerY: target.centerY,
+      sizePx: target.sizePx,
+      translateX: hasSettledOnObject ? target.translateX : nextTx,
+      translateY: hasSettledOnObject ? target.translateY : nextTy,
+      rotateDeg: hasSettledOnObject ? target.rotateDeg : expApproach(prev.rotateDeg, target.rotateDeg, dtMs, rotHalfLife),
+      scale: hasSettledOnObject ? target.scale : expApproach(prev.scale, target.scale, dtMs, rotHalfLife),
+      opacity: nextOpacity,
+      wristStageX: target.wristStageX,
+      wristStageY: target.wristStageY,
+      wrapsBehindPorcelain: target.wrapsBehindPorcelain,
+      contactLocked: hasSettledOnObject,
+    };
+  }
+
   const centerHalfLife = options.fastTrack ? 12 : 70;
   return {
     visible: nextVisible,
@@ -1028,6 +1224,7 @@ function advanceSingleHandPose(
     wristStageX: expApproach(prev.wristStageX, target.wristStageX, dtMs, centerHalfLife),
     wristStageY: expApproach(prev.wristStageY, target.wristStageY, dtMs, centerHalfLife),
     wrapsBehindPorcelain: target.wrapsBehindPorcelain,
+    contactLocked: false,
   };
 }
 
@@ -1035,8 +1232,8 @@ export function createInitialHandPlaybackState(
   initial: PlayerHandsRenderGeometry
 ): HandAnimationPlaybackState {
   return {
-    left: { ...initial.leftHand },
-    right: { ...initial.rightHand },
+    left: { ...initial.leftHand, contactLocked: false },
+    right: { ...initial.rightHand, contactLocked: false },
     tableShadowOpacity: initial.tableShadowOpacity,
   };
 }
@@ -1051,6 +1248,7 @@ export function advanceHandAnimationState(
   dtMs: number,
   options?: {
     fastTrack?: boolean;
+    contactLock?: boolean;
     directDrive?: boolean;
     reducedMotion?: boolean;
   }
@@ -1061,6 +1259,7 @@ export function advanceHandAnimationState(
   const clampedDt = Math.min(dtMs, 80);
   const opts = {
     fastTrack: Boolean(options?.fastTrack),
+    contactLock: Boolean(options?.contactLock),
     directDrive: Boolean(options?.directDrive),
     reducedMotion: Boolean(options?.reducedMotion),
   };

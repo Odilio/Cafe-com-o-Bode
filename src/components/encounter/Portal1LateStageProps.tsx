@@ -256,6 +256,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     moved: boolean;
   } | null>(null);
   const [chairAnchorNote015, setChairAnchorNote015] = useState<string | null>(null);
+  const [bodeKnifeCleanupProgress015, setBodeKnifeCleanupProgress015] = useState<number>(0);
+  const knifeCleanupOrigin015Ref = useRef<{ x: number; y: number; angleDeg: number }>({
+    x: 63,
+    y: 63,
+    angleDeg: KNIFE_SPRITE_GEOMETRY_015.restAngleDeg,
+  });
 
   useEffect(() => {
     if (!chairAnchorNote015) return;
@@ -277,26 +283,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onManipulatingChange?.(isAnyDragging);
   }, [isAnyDragging, onManipulatingChange]);
 
-  // Report live physical hand target for 013 spoon (+ bell mid-air halt), 015 cup/knife, and 016 lantern (Items 4, 15, 16)
+  // Report live physical hand target for 013 spoon (+ bell mid-air halt), 015 cup/knife, and 016 lantern (Items 4, 15, 16, 19, 23)
+  // Item 23: Pausing NEVER detaches the player's hand — experienceClock freezes motion in place.
   useEffect(() => {
     if (!onHandTargetChange) return;
-    if (paused || isHallContemplation) {
+    if (isHallContemplation) {
       onHandTargetChange(null);
       return;
     }
     if (episodeId === '013') {
       const enc013 = world.encounter013;
       const spoonFrozenByBell = Boolean(enc013.bellRung && enc013.sugarDecision === 'none');
-      if (dragSpoon013) {
-        onHandTargetChange({
-          x: (dragSpoon013.x / 100) * 1600 + 22,
-          y: (dragSpoon013.y / 100) * 900 - 8,
-          objectKind: 'spoon',
-          activeDrag: true,
-          objectRotateDeg: -16,
-        });
-        return;
-      }
       if (spoonFrozenByBell) {
         const frozenPos = enc013.sugarInterruptedAtPos ?? enc013.spoonPos ?? { x: 55, y: 56 };
         onHandTargetChange({
@@ -308,24 +305,59 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         });
         return;
       }
+      if (dragSpoon013) {
+        onHandTargetChange({
+          x: (dragSpoon013.x / 100) * 1600 + 22,
+          y: (dragSpoon013.y / 100) * 900 - 8,
+          objectKind: 'spoon',
+          activeDrag: true,
+          objectRotateDeg: -16,
+        });
+        return;
+      }
     }
     if (episodeId === '015' && drag015) {
       if (drag015.kind === 'cup') {
+        const enc015 = world.encounter015;
+        let strainDx = 0;
+        let strainDy = 0;
+        let strainRotateDeg = 0;
+        if (!enc015.cordCut) {
+          const rdx = drag015.rawX - CORD_ANCHOR_015.x;
+          const rdy = drag015.rawY - CORD_ANCHOR_015.y;
+          const rDist = Math.hypot(rdx, rdy);
+          const overshoot = Math.max(0, rDist - CORD_MAX_LENGTH_015);
+          if (overshoot > 0.4 && rDist > 0.1) {
+            const strain = Math.min(1, overshoot / 18);
+            const ux = rdx / rDist;
+            const uy = rdy / rDist;
+            strainDx = Number((ux * strain * 4.5).toFixed(2));
+            strainDy = Number((uy * strain * 3.2).toFixed(2));
+            strainRotateDeg = Number((ux * strain * 3.8).toFixed(2));
+          }
+        }
         onHandTargetChange({
           x: (drag015.visualX / 100) * 1600,
-          y: (drag015.visualY / 100) * 900,
+          y: (0.22 + (drag015.visualY / 100) * 0.78) * 900,
           cupWidthPx: 148,
           objectKind: 'cup',
           activeDrag: true,
+          grabOffsetX: (-drag015.offsetX / 100) * 1600,
+          grabOffsetY: (-drag015.offsetY / 100) * 900 * 0.78,
+          strainDx,
+          strainDy,
+          strainRotateDeg,
         });
         return;
       }
       if (drag015.kind === 'knife') {
         onHandTargetChange({
           x: (drag015.visualX / 100) * 1600 + 34,
-          y: (drag015.visualY / 100) * 900 + 4,
+          y: (0.22 + (drag015.visualY / 100) * 0.78) * 900 + 4,
           objectKind: 'knife',
           activeDrag: true,
+          grabOffsetX: (-drag015.offsetX / 100) * 1600,
+          grabOffsetY: (-drag015.offsetY / 100) * 900 * 0.78,
           objectRotateDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
         });
         return;
@@ -367,6 +399,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     world.encounter013.sugarInterruptedAtPos,
     world.encounter013.spoonPos,
     drag015,
+    world.encounter015.cordCut,
     draggingLantern016,
     world.encounter016.lanternLit,
     world.encounter016.lanternX,
@@ -374,7 +407,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     dragCup012,
   ]);
 
-  // Cancel all transient drag states cleanly on pause, episode change, perspective change, or unmount
+  // Cancel all transient drag states cleanly on episode change, perspective change, or unmount
   const clearAllDrags = () => {
     cancelLanternSweep016();
     setDrag011(null);
@@ -385,12 +418,54 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     setDrag017(null);
   };
 
+  // Part VII — Item 23: Distinguish pause from cancel!
+  // Pausing preserves active drag & hand contact frozen in place; only if the pointer was actually
+  // released while paused do we cleanly finalize/clear transient drags upon resuming.
+  const pointerReleasedWhilePausedRef = useRef<boolean>(false);
   useEffect(() => {
     if (paused) {
+      pointerReleasedWhilePausedRef.current = false;
+      const markReleased = () => {
+        pointerReleasedWhilePausedRef.current = true;
+      };
+      window.addEventListener('pointerup', markReleased);
+      window.addEventListener('pointercancel', markReleased);
+      return () => {
+        window.removeEventListener('pointerup', markReleased);
+        window.removeEventListener('pointercancel', markReleased);
+      };
+    }
+    if (pointerReleasedWhilePausedRef.current) {
+      pointerReleasedWhilePausedRef.current = false;
       clearAllDrags();
       onManipulatingChange?.(false);
     }
   }, [paused, onManipulatingChange]);
+
+  // Part V — Item 19: Cup 013 — when the player lifts the sugar spoon toward the coffee,
+  // the brass bell organically rings to interrupt the gesture mid-air (and freezes any active spoon drag in place).
+  useEffect(() => {
+    if (episodeId !== '013') return;
+    const enc013 = world.encounter013;
+    if (enc013.bellRung && enc013.sugarDecision === 'none') {
+      // Freeze active pointer drag the instant the bell rings so hand + spoon + sugar hold mid-air together
+      setDragSpoon013(null);
+      return;
+    }
+    if (enc013.sugarActionStarted && !enc013.bellRung && enc013.sugarDecision === 'none' && onRingBrassBell013) {
+      const delayMs = world.reducedMotion ? 160 : 780;
+      return experienceClock.setTimeout(() => {
+        onRingBrassBell013();
+      }, delayMs);
+    }
+  }, [
+    episodeId,
+    world.encounter013.sugarActionStarted,
+    world.encounter013.bellRung,
+    world.encounter013.sugarDecision,
+    world.reducedMotion,
+    onRingBrassBell013,
+  ]);
 
   useEffect(() => {
     clearAllDrags();
@@ -489,14 +564,44 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     onAdvanceBoundaryStage012,
   ]);
 
-  // Cup 015: Animate Bode cleaning the knife before putting it away (preserves remaining duration on pause!)
+  // Cup 015 (Item 16): Continuous 3-beat Bode knife cleanup starting from the knife's real resting position
+  // (reach_from_table 0..0.32 -> wipe_blade 0.32..0.78 -> stow_away 0.78..1.00), driven by experienceClock so pause preserves exact frame.
   useEffect(() => {
-    if (episodeId !== '015' || !onFinishBodeKnifeCleanup015) return;
-    if (world.encounter015.bodeKnifeStage !== 'cleaning') return;
-    const delayMs = world.reducedMotion ? 180 : 1450;
-    return experienceClock.setTimeout(() => {
-      onFinishBodeKnifeCleanup015();
-    }, delayMs);
+    if (episodeId !== '015' || world.encounter015.bodeKnifeStage !== 'cleaning') {
+      setBodeKnifeCleanupProgress015(0);
+      return;
+    }
+    const originPos = world.encounter015.knifePos ?? { x: 63, y: 63 };
+    knifeCleanupOrigin015Ref.current = {
+      x: originPos.x,
+      y: originPos.y,
+      angleDeg: world.encounter015.knifeAngleDeg ?? KNIFE_SPRITE_GEOMETRY_015.restAngleDeg,
+    };
+    const totalDurationMs = world.reducedMotion ? 240 : 2600;
+    let rafId = 0;
+    let lastClockMs = experienceClock.nowMs();
+    let elapsedMs = 0;
+    let finished = false;
+    setBodeKnifeCleanupProgress015(0.01);
+
+    const tick = () => {
+      const nowClockMs = experienceClock.nowMs();
+      const dtMs = Math.max(0, Math.min(80, nowClockMs - lastClockMs));
+      lastClockMs = nowClockMs;
+      if (dtMs > 0) {
+        elapsedMs += dtMs;
+        const p = Math.min(1, elapsedMs / totalDurationMs);
+        setBodeKnifeCleanupProgress015(p);
+        if (p >= 1 && !finished) {
+          finished = true;
+          onFinishBodeKnifeCleanup015?.();
+          return;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [
     episodeId,
     world.encounter015.bodeKnifeStage,
@@ -1729,6 +1834,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         <button
           type="button"
           data-testid="cup013-sugar-spoon"
+          data-spoon-suspended={spoonFrozenByBell ? 'true' : 'false'}
           aria-label={
             spoonFrozenByBell
               ? 'Colher de prata suspensa no ar pelo som da sineta'
@@ -1784,7 +1890,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         {/* Folded ivory linen napkin with dark handwritten "Não" */}
         <div
           data-testid="cup013-napkin-nao"
-          className="pointer-events-none absolute left-[67%] top-[66%] h-[74px] w-[108px] -translate-x-1/2 -translate-y-1/2 rotate-[5deg]"
+          className="pointer-events-none absolute left-[74%] top-[66%] h-[74px] w-[108px] -translate-x-1/2 -translate-y-1/2 rotate-[5deg]"
         >
           <span className="absolute inset-x-2 bottom-0 h-3.5 rounded-full bg-black/70 blur-[5px]" />
           <div className="relative flex h-full w-full items-center justify-center rounded-[3px] border border-[#bcae97]/40 bg-gradient-to-br from-[#e7dfd0] via-[#d7ccb9] to-[#b5a790] shadow-[0_10px_18px_rgba(0,0,0,0.75)]">
@@ -1805,21 +1911,100 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     const cupX = drag015?.kind === 'cup' ? drag015.visualX : (enc.cupX ?? 38);
     const cupY = drag015?.kind === 'cup' ? drag015.visualY : (enc.cupY ?? 58);
     const isBodeCleaningKnife = enc.bodeKnifeStage === 'cleaning';
-    // BLOCO V (#26): Anchor Bode's seated knife-cleaning action directly at Bode's hands along the oak edge
-    // (x: 50%, y: 63.5% -> 800px, 572px) instead of floating mid-air over his chest (y: 42%).
+    // Part III — Item 12: Continuous taut-cord strain feedback while pulling past CORD_MAX_LENGTH_015
+    let strainIntensity015 = 0;
+    let strainDirX015 = 0;
+    let strainDirY015 = 0;
+    if (drag015?.kind === 'cup' && !enc.cordCut) {
+      const rdx = drag015.rawX - CORD_ANCHOR_015.x;
+      const rdy = drag015.rawY - CORD_ANCHOR_015.y;
+      const rDist = Math.hypot(rdx, rdy);
+      const overshoot = Math.max(0, rDist - CORD_MAX_LENGTH_015);
+      if (overshoot > 0.35 && rDist > 0.1) {
+        strainIntensity015 = Math.min(1, overshoot / 18);
+        strainDirX015 = rdx / rDist;
+        strainDirY015 = rdy / rDist;
+      }
+    }
+    const cupStrainShiftPxX = strainDirX015 * strainIntensity015 * 2.4;
+    const cupStrainShiftPxY = strainDirY015 * strainIntensity015 * 1.6;
+    const cupStrainTiltDeg = strainDirX015 * strainIntensity015 * 4.4;
+
+    // Part IV — Item 16: Continuous 3-beat Bode knife cleanup starting from the actual table resting spot
+    const cleanupP = isBodeCleaningKnife ? bodeKnifeCleanupProgress015 : 0;
+    const cleanupPhase015: 'reach_from_table' | 'wipe_blade' | 'stow_away' =
+      cleanupP < 0.32 ? 'reach_from_table' : cleanupP < 0.78 ? 'wipe_blade' : 'stow_away';
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+    const easeInOutSine = (t: number) => -(Math.cos(Math.PI * Math.max(0, Math.min(1, t))) - 1) / 2;
+
+    const cleanupOrigin = knifeCleanupOrigin015Ref.current;
+    const bodeHandsAnchor = { x: 50, y: 63.5 };
+    const bodeStowPocket = { x: 53.5, y: 73.5 };
+
+    let cleaningKnifePos = bodeHandsAnchor;
+    let cleaningKnifeAngle = KNIFE_SPRITE_GEOMETRY_015.cleaningAngleDeg;
+    let cleaningKnifeScale = KNIFE_SPRITE_GEOMETRY_015.cleaningScale;
+    let cleaningKnifeOpacity = 1;
+    let clothVisibleDuringCleanup = false;
+    let clothSlideXPct = 0;
+    let clothOpacity = 0;
+
+    if (isBodeCleaningKnife) {
+      if (cleanupPhase015 === 'reach_from_table') {
+        const u = easeOutCubic(cleanupP / 0.32);
+        cleaningKnifePos = {
+          x: cleanupOrigin.x + (bodeHandsAnchor.x - cleanupOrigin.x) * u,
+          y: cleanupOrigin.y + (bodeHandsAnchor.y - cleanupOrigin.y) * u - Math.sin(u * Math.PI) * 2.2,
+        };
+        cleaningKnifeAngle =
+          cleanupOrigin.angleDeg + (KNIFE_SPRITE_GEOMETRY_015.cleaningAngleDeg - cleanupOrigin.angleDeg) * u;
+        cleaningKnifeScale =
+          KNIFE_SPRITE_GEOMETRY_015.restScale +
+          (KNIFE_SPRITE_GEOMETRY_015.cleaningScale - KNIFE_SPRITE_GEOMETRY_015.restScale) * u;
+        clothVisibleDuringCleanup = u > 0.7;
+        clothOpacity = Math.max(0, (u - 0.7) / 0.3);
+        clothSlideXPct = -12;
+      } else if (cleanupPhase015 === 'wipe_blade') {
+        const u = (cleanupP - 0.32) / 0.46;
+        const sweep = Math.sin(u * Math.PI * 2); // Two smooth unhurried passes along the blade
+        cleaningKnifePos = {
+          x: bodeHandsAnchor.x + sweep * 0.28,
+          y: bodeHandsAnchor.y + Math.abs(sweep) * 0.14,
+        };
+        cleaningKnifeAngle = KNIFE_SPRITE_GEOMETRY_015.cleaningAngleDeg + sweep * 1.8;
+        cleaningKnifeScale = KNIFE_SPRITE_GEOMETRY_015.cleaningScale;
+        clothVisibleDuringCleanup = true;
+        clothOpacity = 0.96;
+        clothSlideXPct = -10 + (sweep * 0.5 + 0.5) * 40;
+      } else {
+        const u = easeInOutSine((cleanupP - 0.78) / 0.22);
+        cleaningKnifePos = {
+          x: bodeHandsAnchor.x + (bodeStowPocket.x - bodeHandsAnchor.x) * u,
+          y: bodeHandsAnchor.y + (bodeStowPocket.y - bodeHandsAnchor.y) * u,
+        };
+        cleaningKnifeAngle = KNIFE_SPRITE_GEOMETRY_015.cleaningAngleDeg + u * 16;
+        cleaningKnifeScale = KNIFE_SPRITE_GEOMETRY_015.cleaningScale * (1 - u * 0.22);
+        cleaningKnifeOpacity = u < 0.6 ? 1 : Math.max(0, 1 - (u - 0.6) / 0.4);
+        clothVisibleDuringCleanup = u < 0.5;
+        clothOpacity = Math.max(0, 1 - u * 2.1);
+        clothSlideXPct = 22 + u * 12;
+      }
+    }
+
     const knifePos =
       drag015?.kind === 'knife'
         ? { x: drag015.visualX, y: drag015.visualY }
         : isBodeCleaningKnife
-          ? { x: 50, y: 63.5 }
+          ? cleaningKnifePos
           : enc.knifePos ?? { x: 63, y: 63 };
     const knifeVisible = !enc.bodePutKnifeAway;
     const cordGeo015 = computeCordGeometry015({ cupX, cupY, cordCut: enc.cordCut });
+    const cordQuiverY = strainIntensity015 > 0.08 ? Math.sin(drag015 ? drag015.rawX * 1.9 + drag015.rawY : 0) * strainIntensity015 * 0.42 : 0;
     const cordMidX = cordGeo015.controlPoint.x;
-    const cordMidY = cordGeo015.controlPoint.y;
+    const cordMidY = cordGeo015.controlPoint.y + cordQuiverY;
     const showCutHintCue015 = !enc.cordCut && activeHintTarget === 'cord_cut_zone_015';
     const knifeAngle015 = isBodeCleaningKnife
-      ? KNIFE_SPRITE_GEOMETRY_015.cleaningAngleDeg
+      ? cleaningKnifeAngle
       : drag015?.kind === 'knife' || enc.knifeAssistedCutting
         ? KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg
         : (enc.knifeAngleDeg ?? KNIFE_SPRITE_GEOMETRY_015.restAngleDeg);
@@ -1827,7 +2012,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       drag015?.kind === 'knife' || enc.knifeAssistedCutting
         ? KNIFE_SPRITE_GEOMETRY_015.dragScale
         : isBodeCleaningKnife
-          ? KNIFE_SPRITE_GEOMETRY_015.cleaningScale
+          ? cleaningKnifeScale
           : KNIFE_SPRITE_GEOMETRY_015.restScale;
     const isBladeTouchingCord015 =
       drag015?.kind === 'knife' &&
@@ -1907,7 +2092,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         onPointerMove={handle015Move}
         onPointerUp={(e) => finish015Drag(e, false)}
         onPointerCancel={(e) => finish015Drag(e, true)}
-        className="pointer-events-none absolute inset-0 z-[26] select-none"
+        className="pointer-events-none absolute inset-x-0 top-[22%] bottom-0 z-[26] select-none"
       >
         {/* Empty adult wooden chair beside the table — anchor of the rough hemp cord */}
         <img
@@ -2083,6 +2268,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
         <button
           type="button"
           data-testid={enc.cordCut ? 'cup015-move-free-btn' : 'cup015-test-cord-btn'}
+          data-strain-intensity={strainIntensity015.toFixed(2)}
           aria-label={
             enc.cordCut
               ? 'Deslizar a xícara livremente sobre a mesa'
@@ -2122,9 +2308,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           style={{
             left: `${cupX}%`,
             top: `${cupY}%`,
-            transform: `translate(-50%, -50%) scale(${drag015?.kind === 'cup' ? 1.05 : 1})`,
+            transform: `translate(-50%, -50%) translate(${cupStrainShiftPxX.toFixed(1)}px, ${cupStrainShiftPxY.toFixed(1)}px) rotate(${cupStrainTiltDeg.toFixed(1)}deg) scale(${drag015?.kind === 'cup' ? 1.05 : 1})`,
           }}
-          className={`pointer-events-auto absolute h-[108px] w-[108px] cursor-grab transition-[left,top,transform] duration-200 active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
+          className={`pointer-events-auto absolute h-[108px] w-[108px] cursor-grab ${
+            drag015?.kind === 'cup' ? 'transition-none' : 'transition-[left,top,transform] duration-200'
+          } active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
             activeHintTarget === 'cup_tether_015' || activeHintTarget === 'cup_free_015'
               ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]'
               : ''
@@ -2137,14 +2325,35 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.85)]"
             draggable={false}
           />
+          {/* Subtle coffee meniscus slosh when pulling against the taut hemp cord (Item 12) */}
+          {strainIntensity015 > 0.08 && (
+            <svg
+              aria-hidden="true"
+              data-testid="cup015-strain-slosh"
+              viewBox="0 0 108 108"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <ellipse
+                cx={52 + strainDirX015 * strainIntensity015 * 3.8}
+                cy={39 + strainDirY015 * strainIntensity015 * 1.4}
+                rx={19 + strainIntensity015 * 2.2}
+                ry={6.4}
+                fill="rgba(34,20,12,0.72)"
+                stroke="rgba(186,138,84,0.42)"
+                strokeWidth="0.9"
+              />
+            </svg>
+          )}
         </button>
 
-        {/* Draggable painted clean utility knife (animates cleaning stage before vanishing) */}
+        {/* Draggable painted clean utility knife (continuous 3-beat pickup -> wipe -> stow cleanup) */}
         {knifeVisible && (
           <button
             type="button"
             data-testid="cup015-clean-knife"
             data-knife-stage={enc.bodeKnifeStage ?? 'on_table'}
+            data-cleanup-phase={isBodeCleaningKnife ? cleanupPhase015 : undefined}
+            data-cleanup-progress={isBodeCleaningKnife ? cleanupP.toFixed(2) : undefined}
             data-bode-hands-anchored={isBodeCleaningKnife ? 'true' : undefined}
             aria-label="Arrastar a faca pequena e limpa até a corda tensa para cortá-la"
             onPointerDown={(e) => {
@@ -2182,16 +2391,23 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               top: `${knifePos.y}%`,
               width: `${KNIFE_SPRITE_GEOMETRY_015.widthPct}%`,
               height: `${KNIFE_SPRITE_GEOMETRY_015.heightPct}%`,
-              opacity: isBodeCleaningKnife ? 0.94 : 1,
+              opacity: isBodeCleaningKnife ? cleaningKnifeOpacity : 1,
               transform: `translate(-50%, -50%) rotate(${knifeAngle015}deg) scale(${knifeScale015})`,
             }}
-            className={`absolute transition-[left,top,transform,opacity] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+            className={`absolute focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${
+              isBodeCleaningKnife || drag015?.kind === 'knife'
+                ? 'transition-none'
+                : 'transition-[left,top,transform,opacity] duration-200'
+            } ${
               isBodeCleaningKnife
-                ? 'pointer-events-none duration-700 ease-out'
-                : 'pointer-events-auto cursor-grab duration-200 active:cursor-grabbing'
+                ? 'pointer-events-none'
+                : 'pointer-events-auto cursor-grab active:cursor-grabbing'
             }`}
           >
-            <span className="pointer-events-none absolute inset-x-4 bottom-0 h-3 rounded-full bg-black/75 blur-[5px]" />
+            <span
+              className="pointer-events-none absolute inset-x-4 bottom-0 h-3 rounded-full bg-black/75 blur-[5px]"
+              style={{ opacity: isBodeCleaningKnife ? 0.35 : 0.85 }}
+            />
             {/* Mirrored horizontally so the steel blade points LEFT directly into the cord, matching KNIFE_SPRITE_GEOMETRY_015 */}
             <img
               src={ASSETS.facaLimpa015}
@@ -2200,8 +2416,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
               className="pointer-events-none relative h-full w-full object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.85)]"
               draggable={false}
             />
-            {/* Item 15: Real folded linen cloth wiping smoothly along the steel blade during Bode's seated cleanup */}
-            {isBodeCleaningKnife && (
+            {/* Item 16: Real folded linen cloth wiping smoothly along the steel blade during Bode's continuous seated cleanup */}
+            {isBodeCleaningKnife && clothVisibleDuringCleanup && (
               <img
                 src={ASSETS.panoSprite}
                 data-testid="cup015-bode-cleaning-cloth"
@@ -2209,16 +2425,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 draggable={false}
                 className="pointer-events-none absolute left-[18%] top-[10%] h-[78%] w-[44%] object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.75)]"
                 style={{
-                  animation: world.reducedMotion
-                    ? undefined
-                    : 'bodeKnifeWipe015 1100ms ease-in-out infinite alternate',
+                  opacity: clothOpacity,
+                  transform: `translateX(${clothSlideXPct.toFixed(1)}%) rotate(${(-4 + clothSlideXPct * 0.22).toFixed(1)}deg)`,
                 }}
               />
             )}
           </button>
-        )}
-        {isBodeCleaningKnife && (
-          <style>{`@keyframes bodeKnifeWipe015 { 0% { transform: translateX(-14%) rotate(-6deg); } 100% { transform: translateX(34%) rotate(4deg); } }`}</style>
         )}
       </div>
     );
@@ -2324,8 +2536,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           updateLanternFromPointer(e);
         }}
         onPointerMove={(e) => {
-          if (paused || draggingLantern016 !== e.pointerId) return;
-          updateLanternFromPointer(e);
+          if (paused || !enc.lanternLit) return;
+          if (draggingLantern016 === e.pointerId || e.pointerType === 'mouse') {
+            updateLanternFromPointer(e);
+          }
         }}
         onPointerUp={(e) => {
           if (draggingLantern016 === e.pointerId) setDraggingLantern016(null);
@@ -2587,21 +2801,27 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             </div>
           ) : null}
 
-          {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the real flame origin (Item 21) */}
+          {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the real swung flame origin (Item 21) */}
           {(() => {
             const lanternTopPct = Math.min(85, enc.lanternY + 8);
-            const flameOriginY = Math.max(8, lanternTopPct - 1.5);
             const swingDeg = Math.max(-9, Math.min(9, (enc.lanternX - 50) * 0.16));
+            const swingRad = (-swingDeg * 0.55 * Math.PI) / 180;
+            // Compute exact glass wick flame coordinates accounting for lantern pendulum rotation around the upper bail
+            const flameOriginX = Math.max(4, Math.min(96, enc.lanternX - Math.sin(swingRad) * 3.8));
+            const flameOriginY = Math.max(8, Math.min(92, lanternTopPct - 0.8 + (1 - Math.cos(swingRad)) * 2.2));
             return (
               <>
                 <div
+                  data-testid="cup016-lantern-beam"
+                  data-flame-x={flameOriginX.toFixed(1)}
+                  data-flame-y={flameOriginY.toFixed(1)}
                   className="pointer-events-none absolute inset-0 transition-opacity duration-300"
                   style={{
-                    background: `radial-gradient(circle ${inDeepCellar ? 245 : 210}px at ${enc.lanternX}% ${flameOriginY.toFixed(1)}%, rgba(242,184,96,0.18) 0%, rgba(18,12,7,0.34) 44%, rgba(5,4,3,0.95) 100%)`,
+                    background: `radial-gradient(ellipse ${inDeepCellar ? 270 : 230}px ${inDeepCellar ? 240 : 205}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(244,188,100,0.22) 0%, rgba(20,13,8,0.32) 45%, rgba(5,4,3,0.95) 100%)`,
                   }}
                 />
 
-                {/* Physically held painted oil lantern + protagonist's lantern-holding hand continuously linked to the bail (Item 21) */}
+                {/* Physically held painted oil lantern + protagonist's lantern-holding hand & wool sleeve continuously linked to the bail (Item 21) */}
                 <div
                   data-testid="cup016-held-lantern-rig"
                   className="pointer-events-none absolute"
@@ -2614,10 +2834,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   {/* Warm candlelight halo emanating right from the glass wick chamber */}
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-[48%] h-[156px] w-[156px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+                    className="pointer-events-none absolute left-1/2 top-[48%] h-[164px] w-[164px] -translate-x-1/2 -translate-y-1/2 rounded-full"
                     style={{
+                      transform: `translate(calc(-50% - ${(Math.sin(swingRad) * 44).toFixed(1)}px), -50%)`,
                       background:
-                        'radial-gradient(circle, rgba(246,192,102,0.34) 0%, rgba(214,140,56,0.12) 48%, transparent 74%)',
+                        'radial-gradient(circle, rgba(246,192,102,0.36) 0%, rgba(214,140,56,0.14) 48%, transparent 74%)',
                     }}
                   />
                   {/* Painted brass & iron lantern hanging naturally from the fingers */}
@@ -2632,22 +2853,27 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     className="pointer-events-none relative z-[2] h-[142px] w-auto max-w-none object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.48)]"
                     draggable={false}
                   />
-                  {/* Subtle dark charcoal wool forearm extending down-right from wrist cuff into the cellar shadows */}
-                  <span
+                  {/* Pictorial dark wool coat sleeve extending seamlessly from the hand's wrist cuff into the cellar shadows (Items 2 & 21) */}
+                  <img
+                    src={ASSETS.mangaTecidoJogador}
+                    alt=""
                     aria-hidden="true"
                     data-testid="cup016-lantern-forearm"
-                    className="pointer-events-none absolute z-[3]"
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute z-[3] max-w-none object-fill"
                     style={{
-                      left: 'calc(50% + 76px)',
-                      top: '56px',
-                      width: '540px',
-                      height: '66px',
+                      left: 'calc(50% + 52px)',
+                      top: '48px',
+                      width: '440px',
+                      height: '104px',
                       transformOrigin: '0% 50%',
-                      transform: `translate3d(0, -50%, 0) rotate(${(38 + swingDeg * 0.25).toFixed(2)}deg)`,
-                      background:
-                        'linear-gradient(90deg, rgba(22,18,15,0) 0%, rgba(22,18,15,0.94) 10%, rgba(12,10,9,0.97) 52%, rgba(6,5,4,0.98) 100%)',
-                      borderRadius: '24px',
-                      borderTop: '1px solid rgba(168,128,82,0.12)',
+                      transform: `translate3d(0, -50%, 0) rotate(${(36 + swingDeg * 0.25).toFixed(2)}deg)`,
+                      WebkitMaskImage:
+                        'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 10%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
+                      maskImage:
+                        'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 10%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
+                      filter: 'brightness(0.84) contrast(1.06) drop-shadow(0 12px 20px rgba(0,0,0,0.86))',
                     }}
                   />
                   {/* Dedicated painted protagonist hand clasping the upper lantern bail (`mao_jogador_direita_lamparina.webp`) */}

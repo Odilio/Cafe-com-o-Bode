@@ -109,6 +109,7 @@ export const ASSETS = {
   maoJogadorDireitaTecido: '/assets/runtime/objetos/mao_jogador_direita_tecido.webp',
   maoJogadorDireitaFaca: '/assets/runtime/objetos/mao_jogador_direita_faca.webp',
   maoJogadorDireitaLamparina: '/assets/runtime/objetos/mao_jogador_direita_lamparina.webp',
+  mangaTecidoJogador: '/assets/runtime/objetos/manga_tecido_jogador.webp',
 
   // Dedicated 002 pictorial reflection plates (apparently serene under glare / tense smile in metal / calm settled final face)
   reflexoCafe002: '/assets/runtime/objetos/reflexo_002_sereno.jpg',

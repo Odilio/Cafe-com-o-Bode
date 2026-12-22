@@ -3032,6 +3032,8 @@ export function cutCordWithCleanKnifeIn015(
         cordCut: true,
         cutBy: actor,
         cordStretchIntensity: 0,
+        cutOriginPos: { x: enc.cupX ?? 38, y: enc.cupY ?? 58 },
+        postCutTravel: 0,
         knifePos: knifeDropPos
           ? {
               x: Math.max(10, Math.min(90, Number(knifeDropPos.x.toFixed(1)))),
@@ -3090,12 +3092,22 @@ export function moveCupFreelyAfterCutIn015(
   const currentY = enc.cupY ?? 58;
   const nextX = targetPos ? Math.max(14, Math.min(84, Math.round(targetPos.x))) : 24;
   const nextY = targetPos ? Math.max(36, Math.min(82, Math.round(targetPos.y))) : 62;
-  const movedDist = Math.hypot(nextX - currentX, nextY - currentY);
+  const stepDist = Math.hypot(nextX - currentX, nextY - currentY);
+  const cutOrigin = enc.cutOriginPos ?? { x: currentX, y: currentY };
+  const distFromCutOrigin = Math.hypot(nextX - cutOrigin.x, nextY - cutOrigin.y);
+  const nextTravel = Number(((enc.postCutTravel ?? 0) + stepDist).toFixed(2));
+  const distFromAnchor = Math.hypot(nextX - CORD_ANCHOR_015.x, nextY - CORD_ANCHOR_015.y);
+  const movedBeyondOldCordLimit = distFromAnchor > CORD_MAX_LENGTH_015 + 2.5 && stepDist > 0.5;
   const perceptibleFreeMove =
-    !targetPos || enc.cupMovedFreelyAfterCut || movedDist >= CUP015_FREE_MOVE_MIN_DISPLACEMENT;
+    !targetPos ||
+    enc.cupMovedFreelyAfterCut ||
+    stepDist >= CUP015_FREE_MOVE_MIN_DISPLACEMENT ||
+    distFromCutOrigin >= CUP015_FREE_MOVE_MIN_DISPLACEMENT ||
+    nextTravel >= CUP015_FREE_MOVE_MIN_DISPLACEMENT * 1.15 ||
+    movedBeyondOldCordLimit;
 
   if (!perceptibleFreeMove) {
-    // Allow small physical positioning without falsely registering free-glide conclusion or restoring the cord
+    // Allow small physical positioning while accumulating post-cut travel cleanly across gentle pushes
     return {
       world: {
         ...world,
@@ -3103,10 +3115,12 @@ export function moveCupFreelyAfterCutIn015(
           ...enc,
           cupX: nextX,
           cupY: nextY,
+          cutOriginPos: enc.cutOriginPos ?? cutOrigin,
+          postCutTravel: nextTravel,
         },
       },
       audioCue: 'none',
-      changed: movedDist > 0.5,
+      changed: stepDist > 0.5,
     };
   }
 
@@ -3122,6 +3136,8 @@ export function moveCupFreelyAfterCutIn015(
           enc.stepId === 'm015_silencio_livre' ? 'm015_silencio_livre' : 'm015_xicara_livre',
         cupX: nextX,
         cupY: nextY,
+        cutOriginPos: enc.cutOriginPos ?? cutOrigin,
+        postCutTravel: nextTravel,
         cupMovedFreelyAfterCut: true,
         bodePutKnifeAway: Boolean(enc.bodePutKnifeAway),
         bodeKnifeStage: nextKnifeStage,

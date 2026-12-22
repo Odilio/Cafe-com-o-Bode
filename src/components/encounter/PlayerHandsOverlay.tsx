@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ASSETS } from '../../game/assets';
 import { experienceClock } from '../../game/experienceClock';
 import {
   advanceHandAnimationState,
+  computeHandOcclusionMasks,
   computePlayerHandTransforms,
   createInitialHandPlaybackState,
   HandAnimationPlaybackState,
@@ -37,9 +39,10 @@ export interface PlayerHandsOverlayProps {
 }
 
 /**
- * Renders a subtle dark charcoal-wool forearm sleeve bridge extending from the painted wrist cuff
- * seamlessly toward the bottom-left or bottom-right foreground edge of the 1600×900 stage so hands
- * never appear detached floating in the middle of the table when reaching toward distant props.
+ * Renders the reusable dark oil-painted wool coat sleeve extending from the painted wrist cuff
+ * seamlessly toward the bottom-left or bottom-right foreground edge of the 1600×900 stage (Part I — Item 2).
+ * Preserves natural sleeve thickness, top candlelight catchlight orientation, and clamped ergonomic reach
+ * so arms never stretch awkwardly across the table or reveal a hard cuff seam.
  */
 const ForearmContinuityBridge: React.FC<{
   pose: InterpolatedHandPose;
@@ -48,39 +51,60 @@ const ForearmContinuityBridge: React.FC<{
   if (!pose.visible || pose.opacity <= 0.02) return null;
   const wristX = pose.wristStageX + pose.translateX;
   const wristY = pose.wristStageY + pose.translateY;
-  // Target off-stage shoulder/elbow anchor well below the 900px viewport edge along the natural diagonal of the painted cuff
-  const anchorX = side === 'left' ? Math.max(-280, wristX - 350) : Math.min(1880, wristX + 350);
-  const anchorY = 1120;
+
+  // Natural foreground shoulder/elbow anchor biased toward the viewer's own side without crossing the table
+  const lateralPull = side === 'left' ? -245 : 245;
+  const anchorX =
+    side === 'left'
+      ? Math.max(-220, Math.min(wristX - 110, wristX + lateralPull))
+      : Math.min(1820, Math.max(wristX + 110, wristX + lateralPull));
+  const anchorY = Math.max(960, Math.min(1080, wristY + 340));
+
   const dx = anchorX - wristX;
   const dy = anchorY - wristY;
-  const length = Math.hypot(dx, dy);
-  if (length < 24) return null;
+  const rawLength = Math.hypot(dx, dy);
+  if (rawLength < 28) return null;
+
+  // Clamp sleeve segment length to natural anatomical forearm proportions so it never looks overly elongated
+  const clampedLength = Math.max(190, Math.min(540, rawLength));
   const angleRad = Math.atan2(dy, dx);
   const angleDeg = (angleRad * 180) / Math.PI;
-  // Pull origin 36px back under the painted cuff along the exact sleeve axis so there is zero visible cut seam
-  const overlapPx = 36;
+
+  // Pull origin back underneath the painted hand cuff along the exact sleeve axis so the transition is invisible
+  const overlapPx = Math.round(pose.sizePx * 0.14);
   const originX = wristX - Math.cos(angleRad) * overlapPx;
   const originY = wristY - Math.sin(angleRad) * overlapPx;
-  const thickness = Math.round(pose.sizePx * 0.25);
+  const thickness = Math.max(72, Math.min(118, Math.round(pose.sizePx * 0.34)));
+
+  // Mirror vertically for the left arm (angle > 90deg) so the warm upper candlelight catchlight stays on top
+  const flipVertical = side === 'left' ? -1 : 1;
 
   return (
     <div
       data-testid={`player-forearm-bridge-${side}`}
-      className="pointer-events-none absolute"
+      className="pointer-events-none absolute will-change-transform"
       style={{
         left: `${originX.toFixed(1)}px`,
         top: `${originY.toFixed(1)}px`,
-        width: `${Math.round(length + overlapPx + 40)}px`,
+        width: `${Math.round(clampedLength + overlapPx)}px`,
         height: `${thickness}px`,
         transformOrigin: '0% 50%',
-        transform: `translate3d(0, -50%, 0) rotate(${angleDeg.toFixed(2)}deg)`,
-        opacity: Number((pose.opacity * 0.96).toFixed(3)),
-        background:
-          'linear-gradient(90deg, rgba(24,20,17,0) 0%, rgba(28,23,19,0.95) 12%, rgba(18,15,13,0.98) 55%, rgba(10,9,8,0.98) 100%)',
-        borderRadius: `${Math.round(thickness * 0.36)}px`,
-        borderTop: '1px solid rgba(168,128,82,0.14)',
+        transform: `translate3d(0, -50%, 0) rotate(${angleDeg.toFixed(2)}deg) scaleY(${flipVertical})`,
+        opacity: Number((pose.opacity * 0.97).toFixed(3)),
+        WebkitMaskImage:
+          'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.88) 11%, rgba(0,0,0,1) 24%, rgba(0,0,0,1) 100%)',
+        maskImage:
+          'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.88) 11%, rgba(0,0,0,1) 24%, rgba(0,0,0,1) 100%)',
       }}
-    />
+    >
+      <img
+        src={ASSETS.mangaTecidoJogador}
+        alt=""
+        draggable={false}
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-fill drop-shadow-[0_12px_18px_rgba(0,0,0,0.78)]"
+      />
+    </div>
   );
 };
 
@@ -219,6 +243,9 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
       effectiveGesture === 'pinch_hold'
   );
 
+  const contactLockRef = useRef(false);
+  contactLockRef.current = Boolean(effectiveAnchor.activeDrag);
+
   const directDriveRef = useRef(false);
   directDriveRef.current = Boolean(effectiveGesture === 'cup_sip_hold' && sipSample);
 
@@ -244,6 +271,7 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
       if (dtMs > 0) {
         const next = advanceHandAnimationState(playbackRef.current, targetRef.current, dtMs, {
           fastTrack: fastTrackRef.current,
+          contactLock: contactLockRef.current,
           directDrive: directDriveRef.current,
           reducedMotion: reducedMotionRef.current,
         });
@@ -297,31 +325,40 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
         ? 'resting'
         : 'entering';
 
-  const hasBackWrap =
-    (playback.left.visible && playback.left.wrapsBehindPorcelain && playback.left.opacity > 0.08) ||
-    (playback.right.visible && playback.right.wrapsBehindPorcelain && playback.right.opacity > 0.08);
+  const leftMasks = computeHandOcclusionMasks(
+    playback.left.spriteKey,
+    playback.left.visible && playback.left.wrapsBehindPorcelain && playback.left.opacity > 0.08
+  );
+  const rightMasks = computeHandOcclusionMasks(
+    playback.right.spriteKey,
+    playback.right.visible && playback.right.wrapsBehindPorcelain && playback.right.opacity > 0.08
+  );
+  const hasBackWrap = leftMasks.hasBackOcclusion || rightMasks.hasBackOcclusion;
+
+  const leftSharedTransform = `translate(-50%, -50%) translate3d(${playback.left.translateX}px, ${playback.left.translateY}px, 0) rotate(${playback.left.rotateDeg}deg) scale(${playback.left.scale})`;
+  const rightSharedTransform = `translate(-50%, -50%) translate3d(${playback.right.translateX}px, ${playback.right.translateY}px, 0) rotate(${playback.right.rotateDeg}deg) scale(${playback.right.scale})`;
 
   return (
     <>
-      {/* Subtle back-finger depth occlusion layer rendered BEHIND porcelain cup (`z-[19]`) so fingers wrap naturally */}
+      {/* Back-finger depth occlusion layer rendered BEHIND porcelain (`z-[19]`) with IDENTICAL transform and complementary mask (Part I — Item 3) */}
       {hasBackWrap && (
         <div
           data-testid={`${testId}-back-occlusion`}
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 ${backOcclusionZClassName} overflow-hidden select-none`}
         >
-          {playback.left.visible && playback.left.wrapsBehindPorcelain && (
+          {leftMasks.hasBackOcclusion && (
             <div
               className="pointer-events-none absolute will-change-transform"
               style={{
-                left: `${playback.left.centerX + 8}px`,
-                top: `${playback.left.centerY - 4}px`,
+                left: `${playback.left.centerX}px`,
+                top: `${playback.left.centerY}px`,
                 width: `${playback.left.sizePx}px`,
                 height: `${playback.left.sizePx}px`,
-                transform: `translate(-50%, -50%) translate3d(${playback.left.translateX}px, ${playback.left.translateY}px, 0) rotate(${playback.left.rotateDeg}deg) scale(${playback.left.scale})`,
-                opacity: Number((playback.left.opacity * 0.88).toFixed(3)),
-                filter: 'brightness(0.58) contrast(1.06)',
-                clipPath: 'inset(12% 18% 46% 36%)',
+                transform: leftSharedTransform,
+                opacity: Number(playback.left.opacity.toFixed(3)),
+                filter: 'brightness(0.76) contrast(1.05)',
+                clipPath: leftMasks.backClipPath,
               }}
             >
               <img
@@ -333,18 +370,18 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
               />
             </div>
           )}
-          {playback.right.visible && playback.right.wrapsBehindPorcelain && (
+          {rightMasks.hasBackOcclusion && (
             <div
               className="pointer-events-none absolute will-change-transform"
               style={{
-                left: `${playback.right.centerX - 8}px`,
-                top: `${playback.right.centerY - 4}px`,
+                left: `${playback.right.centerX}px`,
+                top: `${playback.right.centerY}px`,
                 width: `${playback.right.sizePx}px`,
                 height: `${playback.right.sizePx}px`,
-                transform: `translate(-50%, -50%) translate3d(${playback.right.translateX}px, ${playback.right.translateY}px, 0) rotate(${playback.right.rotateDeg}deg) scale(${playback.right.scale})`,
-                opacity: Number((playback.right.opacity * 0.88).toFixed(3)),
-                filter: 'brightness(0.58) contrast(1.06)',
-                clipPath: 'inset(12% 36% 46% 18%)',
+                transform: rightSharedTransform,
+                opacity: Number(playback.right.opacity.toFixed(3)),
+                filter: 'brightness(0.76) contrast(1.05)',
+                clipPath: rightMasks.backClipPath,
               }}
             >
               <img
@@ -359,12 +396,15 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
         </div>
       )}
 
-      {/* Primary foreground hand layer (thumb, palm, knuckles, cuff & wool sleeve continuity) */}
+      {/* Primary foreground hand layer (thumb, outer palm, knuckles, cuff & painted wool sleeve continuity) */}
       <div
         data-testid={testId}
         data-hand-gesture={effectiveGesture}
         data-hand-phase={phaseAttr}
         data-hand-object={effectiveAnchor.objectKind ?? 'cup'}
+        data-hand-contact-locked={
+          playback.right.contactLocked || playback.left.contactLocked ? 'true' : 'false'
+        }
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 ${zIndexClassName} overflow-hidden select-none`}
       >
@@ -388,11 +428,11 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
           />
         )}
 
-        {/* Forearm dark wool sleeve continuity bridges so hands stay anchored to foreground edge */}
+        {/* Forearm painted dark wool sleeve continuity bridges anchored beneath the cuff */}
         <ForearmContinuityBridge pose={playback.left} side="left" />
         <ForearmContinuityBridge pose={playback.right} side="right" />
 
-        {/* Left First-Person Hand */}
+        {/* Left First-Person Hand (complementary foreground mask when wrapping behind porcelain) */}
         {playback.left.visible && playback.left.opacity > 0.01 && (
           <div
             data-testid={`${testId}-left`}
@@ -402,13 +442,14 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
               top: `${playback.left.centerY}px`,
               width: `${playback.left.sizePx}px`,
               height: `${playback.left.sizePx}px`,
-              transform: `translate(-50%, -50%) translate3d(${playback.left.translateX}px, ${playback.left.translateY}px, 0) rotate(${playback.left.rotateDeg}deg) scale(${playback.left.scale})`,
+              transform: leftSharedTransform,
               opacity: Number(playback.left.opacity.toFixed(3)),
               transition: 'none',
+              clipPath: leftMasks.frontClipPath,
               WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.78) 93%, rgba(0,0,0,0) 100%)',
               maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.78) 93%, rgba(0,0,0,0) 100%)',
             }}
           >
             <img
@@ -421,7 +462,7 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
           </div>
         )}
 
-        {/* Right First-Person Hand */}
+        {/* Right First-Person Hand (complementary foreground mask when wrapping behind porcelain) */}
         {playback.right.visible && playback.right.opacity > 0.01 && (
           <div
             data-testid={`${testId}-right`}
@@ -431,13 +472,14 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
               top: `${playback.right.centerY}px`,
               width: `${playback.right.sizePx}px`,
               height: `${playback.right.sizePx}px`,
-              transform: `translate(-50%, -50%) translate3d(${playback.right.translateX}px, ${playback.right.translateY}px, 0) rotate(${playback.right.rotateDeg}deg) scale(${playback.right.scale})`,
+              transform: rightSharedTransform,
               opacity: Number(playback.right.opacity.toFixed(3)),
               transition: 'none',
+              clipPath: rightMasks.frontClipPath,
               WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.78) 93%, rgba(0,0,0,0) 100%)',
               maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.78) 93%, rgba(0,0,0,0) 100%)',
             }}
           >
             <img

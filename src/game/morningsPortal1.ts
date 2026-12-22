@@ -4333,16 +4333,14 @@ export function wipeStickySugarIn005(
   }
   const enc = world.encounter005;
 
-  // Enforce real 2D contact overlap AND real rubbed displacement when napkinPos is supplied (Item 14):
-  // dragging outside the stain or near-stationary pointer jitter NEVER tears the napkin!
+  // Enforce real 2D contact overlap AND accumulated real displacement when napkinPos is supplied (Part III — Item 9):
+  // Slow continuous drags accumulate cleanly from `napkinLastScoredPos`, while dragging outside the stain
+  // or oscillating near-stationary jitter around the same spot NEVER tears the napkin!
   if (options?.napkinPos) {
     const clampedPos = {
       x: Math.max(120, Math.min(880, Math.round(options.napkinPos.x))),
       y: Math.max(250, Math.min(590, Math.round(options.napkinPos.y))),
     };
-    const prevPos = enc.napkinPos ?? { x: 380, y: 580 };
-    const displacement = Math.hypot(clampedPos.x - prevPos.x, clampedPos.y - prevPos.y);
-
     const napkinRect = rectFromCenter(
       clampedPos.x,
       clampedPos.y,
@@ -4350,13 +4348,35 @@ export function wipeStickySugarIn005(
       CUP005_NAPKIN_SIZE.height
     );
     const overlap = checkAreaOverlap(napkinRect, CUP005_STAIN_RECT);
-    if (!overlap.overlapping || (options.deltaProgress === undefined && displacement < CUP005_MIN_WIPE_DISPLACEMENT)) {
+
+    if (!overlap.overlapping) {
       return {
         world: {
           ...world,
           encounter005: {
             ...enc,
             napkinPos: clampedPos,
+            napkinLastScoredPos: clampedPos,
+          },
+        },
+        audioCue: 'none',
+        changed: false,
+      };
+    }
+
+    const scoredAnchor = enc.napkinLastScoredPos ?? enc.napkinPos ?? { x: 380, y: 580 };
+    const displacement = Math.hypot(clampedPos.x - scoredAnchor.x, clampedPos.y - scoredAnchor.y);
+
+    if (options.deltaProgress === undefined && displacement < CUP005_MIN_WIPE_DISPLACEMENT) {
+      // Preserve live napkinPos WITHOUT overwriting napkinLastScoredPos so small continuous steps
+      // accumulate naturally to >= CUP005_MIN_WIPE_DISPLACEMENT, while stationary jitter never scores!
+      return {
+        world: {
+          ...world,
+          encounter005: {
+            ...enc,
+            napkinPos: clampedPos,
+            napkinLastScoredPos: scoredAnchor,
           },
         },
         audioCue: 'none',
@@ -4395,6 +4415,7 @@ export function wipeStickySugarIn005(
         encounter005: {
           ...enc,
           napkinPos: clampedPos,
+          napkinLastScoredPos: clampedPos,
           sugarWipeProgress: computedProgress,
           sugarMessState: 'spread_sticky',
           napkinState: tornNow ? 'torn_sticky' : enc.napkinState,

@@ -887,6 +887,10 @@ export interface Encounter015State {
   /** Physical cup drag coordinates (0..100) constrained by cord length until cut */
   cupX?: number;
   cupY?: number;
+  /** Reference cup coordinates recorded when the hemp cord is cut (Part III — Item 13) */
+  cutOriginPos?: { x: number; y: number };
+  /** Cumulative tabletop travel accumulated after cutting the cord */
+  postCutTravel?: number;
   /** Clean knife position, rendered angle & Bode cleanup stage ('on_table' | 'cleaning' | 'put_away') */
   knifePos?: { x: number; y: number };
   knifeAngleDeg?: number;
@@ -1052,6 +1056,8 @@ export interface Encounter005State {
   sugarWipeProgress?: number;
   /** Independent logical tabletop coordinates of the paper napkin in Cup 005 */
   napkinPos?: { x: number; y: number } | null;
+  /** Last napkin position that scored wiping progress so slow continuous drags accumulate without letting jitter score */
+  napkinLastScoredPos?: { x: number; y: number } | null;
   /** Per-region erasure mask (6 segments) for the minor line "DIZER NÃO" in Cup 005 */
   chalkMaskMinor?: boolean[];
   /** Per-region erasure mask (6 segments) for the main line "AQUI DIZEMOS SIM" in Cup 005 */

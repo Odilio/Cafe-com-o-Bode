@@ -184,17 +184,30 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const coverFrame = useCoverFrame(stageRef, 16 / 9);
 
-  // Draggable dark cloth state (5-stage heavy material removal: full_cover -> first_fold -> partial_shift -> partially_revealed -> uncovered)
+  // Draggable dark cloth state (5-stage heavy material removal + real surface grab coordinates, Item 22)
   const [clothDrag, setClothDrag] = useState<{
     pointerId: number;
     startX: number;
     startY: number;
+    grabStageX: number;
+    grabStageY: number;
     dx: number;
     dy: number;
   } | null>(null);
   const [clothPeeling, setClothPeeling] = useState<boolean>(false);
   const [clothPeelElapsedMs, setClothPeelElapsedMs] = useState<number>(0);
   const [postUncoverBeat, setPostUncoverBeat] = useState<boolean>(false);
+  // Item 22: Preserve final cloth release coordinate briefly after uncovering so the hand releases & withdraws naturally instead of vanishing instantly
+  const [clothReleaseHandPos, setClothReleaseHandPos] = useState<{
+    x: number;
+    y: number;
+    rotateDeg: number;
+  } | null>(null);
+  const lastClothHandPosRef = useRef<{ x: number; y: number; rotateDeg: number }>({
+    x: 854,
+    y: 544,
+    rotateDeg: 0,
+  });
 
   // Brief architectural arrival veil when descending beyond the cellar staircase into the mirror chamber (Item 20)
   const [chamberArrivalVeil, setChamberArrivalVeil] = useState<boolean>(() => {
@@ -246,13 +259,32 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const ruptura1Traces = getRecognizableRuptura1Traces(world);
   const useRuptura1ChamberArt = canEnterRuptura1 && !isScene007;
 
-  // Pause & stage safety: clear active drags cleanly without committing
+  // Part VII — Item 23: Preserve active drag & hand contact while paused (only clear when stage changes or pointer released while paused)
+  const releasedDuringPauseRef = useRef<boolean>(false);
   useEffect(() => {
     if (paused) {
+      releasedDuringPauseRef.current = false;
+      const onUp = () => {
+        releasedDuringPauseRef.current = true;
+      };
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      return () => {
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+    }
+    if (releasedDuringPauseRef.current) {
+      releasedDuringPauseRef.current = false;
       setClothDrag(null);
       setVestigeDrag(null);
     }
-  }, [paused, ruptura1Stage]);
+  }, [paused]);
+
+  useEffect(() => {
+    setClothDrag(null);
+    setVestigeDrag(null);
+  }, [ruptura1Stage]);
 
   const r1ProgressiveHint =
     useRuptura1ChamberArt ? resolveProgressiveHintForWorld(world) : null;
@@ -265,11 +297,20 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     setAssistedGlidingVestigeId(null);
   }, [r1HintContextKey, ruptura1Stage]);
 
-  // Clear inspected vestige once stage moves past choosing
+  // Clear inspected vestige once stage moves past choosing; trigger smooth hand withdrawal when cloth uncovers (Item 22)
+  const prevRuptura1StageRef = useRef(ruptura1Stage);
   useEffect(() => {
     if (ruptura1Stage !== 'uncovered') {
       setInspectedVestigeId(null);
     }
+    if (prevRuptura1StageRef.current === 'covered' && ruptura1Stage !== 'covered' && !world.reducedMotion) {
+      setClothReleaseHandPos(lastClothHandPosRef.current);
+      const cancelWithdraw = experienceClock.setTimeout(() => {
+        setClothReleaseHandPos(null);
+      }, 720);
+      clothTimersRef.current.push(cancelWithdraw);
+    }
+    prevRuptura1StageRef.current = ruptura1Stage;
     if (ruptura1Stage !== 'covered') {
       setClothPeeling(false);
       setClothPeelElapsedMs(0);
@@ -278,7 +319,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     if (ruptura1Stage !== 'concluded') {
       setLingeringInChamber(false);
     }
-  }, [ruptura1Stage]);
+  }, [ruptura1Stage, world.reducedMotion]);
 
   // Brief architectural arrival cadence when entering the deeper cellar mirror chamber (Item 20)
   useEffect(() => {
@@ -763,126 +804,161 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             />
           )}
 
-          {/* Draggable Heavy Dark Linen Cloth draped directly over the antique mirror while covered (5-stage material removal, Item 21) */}
-          {ruptura1Stage === 'covered' && (
-            <button
-              type="button"
-              data-testid="ruptura1-mirror-cloth"
-              data-cloth-stage={clothState.stage}
-              data-reveal-fraction={clothState.glassRevealFraction.toFixed(2)}
-              aria-label="Pano escuro sobre o espelho do porão — arraste para baixo ou clique para descobrir o vidro"
-              onPointerDown={(e) => {
-                if (paused || clothPeeling) return;
-                setChamberArrivalVeil(false);
-                e.stopPropagation();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setClothDrag({
-                  pointerId: e.pointerId,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  dx: 0,
-                  dy: 0,
-                });
-              }}
-              onLostPointerCapture={(e) => finishClothDrag(e, true)}
-              onKeyDown={(e) => {
-                if (paused || clothPeeling) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  triggerClothUncover();
-                }
-              }}
-              style={{
-                left: '34.5%',
-                top: '6.0%',
-                width: '34.5%',
-                height: '81.0%',
-                transformOrigin: '20% 10%',
-                transform: clothDrag
-                  ? `translate(${(clothDrag.dx * 0.76).toFixed(1)}px, ${(clothDrag.dy * 0.78).toFixed(1)}px) rotate(${(clothDrag.dx * 0.042 + clothDrag.dy * 0.018).toFixed(2)}deg) skewX(${Math.max(-9, Math.min(11, clothDrag.dx * 0.045)).toFixed(2)}deg) scaleY(${clothState.scaleY})`
-                  : `translate(${clothState.translateXPx}px, ${clothState.translateYPx}px) rotate(${clothState.rotateDeg}deg) skewX(${(clothState.pullRatio * 6.5).toFixed(2)}deg) scaleY(${clothState.scaleY})`,
-                opacity: clothState.stage === 'uncovered' ? 0.32 : 1 - clothState.pullRatio * 0.12,
-                transition:
-                  clothDrag || clothPeeling || world.reducedMotion
-                    ? 'none'
-                    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
-              }}
-              className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
-            >
-              {/* Dynamic heavy linen crease & fold shadow along upper edge as the cloth shifts */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-[12%] top-[8%] h-[22%] rounded-sm transition-opacity duration-200"
-                style={{
-                  opacity: clothState.foldShadowOpacity,
-                  background:
-                    'linear-gradient(180deg, rgba(6, 4, 3, 0.74) 0%, rgba(16, 10, 8, 0.24) 60%, transparent 100%)',
-                }}
-              />
-              <img
-                src={ASSETS.espelhoPanoR1}
-                alt="Pano escuro pesado cobrindo o espelho do porão"
-                className={`pointer-events-none h-full w-full object-contain transition-transform duration-300 group-hover:translate-y-1 ${
-                  r1HintTarget === 'mirror_cloth_r1'
-                    ? 'drop-shadow-[0_0_26px_rgba(226,184,114,0.65)]'
-                    : 'drop-shadow-[0_18px_28px_rgba(0,0,0,0.92)]'
-                }`}
-                draggable={false}
-              />
-              {!clothPeeling && clothState.stage === 'full_cover' && (
-                <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
-                  Arrastar o pano escuro
-                </span>
-              )}
-            </button>
-          )}
+          {/* Draggable Heavy Dark Linen Cloth draped directly over the antique mirror — shares exact 1600x900 transformation with the hand (Item 22) */}
+          {(() => {
+            const stageRatio = coverFrame ? Math.max(0.25, coverFrame.width / 1600) : 1;
+            const sharedClothTxStage = clothDrag
+              ? (clothDrag.dx * 0.78) / stageRatio
+              : clothPeeling
+                ? clothState.translateXPx / stageRatio
+                : 0;
+            const sharedClothTyStage = clothDrag
+              ? (clothDrag.dy * 0.8) / stageRatio
+              : clothPeeling
+                ? clothState.translateYPx / stageRatio
+                : 0;
+            const sharedClothRotDeg = clothDrag
+              ? clothDrag.dx * 0.042 + clothDrag.dy * 0.018
+              : clothState.rotateDeg;
+            const sharedClothSkewDeg = clothDrag
+              ? Math.max(-9, Math.min(11, clothDrag.dx * 0.045))
+              : clothState.pullRatio * 6.5;
 
-          {/* First-person painted fabric-edge hand (`mao_jogador_direita_tecido.webp`) tracking the heavy linen hem during drag & peel (Item 22) */}
-          {ruptura1Stage === 'covered' && coverFrame && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-0 top-0 h-[900px] w-[1600px] z-[24]"
-              style={{
-                transformOrigin: 'top left',
-                transform: `scale(${(coverFrame.width / 1600).toFixed(4)})`,
-              }}
-            >
-              <PlayerHandsOverlay
-                anchor={{
-                  x: Math.round(
-                    854 +
-                      (clothDrag
-                        ? (clothDrag.dx * 0.76) / Math.max(0.25, coverFrame.width / 1600)
-                        : clothPeeling
-                          ? clothState.translateXPx * 1.15
-                          : 0)
-                  ),
-                  y: Math.round(
-                    544 +
-                      (clothDrag
-                        ? (clothDrag.dy * 0.78) / Math.max(0.25, coverFrame.width / 1600)
-                        : clothPeeling
-                          ? clothState.translateYPx * 1.15
-                          : 0)
-                  ),
-                  cupWidthPx: 184,
-                  objectKind: 'mirror_cloth',
-                  contactRegion: 'object_pinch',
-                  objectRotateDeg: clothDrag
-                    ? Math.max(-14, Math.min(18, clothDrag.dx * 0.08))
-                    : clothPeeling
-                      ? Math.round(clothState.rotateDeg * 1.4)
-                      : 0,
-                  activeDrag: Boolean(clothDrag || clothPeeling),
-                }}
-                sustainedGesture={clothDrag || clothPeeling ? 'pinch_hold' : 'idle'}
-                hidden={paused && !clothDrag && !clothPeeling}
-                resetKey={ruptura1Stage}
-                reducedMotion={world.reducedMotion}
-                testId="player-hands-overlay-ruptura1"
-              />
-            </div>
-          )}
+            const baseGrabX = clothDrag?.grabStageX ?? 854;
+            const baseGrabY = clothDrag?.grabStageY ?? 544;
+            const liveHandX = Math.round(baseGrabX + sharedClothTxStage);
+            const liveHandY = Math.round(baseGrabY + sharedClothTyStage);
+            const liveHandRot = Math.max(-16, Math.min(20, Math.round(sharedClothRotDeg * 1.15)));
+            if (ruptura1Stage === 'covered' && (clothDrag || clothPeeling)) {
+              lastClothHandPosRef.current = { x: liveHandX, y: liveHandY, rotateDeg: liveHandRot };
+            }
+
+            const showHandForCloth =
+              Boolean(coverFrame) &&
+              (ruptura1Stage === 'covered' || Boolean(clothReleaseHandPos));
+            const effectiveHandAnchor =
+              ruptura1Stage === 'covered'
+                ? { x: liveHandX, y: liveHandY, rotateDeg: liveHandRot }
+                : (clothReleaseHandPos ?? lastClothHandPosRef.current);
+
+            return (
+              <>
+                {ruptura1Stage === 'covered' && (
+                  <button
+                    type="button"
+                    data-testid="ruptura1-mirror-cloth"
+                    data-cloth-stage={clothState.stage}
+                    data-reveal-fraction={clothState.glassRevealFraction.toFixed(2)}
+                    aria-label="Pano escuro sobre o espelho do porão — arraste para baixo ou clique para descobrir o vidro"
+                    onPointerDown={(e) => {
+                      if (paused || clothPeeling) return;
+                      setChamberArrivalVeil(false);
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      const pct = stageRef.current
+                        ? clientToCoverPercent(
+                            e.clientX,
+                            e.clientY,
+                            stageRef.current.getBoundingClientRect(),
+                            16 / 9
+                          )
+                        : { x: 53.4, y: 60.4 };
+                      setClothDrag({
+                        pointerId: e.pointerId,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        grabStageX: Math.max(580, Math.min(1060, Math.round((pct.x / 100) * 1600))),
+                        grabStageY: Math.max(140, Math.min(760, Math.round((pct.y / 100) * 900))),
+                        dx: 0,
+                        dy: 0,
+                      });
+                    }}
+                    onLostPointerCapture={(e) => finishClothDrag(e, true)}
+                    onKeyDown={(e) => {
+                      if (paused || clothPeeling) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        triggerClothUncover();
+                      }
+                    }}
+                    style={{
+                      left: '34.5%',
+                      top: '6.0%',
+                      width: '34.5%',
+                      height: '81.0%',
+                      transformOrigin: '20% 10%',
+                      transform: `translate(${(sharedClothTxStage * stageRatio).toFixed(1)}px, ${(sharedClothTyStage * stageRatio).toFixed(1)}px) rotate(${sharedClothRotDeg.toFixed(2)}deg) skewX(${sharedClothSkewDeg.toFixed(2)}deg) scaleY(${clothState.scaleY})`,
+                      opacity: clothState.stage === 'uncovered' ? 0.32 : 1 - clothState.pullRatio * 0.12,
+                      transition:
+                        clothDrag || clothPeeling || world.reducedMotion
+                          ? 'none'
+                          : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+                    }}
+                    className="pointer-events-auto group absolute z-20 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                  >
+                    {/* Dynamic heavy linen crease & fold shadow along upper edge as the cloth shifts */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[12%] top-[8%] h-[22%] rounded-sm transition-opacity duration-200"
+                      style={{
+                        opacity: clothState.foldShadowOpacity,
+                        background:
+                          'linear-gradient(180deg, rgba(6, 4, 3, 0.74) 0%, rgba(16, 10, 8, 0.24) 60%, transparent 100%)',
+                      }}
+                    />
+                    <img
+                      src={ASSETS.espelhoPanoR1}
+                      alt="Pano escuro pesado cobrindo o espelho do porão"
+                      className={`pointer-events-none h-full w-full object-contain transition-transform duration-300 group-hover:translate-y-1 ${
+                        r1HintTarget === 'mirror_cloth_r1'
+                          ? 'drop-shadow-[0_0_26px_rgba(226,184,114,0.65)]'
+                          : 'drop-shadow-[0_18px_28px_rgba(0,0,0,0.92)]'
+                      }`}
+                      draggable={false}
+                    />
+                    {!clothPeeling && clothState.stage === 'full_cover' && (
+                      <span className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#c8964e]/35 bg-[#120d09]/82 px-3 py-1 font-display text-[11px] italic tracking-wide text-[#e8d5b2] opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                        Arrastar o pano escuro
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {/* First-person painted fabric-edge hand (`mao_jogador_direita_tecido.webp`) sharing the exact grab point and withdrawing smoothly after release (Item 22) */}
+                {showHandForCloth && coverFrame && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 top-0 h-[900px] w-[1600px] z-[24]"
+                    style={{
+                      transformOrigin: 'top left',
+                      transform: `scale(${(coverFrame.width / 1600).toFixed(4)})`,
+                    }}
+                  >
+                    <PlayerHandsOverlay
+                      anchor={{
+                        x: effectiveHandAnchor.x,
+                        y: effectiveHandAnchor.y,
+                        cupWidthPx: 184,
+                        objectKind: 'mirror_cloth',
+                        contactRegion: 'object_pinch',
+                        objectRotateDeg: effectiveHandAnchor.rotateDeg,
+                        activeDrag: ruptura1Stage === 'covered' && Boolean(clothDrag || clothPeeling),
+                      }}
+                      sustainedGesture={
+                        ruptura1Stage === 'covered' && (clothDrag || clothPeeling)
+                          ? 'pinch_hold'
+                          : 'idle'
+                      }
+                      hidden={false}
+                      resetKey="ruptura1-cloth-gesture"
+                      reducedMotion={world.reducedMotion}
+                      testId="player-hands-overlay-ruptura1"
+                    />
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Removed heavy dark cloth resting draped & folded beside the lower-right mirror frame after uncovering (NEVER vanishes, Item 21) */}
           {mirrorUncovered && (

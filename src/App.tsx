@@ -3930,7 +3930,11 @@ export default function App() {
           )}
 
           {/* Discreet return link when exploring other café rooms freely after a seated morning */}
-          {isSeatedMorningId && !isAnySeatedEncounterActive && !isContextualTabletopLook && !effectiveHudHidden && (
+          {isSeatedMorningId &&
+            !isAnySeatedEncounterActive &&
+            !isContextualTabletopLook &&
+            world.perspective !== 'limiar' &&
+            !effectiveHudHidden && (
             <button
               type="button"
               data-testid="return-to-encounter-001"

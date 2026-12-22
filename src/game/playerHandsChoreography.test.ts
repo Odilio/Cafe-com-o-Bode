@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   advanceHandAnimationState,
   alignHandSpriteToContact,
+  computeHandOcclusionMasks,
   computePlayerHandTransforms,
   createInitialHandPlaybackState,
+  evaluateCupDragSipIntent,
   evaluateUnifiedSipTrajectory,
   HAND_SPRITE_LANDMARKS,
   PORCELAIN_LANDMARKS,
@@ -22,6 +24,7 @@ import {
   moveCupFreelyAfterCutIn015,
   testCupCordTensionIn015,
 } from './morningsPortal1Late';
+import { resolveSituationalAcoustic010 } from './livingWorld';
 import type { WorldState } from './types';
 
 describe('playerHandsChoreography', () => {
@@ -410,5 +413,246 @@ describe('playerHandsChoreography', () => {
         assert.ok(pt.y >= 0 && pt.y <= 1, `${key} landmark y out of bounds: ${pt.y}`);
       }
     }
+  });
+
+  it('tracks active drags 1:1 with zero exponential lag once contactLock is established (Part I — Item 1)', () => {
+    const startAnchor = { x: 800, y: 690, cupWidthPx: 188, activeDrag: true };
+    const movedAnchor = { x: 1080, y: 620, cupWidthPx: 188, activeDrag: true };
+    const startTarget = computePlayerHandTransforms('cup_drag_hold', 'resting', startAnchor, {
+      reducedMotion: false,
+    });
+    const initial = createInitialHandPlaybackState(startTarget);
+    // Establish contact first
+    const locked = advanceHandAnimationState(initial, startTarget, 16, {
+      reducedMotion: false,
+      contactLock: true,
+    });
+    assert.equal(locked.right.contactLocked, true);
+
+    // Rapid single-frame displacement (280px right, 70px up) MUST track 1:1 on contact point with zero lag
+    const movedTarget = computePlayerHandTransforms('cup_drag_hold', 'resting', movedAnchor, {
+      reducedMotion: false,
+    });
+    const tracked = advanceHandAnimationState(locked, movedTarget, 16, {
+      reducedMotion: false,
+      contactLock: true,
+    });
+    assert.equal(tracked.right.centerX, movedTarget.rightHand.centerX);
+    assert.equal(tracked.right.centerY, movedTarget.rightHand.centerY);
+    assert.equal(tracked.right.sizePx, movedTarget.rightHand.sizePx);
+    assert.equal(tracked.right.contactLocked, true);
+  });
+
+  it('computes strictly complementary back/front occlusion masks for cup wrapping (Part I — Item 3)', () => {
+    const rightMasks = computeHandOcclusionMasks('rightCup', true);
+    const leftMasks = computeHandOcclusionMasks('leftCup', true);
+    const unwrapped = computeHandOcclusionMasks('rightCup', false);
+
+    assert.ok(rightMasks.backClipPath?.startsWith('polygon('));
+    assert.ok(rightMasks.frontClipPath?.startsWith('polygon('));
+    assert.notEqual(rightMasks.backClipPath, rightMasks.frontClipPath);
+    assert.ok(leftMasks.backClipPath?.startsWith('polygon('));
+    assert.ok(leftMasks.frontClipPath?.startsWith('polygon('));
+    assert.notEqual(leftMasks.backClipPath, rightMasks.backClipPath);
+    assert.equal(unwrapped.backClipPath, undefined);
+    assert.equal(unwrapped.frontClipPath, undefined);
+  });
+
+  it('classifies pull-toward-self cup drag as sip intent while keeping lateral moves as tabletop drag (Part II — Item 5)', () => {
+    // Lateral tabletop repositioning should NOT trigger sip intent
+    const lateral = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 660,
+      curStageX: 940,
+      curStageY: 672,
+      canSip: true,
+    });
+    assert.equal(lateral.intentRatio, 0);
+    assert.equal(lateral.readyToSip, false);
+
+    // Deliberate pull toward the protagonist's chest (+Y in 1600x900 stage) activates lift preview and readyToSip
+    const pullTowardSelf = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 660,
+      curStageX: 814,
+      curStageY: 752,
+      canSip: true,
+    });
+    assert.ok(pullTowardSelf.intentRatio > 0.85);
+    assert.equal(pullTowardSelf.readyToSip, true);
+    assert.ok(pullTowardSelf.previewLiftY < -10);
+    assert.ok(pullTowardSelf.previewTiltDeg < -2);
+
+    // Sliding back onto the table cancels sip intent cleanly before release
+    const cancelled = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 660,
+      curStageX: 810,
+      curStageY: 668,
+      canSip: true,
+    });
+    assert.equal(cancelled.intentRatio, 0);
+    assert.equal(cancelled.readyToSip, false);
+
+    // Empty or blocked cup cannot initiate sip intent
+    const emptyPull = evaluateCupDragSipIntent({
+      startStageX: 800,
+      startStageY: 660,
+      curStageX: 800,
+      curStageY: 770,
+      canSip: false,
+    });
+    assert.equal(emptyPull.intentRatio, 0);
+    assert.equal(emptyPull.readyToSip, false);
+  });
+
+  it('accumulates slow continuous 1-unit napkin steps over sticky sugar to tear cleanly in Cup 005 (Part III — Item 9)', () => {
+    const base = createInitialWorldState();
+    const minX = CUP005_STAIN_RECT.minX + 10;
+    const cy = Math.round((CUP005_STAIN_RECT.minY + CUP005_STAIN_RECT.maxY) / 2);
+    let w: WorldState = {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '005' },
+      encounter005: { ...base.encounter005, napkinPos: { x: minX, y: cy } },
+    };
+
+    // Slow, careful 1-unit continuous horizontal rub across the stain and back MUST accumulate to a tear
+    for (let x = minX; x <= CUP005_STAIN_RECT.maxX - 8; x += 1) {
+      w = wipeStickySugarIn005(w, { napkinPos: { x, y: cy } }).world;
+    }
+    for (let x = CUP005_STAIN_RECT.maxX - 8; x >= minX; x -= 1) {
+      w = wipeStickySugarIn005(w, { napkinPos: { x, y: cy + 2 } }).world;
+    }
+    assert.equal(w.encounter005.napkinState, 'torn_sticky');
+    assert.equal(w.encounter005.sugarMessState, 'spread_sticky');
+  });
+
+  it('recognizes cumulative gentle post-cut pushes and cord-radius escape in Cup 015 (Part III — Item 13)', () => {
+    const base = createInitialWorldState();
+    let w: WorldState = {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '015' },
+    };
+    w = testCupCordTensionIn015(w, { x: 64, y: 66 }).world;
+    w = cutCordWithCleanKnifeIn015(w, 'player', undefined, { accessibleShortcut: true }).world;
+    const startX = w.encounter015.cupX ?? 38;
+    const startY = w.encounter015.cupY ?? 58;
+
+    // Three gentle 3-unit pushes in the same direction (total 9 units from cutOriginPos) must register freedom
+    w = moveCupFreelyAfterCutIn015(w, { x: startX - 3, y: startY }).world;
+    assert.equal(w.encounter015.cupMovedFreelyAfterCut, false);
+    w = moveCupFreelyAfterCutIn015(w, { x: startX - 6, y: startY }).world;
+    assert.equal(w.encounter015.cupMovedFreelyAfterCut, false);
+    w = moveCupFreelyAfterCutIn015(w, { x: startX - 9, y: startY }).world;
+    assert.equal(w.encounter015.cupMovedFreelyAfterCut, true);
+    assert.equal(w.encounter015.bodeKnifeStage, 'cleaning');
+  });
+
+  it('keeps hand visibly anchored to suspended sugar spoon after Cup 013 bell interruption (Part V — Item 19)', () => {
+    const spoonTarget = {
+      x: 912,
+      y: 518,
+      cupWidthPx: 140,
+      objectKind: 'spoon' as const,
+      contactRegion: 'object_pinch' as const,
+      activeDrag: false,
+      suspendedMidAir: true,
+    };
+    const sustained = resolveMorningSustainedHandGesture({
+      episodeId: '013',
+      stepId: 'm013_sino_e_silencio',
+      isHallContemplation: false,
+      isAwayFromTable: false,
+      isDraggingCup: false,
+      isSippingAnim: false,
+      bodeServingOrDrinking: false,
+      activeObjectTarget: spoonTarget,
+    });
+    assert.equal(sustained, 'pinch_hold');
+
+    const transforms = computePlayerHandTransforms(
+      sustained,
+      'resting',
+      {
+        x: 912,
+        y: 518,
+        cupWidthPx: 140,
+        objectKind: 'spoon',
+        contactRegion: 'object_pinch',
+        activeDrag: false,
+      },
+      { reducedMotion: false }
+    );
+    assert.equal(transforms.rightHand.visible, true);
+    assert.equal(transforms.rightHand.src, ASSETS.maoJogadorDireitaPinca);
+    assert.ok(Math.abs(transforms.rightHand.centerX - 912) < 90);
+    assert.ok(Math.abs(transforms.rightHand.centerY - 518) < 120);
+  });
+
+  it('triggers Cup 010 environmental acoustics without requiring text reveal and sharpens arrival when facing door (Part V — Item 18)', () => {
+    const base = createInitialWorldState();
+    const w010Table: WorldState = {
+      ...base,
+      dramaturgia: { ...base.dramaturgia, activeEpisodeId: '010' },
+      encounter010: { ...base.encounter010, spatialZone: 'table' },
+    };
+    const w010Door: WorldState = {
+      ...w010Table,
+      encounter010: { ...w010Table.encounter010, spatialZone: 'behind_chair_door' },
+    };
+    const atTable = resolveSituationalAcoustic010(w010Table, { paused: false });
+    const atDoor = resolveSituationalAcoustic010(w010Door, { paused: false });
+    assert.ok(atTable !== null);
+    assert.ok(atDoor !== null);
+    assert.equal(atTable.choiceId, 'escutar_arranhao_010');
+    assert.equal(atDoor.choiceId, 'escutar_arranhao_010');
+    assert.ok(atDoor.delayMs < atTable.delayMs, 'Looking toward the door sharpens environmental cue arrival');
+  });
+
+  it('registers painted dark wool forearm sleeve and preserves grab-point offset on mirror cloth and lantern (Part VI — Items 21–22)', () => {
+    assert.ok(
+      typeof ASSETS.mangaTecidoJogador === 'string' && ASSETS.mangaTecidoJogador.includes('manga_tecido_jogador'),
+      'Painted wool forearm sleeve asset must be registered'
+    );
+
+    const clothCenter = computePlayerHandTransforms(
+      'pinch_hold',
+      'resting',
+      {
+        x: 800,
+        y: 450,
+        cupWidthPx: 220,
+        objectKind: 'mirror_cloth',
+        contactRegion: 'object_pinch',
+        grabOffsetX: 0,
+        grabOffsetY: 0,
+        activeDrag: true,
+      },
+      { reducedMotion: false }
+    );
+    const clothCornerGrab = computePlayerHandTransforms(
+      'pinch_hold',
+      'resting',
+      {
+        x: 800,
+        y: 450,
+        cupWidthPx: 220,
+        objectKind: 'mirror_cloth',
+        contactRegion: 'object_pinch',
+        grabOffsetX: 48,
+        grabOffsetY: -36,
+        activeDrag: true,
+      },
+      { reducedMotion: false }
+    );
+    assert.equal(clothCornerGrab.rightHand.src, ASSETS.maoJogadorDireitaTecido);
+    assert.ok(
+      clothCornerGrab.rightHand.centerX > clothCenter.rightHand.centerX + 12,
+      'Hand shifts toward real horizontal grab point on mirror cloth'
+    );
+    assert.ok(
+      clothCornerGrab.rightHand.centerY < clothCenter.rightHand.centerY - 10,
+      'Hand shifts toward real vertical grab point on mirror cloth'
+    );
   });
 });

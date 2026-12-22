@@ -8,7 +8,6 @@ import {
   TabletopMaterialGesture,
 } from '../../game/livingWorld';
 import {
-  accumulateIncrementalMotion,
   CUP004_SECOND_CUP_DEFAULT_POS,
   CUP005_CHALK_SEGMENTS_PER_LINE,
 } from '../../game/manipulationGrammar';
@@ -75,6 +74,7 @@ interface Portal1StagePropsProps {
   onDirectTapNapkin010?: () => void;
   isSilentPourAnimating009?: boolean;
   silentPourPhase009?: PourSequencePhase;
+  silentPourFillProgress009?: number;
   silentPourGeometry009?: PourServingGeometry | null;
   activeHintTarget?: ProgressiveHintTarget | null;
   onObserveCellarDoorFromTable007?: () => void;
@@ -197,6 +197,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onDirectTapNapkin010,
   isSilentPourAnimating009 = false,
   silentPourPhase009,
+  silentPourFillProgress009,
   silentPourGeometry009 = null,
   activeHintTarget = null,
   onObserveCellarDoorFromTable007,
@@ -206,10 +207,19 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
-  // Dragging state for Cup 004 second cup, Cup 005 napkin, Cup 007 lid & key-to-lock, Cup 008 sugar spoon
+  // Dragging state for Cup 004 second cup, Cup 005 napkin (persistent resting position + adhesion anchor), Cup 007 lid & key-to-lock, Cup 008 sugar spoon
   const [isDraggingSecondCup004, setIsDraggingSecondCup004] = useState(false);
   const [isDraggingNapkin005, setIsDraggingNapkin005] = useState(false);
-  const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>(() => {
+    const pos = world.encounter005.napkinPos;
+    if (!pos) return { x: 0, y: 0 };
+    return {
+      x: Math.max(-140, Math.min(220, Math.round((pos.x - 325) / 1.4))),
+      y: Math.max(-120, Math.min(120, Math.round((pos.y - 480) / 1.4))),
+    };
+  });
+  const [napkinGrabOffset005, setNapkinGrabOffset005] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [napkinAdhesionAnchor005, setNapkinAdhesionAnchor005] = useState<{ x: number; y: number } | null>(null);
   const [isDraggingLid007, setIsDraggingLid007] = useState(false);
   const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDraggingKey007, setIsDraggingKey007] = useState(false);
@@ -236,20 +246,44 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
   const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Report live physical hand contact target to MorningEncounterView (Items 1, 4, 14)
+  // Sync Cup 005 napkin resting position cleanly if reset/reloaded, while NEVER snapping torn napkin back to {0,0} after user drop
+  useEffect(() => {
+    if (episodeId !== '005') return;
+    if (world.encounter005.napkinState === 'torn_sticky') {
+      setNapkinAdhesionAnchor005(null);
+    }
+    if (!isDraggingNapkin005 && !world.encounter005.napkinPos && world.encounter005.napkinState === 'intact' && (world.encounter005.sugarWipeProgress ?? 0) === 0) {
+      setNapkinDragOffset({ x: 0, y: 0 });
+    }
+  }, [
+    episodeId,
+    isDraggingNapkin005,
+    world.encounter005.napkinPos,
+    world.encounter005.napkinState,
+    world.encounter005.sugarWipeProgress,
+  ]);
+
+  // Report live physical hand contact target to MorningEncounterView (Items 1, 4, 10, 11, 23)
+  // Item 23: Pausing NEVER detaches the player's hand — experienceClock freezes motion in place.
   useEffect(() => {
     if (!onHandTargetChange) return;
-    if (paused || isHallContemplation) {
+    if (isHallContemplation) {
       onHandTargetChange(null);
       return;
     }
     if (episodeId === '005' && isDraggingNapkin005) {
+      const strainVecX = napkinAdhesionAnchor005 ? napkinDragOffset.x - napkinAdhesionAnchor005.x : 0;
+      const strainVecY = napkinAdhesionAnchor005 ? napkinDragOffset.y - napkinAdhesionAnchor005.y : 0;
       onHandTargetChange({
-        x: 676 + 52 + napkinDragOffset.x + 18,
-        y: 620 + 39 + napkinDragOffset.y - 4,
+        x: 676 + 52 + napkinDragOffset.x,
+        y: 620 + 39 + napkinDragOffset.y,
         objectKind: 'napkin',
+        grabOffsetX: napkinGrabOffset005.x,
+        grabOffsetY: napkinGrabOffset005.y,
         activeDrag: true,
-        objectRotateDeg: napkinDragOffset.x > 40 ? -10 : -3,
+        objectRotateDeg: Math.max(-14, Math.min(12, -3 - strainVecX * 0.14)),
+        strainDx: Math.max(-4, Math.min(4, strainVecX * 0.08)),
+        strainDy: Math.max(-4, Math.min(4, strainVecY * 0.08)),
       });
       return;
     }
@@ -1012,96 +1046,203 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Draggable paper napkin — checks real 2D overlap against CUP005_STAIN_RECT (§6) */}
-        <button
-          type="button"
-          data-testid="napkin-005"
-          data-art-slot="guardanapoMesa005"
-          data-napkin-state={enc005.napkinState}
-          onPointerDown={(e) => {
-            onInterruptAssistedHint?.();
-            napkinDragRef.current = {
-              startX: e.clientX,
-              startY: e.clientY,
-              moved: false,
-            };
-            setIsDraggingNapkin005(true);
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore
-            }
-          }}
-          onPointerMove={(e) => {
-            const drag = napkinDragRef.current;
-            if (!drag || e.buttons === 0) return;
-            const prevPt = (drag as { lastX?: number; lastY?: number });
-            const stepCheck = accumulateIncrementalMotion(
-              0,
-              { x: prevPt.lastX ?? drag.startX, y: prevPt.lastY ?? drag.startY },
-              { x: e.clientX, y: e.clientY },
-              { inContactArea: true, distanceForFullProgress: 140, minStepPx: 5 }
-            );
-            prevPt.lastX = e.clientX;
-            prevPt.lastY = e.clientY;
-            const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
-            const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
-            if (Math.hypot(dx, dy) > 8) {
-              drag.moved = true;
-            }
-            if (!drag.moved) return;
-            const clampedX = Math.max(-140, Math.min(220, dx));
-            const clampedY = Math.max(-120, Math.min(120, dy));
-            setNapkinDragOffset({ x: clampedX, y: clampedY });
-            if (!stepCheck.moved) return;
-            // Convert stage napkin center to logical space: resting center is (325, 480); stain center is (510, 480)
-            const logicalNapkinX = Math.round(325 + clampedX * 1.4);
-            const logicalNapkinY = Math.round(480 + clampedY * 1.4);
-            onWipeStickySugar005({ napkinPos: { x: logicalNapkinX, y: logicalNapkinY } });
-          }}
-          onPointerUp={(e) => {
-            const drag = napkinDragRef.current;
-            napkinDragRef.current = null;
-            setIsDraggingNapkin005(false);
-            setNapkinDragOffset({ x: 0, y: 0 });
-            try {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            } catch {
-              // Ignore
-            }
-            if (drag?.moved) {
-              e.currentTarget.dataset.dragged = '1';
-            }
-          }}
-          onPointerCancel={() => {
-            napkinDragRef.current = null;
-            setIsDraggingNapkin005(false);
-            setNapkinDragOffset({ x: 0, y: 0 });
-          }}
-          onClick={(e) => {
-            if (e.currentTarget.dataset.dragged === '1') {
-              e.currentTarget.dataset.dragged = '0';
-              return;
-            }
-            onWipeStickySugar005(1);
-          }}
-          title={
-            enc005.napkinState === 'torn_sticky'
-              ? 'Guardanapo rasgado e encharcado de açúcar'
-              : 'Arrastar o guardanapo sobre o açúcar derramado ou clicar'
-          }
-          className="group absolute left-[676px] top-[620px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
-          style={{
-            transform: (() => {
-              const overSticky = isDraggingNapkin005 && napkinDragOffset.x > 48 && Math.abs(napkinDragOffset.y) < 95;
-              const stickyTension = overSticky && enc005.napkinState !== 'torn_sticky' ? Math.min(1, (enc005.sugarWipeProgress ?? 0) + 0.25) : 0;
-              const stretchX = 1 + stickyTension * 0.14;
-              const skewDeg = overSticky ? -stickyTension * 7 : 0;
-              return `translate(${napkinDragOffset.x}px, ${napkinDragOffset.y}px) scaleX(${stretchX.toFixed(3)}) skewX(${skewDeg.toFixed(1)}deg)`;
-            })(),
-            transition: isDraggingNapkin005 ? 'none' : 'transform 360ms ease-out',
-          }}
-        >
+        {/* Draggable paper napkin — continuous distance accumulation, directional adhesion resistance, live mid-drag tear & persistent drop resting spot (Part III — Items 9, 10, 11) */}
+        {(() => {
+          const isTornNow = enc005.napkinState === 'torn_sticky';
+          const isAdheredNow = !isTornNow && isDraggingNapkin005 && Boolean(napkinAdhesionAnchor005);
+          // True vector difference between pulled hand edge and adhered stain anchor
+          const pullDx = isAdheredNow && napkinAdhesionAnchor005 ? napkinDragOffset.x - napkinAdhesionAnchor005.x : 0;
+          const pullDy = isAdheredNow && napkinAdhesionAnchor005 ? napkinDragOffset.y - napkinAdhesionAnchor005.y : 0;
+          const pullMag = Math.hypot(pullDx, pullDy);
+          const adhesionTension = isAdheredNow ? Math.min(1, pullMag / 68 + (enc005.sugarWipeProgress ?? 0) * 0.35) : 0;
+          // Directional stretch/shear in whatever direction the player pulls against the sticky patch
+          const visualShiftX = isAdheredNow && napkinAdhesionAnchor005
+            ? napkinAdhesionAnchor005.x + pullDx * 0.74
+            : napkinDragOffset.x;
+          const visualShiftY = isAdheredNow && napkinAdhesionAnchor005
+            ? napkinAdhesionAnchor005.y + pullDy * 0.74
+            : napkinDragOffset.y;
+          const scaleX = 1 + Math.min(0.24, Math.abs(pullDx) * 0.0032 + adhesionTension * 0.08);
+          const scaleY = 1 + Math.min(0.18, Math.abs(pullDy) * 0.0028);
+          const skewXDeg = Math.max(-14, Math.min(14, -pullDx * 0.16));
+          const rotDeg = Math.max(-10, Math.min(10, pullDy * 0.11));
+
+          return (
+            <>
+              {/* Subtle translucent damp paper fiber tension tether stretching between adhered stain anchor and held napkin */}
+              {isAdheredNow && napkinAdhesionAnchor005 && pullMag > 10 && (
+                <svg
+                  data-testid="napkin-adhesion-bridge-005"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full z-[22]"
+                  viewBox="0 0 1600 900"
+                >
+                  <line
+                    x1={676 + 52 + napkinAdhesionAnchor005.x}
+                    y1={620 + 39 + napkinAdhesionAnchor005.y}
+                    x2={676 + 52 + visualShiftX}
+                    y2={620 + 39 + visualShiftY}
+                    stroke="#DDD0B8"
+                    strokeWidth={Math.max(4, 18 - adhesionTension * 9)}
+                    strokeLinecap="round"
+                    opacity={Number((0.46 + adhesionTension * 0.28).toFixed(2))}
+                  />
+                </svg>
+              )}
+              <button
+                type="button"
+                data-testid="napkin-005"
+                data-art-slot="guardanapoMesa005"
+                data-napkin-state={enc005.napkinState}
+                data-adhesion-tension={adhesionTension.toFixed(2)}
+                data-napkin-offset-x={Math.round(napkinDragOffset.x)}
+                data-napkin-offset-y={Math.round(napkinDragOffset.y)}
+                onPointerDown={(e) => {
+                  onInterruptAssistedHint?.();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const grabDx = Math.max(
+                    -32,
+                    Math.min(32, (e.clientX - (rect.left + rect.width / 2)) / Math.max(0.25, stageScale))
+                  );
+                  const grabDy = Math.max(
+                    -24,
+                    Math.min(24, (e.clientY - (rect.top + rect.height / 2)) / Math.max(0.25, stageScale))
+                  );
+                  setNapkinGrabOffset005({ x: Math.round(grabDx), y: Math.round(grabDy) });
+                  napkinDragRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    originOffsetX: napkinDragOffset.x,
+                    originOffsetY: napkinDragOffset.y,
+                    lastClientX: e.clientX,
+                    lastClientY: e.clientY,
+                    accumStageDist: 0,
+                    moved: false,
+                  } as typeof napkinDragRef.current & {
+                    originOffsetX: number;
+                    originOffsetY: number;
+                    lastClientX: number;
+                    lastClientY: number;
+                    accumStageDist: number;
+                  };
+                  setIsDraggingNapkin005(true);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                onPointerMove={(e) => {
+                  const drag = napkinDragRef.current as
+                    | ({
+                        startX: number;
+                        startY: number;
+                        originOffsetX?: number;
+                        originOffsetY?: number;
+                        lastClientX?: number;
+                        lastClientY?: number;
+                        accumStageDist?: number;
+                        moved: boolean;
+                      })
+                    | null;
+                  if (!drag || e.buttons === 0) return;
+                  const scale = Math.max(0.25, stageScale);
+                  const stepStageDist =
+                    Math.hypot(
+                      e.clientX - (drag.lastClientX ?? drag.startX),
+                      e.clientY - (drag.lastClientY ?? drag.startY)
+                    ) / scale;
+                  drag.lastClientX = e.clientX;
+                  drag.lastClientY = e.clientY;
+                  drag.accumStageDist = (drag.accumStageDist ?? 0) + stepStageDist;
+
+                  const dx = (e.clientX - drag.startX) / scale;
+                  const dy = (e.clientY - drag.startY) / scale;
+                  if (Math.hypot(dx, dy) > 5) {
+                    drag.moved = true;
+                  }
+                  if (!drag.moved) return;
+
+                  const clampedX = Math.max(-140, Math.min(240, (drag.originOffsetX ?? 0) + dx));
+                  const clampedY = Math.max(-120, Math.min(120, (drag.originOffsetY ?? 0) + dy));
+                  setNapkinDragOffset({ x: clampedX, y: clampedY });
+
+                  // Engage physical sugar adhesion anchor when intact napkin overlaps the sticky stain
+                  const overSugarZone = clampedX > 46 && clampedX < 235 && Math.abs(clampedY) < 92;
+                  if (!isTornNow && overSugarZone) {
+                    setNapkinAdhesionAnchor005((prev) => {
+                      if (!prev) return { x: clampedX, y: clampedY };
+                      // Adhered patch creeps heavily at ~22% toward pull direction while holding onto sticky sugar
+                      return {
+                        x: Number((prev.x + (clampedX - prev.x) * 0.22).toFixed(1)),
+                        y: Number((prev.y + (clampedY - prev.y) * 0.22).toFixed(1)),
+                      };
+                    });
+                  } else {
+                    setNapkinAdhesionAnchor005(null);
+                  }
+
+                  // Part III — Item 9: Flush accumulated continuous movement without discarding tiny sub-5px pointer events!
+                  if ((drag.accumStageDist ?? 0) >= 2.2) {
+                    drag.accumStageDist = 0;
+                    const logicalNapkinX = Math.round(325 + clampedX * 1.4);
+                    const logicalNapkinY = Math.round(480 + clampedY * 1.4);
+                    onWipeStickySugar005({ napkinPos: { x: logicalNapkinX, y: logicalNapkinY } });
+                  }
+                }}
+                onPointerUp={(e) => {
+                  const drag = napkinDragRef.current as
+                    | ({
+                        accumStageDist?: number;
+                        moved: boolean;
+                      })
+                    | null;
+                  napkinDragRef.current = null;
+                  setIsDraggingNapkin005(false);
+                  setNapkinAdhesionAnchor005(null);
+                  // Flush any tiny final motion tail before release so final position & wear match pointer end
+                  if (drag?.moved && (drag.accumStageDist ?? 0) > 0.4) {
+                    const logicalNapkinX = Math.round(325 + napkinDragOffset.x * 1.4);
+                    const logicalNapkinY = Math.round(480 + napkinDragOffset.y * 1.4);
+                    onWipeStickySugar005({ napkinPos: { x: logicalNapkinX, y: logicalNapkinY } });
+                  }
+                  // Part III — Item 11: NEVER snap napkin back to {0,0} on release — keep where dropped!
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  if (drag?.moved) {
+                    e.currentTarget.dataset.dragged = '1';
+                  }
+                }}
+                onPointerCancel={() => {
+                  napkinDragRef.current = null;
+                  setIsDraggingNapkin005(false);
+                  setNapkinAdhesionAnchor005(null);
+                }}
+                onClick={(e) => {
+                  if (e.currentTarget.dataset.dragged === '1') {
+                    e.currentTarget.dataset.dragged = '0';
+                    return;
+                  }
+                  // Accessible click fallback: gently shifts torn napkin piece slightly beside the sticky scrap
+                  if (enc005.napkinState !== 'torn_sticky') {
+                    setNapkinDragOffset({ x: 34, y: 12 });
+                  }
+                  onWipeStickySugar005(1);
+                }}
+                title={
+                  enc005.napkinState === 'torn_sticky'
+                    ? 'Pedaço rasgado do guardanapo sobre a madeira'
+                    : 'Arrastar o guardanapo sobre o açúcar derramado ou clicar'
+                }
+                className="group absolute left-[676px] top-[620px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
+                style={{
+                  transform: `translate(${visualShiftX.toFixed(1)}px, ${visualShiftY.toFixed(1)}px) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}) skewX(${skewXDeg.toFixed(1)}deg) rotate(${rotDeg.toFixed(1)}deg)`,
+                  transition: isDraggingNapkin005 ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
         {(() => {
           const wipeProg005 = enc005.sugarWipeProgress ?? 0;
           const napkinWearStage = resolveCup005NapkinWearStage(wipeProg005, enc005.napkinState);
@@ -1246,7 +1387,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             </div>
           );
         })()}
-        </button>
+              </button>
+            </>
+          );
+        })()}
 
         {/* Sugar bowl — withdrawn early, returns smoothly to table after chalkboard truth */}
         <div
@@ -2281,14 +2425,15 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               strokeLinecap="round"
               filter="url(#steamSoft007)"
             />
-            {/* Secondary delicate rising threads curling off each warm shelf */}
+            {/* Secondary delicate rising threads curling off each warm shelf toward the low cellar door (Item 20) */}
             <path
-              d="M126 248 C136 226, 154 220, 168 202 M194 202 C206 180, 226 174, 242 156 M268 152 C282 132, 304 124, 322 106"
+              d="M126 248 C136 226, 154 220, 168 202 M194 202 C206 180, 226 174, 242 156 M268 152 C282 132, 304 124, 322 106 M340 94 C368 74, 410 66, 456 44"
               fill="none"
-              stroke="rgba(246,232,210,0.26)"
-              strokeWidth="2.8"
+              stroke="rgba(246,232,210,0.34)"
+              strokeWidth="3.1"
               strokeLinecap="round"
               filter="url(#steamSoft007)"
+              className={world.reducedMotion ? '' : 'animate-pulse'}
             />
           </svg>
         )}
@@ -2640,12 +2785,18 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           />
         )}
 
-        {/* Second cup resting before the empty adult chair — stays visually EMPTY during approaching, receives liquid during pouring (Item 18) */}
+        {/* Second cup resting before the empty adult chair — stays EMPTY during approaching and fills GRADUALLY during pouring (Part IV — Item 14) */}
         {(() => {
-          const secondCupVisuallyFilled =
-            (enc009.secondCupServed && resolvedSilentPhase009 !== 'approaching') ||
-            resolvedSilentPhase009 === 'pouring' ||
-            resolvedSilentPhase009 === 'retreating';
+          const computedFillProgress009 =
+            resolvedSilentPhase009 === 'approaching'
+              ? 0
+              : resolvedSilentPhase009 === 'pouring'
+                ? Math.max(0, Math.min(1, silentPourFillProgress009 ?? 0.5))
+                : resolvedSilentPhase009 === 'retreating' || enc009.secondCupServed
+                  ? 1
+                  : 0;
+          const secondCupVisuallyFilled = computedFillProgress009 >= 0.12;
+          const useFilledPlate = computedFillProgress009 >= 0.94;
           return (
             <button
               type="button"
@@ -2653,6 +2804,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-art-slot="segundaXicara004"
               data-served={enc009.secondCupServed ? 'true' : 'false'}
               data-visually-filled={secondCupVisuallyFilled ? 'true' : 'false'}
+              data-fill-progress={computedFillProgress009.toFixed(2)}
               data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
               data-pour-phase={resolvedSilentPhase009}
               data-cup-align-dx={cup009AlignDx}
@@ -2674,7 +2826,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               className="group absolute z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
             >
               <img
-                src={secondCupVisuallyFilled ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
+                src={useFilledPlate ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
                 alt={
                   secondCupVisuallyFilled
                     ? 'Segunda xícara servida e intocada diante da cadeira vazia'
@@ -2682,14 +2834,48 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 }
                 className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86] transition-transform duration-300 group-hover:scale-[1.02]"
               />
-              {!secondCupVisuallyFilled && (
+              {!useFilledPlate && (
                 <svg
                   viewBox="0 0 120 44"
                   aria-hidden="true"
                   className="pointer-events-none absolute left-[22.5%] top-[19.5%] w-[49%] h-[18%]"
                 >
+                  {/* Stoneware empty inner bowl */}
                   <ellipse cx="60" cy="22" rx="52" ry="16" fill="#5e5043" opacity="0.95" />
                   <ellipse cx="60" cy="24" rx="42" ry="12" fill="#463a30" opacity="0.94" />
+                  {/* Continuous rising dark coffee meniscus synchronized to silent iron-kettle pour */}
+                  {computedFillProgress009 > 0.01 && (
+                    <>
+                      <ellipse
+                        cx="60"
+                        cy={Number((29.5 - computedFillProgress009 * 8).toFixed(2))}
+                        rx={Number((24 + computedFillProgress009 * 27).toFixed(2))}
+                        ry={Number((6.2 + computedFillProgress009 * 8.6).toFixed(2))}
+                        fill="#170b06"
+                        opacity={Number(Math.min(0.96, 0.55 + computedFillProgress009 * 0.41).toFixed(2))}
+                      />
+                      <ellipse
+                        cx="52"
+                        cy={Number((27.5 - computedFillProgress009 * 7.8).toFixed(2))}
+                        rx={Number((10 + computedFillProgress009 * 11).toFixed(2))}
+                        ry={Number((2.2 + computedFillProgress009 * 2.2).toFixed(2))}
+                        fill="#d8b579"
+                        opacity={Number((0.12 + computedFillProgress009 * 0.14).toFixed(2))}
+                      />
+                      {resolvedSilentPhase009 === 'pouring' && (
+                        <ellipse
+                          cx="60"
+                          cy={Number((29 - computedFillProgress009 * 7.6).toFixed(2))}
+                          rx={Number((12 + ((computedFillProgress009 * 4) % 1) * 18).toFixed(1))}
+                          ry={Number((3.2 + ((computedFillProgress009 * 4) % 1) * 5.2).toFixed(1))}
+                          fill="none"
+                          stroke="#D8B579"
+                          strokeWidth="1.2"
+                          opacity={Number((0.48 * (1 - ((computedFillProgress009 * 4) % 1))).toFixed(2))}
+                        />
+                      )}
+                    </>
+                  )}
                 </svg>
               )}
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
