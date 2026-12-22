@@ -41,6 +41,7 @@ import {
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
 import { Ruptura1MirrorMemory } from './Ruptura1MirrorMemory';
+import { PlayerHandsOverlay } from './encounter/PlayerHandsOverlay';
 
 interface LimiarViewProps {
   world: WorldState;
@@ -796,9 +797,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 top: '6.0%',
                 width: '34.5%',
                 height: '81.0%',
+                transformOrigin: '20% 10%',
                 transform: clothDrag
-                  ? `translate(${(clothDrag.dx * 0.78).toFixed(1)}px, ${(clothDrag.dy * 0.78).toFixed(1)}px) rotate(${(clothDrag.dx * 0.036).toFixed(2)}deg) scaleY(${clothState.scaleY})`
-                  : `translate(${clothState.translateXPx}px, ${clothState.translateYPx}px) rotate(${clothState.rotateDeg}deg) scaleY(${clothState.scaleY})`,
+                  ? `translate(${(clothDrag.dx * 0.76).toFixed(1)}px, ${(clothDrag.dy * 0.78).toFixed(1)}px) rotate(${(clothDrag.dx * 0.042 + clothDrag.dy * 0.018).toFixed(2)}deg) skewX(${Math.max(-9, Math.min(11, clothDrag.dx * 0.045)).toFixed(2)}deg) scaleY(${clothState.scaleY})`
+                  : `translate(${clothState.translateXPx}px, ${clothState.translateYPx}px) rotate(${clothState.rotateDeg}deg) skewX(${(clothState.pullRatio * 6.5).toFixed(2)}deg) scaleY(${clothState.scaleY})`,
                 opacity: clothState.stage === 'uncovered' ? 0.32 : 1 - clothState.pullRatio * 0.12,
                 transition:
                   clothDrag || clothPeeling || world.reducedMotion
@@ -833,6 +835,53 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 </span>
               )}
             </button>
+          )}
+
+          {/* First-person painted fabric-edge hand (`mao_jogador_direita_tecido.webp`) tracking the heavy linen hem during drag & peel (Item 22) */}
+          {ruptura1Stage === 'covered' && coverFrame && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-0 h-[900px] w-[1600px] z-[24]"
+              style={{
+                transformOrigin: 'top left',
+                transform: `scale(${(coverFrame.width / 1600).toFixed(4)})`,
+              }}
+            >
+              <PlayerHandsOverlay
+                anchor={{
+                  x: Math.round(
+                    854 +
+                      (clothDrag
+                        ? (clothDrag.dx * 0.76) / Math.max(0.25, coverFrame.width / 1600)
+                        : clothPeeling
+                          ? clothState.translateXPx * 1.15
+                          : 0)
+                  ),
+                  y: Math.round(
+                    544 +
+                      (clothDrag
+                        ? (clothDrag.dy * 0.78) / Math.max(0.25, coverFrame.width / 1600)
+                        : clothPeeling
+                          ? clothState.translateYPx * 1.15
+                          : 0)
+                  ),
+                  cupWidthPx: 184,
+                  objectKind: 'mirror_cloth',
+                  contactRegion: 'object_pinch',
+                  objectRotateDeg: clothDrag
+                    ? Math.max(-14, Math.min(18, clothDrag.dx * 0.08))
+                    : clothPeeling
+                      ? Math.round(clothState.rotateDeg * 1.4)
+                      : 0,
+                  activeDrag: Boolean(clothDrag || clothPeeling),
+                }}
+                sustainedGesture={clothDrag || clothPeeling ? 'pinch_hold' : 'idle'}
+                hidden={paused && !clothDrag && !clothPeeling}
+                resetKey={ruptura1Stage}
+                reducedMotion={world.reducedMotion}
+                testId="player-hands-overlay-ruptura1"
+              />
+            </div>
           )}
 
           {/* Removed heavy dark cloth resting draped & folded beside the lower-right mirror frame after uncovering (NEVER vanishes, Item 21) */}

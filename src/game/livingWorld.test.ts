@@ -34,8 +34,10 @@ import {
   nudgeCupOnOakTable,
   resolveBodeCupCyclePhase,
   resolveMusicalMoodForEncounter,
+  resolveSituationalAcoustic010,
   resolveSupportedObjectPosition,
   resolveSynchronizedBodePose,
+  resolveUnifiedBodeEffectivePose,
   selectNextAutonomousBodeActivity,
   selectUnifiedBodeActing,
   shouldTriggerAutonomousChairCreakIn009,
@@ -754,4 +756,124 @@ test('Bode dramaticStillness dampens chest breathing amplitude and suppresses he
   assert.equal(stillSigh.isHeavySigh, false);
   assert.equal(stillSigh.exhaleMistOpacity, 0);
   assert.equal(stillSigh.sighIndex, 0);
+});
+
+test('Item 17: resolveUnifiedBodeEffectivePose preserves protected actions, avoids indiscriminate olhar_xicara, and halts to escuta on 010 sound', () => {
+  // Protected poses are never interrupted by tabletop attention
+  for (const protectedPose of [
+    'servir_cafe',
+    'beber',
+    'manipular_objeto',
+    'direcionar_porta',
+    'empurrar_xicara',
+  ] as const) {
+    assert.equal(
+      resolveUnifiedBodeEffectivePose({
+        synchronizedPose: protectedPose,
+        isPouringAny: protectedPose === 'servir_cafe',
+        isBodeBehindCounter: false,
+        isManipulatingPlayerCup: true,
+      }),
+      protectedPose,
+      `Protected pose ${protectedPose} must never be overridden by player attention`
+    );
+  }
+
+  // Manipulating unrelated props (isManipulatingPlayerCup === false) does NOT trigger indiscriminate olhar_xicara
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: false,
+    }),
+    'repouso'
+  );
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'maos_juntas',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: false,
+    }),
+    'maos_juntas'
+  );
+
+  // Direct player cup manipulation on an unguarded neutral pose gently draws Bode's gaze
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: true,
+    }),
+    'olhar_xicara'
+  );
+
+  // Cup 010 acoustic interruption halts Bode cleanly into listening stillness on unguarded poses
+  assert.equal(
+    resolveUnifiedBodeEffectivePose({
+      synchronizedPose: 'repouso',
+      isPouringAny: false,
+      isBodeBehindCounter: false,
+      isManipulatingPlayerCup: true,
+      acousticInterruptionHalt: true,
+    }),
+    'escuta'
+  );
+});
+
+test('Item 19: resolveSituationalAcoustic010 interrupts naturally in 5-event order without gating on reading completion', () => {
+  let w = createInitialWorldState();
+  w.dramaturgia.activeEpisodeId = '010';
+
+  // First sound (scratch) fires naturally on arrival even when paused === false (and pauses cleanly when paused === true)
+  const pausedFirst = resolveSituationalAcoustic010(w, { paused: true });
+  assert.equal(pausedFirst, null);
+
+  const arrivalScratch = resolveSituationalAcoustic010(w, {
+    paused: false,
+    playerInteractedOnTable: false,
+  });
+  assert.ok(arrivalScratch !== null);
+  assert.equal(arrivalScratch.choiceId, 'escutar_arranhao_010');
+
+  // Interacting at the table lets the scratch interrupt ordinary activity earlier
+  const interruptedScratch = resolveSituationalAcoustic010(w, {
+    paused: false,
+    playerInteractedOnTable: true,
+  });
+  assert.ok(interruptedScratch !== null);
+  assert.equal(interruptedScratch.choiceId, 'escutar_arranhao_010');
+  assert.ok(interruptedScratch.delayMs < arrivalScratch.delayMs);
+
+  // Turning toward the door behind the chair accelerates acoustic perception naturally
+  const lookingAtDoorWorld = {
+    ...w,
+    encounter010: { ...w.encounter010, spatialZone: 'behind_chair_door' as const },
+  };
+  const doorScratch = resolveSituationalAcoustic010(lookingAtDoorWorld, {
+    paused: false,
+    playerInteractedOnTable: false,
+  });
+  assert.ok(doorScratch !== null);
+  assert.ok(doorScratch.delayMs < arrivalScratch.delayMs);
+
+  // Progress through all 5 canonical acoustic beats in exact order
+  const expectedOrder = [
+    'escutar_arranhao_010',
+    'escutar_nao_010',
+    'escutar_chega_010',
+    'escutar_eu_avisei_010',
+    'escutar_ultima_batida_010',
+  ];
+  for (const expectedChoice of expectedOrder) {
+    const plan = resolveSituationalAcoustic010(w, { paused: false });
+    assert.ok(plan !== null, `Expected situational acoustic plan for ${expectedChoice}`);
+    assert.equal(plan.choiceId, expectedChoice);
+    w = advancePortal1Morning(w, '010', expectedChoice).world;
+  }
+
+  // After the 5th acoustic event, situational controller stops cleanly before napkin choice
+  assert.equal(resolveSituationalAcoustic010(w, { paused: false }), null);
 });

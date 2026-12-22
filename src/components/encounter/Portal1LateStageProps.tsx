@@ -28,6 +28,7 @@ import {
   WorldState,
 } from '../../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../../utils/coverFrame';
+import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 
 interface Portal1LateStagePropsProps {
   world: WorldState;
@@ -63,6 +64,7 @@ interface Portal1LateStagePropsProps {
   activeHintTarget?: ProgressiveHintTarget | null;
   onAdvanceBoundaryStage012?: () => void;
   onInterruptAssistedHint?: () => void;
+  onHandTargetChange?: (target: PlayerHandAnchorPoint | null) => void;
 }
 
 const OBJECT_017_ACCESSIBLE_LABELS: Record<Portal1ObjectId017, string> = {
@@ -159,6 +161,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   activeHintTarget = null,
   onAdvanceBoundaryStage012,
   onInterruptAssistedHint,
+  onHandTargetChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const table017Ref = useRef<HTMLDivElement | null>(null);
@@ -273,6 +276,103 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   useEffect(() => {
     onManipulatingChange?.(isAnyDragging);
   }, [isAnyDragging, onManipulatingChange]);
+
+  // Report live physical hand target for 013 spoon (+ bell mid-air halt), 015 cup/knife, and 016 lantern (Items 4, 15, 16)
+  useEffect(() => {
+    if (!onHandTargetChange) return;
+    if (paused || isHallContemplation) {
+      onHandTargetChange(null);
+      return;
+    }
+    if (episodeId === '013') {
+      const enc013 = world.encounter013;
+      const spoonFrozenByBell = Boolean(enc013.bellRung && enc013.sugarDecision === 'none');
+      if (dragSpoon013) {
+        onHandTargetChange({
+          x: (dragSpoon013.x / 100) * 1600 + 22,
+          y: (dragSpoon013.y / 100) * 900 - 8,
+          objectKind: 'spoon',
+          activeDrag: true,
+          objectRotateDeg: -16,
+        });
+        return;
+      }
+      if (spoonFrozenByBell) {
+        const frozenPos = enc013.sugarInterruptedAtPos ?? enc013.spoonPos ?? { x: 55, y: 56 };
+        onHandTargetChange({
+          x: (frozenPos.x / 100) * 1600 + 22,
+          y: (frozenPos.y / 100) * 900 - 8,
+          objectKind: 'spoon',
+          suspendedMidAir: true,
+          objectRotateDeg: -18,
+        });
+        return;
+      }
+    }
+    if (episodeId === '015' && drag015) {
+      if (drag015.kind === 'cup') {
+        onHandTargetChange({
+          x: (drag015.visualX / 100) * 1600,
+          y: (drag015.visualY / 100) * 900,
+          cupWidthPx: 148,
+          objectKind: 'cup',
+          activeDrag: true,
+        });
+        return;
+      }
+      if (drag015.kind === 'knife') {
+        onHandTargetChange({
+          x: (drag015.visualX / 100) * 1600 + 34,
+          y: (drag015.visualY / 100) * 900 + 4,
+          objectKind: 'knife',
+          activeDrag: true,
+          objectRotateDeg: KNIFE_SPRITE_GEOMETRY_015.dragAngleDeg,
+        });
+        return;
+      }
+    }
+    if (episodeId === '016' && world.encounter016.lanternLit && world.encounter016.descentView === 'table') {
+      // On the table, the hand reaches briefly when interacting; in cellar descent the integrated lantern hand renders inside the cellar stage
+      if (draggingLantern016 !== null) {
+        const lx = world.encounter016.lanternX ?? 46;
+        const ly = world.encounter016.lanternY ?? 61;
+        onHandTargetChange({
+          x: (lx / 100) * 1600,
+          y: (ly / 100) * 900 - 36,
+          objectKind: 'lantern',
+          activeDrag: true,
+        });
+        return;
+      }
+    }
+    if (episodeId === '012' && dragCup012) {
+      onHandTargetChange({
+        x: (dragCup012.visualX / 100) * 1600,
+        y: 0.66 * 900,
+        cupWidthPx: 152,
+        objectKind: 'cup',
+        activeDrag: true,
+      });
+      return;
+    }
+    onHandTargetChange(null);
+  }, [
+    onHandTargetChange,
+    paused,
+    isHallContemplation,
+    episodeId,
+    dragSpoon013,
+    world.encounter013.bellRung,
+    world.encounter013.sugarDecision,
+    world.encounter013.sugarInterruptedAtPos,
+    world.encounter013.spoonPos,
+    drag015,
+    draggingLantern016,
+    world.encounter016.lanternLit,
+    world.encounter016.lanternX,
+    world.encounter016.lanternY,
+    dragCup012,
+  ]);
 
   // Cancel all transient drag states cleanly on pause, episode change, perspective change, or unmount
   const clearAllDrags = () => {
@@ -1501,6 +1601,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       if (paused || !dragSpoon013 || e.pointerId !== dragSpoon013.pointerId) return;
       const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
       if (!pos) return;
+      let triggeredMidTransfer = false;
+      let triggerPos: { x: number; y: number } | null = null;
       setDragSpoon013((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 2.2;
@@ -1510,8 +1612,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           yMin: 20,
           yMax: 88,
         });
+        // Item 15: Once the loaded sugar spoon starts traveling toward the cup, register sugar gesture live so bell can interrupt mid-air
+        if (moved && !enc.sugarSpoonLifted && (nextPos.x >= 56 || nextPos.y <= 56)) {
+          triggeredMidTransfer = true;
+          triggerPos = nextPos;
+        }
         return { ...prev, x: nextPos.x, y: nextPos.y, moved };
       });
+      if (triggeredMidTransfer && triggerPos) {
+        onStartSugarAction013?.(triggerPos);
+      }
     };
 
     const finish013Spoon = (e: React.PointerEvent<HTMLElement>, cancelled = false) => {
@@ -2379,14 +2489,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       <div className="relative flex h-[54px] w-[40px] items-end justify-center">
                         <img
                           src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
-                          alt={item.label}
+                          alt={revealIdentifiable ? item.label : 'Frasco escuro em sombra'}
                           className="relative h-[52px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                           draggable={false}
                         />
-                        {/* Handwritten cream parchment "Medo" label matching Cup 003 material identity */}
+                        {/* Handwritten cream parchment label emerges ONLY when lantern flame actually illuminates it */}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/85 bg-[#e6d5b6] px-1 py-[0.5px] font-serif text-[7px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_1px_3px_rgba(0,0,0,0.7)]"
+                          style={{ opacity: reveal.revealClarity > 0.42 ? 1 : 0 }}
+                          className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/85 bg-[#e6d5b6] px-1 py-[0.5px] font-serif text-[7px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_1px_3px_rgba(0,0,0,0.7)] transition-opacity duration-300"
                         >
                           Medo
                         </span>
@@ -2399,7 +2510,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       >
                         <img
                           src={ASSETS.panoSprite}
-                          alt={item.label}
+                          alt={revealIdentifiable ? item.label : 'Tecido dobrado em sombra'}
                           className="relative h-[40px] w-auto object-contain brightness-[0.82] sepia-[0.28] drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                           draggable={false}
                         />
@@ -2421,7 +2532,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       >
                         <img
                           src={ASSETS.facaLimpa015}
-                          alt={item.label}
+                          alt={revealIdentifiable ? item.label : 'Objeto metálico em sombra'}
                           className="relative h-[30px] w-[62px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                           draggable={false}
                         />
@@ -2440,7 +2551,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-y-0 left-1/2 w-[1px] bg-[#96866e]/40"
                         />
-                        <span className="font-serif text-[10.5px] italic text-[#231b15]">Não</span>
+                        <span
+                          style={{ opacity: reveal.revealClarity > 0.42 ? 1 : 0 }}
+                          className="font-serif text-[10.5px] italic text-[#231b15] transition-opacity duration-300"
+                        >
+                          Não
+                        </span>
                       </div>
                     )}
                     {/* Quiet non-intrusive memory resonance ONLY after recognition & under hover/focus — zero checklists */}
@@ -2471,27 +2587,95 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             </div>
           ) : null}
 
-          {/* Short-range honest lantern chiaroscuro darkness veil */}
-          <div
-            className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-            style={{
-              background: `radial-gradient(circle ${inDeepCellar ? 235 : 200}px at ${enc.lanternX}% ${enc.lanternY}%, rgba(235,176,92,0.14) 0%, rgba(12,9,6,0.34) 46%, rgba(5,4,3,0.94) 100%)`,
-            }}
-          />
+          {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the real flame origin (Item 21) */}
+          {(() => {
+            const lanternTopPct = Math.min(85, enc.lanternY + 8);
+            const flameOriginY = Math.max(8, lanternTopPct - 1.5);
+            const swingDeg = Math.max(-9, Math.min(9, (enc.lanternX - 50) * 0.16));
+            return (
+              <>
+                <div
+                  className="pointer-events-none absolute inset-0 transition-opacity duration-300"
+                  style={{
+                    background: `radial-gradient(circle ${inDeepCellar ? 245 : 210}px at ${enc.lanternX}% ${flameOriginY.toFixed(1)}%, rgba(242,184,96,0.18) 0%, rgba(18,12,7,0.34) 44%, rgba(5,4,3,0.95) 100%)`,
+                  }}
+                />
 
-          {/* Held painted oil lantern moving directly with the beam coordinates */}
-          <img
-            src={ASSETS.lamparina016}
-            alt="Lampião aceso descendo os degraus"
-            data-testid="cup016-lantern"
-            style={{
-              left: `${enc.lanternX}%`,
-              top: `${Math.min(88, enc.lanternY + 9)}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-            className="pointer-events-none absolute h-[112px] w-auto object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.45)]"
-            draggable={false}
-          />
+                {/* Physically held painted oil lantern + protagonist's lantern-holding hand continuously linked to the bail (Item 21) */}
+                <div
+                  data-testid="cup016-held-lantern-rig"
+                  className="pointer-events-none absolute"
+                  style={{
+                    left: `${enc.lanternX}%`,
+                    top: `${lanternTopPct}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                >
+                  {/* Warm candlelight halo emanating right from the glass wick chamber */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-[48%] h-[156px] w-[156px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(246,192,102,0.34) 0%, rgba(214,140,56,0.12) 48%, transparent 74%)',
+                    }}
+                  />
+                  {/* Painted brass & iron lantern hanging naturally from the fingers */}
+                  <img
+                    src={ASSETS.lamparina016}
+                    alt="Lampião aceso sustentado pela mão na descida do porão"
+                    data-testid="cup016-lantern"
+                    style={{
+                      transformOrigin: '50% 8%',
+                      transform: `rotate(${(-swingDeg * 0.55).toFixed(2)}deg)`,
+                    }}
+                    className="pointer-events-none relative z-[2] h-[142px] w-auto max-w-none object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.48)]"
+                    draggable={false}
+                  />
+                  {/* Subtle dark charcoal wool forearm extending down-right from wrist cuff into the cellar shadows */}
+                  <span
+                    aria-hidden="true"
+                    data-testid="cup016-lantern-forearm"
+                    className="pointer-events-none absolute z-[3]"
+                    style={{
+                      left: 'calc(50% + 76px)',
+                      top: '56px',
+                      width: '540px',
+                      height: '66px',
+                      transformOrigin: '0% 50%',
+                      transform: `translate3d(0, -50%, 0) rotate(${(38 + swingDeg * 0.25).toFixed(2)}deg)`,
+                      background:
+                        'linear-gradient(90deg, rgba(22,18,15,0) 0%, rgba(22,18,15,0.94) 10%, rgba(12,10,9,0.97) 52%, rgba(6,5,4,0.98) 100%)',
+                      borderRadius: '24px',
+                      borderTop: '1px solid rgba(168,128,82,0.12)',
+                    }}
+                  />
+                  {/* Dedicated painted protagonist hand clasping the upper lantern bail (`mao_jogador_direita_lamparina.webp`) */}
+                  <img
+                    src={ASSETS.maoJogadorDireitaLamparina}
+                    alt=""
+                    aria-hidden="true"
+                    data-testid="cup016-lantern-hand"
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      top: '-4px',
+                      width: '256px',
+                      height: '256px',
+                      transform: `translate(-34%, -42%) rotate(${(swingDeg * 0.35).toFixed(2)}deg)`,
+                      WebkitMaskImage:
+                        'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 93%, rgba(0,0,0,0) 100%)',
+                      maskImage:
+                        'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 93%, rgba(0,0,0,0) 100%)',
+                    }}
+                    className="pointer-events-none z-[4] max-w-none object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.88)]"
+                  />
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         {/* Direct progression control on door_threshold: appears cleanly once the lantern actually reveals the first damp stone step */}

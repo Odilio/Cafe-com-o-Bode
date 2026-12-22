@@ -38,6 +38,7 @@ import {
   PourServingGeometry,
 } from './encounterStageAssets';
 import { AnimatedPourStream } from './LivingBodeActor';
+import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 
 interface Portal1StagePropsProps {
   world: WorldState;
@@ -79,6 +80,7 @@ interface Portal1StagePropsProps {
   onObserveCellarDoorFromTable007?: () => void;
   onInterruptAssistedHint?: () => void;
   onFocusDetailTarget?: (targetId: string) => void;
+  onHandTargetChange?: (target: PlayerHandAnchorPoint | null) => void;
 }
 
 const AdultChairIllustration: React.FC<{
@@ -200,11 +202,13 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onObserveCellarDoorFromTable007,
   onInterruptAssistedHint,
   onFocusDetailTarget,
+  onHandTargetChange,
 }) => {
   // Visual groove-skip pulse synced directly to Cup 006 audio loop
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
   // Dragging state for Cup 004 second cup, Cup 005 napkin, Cup 007 lid & key-to-lock, Cup 008 sugar spoon
   const [isDraggingSecondCup004, setIsDraggingSecondCup004] = useState(false);
+  const [isDraggingNapkin005, setIsDraggingNapkin005] = useState(false);
   const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDraggingLid007, setIsDraggingLid007] = useState(false);
   const [keyDragOffset007, setKeyDragOffset007] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -231,6 +235,100 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   }, []);
   const [sugarSpoonDragging008, setSugarSpoonDragging008] = useState(false);
   const [sugarSpoonOffset008, setSugarSpoonOffset008] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Report live physical hand contact target to MorningEncounterView (Items 1, 4, 14)
+  useEffect(() => {
+    if (!onHandTargetChange) return;
+    if (paused || isHallContemplation) {
+      onHandTargetChange(null);
+      return;
+    }
+    if (episodeId === '005' && isDraggingNapkin005) {
+      onHandTargetChange({
+        x: 676 + 52 + napkinDragOffset.x + 18,
+        y: 620 + 39 + napkinDragOffset.y - 4,
+        objectKind: 'napkin',
+        activeDrag: true,
+        objectRotateDeg: napkinDragOffset.x > 40 ? -10 : -3,
+      });
+      return;
+    }
+    if (episodeId === '007' && isDraggingLid007) {
+      const cup007 = world.tableObjects.xicara;
+      const cupPos007 = mapCupToStageCoords(cup007.x, cup007.y);
+      const lidLogical = resolveSupportedObjectPosition(
+        world.encounter007.blackLidOnCup,
+        cup007,
+        world.encounter007.blackLidPos,
+        { dx: -175, dy: 26 }
+      );
+      const lidStagePos = mapCupToStageCoords(lidLogical.x, lidLogical.y);
+      const lidCenterX = world.encounter007.blackLidOnCup ? cupPos007.x : lidStagePos.x;
+      const lidCenterY = world.encounter007.blackLidOnCup ? cupPos007.y - 43 : lidStagePos.y - 8;
+      onHandTargetChange({
+        x: lidCenterX + 4,
+        y: lidCenterY,
+        objectKind: 'black_lid',
+        activeDrag: true,
+      });
+      return;
+    }
+    if (episodeId === '007' && (isDraggingKey007 || latchRecoilActive007)) {
+      const rawKeyX = latchRecoilActive007 ? 958 : 1086 + keyDragOffset007.x;
+      const rawKeyY = latchRecoilActive007 ? 484 : 538 + keyDragOffset007.y;
+      const distToLock = Math.hypot(rawKeyX - 886, rawKeyY - 444);
+      const nearLockTension = distToLock < 95 || latchRecoilActive007;
+      onHandTargetChange({
+        x: rawKeyX,
+        y: rawKeyY,
+        cupWidthPx: 158,
+        objectKind: 'key',
+        contactRegion: 'object_pinch',
+        activeDrag: true,
+        objectRotateDeg: latchRecoilActive007 ? -22 : nearLockTension ? -17 : -10,
+      });
+      return;
+    }
+    if (episodeId === '008' && sugarSpoonDragging008) {
+      onHandTargetChange({
+        x: 664 + 62 + sugarSpoonOffset008.x + 16,
+        y: 598 + 24 + sugarSpoonOffset008.y - 4,
+        objectKind: 'spoon',
+        activeDrag: true,
+        objectRotateDeg: -14,
+      });
+      return;
+    }
+    onHandTargetChange(null);
+  }, [
+    onHandTargetChange,
+    paused,
+    isHallContemplation,
+    episodeId,
+    isDraggingNapkin005,
+    napkinDragOffset.x,
+    napkinDragOffset.y,
+    isDraggingLid007,
+    world.encounter007.blackLidOnCup,
+    world.encounter007.blackLidPos,
+    world.tableObjects.xicara.x,
+    world.tableObjects.xicara.y,
+    isDraggingKey007,
+    latchRecoilActive007,
+    keyDragOffset007.x,
+    keyDragOffset007.y,
+    sugarSpoonDragging008,
+    sugarSpoonOffset008.x,
+    sugarSpoonOffset008.y,
+  ]);
+
+  useEffect(() => {
+    setIsDraggingNapkin005(false);
+    setNapkinDragOffset({ x: 0, y: 0 });
+    return () => {
+      onHandTargetChange?.(null);
+    };
+  }, [episodeId, onHandTargetChange]);
   const [stirRippleActive008, setStirRippleActive008] = useState(false);
   const [sugarDissolveActive008, setSugarDissolveActive008] = useState(false);
   // Staged visual release beat in Cup 006: hairline crack -> vinyl stops -> mirror softens (§27)
@@ -881,6 +979,30 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                       <circle cx="85" cy="61" r="2.0" fill="#FFFDF7" opacity="0.88" />
                     </g>
                   )}
+                  {/* Adhered torn paper scrap left stuck to the oak sticky sugar patch after ripping (Item 14) */}
+                  {enc005.napkinState === 'torn_sticky' && (
+                    <g data-testid="torn-napkin-scrap-005" opacity="0.94">
+                      <path
+                        d="M78 44 L106 41 L113 48 L109 53 L114 58 L97 64 L85 61 L74 56 L79 50 Z"
+                        fill="#ECE0C9"
+                        stroke="rgba(128,96,62,0.52)"
+                        strokeWidth="1.1"
+                      />
+                      <path
+                        d="M84 48 C92 47, 100 49, 106 54"
+                        fill="none"
+                        stroke="rgba(146,102,58,0.42)"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M80 54 L94 59 L104 56"
+                        fill="none"
+                        stroke="rgba(186,154,114,0.45)"
+                        strokeWidth="1.1"
+                      />
+                    </g>
+                  )}
                 </svg>
               )}
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
@@ -903,6 +1025,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               startY: e.clientY,
               moved: false,
             };
+            setIsDraggingNapkin005(true);
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
@@ -917,7 +1040,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               0,
               { x: prevPt.lastX ?? drag.startX, y: prevPt.lastY ?? drag.startY },
               { x: e.clientX, y: e.clientY },
-              { inContactArea: true, distanceForFullProgress: 140, minStepPx: 2 }
+              { inContactArea: true, distanceForFullProgress: 140, minStepPx: 5 }
             );
             prevPt.lastX = e.clientX;
             prevPt.lastY = e.clientY;
@@ -926,10 +1049,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             if (Math.hypot(dx, dy) > 8) {
               drag.moved = true;
             }
-            if (!drag.moved || !stepCheck.moved) return;
+            if (!drag.moved) return;
             const clampedX = Math.max(-140, Math.min(220, dx));
             const clampedY = Math.max(-120, Math.min(120, dy));
             setNapkinDragOffset({ x: clampedX, y: clampedY });
+            if (!stepCheck.moved) return;
             // Convert stage napkin center to logical space: resting center is (325, 480); stain center is (510, 480)
             const logicalNapkinX = Math.round(325 + clampedX * 1.4);
             const logicalNapkinY = Math.round(480 + clampedY * 1.4);
@@ -938,6 +1062,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           onPointerUp={(e) => {
             const drag = napkinDragRef.current;
             napkinDragRef.current = null;
+            setIsDraggingNapkin005(false);
             setNapkinDragOffset({ x: 0, y: 0 });
             try {
               e.currentTarget.releasePointerCapture(e.pointerId);
@@ -950,6 +1075,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           }}
           onPointerCancel={() => {
             napkinDragRef.current = null;
+            setIsDraggingNapkin005(false);
             setNapkinDragOffset({ x: 0, y: 0 });
           }}
           onClick={(e) => {
@@ -966,8 +1092,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           }
           className="group absolute left-[676px] top-[620px] w-[104px] h-[78px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[23]"
           style={{
-            transform: `translate(${napkinDragOffset.x}px, ${napkinDragOffset.y}px)`,
-            transition: napkinDragRef.current ? 'none' : 'transform 360ms ease-out',
+            transform: (() => {
+              const overSticky = isDraggingNapkin005 && napkinDragOffset.x > 48 && Math.abs(napkinDragOffset.y) < 95;
+              const stickyTension = overSticky && enc005.napkinState !== 'torn_sticky' ? Math.min(1, (enc005.sugarWipeProgress ?? 0) + 0.25) : 0;
+              const stretchX = 1 + stickyTension * 0.14;
+              const skewDeg = overSticky ? -stickyTension * 7 : 0;
+              return `translate(${napkinDragOffset.x}px, ${napkinDragOffset.y}px) scaleX(${stretchX.toFixed(3)}) skewX(${skewDeg.toFixed(1)}deg)`;
+            })(),
+            transition: isDraggingNapkin005 ? 'none' : 'transform 360ms ease-out',
           }}
         >
         {(() => {
@@ -2508,55 +2640,64 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           />
         )}
 
-        {/* Second cup resting before the empty adult chair — aligns smoothly during pouring and returns afterward */}
-        <button
-          type="button"
-          data-testid="untouched-second-cup-009"
-          data-art-slot="segundaXicara004"
-          data-served={enc009.secondCupServed ? 'true' : 'false'}
-          data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
-          data-pour-phase={resolvedSilentPhase009}
-          data-cup-align-dx={cup009AlignDx}
-          onClick={() => onMaterialGesture?.('touch_untouched_cup_009')}
-          title={
-            enc009.secondCupServed
-              ? 'Sentir o calor à distância da segunda xícara intocada'
-              : 'Observar a segunda xícara ainda vazia diante da cadeira'
-          }
-          style={{
-            left: `${effectiveCup009.cupRect.left}px`,
-            top: `${effectiveCup009.cupRect.top}px`,
-            width: `${effectiveCup009.cupRect.width}px`,
-            height: `${effectiveCup009.cupRect.height}px`,
-            transition: world.reducedMotion
-              ? 'none'
-              : 'left 480ms cubic-bezier(0.22, 1, 0.36, 1), top 480ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-          className="group absolute z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
-        >
-          <img
-            src={enc009.secondCupServed ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
-            alt={
-              enc009.secondCupServed
-                ? 'Segunda xícara servida e intocada diante da cadeira vazia'
-                : 'Segunda xícara ainda vazia diante da cadeira ao seu lado'
-            }
-            className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86] transition-transform duration-300 group-hover:scale-[1.02]"
-          />
-          {!enc009.secondCupServed && (
-            <svg
-              viewBox="0 0 120 44"
-              aria-hidden="true"
-              className="pointer-events-none absolute left-[22.5%] top-[19.5%] w-[49%] h-[18%]"
+        {/* Second cup resting before the empty adult chair — stays visually EMPTY during approaching, receives liquid during pouring (Item 18) */}
+        {(() => {
+          const secondCupVisuallyFilled =
+            (enc009.secondCupServed && resolvedSilentPhase009 !== 'approaching') ||
+            resolvedSilentPhase009 === 'pouring' ||
+            resolvedSilentPhase009 === 'retreating';
+          return (
+            <button
+              type="button"
+              data-testid="untouched-second-cup-009"
+              data-art-slot="segundaXicara004"
+              data-served={enc009.secondCupServed ? 'true' : 'false'}
+              data-visually-filled={secondCupVisuallyFilled ? 'true' : 'false'}
+              data-untouched={enc009.secondCupUntouched ? 'true' : 'false'}
+              data-pour-phase={resolvedSilentPhase009}
+              data-cup-align-dx={cup009AlignDx}
+              onClick={() => onMaterialGesture?.('touch_untouched_cup_009')}
+              title={
+                secondCupVisuallyFilled
+                  ? 'Sentir o calor à distância da segunda xícara intocada'
+                  : 'Observar a segunda xícara ainda vazia diante da cadeira'
+              }
+              style={{
+                left: `${effectiveCup009.cupRect.left}px`,
+                top: `${effectiveCup009.cupRect.top}px`,
+                width: `${effectiveCup009.cupRect.width}px`,
+                height: `${effectiveCup009.cupRect.height}px`,
+                transition: world.reducedMotion
+                  ? 'none'
+                  : 'left 480ms cubic-bezier(0.22, 1, 0.36, 1), top 480ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className="group absolute z-[21] cursor-pointer focus-visible:outline-2 rounded-sm"
             >
-              <ellipse cx="60" cy="22" rx="52" ry="16" fill="#5e5043" opacity="0.95" />
-              <ellipse cx="60" cy="24" rx="42" ry="12" fill="#463a30" opacity="0.94" />
-            </svg>
-          )}
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
-            {enc009.secondCupServed ? 'Xícara intocada' : 'Segunda xícara vazia'}
-          </span>
-        </button>
+              <img
+                src={secondCupVisuallyFilled ? secondCupPlate ?? ASSETS.xicara : ASSETS.xicaraVazia}
+                alt={
+                  secondCupVisuallyFilled
+                    ? 'Segunda xícara servida e intocada diante da cadeira vazia'
+                    : 'Segunda xícara ainda vazia diante da cadeira ao seu lado'
+                }
+                className="w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] brightness-[0.86] transition-transform duration-300 group-hover:scale-[1.02]"
+              />
+              {!secondCupVisuallyFilled && (
+                <svg
+                  viewBox="0 0 120 44"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[22.5%] top-[19.5%] w-[49%] h-[18%]"
+                >
+                  <ellipse cx="60" cy="22" rx="52" ry="16" fill="#5e5043" opacity="0.95" />
+                  <ellipse cx="60" cy="24" rx="42" ry="12" fill="#463a30" opacity="0.94" />
+                </svg>
+              )}
+              <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[10px] font-serif-editorial italic text-[#D9C7AB] whitespace-nowrap rounded-sm pointer-events-none">
+                {secondCupVisuallyFilled ? 'Xícara intocada' : 'Segunda xícara vazia'}
+              </span>
+            </button>
+          );
+        })()}
 
         {/* Dedicated matte cast-iron kettle resting on the oak table ONLY when Bode is not holding it during silent service */}
         {enc009.ironKettleUsed && !isSilentPourActive009 && (

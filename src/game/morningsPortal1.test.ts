@@ -199,7 +199,11 @@ function finish008(
 }
 
 function finish009(w009: WorldState): WorldState {
+  // Item 18: asking about the second chair does NOT artificially register the silent pour
   let w = advancePortal1Morning(w009, '009', 'perguntar_cadeira_009').world;
+  assert.equal(w.encounter009.secondCupServed, false);
+  w = advancePortal1Morning(w, '009', 'acompanhar_bule_ferro_009').world;
+  assert.equal(w.encounter009.secondCupServed, true);
   w = advancePortal1Morning(w, '009', 'escutar_silencio_009').world;
   w = advancePortal1Morning(w, '009', 'respeitar_vazio_009').world;
   w = advancePortal1Morning(w, '009', 'encerrar_conversa_009').world;
@@ -740,8 +744,15 @@ test('Cup 009: empty second cup on arrival, silent iron-kettle pour, all 5 chair
   assert.equal(autoPour.world.encounter009.secondCupServed, true);
   assert.equal(autoPour.world.encounter009.ironKettleUsed, true);
 
-  // Iron kettle pour beat MUST return audioCue: 'none' (true silence!) and serve the second cup
-  const pourRes = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
+  // Item 18: perguntar_cadeira_009 allows conversation while Bode acts and MUST NOT artificially serve the cup
+  const askRes = advancePortal1Morning(w, '009', 'perguntar_cadeira_009');
+  assert.equal(askRes.audioCue, 'none');
+  assert.equal(askRes.world.encounter009.secondCupServed, false, 'Asking about the chair must never prematurely register secondCupServed');
+  assert.equal(askRes.world.encounter009.silentPourOccurred, false, 'Asking about the chair must never prematurely register silentPourOccurred');
+  assert.ok(askRes.world.encounter009.activeEverydayReply !== null, 'Conversation remains alive while Bode prepares the silent pour');
+
+  // Completing the silent iron-kettle pour beat returns audioCue: 'none' (true silence!) and serves the second cup
+  const pourRes = advancePortal1Morning(askRes.world, '009', 'acompanhar_bule_ferro_009');
   assert.equal(pourRes.audioCue, 'none', '009 iron kettle pour MUST be completely silent');
   w = pourRes.world;
   assert.equal(w.encounter009.ironKettleUsed, true);

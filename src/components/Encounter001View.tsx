@@ -47,9 +47,12 @@ import {
 import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import { PlayerHandsOverlay } from './encounter/PlayerHandsOverlay';
 import {
+  evaluateUnifiedSipTrajectory,
   PlayerHandGestureKind,
   PlayerHandTimedTrigger,
   resolveEncounter001SustainedHandGesture,
+  UNIFIED_SIP_DURATION_MS,
+  UNIFIED_SIP_REDUCED_DURATION_MS,
 } from '../game/playerHandsChoreography';
 import {
   BODE_CUP_STAGE_POS,
@@ -67,6 +70,7 @@ import {
   STAGE_H,
   STAGE_W,
   TABLE_HEIGHT_PX,
+  TABLE_TOP_Y,
 } from './encounter/encounterStageAssets';
 
 interface Encounter001ViewProps {
@@ -189,8 +193,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   });
   const [cupMenuOpen, setCupMenuOpen] = useState<boolean>(false);
   const [draggingCup, setDraggingCup] = useState<boolean>(false);
-  const [warmthPulse, setWarmthPulse] = useState<boolean>(false);
-  const [isSippingAnim, setIsSippingAnim] = useState<boolean>(false);
+  const [cupGrabOffset, setCupGrabOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [sipProgress, setSipProgress] = useState<number | null>(null);
+  const isSippingAnim = sipProgress !== null;
+  const [devilReactionPhase, setDevilReactionPhase] = useState<
+    'idle' | 'finishing_prep' | 'setting_kettle' | 'turning_gaze' | 'ready'
+  >('idle');
   const [pourPhase, setPourPhase] = useState<PourSequencePhase>('idle');
   const isPouringAnim = pourPhase !== 'idle';
   const [isStirringAnim, setIsStirringAnim] = useState<boolean>(false);
@@ -278,16 +286,62 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     }
   }, [enc.stepId, enc.doorDiscovered, enc.isDwellingInSilence, step.isFreeLingering]);
 
-  // Trigger realistic cup drinking animation when sipAnimationNonce increments (governed by experienceClock)
+  // Item 5 & 6: Unified pause-safe sip ceremony driven strictly by experienceClock (hand + cup + liquid + steam)
   useEffect(() => {
-    if (enc.sipAnimationNonce > prevSipNonceRef.current) {
-      prevSipNonceRef.current = enc.sipAnimationNonce;
-      if (!world.reducedMotion) {
-        setIsSippingAnim(true);
-        return experienceClock.setTimeout(() => setIsSippingAnim(false), 1180);
+    if (enc.sipAnimationNonce <= prevSipNonceRef.current) return;
+    prevSipNonceRef.current = enc.sipAnimationNonce;
+    const durationMs = world.reducedMotion
+      ? UNIFIED_SIP_REDUCED_DURATION_MS
+      : UNIFIED_SIP_DURATION_MS;
+    const startMs = experienceClock.nowMs();
+    let rafId = 0;
+    setSipProgress(0);
+
+    const tick = () => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startMs);
+      const next = Math.min(1, elapsed / durationMs);
+      if (next >= 1) {
+        setSipProgress(null);
+        return;
       }
-    }
+      setSipProgress(next);
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      setSipProgress(null);
+    };
   }, [enc.sipAnimationNonce, world.reducedMotion]);
+
+  // Item 7: Genuine physical Bode acting on mov3_pergunta_diabo (finish kettle prep -> set kettle down -> turn calm gaze)
+  useEffect(() => {
+    if (enc.stepId !== 'mov3_pergunta_diabo') {
+      setDevilReactionPhase('idle');
+      return;
+    }
+    if (world.reducedMotion) {
+      setDevilReactionPhase('turning_gaze');
+      const tDone = experienceClock.setTimeout(() => setDevilReactionPhase('ready'), 420);
+      return () => tDone();
+    }
+    setDevilReactionPhase('finishing_prep');
+    const tSet = experienceClock.setTimeout(() => {
+      cafeAudio.playMaterialTouch('copper');
+      setDevilReactionPhase('setting_kettle');
+    }, 520);
+    const tTurn = experienceClock.setTimeout(() => {
+      setDevilReactionPhase('turning_gaze');
+    }, 1080);
+    const tReady = experienceClock.setTimeout(() => {
+      setDevilReactionPhase('ready');
+    }, 1580);
+    return () => {
+      tSet();
+      tTurn();
+      tReady();
+    };
+  }, [enc.stepId, world.reducedMotion]);
 
   // Trigger 3-phase synchronized copper-kettle coffee pour (approaching -> pouring -> retreating) via experienceClock
   useEffect(() => {
@@ -483,7 +537,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   }, [paused, world.reducedMotion]);
 
   const cupStagePos = useMemo(() => mapCupToStageCoords(cup.x, cup.y), [cup.x, cup.y]);
+  const sipSample = useMemo(
+    () =>
+      sipProgress !== null
+        ? evaluateUnifiedSipTrajectory(sipProgress, {
+            reducedMotion: world.reducedMotion,
+            cupWidthPx: 188,
+          })
+        : null,
+    [sipProgress, world.reducedMotion]
+  );
   const effectivePlayerSteamXRef = useRef<number>(cupStagePos.x);
+  const effectivePlayerSteamYRef = useRef<number>(cupStagePos.y - 54);
   const bodeCupLiftedRef = useRef<boolean>(false);
   const showPlayerCup =
     enc.coffeeServedInEncounter ||
@@ -509,6 +574,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     let phase = 0;
     let last = performance.now();
     let smoothedCupSteamX = effectivePlayerSteamXRef.current;
+    let smoothedCupSteamY = effectivePlayerSteamYRef.current;
     let smoothedBodeSteamX = BODE_CUP_STAGE_POS.x;
     let smoothedBodeSteamY = BODE_CUP_STAGE_POS.y - 34;
 
@@ -636,16 +702,22 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
       if (!paused && !world.reducedMotion) {
         phase += dt;
         const targetSteamX = effectivePlayerSteamXRef.current;
-        const followRate = 1 - Math.exp(-dt * 9.5);
+        const targetSteamY = effectivePlayerSteamYRef.current;
+        const followRate = 1 - Math.exp(-dt * 12);
         smoothedCupSteamX += (targetSteamX - smoothedCupSteamX) * followRate;
+        smoothedCupSteamY += (targetSteamY - smoothedCupSteamY) * followRate;
         if (Math.abs(targetSteamX - smoothedCupSteamX) < 0.4) {
           smoothedCupSteamX = targetSteamX;
+        }
+        if (Math.abs(targetSteamY - smoothedCupSteamY) < 0.4) {
+          smoothedCupSteamY = targetSteamY;
         }
         const bodeFollow = 1 - Math.exp(-dt * 7.5);
         smoothedBodeSteamX += (targetBodeX - smoothedBodeSteamX) * bodeFollow;
         smoothedBodeSteamY += (targetBodeY - smoothedBodeSteamY) * bodeFollow;
       } else {
         smoothedCupSteamX = effectivePlayerSteamXRef.current;
+        smoothedCupSteamY = effectivePlayerSteamYRef.current;
         smoothedBodeSteamX = targetBodeX;
         smoothedBodeSteamY = targetBodeY;
       }
@@ -668,16 +740,15 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         const bodeSteamBoost = bodeSippingNow ? 0.38 : bodeLookingAtCup ? 0.68 : 0.52;
         drawWisps(smoothedBodeSteamX, smoothedBodeSteamY, bodeSteamBoost, bodeSippingNow ? 0.62 : 0.72);
 
-        // 2. Item 9: Early brief one-shot vapor staircase foreshadowing during Movimento III while Bode prepares coffee
-        // (bends briefly, then dissolves cleanly back into ordinary steam — zero clue badges)
+        // 2. Item 9: Early brief one-shot vapor foreshadowing tied strictly to the REAL preparation vessel steam origin
         if (step.steamForeshadowPulse && foreshadowStrengthRef.current > 0.02) {
-          drawStaircase(790, 445, foreshadowStrengthRef.current * 0.72, 4);
+          drawStaircase(smoothedBodeSteamX + 6, smoothedBodeSteamY - 6, foreshadowStrengthRef.current * 0.72, 4);
         }
 
-        // 3. Player's cup steam responds strictly to real cup.fill & cup.heat and tracks effective visual cup X
+        // 3. Player's cup steam responds strictly to real cup.fill & cup.heat and tracks live cup X/Y (including unified sip lift)
         if (enc.coffeeServedInEncounter && cup.fill > 0.06 && cup.heat > 0.22) {
           const heatAlpha = Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45);
-          drawWisps(smoothedCupSteamX, cupStagePos.y - 54, heatAlpha, 1);
+          drawWisps(smoothedCupSteamX, smoothedCupSteamY, heatAlpha, 1);
         }
 
         // 3b. Readiness shimmer during mov6_escutar_trono before the staircase manifests (hesitation cue)
@@ -685,7 +756,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           const playerCupHot =
             enc.coffeeServedInEncounter && cup.fill >= 0.14 && cup.heat >= 0.3;
           const rx = playerCupHot ? smoothedCupSteamX : smoothedBodeSteamX + 8;
-          const ry = playerCupHot ? cupStagePos.y - 54 : smoothedBodeSteamY - 4;
+          const ry = playerCupHot ? smoothedCupSteamY : smoothedBodeSteamY - 4;
           const readyPulse = 0.22 + 0.18 * Math.max(0, Math.sin(phase * 1.1));
           drawStaircase(rx, ry, readyPulse, 3);
         }
@@ -701,7 +772,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             cup.fill > 0.08 &&
             cup.heat > 0.22;
           const ox = playerOriginReady ? smoothedCupSteamX : smoothedBodeSteamX + 8;
-          const oy = playerOriginReady ? cupStagePos.y - 54 : smoothedBodeSteamY - 4;
+          const oy = playerOriginReady ? smoothedCupSteamY : smoothedBodeSteamY - 4;
           const baseHeatAlpha = playerOriginReady
             ? Math.min(1, cup.heat) * Math.min(1, cup.fill * 1.45)
             : 0.86;
@@ -744,10 +815,14 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     cupStagePos.y,
   ]);
 
-  // Direct pointer drag manipulation of the real ceramic cup on the oak surface
+  // Direct pointer drag manipulation of the real ceramic cup on the oak surface (preserves grab point & hand continuity)
   const handleCupPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!showPlayerCup || paused || bodeCoffeeService) return;
+    if (!showPlayerCup || paused || bodeCoffeeService || isSippingAnim) return;
     e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const grabDxStage = (e.clientX - (rect.left + rect.width / 2)) / Math.max(0.25, stageScale);
+    const grabDyStage = (e.clientY - (rect.top + rect.height / 2)) / Math.max(0.25, stageScale);
+    setCupGrabOffset({ x: grabDxStage, y: grabDyStage });
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragStartRef.current = {
       pointerX: e.clientX,
@@ -783,12 +858,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     const start = dragStartRef.current;
     dragStartRef.current = null;
     setDraggingCup(false);
+    setCupGrabOffset({ x: 0, y: 0 });
     if (start && start.moved) {
       onSettleCup?.();
     } else if (start && !start.moved) {
       onTouchCup();
-      setWarmthPulse(true);
-      experienceClock.setTimeout(() => setWarmthPulse(false), 900);
       triggerPlayerHand('cup_embrace', 2150);
       setCupMenuOpen((prev) => !prev);
     }
@@ -844,14 +918,23 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     (enc.isDwellingInSilence || step.isFreeLingering);
   const showWideHallScene =
     isEstablishingArrival || isSalonContemplation || (enc.framing === 'plano_amplo' && !isDoorFocus);
-  // Item 6: Subtle silent Bode gaze reaction when player touches/slides the cup on the oak table
+  // Item 7: Physical Bode acting override during mov3_pergunta_diabo + silent gaze on cup drag
+  const devilActingPose: BodePose | null =
+    enc.stepId === 'mov3_pergunta_diabo'
+      ? devilReactionPhase === 'finishing_prep'
+        ? 'servir_cafe'
+        : devilReactionPhase === 'setting_kettle'
+          ? 'maos_juntas'
+          : 'escuta'
+      : null;
   const responsiveBodePose: BodePose =
-    draggingCup &&
+    devilActingPose ??
+    (draggingCup &&
     !isPouringAnim &&
     effectiveBodePose !== 'direcionar_porta' &&
     effectiveBodePose !== 'servir_cafe'
       ? 'olhar_xicara'
-      : effectiveBodePose;
+      : effectiveBodePose);
   const bodePosture: BodePostureRegime = showWideHallScene ? 'standing' : 'seated';
   const bodeSpriteSrc = resolveBodePoseAsset(responsiveBodePose, undefined, bodePosture);
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
@@ -869,11 +952,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     { x: cupStagePos.x, y: cupStagePos.y - 54 },
     pourGeometry
   );
-  effectivePlayerSteamXRef.current = pourPhaseState.effectiveSteamOrigin.x;
+  effectivePlayerSteamXRef.current =
+    pourPhaseState.effectiveSteamOrigin.x + (sipSample?.steamOffsetX ?? 0);
+  effectivePlayerSteamYRef.current =
+    cupStagePos.y - 54 + (sipSample?.steamOffsetY ?? 0);
+  const devilReactionShiftCss =
+    enc.stepId === 'mov3_pergunta_diabo' && devilReactionPhase === 'finishing_prep'
+      ? ' translate3d(-6px, 4px, 0)'
+      : enc.stepId === 'mov3_pergunta_diabo' && devilReactionPhase === 'setting_kettle'
+        ? ' translate3d(0px, 6px, 0)'
+        : '';
   const bodeTransformCss =
     pourPhaseState.bodeShiftX !== 0 || pourPhaseState.bodeShiftY !== 0
       ? `${activePose.transformStyle} translate3d(${pourPhaseState.bodeShiftX}px, ${pourPhaseState.bodeShiftY}px, 0)`
-      : activePose.transformStyle;
+      : `${activePose.transformStyle}${devilReactionShiftCss}`;
   const bodeTransitionCss = world.reducedMotion
     ? 'none'
     : isPouringAnim
@@ -1201,6 +1293,20 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
               className="absolute inset-0 h-full w-full object-fill pointer-events-none z-[15]"
             />
 
+            {/* Subtle Rembrandt contact shadow along rear oak edge where seated Bode meets the table */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[15]"
+              style={{
+                left: '440px',
+                top: `${TABLE_TOP_Y - 1}px`,
+                width: '720px',
+                height: '20px',
+                background:
+                  'radial-gradient(ellipse 68% 100% at 50% 0%, rgba(7,5,4,0.72) 0%, rgba(7,5,4,0.34) 52%, rgba(7,5,4,0) 100%)',
+              }}
+            />
+
             {/* Warm brass-lamp & live Mesa Viva candle warmth pool across the oak grain */}
             <div
               className="absolute inset-x-0 bottom-0 pointer-events-none z-[16] transition-opacity duration-700"
@@ -1437,23 +1543,75 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           >
             {/* Contact shadow grounding saucer directly onto dark oak grain */}
             <div
-              className="pointer-events-none absolute left-1/2 bottom-[7%] w-[86%] h-[22%] -translate-x-1/2 rounded-full bg-black/78 blur-md transition-opacity duration-300"
-              style={{ opacity: isSippingAnim ? 0.25 : 0.9 }}
+              className="pointer-events-none absolute left-1/2 bottom-[7%] w-[86%] h-[22%] -translate-x-1/2 rounded-full bg-black/78 blur-md"
+              style={{
+                opacity: sipSample ? Number((0.9 - sipSample.saucerDetachedRatio * 0.22).toFixed(2)) : 0.9,
+              }}
             />
 
-            {/* Warm tactile glow pulse when player touches the ceramic */}
-            {warmthPulse && (
+            {/* Item 5: Clean stoneware ceramic saucer remains grounded on oak table while cup + hand lift together */}
+            {sipSample && sipSample.saucerDetachedRatio > 0.02 && (
               <div
-                className="pointer-events-none absolute -inset-4 rounded-full"
+                data-testid="encounter-grounded-saucer-001"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-[3%] bottom-[5%] h-[38%]"
                 style={{
-                  background:
-                    'radial-gradient(circle, rgba(216, 181, 121, 0.34) 0%, rgba(216, 181, 121, 0) 72%)',
+                  opacity: Number(Math.min(1, sipSample.saucerDetachedRatio * 3.2).toFixed(2)),
                 }}
-              />
+              >
+                <svg
+                  viewBox="0 0 188 74"
+                  className="h-full w-full drop-shadow-[0_12px_16px_rgba(0,0,0,0.85)]"
+                >
+                  <defs>
+                    <radialGradient id="saucerGlaze001" cx="46%" cy="42%" r="58%">
+                      <stop offset="0%" stopColor="#b89d78" />
+                      <stop offset="48%" stopColor="#836647" />
+                      <stop offset="82%" stopColor="#513c29" />
+                      <stop offset="100%" stopColor="#2c1f15" />
+                    </radialGradient>
+                    <radialGradient id="saucerWell001" cx="50%" cy="48%" r="54%">
+                      <stop offset="0%" stopColor="#2a1e15" />
+                      <stop offset="68%" stopColor="#4c3827" />
+                      <stop offset="100%" stopColor="#6f543a" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+                  {/* Stoneware foot shadow */}
+                  <ellipse cx="94" cy="48" rx="84" ry="22" fill="rgba(8,5,3,0.72)" />
+                  {/* Lower stoneware saucer profile */}
+                  <ellipse cx="94" cy="43" rx="82" ry="23" fill="#3a291c" />
+                  {/* Glazed top rim & dish surface */}
+                  <ellipse cx="94" cy="39" rx="81" ry="22" fill="url(#saucerGlaze001)" stroke="rgba(222,196,158,0.34)" strokeWidth="1.2" />
+                  {/* Inner recessed stoneware well revealed beneath the lifted cup */}
+                  <ellipse cx="94" cy="40" rx="39" ry="11.5" fill="url(#saucerWell001)" stroke="rgba(34,24,17,0.52)" strokeWidth="1" />
+                  {/* Subtle warm specular catchlight on left ceramic lip */}
+                  <path
+                    d="M 24 37 C 40 24, 96 20, 142 26"
+                    fill="none"
+                    stroke="rgba(240,218,184,0.28)"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
             )}
 
-            {/* Inner lifting/tilting drinking wrapper */}
-            <div className={`relative w-full ${isSippingAnim ? 'animate-cup-sip' : ''}`}>
+            {/* Inner lifting/tilting drinking wrapper synchronized 1:1 with PlayerHandsOverlay via evaluateUnifiedSipTrajectory */}
+            <div
+              className="relative w-full will-change-transform"
+              style={
+                sipSample
+                  ? {
+                      transform: `translate3d(${sipSample.cupOffsetX}px, ${sipSample.cupLiftY}px, 0) rotate(${sipSample.cupRotateDeg}deg) scale(${sipSample.cupScale})`,
+                      transition: 'none',
+                      clipPath:
+                        sipSample.saucerDetachedRatio > 0.04
+                          ? 'polygon(24% 12%, 75% 12%, 93% 26%, 93% 54%, 76% 56%, 67% 66%, 49% 71%, 31% 66%, 22% 52%)'
+                          : undefined,
+                    }
+                  : undefined
+              }
+            >
               <img
                 src={cupLiquidVisualState === 'empty' ? ASSETS.xicaraVazia : ASSETS.xicara}
                 alt="Xícara de cerâmica sobre pires de barro escuro"
@@ -1462,7 +1620,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                 className="relative w-full h-auto object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.82)] transition-transform duration-300 group-hover:scale-[1.02]"
               />
 
-              {/* Dynamic Visual Interior Liquid Surface — accurately renders EMPTY vs PARTIAL vs FULL */}
+              {/* Dynamic Visual Interior Liquid Surface — accurately renders EMPTY vs PARTIAL vs FULL + live sip drop */}
               <svg
                 viewBox="0 0 120 44"
                 aria-hidden="true"
@@ -1549,8 +1707,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   data-testid="cup-touch-btn"
                   onClick={() => {
                     onTouchCup();
-                    setWarmthPulse(true);
-                    experienceClock.setTimeout(() => setWarmthPulse(false), 900);
                     triggerPlayerHand('cup_embrace', 2250);
                   }}
                   className="text-left text-xs text-[#E0CCAC] hover:text-[#D8B579] py-1 transition-colors cursor-pointer"
@@ -1644,12 +1800,16 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
           </div>
         )}
 
-        {/* LAYER 4.5: First-person painted human hands reaching & cradling the warm ceramic cup */}
+        {/* LAYER 4.5: First-person painted human hands — live drag tracking, unified sip, and pause-safe motion */}
         <PlayerHandsOverlay
           anchor={{
             x: cupStagePos.x + pourPhaseState.cupAlignDx,
             y: cupStagePos.y,
             cupWidthPx: 188,
+            objectKind: 'cup',
+            grabOffsetX: cupGrabOffset.x,
+            grabOffsetY: cupGrabOffset.y,
+            activeDrag: draggingCup,
           }}
           sustainedGesture={resolveEncounter001SustainedHandGesture({
             stepId: enc.stepId,
@@ -1660,13 +1820,14 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             bodeServingOrDrinking: Boolean(bodeCoffeeService) || isPouringAnim,
           })}
           timedTrigger={handTimedTrigger}
+          sipSample={sipSample}
           hidden={
             showWideHallScene ||
             !showPlayerCup ||
-            draggingCup ||
             Boolean(bodeCoffeeService) ||
             isPouringAnim
           }
+          resetKey={showWideHallScene ? '001-wide' : '001-seated'}
           cupHeat={cup.heat}
           cupFill={cup.fill}
           reducedMotion={world.reducedMotion}
@@ -1871,7 +2032,11 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         autonomousAdvanceChoiceId={step.autonomousAdvanceChoiceId}
         autonomousDelayMs={step.autonomousDelayMs}
         stagingAuthority={step.stagingAuthority}
-        isSceneStagingActive={isPouringAnim || (steamSequenceActive && steamFormationRatio < 1)}
+        isSceneStagingActive={
+          isPouringAnim ||
+          (steamSequenceActive && steamFormationRatio < 1) ||
+          (enc.stepId === 'mov3_pergunta_diabo' && devilReactionPhase !== 'ready')
+        }
         speaker={step.speaker}
         voiceKind={step.voiceKind}
         sensoryProse={step.sensoryProse}

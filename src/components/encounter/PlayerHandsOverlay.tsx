@@ -1,23 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  advanceHandAnimationState,
   computePlayerHandTransforms,
+  createInitialHandPlaybackState,
+  HandAnimationPlaybackState,
+  InterpolatedHandPose,
   PLAYER_HAND_TIMINGS_MS,
   PlayerHandAnchorPoint,
   PlayerHandGestureKind,
-  PlayerHandPhase,
   PlayerHandTimedTrigger,
+  UnifiedSipTrajectorySample,
 } from '../../game/playerHandsChoreography';
 
 export interface PlayerHandsOverlayProps {
   /** Exact target cup/object anchor in 1600×900 stage coordinates */
   anchor: PlayerHandAnchorPoint;
-  /** Sustained narrative-driven gesture (e.g. mov6_toque_xicara, 006 two-hand hold, cup sip) */
+  /** Sustained narrative-driven or live-drag gesture */
   sustainedGesture: PlayerHandGestureKind;
-  /** Optional one-shot tactile gesture trigger (e.g. touching ceramic, warming hands, touching crack) */
+  /** Optional one-shot tactile gesture trigger (e.g. touching ceramic, crack, cork click) */
   timedTrigger?: PlayerHandTimedTrigger | null;
-  /** Suppresses hands cleanly during drags, wide shots, or Bode service */
+  /** Optional synchronized unified sip sample driven by `experienceClock` */
+  sipSample?: UnifiedSipTrajectorySample | null;
+  /** Suppresses hands cleanly during wide shots, perspective switches, or Bode service */
   hidden?: boolean;
+  /** Optional key that immediately clears transient gestures across mornings/perspectives */
+  resetKey?: string;
+  /** Optional z-index override for foreground layer (defaults to 23) */
+  zIndexClassName?: string;
+  /** Optional back-occlusion z-index (defaults to 19, right behind porcelain cup z-[21/22]) */
+  backOcclusionZClassName?: string;
   cupHeat?: number;
   cupFill?: number;
   reducedMotion?: boolean;
@@ -25,37 +37,132 @@ export interface PlayerHandsOverlayProps {
 }
 
 /**
+ * Renders a subtle dark charcoal-wool forearm sleeve bridge extending from the painted wrist cuff
+ * seamlessly toward the bottom-left or bottom-right foreground edge of the 1600×900 stage so hands
+ * never appear detached floating in the middle of the table when reaching toward distant props.
+ */
+const ForearmContinuityBridge: React.FC<{
+  pose: InterpolatedHandPose;
+  side: 'left' | 'right';
+}> = ({ pose, side }) => {
+  if (!pose.visible || pose.opacity <= 0.02) return null;
+  const wristX = pose.wristStageX + pose.translateX;
+  const wristY = pose.wristStageY + pose.translateY;
+  // Target off-stage shoulder/elbow anchor well below the 900px viewport edge along the natural diagonal of the painted cuff
+  const anchorX = side === 'left' ? Math.max(-280, wristX - 350) : Math.min(1880, wristX + 350);
+  const anchorY = 1120;
+  const dx = anchorX - wristX;
+  const dy = anchorY - wristY;
+  const length = Math.hypot(dx, dy);
+  if (length < 24) return null;
+  const angleRad = Math.atan2(dy, dx);
+  const angleDeg = (angleRad * 180) / Math.PI;
+  // Pull origin 36px back under the painted cuff along the exact sleeve axis so there is zero visible cut seam
+  const overlapPx = 36;
+  const originX = wristX - Math.cos(angleRad) * overlapPx;
+  const originY = wristY - Math.sin(angleRad) * overlapPx;
+  const thickness = Math.round(pose.sizePx * 0.25);
+
+  return (
+    <div
+      data-testid={`player-forearm-bridge-${side}`}
+      className="pointer-events-none absolute"
+      style={{
+        left: `${originX.toFixed(1)}px`,
+        top: `${originY.toFixed(1)}px`,
+        width: `${Math.round(length + overlapPx + 40)}px`,
+        height: `${thickness}px`,
+        transformOrigin: '0% 50%',
+        transform: `translate3d(0, -50%, 0) rotate(${angleDeg.toFixed(2)}deg)`,
+        opacity: Number((pose.opacity * 0.96).toFixed(3)),
+        background:
+          'linear-gradient(90deg, rgba(24,20,17,0) 0%, rgba(28,23,19,0.95) 12%, rgba(18,15,13,0.98) 55%, rgba(10,9,8,0.98) 100%)',
+        borderRadius: `${Math.round(thickness * 0.36)}px`,
+        borderTop: '1px solid rgba(168,128,82,0.14)',
+      }}
+    />
+  );
+};
+
+/**
  * First-person painterly human hands overlay rendered inside the shared 1600×900 world stage.
- * - Strictly `pointer-events-none` at `z-[23]` (above cup `z-[21/22]`, below steam `z-[25]` so warm
- *   steam rises naturally between the palms and clicks/drags on the cup are never blocked).
- * - Driven by `experienceClock` so pausing freezes the hand gesture cleanly.
- * - Uses compositor-only CSS transitions (`transform`, `opacity`).
+ * - Strictly `pointer-events-none`: never intercepts or delays pointer drags.
+ * - Driven exclusively by `experienceClock` via `requestAnimationFrame` (ZERO CSS transitions!),
+ *   so pausing (`data-stage-paused`) freezes every hand on the exact sub-pixel frame with zero jump.
+ * - Splits subtle back-finger depth occlusion behind porcelain (`z-[19]`) from foreground palm/thumb (`z-[23]`),
+ *   and extends dark wool sleeve continuity smoothly to the foreground edge.
  */
 export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
   anchor,
   sustainedGesture,
   timedTrigger = null,
+  sipSample = null,
   hidden = false,
+  resetKey,
+  zIndexClassName = 'z-[23]',
+  backOcclusionZClassName = 'z-[19]',
   cupHeat = 0.7,
   cupFill = 0.7,
   reducedMotion = false,
   testId = 'player-hands-overlay',
 }) => {
-  const [activeTimedGesture, setActiveTimedGesture] = useState<PlayerHandGestureKind>('idle');
-  const [displayGesture, setDisplayGesture] = useState<PlayerHandGestureKind>('idle');
-  const [phase, setPhase] = useState<PlayerHandPhase>('idle');
+  const [activeTimed, setActiveTimed] = useState<{
+    gesture: PlayerHandGestureKind;
+    targetOverride?: PlayerHandAnchorPoint;
+  } | null>(null);
 
-  // Handle one-shot tactile triggers (e.g., clicking cup, warming hands, touching crack, nudging saucer)
+  // Brief natural post-release linger so hands rest momentarily at the dropped object before withdrawing
+  const [releaseLinger, setReleaseLinger] = useState<{
+    gesture: PlayerHandGestureKind;
+    anchor: PlayerHandAnchorPoint;
+  } | null>(null);
+  const prevSustainedRef = useRef<{
+    gesture: PlayerHandGestureKind;
+    anchor: PlayerHandAnchorPoint;
+  }>({ gesture: 'idle', anchor });
+
+  // Clear transient gestures immediately on morning/perspective changes
+  useEffect(() => {
+    setActiveTimed(null);
+    setReleaseLinger(null);
+    prevSustainedRef.current = { gesture: 'idle', anchor };
+  }, [resetKey]);
+
+  // Trigger brief post-drag linger when releasing an active drag gesture (Item 1)
+  useEffect(() => {
+    const prev = prevSustainedRef.current;
+    const wasDrag = prev.gesture === 'cup_drag_hold' || prev.gesture === 'pinch_hold';
+    const isNowIdle = sustainedGesture === 'idle' && !hidden;
+
+    if (wasDrag && isNowIdle) {
+      setReleaseLinger({
+        gesture: prev.gesture,
+        anchor: { ...prev.anchor, activeDrag: false },
+      });
+      const cancelLinger = experienceClock.setTimeout(() => {
+        setReleaseLinger(null);
+      }, reducedMotion ? 110 : PLAYER_HAND_TIMINGS_MS.releaseLinger);
+      prevSustainedRef.current = { gesture: sustainedGesture, anchor };
+      return () => cancelLinger();
+    }
+
+    if (sustainedGesture !== 'idle' || hidden) {
+      setReleaseLinger(null);
+    }
+    prevSustainedRef.current = { gesture: sustainedGesture, anchor };
+  }, [sustainedGesture, hidden, anchor.x, anchor.y, reducedMotion]);
+
+  // Handle one-shot tactile triggers (e.g., clicking cup, touching crack, nudging saucer)
   useEffect(() => {
     if (!timedTrigger || timedTrigger.nonce === 0) {
       return;
     }
     const gesture = timedTrigger.gesture;
     const holdMs = timedTrigger.holdMs ?? PLAYER_HAND_TIMINGS_MS.defaultHoldByGesture[gesture];
-    setActiveTimedGesture(gesture);
+    setActiveTimed({ gesture, targetOverride: timedTrigger.targetOverride });
 
     const cancelHold = experienceClock.setTimeout(() => {
-      setActiveTimedGesture('idle');
+      setActiveTimed(null);
     }, holdMs);
 
     return () => {
@@ -63,176 +170,286 @@ export const PlayerHandsOverlay: React.FC<PlayerHandsOverlayProps> = ({
     };
   }, [timedTrigger]);
 
-  // Priority: hidden -> idle; otherwise sustained narrative gesture wins over timed pulse
-  const desiredGesture: PlayerHandGestureKind = hidden
+  // Clear active timed gesture immediately if hidden (perspective switch / unavailable object)
+  useEffect(() => {
+    if (hidden) {
+      setActiveTimed(null);
+      setReleaseLinger(null);
+    }
+  }, [hidden]);
+
+  const effectiveGesture: PlayerHandGestureKind = hidden
     ? 'idle'
     : sustainedGesture !== 'idle'
       ? sustainedGesture
-      : activeTimedGesture;
+      : releaseLinger
+        ? releaseLinger.gesture
+        : activeTimed?.gesture ?? 'idle';
 
-  // Drive smooth entering -> resting -> retreating -> idle lifecycle (StrictMode-safe)
+  const effectiveAnchor: PlayerHandAnchorPoint =
+    sustainedGesture !== 'idle'
+      ? anchor
+      : releaseLinger
+        ? releaseLinger.anchor
+        : activeTimed?.targetOverride ?? anchor;
+
+  const targetGeometry = useMemo(
+    () =>
+      computePlayerHandTransforms(
+        effectiveGesture,
+        effectiveGesture === 'idle' ? 'idle' : 'resting',
+        effectiveAnchor,
+        {
+          reducedMotion,
+          cupHeat,
+          cupFill,
+          sipSample: effectiveGesture === 'cup_sip_hold' ? sipSample : null,
+        }
+      ),
+    [effectiveGesture, effectiveAnchor, reducedMotion, cupHeat, cupFill, sipSample]
+  );
+
+  const targetRef = useRef(targetGeometry);
+  targetRef.current = targetGeometry;
+
+  const fastTrackRef = useRef(false);
+  fastTrackRef.current = Boolean(
+    effectiveAnchor.activeDrag ||
+      effectiveGesture === 'cup_drag_hold' ||
+      effectiveGesture === 'pinch_hold'
+  );
+
+  const directDriveRef = useRef(false);
+  directDriveRef.current = Boolean(effectiveGesture === 'cup_sip_hold' && sipSample);
+
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
+
+  const [playback, setPlayback] = useState<HandAnimationPlaybackState>(() =>
+    createInitialHandPlaybackState(targetGeometry)
+  );
+  const playbackRef = useRef<HandAnimationPlaybackState>(playback);
+  playbackRef.current = playback;
+
+  // True `experienceClock`-driven animation loop — freezes on the exact pixel when paused!
   useEffect(() => {
-    if (desiredGesture === 'idle') {
-      if (displayGesture === 'idle') {
-        setPhase('idle');
-        return;
+    let rafId = 0;
+    let lastClockMs = experienceClock.nowMs();
+
+    const step = () => {
+      const nowMs = experienceClock.nowMs();
+      const dtMs = Math.max(0, nowMs - lastClockMs);
+      lastClockMs = nowMs;
+
+      if (dtMs > 0) {
+        const next = advanceHandAnimationState(playbackRef.current, targetRef.current, dtMs, {
+          fastTrack: fastTrackRef.current,
+          directDrive: directDriveRef.current,
+          reducedMotion: reducedMotionRef.current,
+        });
+        const prev = playbackRef.current;
+        const changed =
+          prev.left.visible !== next.left.visible ||
+          prev.right.visible !== next.right.visible ||
+          prev.left.src !== next.left.src ||
+          prev.right.src !== next.right.src ||
+          Math.abs(prev.left.opacity - next.left.opacity) > 0.002 ||
+          Math.abs(prev.right.opacity - next.right.opacity) > 0.002 ||
+          Math.abs(prev.left.centerX - next.left.centerX) > 0.1 ||
+          Math.abs(prev.left.centerY - next.left.centerY) > 0.1 ||
+          Math.abs(prev.right.centerX - next.right.centerX) > 0.1 ||
+          Math.abs(prev.right.centerY - next.right.centerY) > 0.1 ||
+          Math.abs(prev.left.translateX - next.left.translateX) > 0.1 ||
+          Math.abs(prev.left.translateY - next.left.translateY) > 0.1 ||
+          Math.abs(prev.right.translateX - next.right.translateX) > 0.1 ||
+          Math.abs(prev.right.translateY - next.right.translateY) > 0.1 ||
+          Math.abs(prev.left.rotateDeg - next.left.rotateDeg) > 0.05 ||
+          Math.abs(prev.right.rotateDeg - next.right.rotateDeg) > 0.05 ||
+          Math.abs(prev.tableShadowOpacity - next.tableShadowOpacity) > 0.005;
+
+        if (changed) {
+          playbackRef.current = next;
+          setPlayback(next);
+        }
       }
-      setPhase('retreating');
-      const cancelRetreat = experienceClock.setTimeout(() => {
-        setDisplayGesture('idle');
-        setPhase('idle');
-      }, reducedMotion ? 220 : PLAYER_HAND_TIMINGS_MS.retreating);
-      return () => {
-        cancelRetreat();
-      };
-    }
 
-    // Switching directly between two active poses (e.g., cup_approach -> cup_embrace in Episode 006)
-    if (displayGesture !== 'idle' && displayGesture !== desiredGesture && phase === 'resting') {
-      setDisplayGesture(desiredGesture);
-      setPhase('resting');
-      return;
-    }
-
-    setDisplayGesture(desiredGesture);
-    if (reducedMotion) {
-      setPhase('resting');
-      return;
-    }
-
-    // Paint one frame at the foreground entry offset, then glide smoothly onto the ceramic
-    setPhase('entering');
-    const cancelEnter = experienceClock.setTimeout(() => {
-      setPhase('resting');
-    }, 28);
-
-    return () => {
-      cancelEnter();
+      rafId = window.requestAnimationFrame(step);
     };
-  }, [desiredGesture, reducedMotion]);
 
-  const geometry = computePlayerHandTransforms(displayGesture, phase, anchor, {
-    reducedMotion,
-    cupHeat,
-    cupFill,
-  });
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
-  if (geometry.gesture === 'idle' && geometry.phase === 'idle') {
+  const anyVisible =
+    (playback.left.visible && playback.left.opacity > 0.015) ||
+    (playback.right.visible && playback.right.opacity > 0.015);
+
+  if (!anyVisible && effectiveGesture === 'idle') {
     return null;
   }
 
-  const transitionCss = reducedMotion
-    ? 'opacity 220ms ease-out'
-    : phase === 'retreating'
-      ? `transform ${PLAYER_HAND_TIMINGS_MS.retreating}ms cubic-bezier(0.4, 0, 0.2, 1), opacity ${Math.round(
-          PLAYER_HAND_TIMINGS_MS.retreating * 0.82
-        )}ms ease-out`
-      : `transform ${PLAYER_HAND_TIMINGS_MS.entering}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${Math.round(
-          PLAYER_HAND_TIMINGS_MS.entering * 0.72
-        )}ms ease-out`;
+  const phaseAttr =
+    effectiveGesture === 'idle'
+      ? 'retreating'
+      : playback.right.opacity > 0.85 || playback.left.opacity > 0.85
+        ? 'resting'
+        : 'entering';
+
+  const hasBackWrap =
+    (playback.left.visible && playback.left.wrapsBehindPorcelain && playback.left.opacity > 0.08) ||
+    (playback.right.visible && playback.right.wrapsBehindPorcelain && playback.right.opacity > 0.08);
 
   return (
-    <div
-      data-testid={testId}
-      data-hand-gesture={geometry.gesture}
-      data-hand-phase={geometry.phase}
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-[23] overflow-hidden select-none"
-    >
-      {/* Subtle grounded shadow cast onto the dark oak beneath resting wrists */}
-      {geometry.showTableShadow && (
+    <>
+      {/* Subtle back-finger depth occlusion layer rendered BEHIND porcelain cup (`z-[19]`) so fingers wrap naturally */}
+      {hasBackWrap && (
         <div
-          className="pointer-events-none absolute rounded-full blur-lg transition-opacity duration-500"
-          style={{
-            left: `${anchor.x}px`,
-            top: `${anchor.y + 84}px`,
-            width: geometry.leftHand.visible ? '340px' : '190px',
-            height: '58px',
-            transform: geometry.leftHand.visible
-              ? 'translate(-50%, -50%)'
-              : 'translate(-12%, -50%)',
-            background:
-              'radial-gradient(ellipse at center, rgba(5,4,3,0.72) 0%, rgba(5,4,3,0.28) 54%, transparent 100%)',
-            opacity: geometry.tableShadowOpacity,
-          }}
-        />
-      )}
-
-      {/* Soft amber ceramic warmth radiance felt between palms and cup */}
-      {geometry.showWarmthGlow && (
-        <div
-          data-testid={`${testId}-warmth`}
-          className="pointer-events-none absolute rounded-full blur-md transition-opacity duration-700"
-          style={{
-            left: `${anchor.x}px`,
-            top: `${anchor.y + 4}px`,
-            width: `${Math.round((anchor.cupWidthPx ?? 188) * 1.18)}px`,
-            height: `${Math.round((anchor.cupWidthPx ?? 188) * 0.88)}px`,
-            transform: 'translate(-50%, -50%)',
-            background:
-              'radial-gradient(ellipse at center, rgba(232,174,98,0.44) 0%, rgba(212,138,66,0.16) 52%, transparent 78%)',
-            opacity: geometry.warmthOpacity,
-          }}
-        />
-      )}
-
-      {/* Left First-Person Hand */}
-      {geometry.leftHand.visible && (
-        <div
-          data-testid={`${testId}-left`}
-          className="pointer-events-none absolute will-change-transform"
-          style={{
-            left: `${geometry.leftHand.centerX}px`,
-            top: `${geometry.leftHand.centerY}px`,
-            width: `${geometry.leftHand.sizePx}px`,
-            height: `${geometry.leftHand.sizePx}px`,
-            transform: `translate(-50%, -50%) translate3d(${geometry.leftHand.translateX}px, ${geometry.leftHand.translateY}px, 0) rotate(${geometry.leftHand.rotateDeg}deg) scale(${geometry.leftHand.scale})`,
-            opacity: geometry.leftHand.opacity,
-            transition: transitionCss,
-            WebkitMaskImage:
-              'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)',
-            maskImage:
-              'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)',
-          }}
+          data-testid={`${testId}-back-occlusion`}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 ${backOcclusionZClassName} overflow-hidden select-none`}
         >
-          <img
-            src={geometry.leftHand.src}
-            alt=""
-            draggable={false}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.82)]"
-          />
+          {playback.left.visible && playback.left.wrapsBehindPorcelain && (
+            <div
+              className="pointer-events-none absolute will-change-transform"
+              style={{
+                left: `${playback.left.centerX + 8}px`,
+                top: `${playback.left.centerY - 4}px`,
+                width: `${playback.left.sizePx}px`,
+                height: `${playback.left.sizePx}px`,
+                transform: `translate(-50%, -50%) translate3d(${playback.left.translateX}px, ${playback.left.translateY}px, 0) rotate(${playback.left.rotateDeg}deg) scale(${playback.left.scale})`,
+                opacity: Number((playback.left.opacity * 0.88).toFixed(3)),
+                filter: 'brightness(0.58) contrast(1.06)',
+                clipPath: 'inset(12% 18% 46% 36%)',
+              }}
+            >
+              <img
+                src={playback.left.src}
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
+          {playback.right.visible && playback.right.wrapsBehindPorcelain && (
+            <div
+              className="pointer-events-none absolute will-change-transform"
+              style={{
+                left: `${playback.right.centerX - 8}px`,
+                top: `${playback.right.centerY - 4}px`,
+                width: `${playback.right.sizePx}px`,
+                height: `${playback.right.sizePx}px`,
+                transform: `translate(-50%, -50%) translate3d(${playback.right.translateX}px, ${playback.right.translateY}px, 0) rotate(${playback.right.rotateDeg}deg) scale(${playback.right.scale})`,
+                opacity: Number((playback.right.opacity * 0.88).toFixed(3)),
+                filter: 'brightness(0.58) contrast(1.06)',
+                clipPath: 'inset(12% 36% 46% 18%)',
+              }}
+            >
+              <img
+                src={playback.right.src}
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
+          )}
         </div>
       )}
 
-      {/* Right First-Person Hand */}
-      {geometry.rightHand.visible && (
-        <div
-          data-testid={`${testId}-right`}
-          className="pointer-events-none absolute will-change-transform"
-          style={{
-            left: `${geometry.rightHand.centerX}px`,
-            top: `${geometry.rightHand.centerY}px`,
-            width: `${geometry.rightHand.sizePx}px`,
-            height: `${geometry.rightHand.sizePx}px`,
-            transform: `translate(-50%, -50%) translate3d(${geometry.rightHand.translateX}px, ${geometry.rightHand.translateY}px, 0) rotate(${geometry.rightHand.rotateDeg}deg) scale(${geometry.rightHand.scale})`,
-            opacity: geometry.rightHand.opacity,
-            transition: transitionCss,
-            WebkitMaskImage:
-              'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)',
-            maskImage:
-              'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)',
-          }}
-        >
-          <img
-            src={geometry.rightHand.src}
-            alt=""
-            draggable={false}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.82)]"
+      {/* Primary foreground hand layer (thumb, palm, knuckles, cuff & wool sleeve continuity) */}
+      <div
+        data-testid={testId}
+        data-hand-gesture={effectiveGesture}
+        data-hand-phase={phaseAttr}
+        data-hand-object={effectiveAnchor.objectKind ?? 'cup'}
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 ${zIndexClassName} overflow-hidden select-none`}
+      >
+        {/* Grounded subtle shadow cast onto the dark oak beneath resting wrists */}
+        {playback.tableShadowOpacity > 0.01 && (
+          <div
+            className="pointer-events-none absolute rounded-full blur-lg"
+            style={{
+              left: `${effectiveAnchor.x}px`,
+              top: `${effectiveAnchor.y + 82}px`,
+              width: playback.left.visible && playback.left.opacity > 0.1 ? '330px' : '185px',
+              height: '54px',
+              transform:
+                playback.left.visible && playback.left.opacity > 0.1
+                  ? 'translate(-50%, -50%)'
+                  : 'translate(-12%, -50%)',
+              background:
+                'radial-gradient(ellipse at center, rgba(5,4,3,0.72) 0%, rgba(5,4,3,0.28) 54%, transparent 100%)',
+              opacity: Number(playback.tableShadowOpacity.toFixed(3)),
+            }}
           />
-        </div>
-      )}
-    </div>
+        )}
+
+        {/* Forearm dark wool sleeve continuity bridges so hands stay anchored to foreground edge */}
+        <ForearmContinuityBridge pose={playback.left} side="left" />
+        <ForearmContinuityBridge pose={playback.right} side="right" />
+
+        {/* Left First-Person Hand */}
+        {playback.left.visible && playback.left.opacity > 0.01 && (
+          <div
+            data-testid={`${testId}-left`}
+            className="pointer-events-none absolute will-change-transform"
+            style={{
+              left: `${playback.left.centerX}px`,
+              top: `${playback.left.centerY}px`,
+              width: `${playback.left.sizePx}px`,
+              height: `${playback.left.sizePx}px`,
+              transform: `translate(-50%, -50%) translate3d(${playback.left.translateX}px, ${playback.left.translateY}px, 0) rotate(${playback.left.rotateDeg}deg) scale(${playback.left.scale})`,
+              opacity: Number(playback.left.opacity.toFixed(3)),
+              transition: 'none',
+              WebkitMaskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+              maskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+            }}
+          >
+            <img
+              src={playback.left.src}
+              alt=""
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.82)]"
+            />
+          </div>
+        )}
+
+        {/* Right First-Person Hand */}
+        {playback.right.visible && playback.right.opacity > 0.01 && (
+          <div
+            data-testid={`${testId}-right`}
+            className="pointer-events-none absolute will-change-transform"
+            style={{
+              left: `${playback.right.centerX}px`,
+              top: `${playback.right.centerY}px`,
+              width: `${playback.right.sizePx}px`,
+              height: `${playback.right.sizePx}px`,
+              transform: `translate(-50%, -50%) translate3d(${playback.right.translateX}px, ${playback.right.translateY}px, 0) rotate(${playback.right.rotateDeg}deg) scale(${playback.right.scale})`,
+              opacity: Number(playback.right.opacity.toFixed(3)),
+              transition: 'none',
+              WebkitMaskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+              maskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 80%, rgba(0,0,0,0.72) 92%, rgba(0,0,0,0) 100%)',
+            }}
+          >
+            <img
+              src={playback.right.src}
+              alt=""
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.82)]"
+            />
+          </div>
+        )}
+      </div>
+    </>
   );
 };

@@ -3074,6 +3074,9 @@ export function finishBodeKnifeCleanupIn015(world: WorldState): EncounterTransit
   };
 }
 
+/** Minimum perceptible post-cut displacement (in 0..100 stage % units) to register free cup movement in Episode 015. */
+export const CUP015_FREE_MOVE_MIN_DISPLACEMENT = 7;
+
 export function moveCupFreelyAfterCutIn015(
   world: WorldState,
   targetPos?: { x: number; y: number }
@@ -3083,11 +3086,31 @@ export function moveCupFreelyAfterCutIn015(
   }
   const enc = world.encounter015;
   if (!enc.cordCut) return testCupCordTensionIn015(world, targetPos);
+  const currentX = enc.cupX ?? 38;
+  const currentY = enc.cupY ?? 58;
   const nextX = targetPos ? Math.max(14, Math.min(84, Math.round(targetPos.x))) : 24;
   const nextY = targetPos ? Math.max(36, Math.min(82, Math.round(targetPos.y))) : 62;
-  const nextKnifeStage = enc.bodePutKnifeAway
-    ? 'put_away'
-    : 'cleaning';
+  const movedDist = Math.hypot(nextX - currentX, nextY - currentY);
+  const perceptibleFreeMove =
+    !targetPos || enc.cupMovedFreelyAfterCut || movedDist >= CUP015_FREE_MOVE_MIN_DISPLACEMENT;
+
+  if (!perceptibleFreeMove) {
+    // Allow small physical positioning without falsely registering free-glide conclusion or restoring the cord
+    return {
+      world: {
+        ...world,
+        encounter015: {
+          ...enc,
+          cupX: nextX,
+          cupY: nextY,
+        },
+      },
+      audioCue: 'none',
+      changed: movedDist > 0.5,
+    };
+  }
+
+  const nextKnifeStage = enc.bodePutKnifeAway ? 'put_away' : 'cleaning';
   return {
     world: {
       ...world,

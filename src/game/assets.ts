@@ -105,6 +105,10 @@ export const ASSETS = {
   maoJogadorEsquerdaXicara: '/assets/runtime/objetos/mao_jogador_esquerda_xicara.webp',
   maoJogadorDireitaXicara: '/assets/runtime/objetos/mao_jogador_direita_xicara.webp',
   maoJogadorDireitaToque: '/assets/runtime/objetos/mao_jogador_direita_toque.webp',
+  maoJogadorDireitaPinca: '/assets/runtime/objetos/mao_jogador_direita_pinca.webp',
+  maoJogadorDireitaTecido: '/assets/runtime/objetos/mao_jogador_direita_tecido.webp',
+  maoJogadorDireitaFaca: '/assets/runtime/objetos/mao_jogador_direita_faca.webp',
+  maoJogadorDireitaLamparina: '/assets/runtime/objetos/mao_jogador_direita_lamparina.webp',
 
   // Dedicated 002 pictorial reflection plates (apparently serene under glare / tense smile in metal / calm settled final face)
   reflexoCafe002: '/assets/runtime/objetos/reflexo_002_sereno.jpg',
@@ -709,7 +713,11 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoRepousoFrente,
       ASSETS.maoJogadorEsquerdaXicara,
       ASSETS.maoJogadorDireitaXicara,
-      ASSETS.maoJogadorDireitaToque
+      ASSETS.maoJogadorDireitaToque,
+      ASSETS.maoJogadorDireitaPinca,
+      ASSETS.maoJogadorDireitaTecido,
+      ASSETS.maoJogadorDireitaFaca,
+      ASSETS.maoJogadorDireitaLamparina
     );
   } else if (context === 'table') {
     urls.push(ASSETS.mesa, ASSETS.xicara);
@@ -898,16 +906,21 @@ export function preloadSceneAssets(
       ASSETS.xicara,
       ASSETS.maoJogadorEsquerdaXicara,
       ASSETS.maoJogadorDireitaXicara,
-      ASSETS.maoJogadorDireitaToque
+      ASSETS.maoJogadorDireitaToque,
+      ASSETS.maoJogadorDireitaPinca
     );
   }
 
   // Always keep first-person player hand sprites warm across every café encounter
-  if (context !== 'home' && context !== 'limiar' && context !== 'ruptura_1') {
+  if (context !== 'home') {
     urls.push(
       ASSETS.maoJogadorEsquerdaXicara,
       ASSETS.maoJogadorDireitaXicara,
-      ASSETS.maoJogadorDireitaToque
+      ASSETS.maoJogadorDireitaToque,
+      ASSETS.maoJogadorDireitaPinca,
+      ASSETS.maoJogadorDireitaTecido,
+      ASSETS.maoJogadorDireitaFaca,
+      ASSETS.maoJogadorDireitaLamparina
     );
   }
 

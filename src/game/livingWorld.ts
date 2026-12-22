@@ -1101,6 +1101,107 @@ export function shouldTriggerAutonomousChairCreakIn009(world: WorldState): boole
   );
 }
 
+/**
+ * Protected Bode poses that carry material continuity (kettle in hand, cup at lips,
+ * active tool/cloth manipulation, doorway direction, pushing cup, heavy sigh, window gaze)
+ * and MUST NEVER be interrupted or overwritten by a generic player-manipulation glance (Item 17).
+ */
+export const PROTECTED_BODE_ACTION_POSES: ReadonlySet<BodePose> = new Set<BodePose>([
+  'servir_cafe',
+  'beber',
+  'manipular_objeto',
+  'direcionar_porta',
+  'empurrar_xicara',
+  'respiracao_pesada',
+  'olhar_janela',
+]);
+
+/**
+ * Single authoritative effective visual pose resolver for O Bode (Item 17).
+ * The returned pose governs sprite image, breathing motion, foreground table-crossing layer,
+ * object visibility (cup attached to hand while drinking, kettle while pouring), and acting motion.
+ * - Never interrupts a protected pose (`servir_cafe`, `beber`, `manipular_objeto`, etc.).
+ * - Never reacts indiscriminately with `olhar_xicara` to every prop manipulation; only turns gaze
+ *   softly when the player directly handles the shared coffee cup/saucer during an unguarded idle beat.
+ * - Halts calmly into `'escuta'` when a sudden acoustic interruption (Cup 010) breaks the stillness.
+ */
+export function resolveUnifiedBodeEffectivePose(input: {
+  synchronizedPose: BodePose;
+  isPouringAny: boolean;
+  isBodeBehindCounter: boolean;
+  isManipulatingPlayerCup: boolean;
+  acousticInterruptionHalt?: boolean;
+}): BodePose {
+  if (input.isPouringAny || input.synchronizedPose === 'servir_cafe') {
+    return 'servir_cafe';
+  }
+  if (input.isBodeBehindCounter) {
+    return input.synchronizedPose;
+  }
+  if (input.acousticInterruptionHalt && !PROTECTED_BODE_ACTION_POSES.has(input.synchronizedPose)) {
+    return 'escuta';
+  }
+  if (PROTECTED_BODE_ACTION_POSES.has(input.synchronizedPose)) {
+    return input.synchronizedPose;
+  }
+  if (input.isManipulatingPlayerCup) {
+    return 'olhar_xicara';
+  }
+  return input.synchronizedPose;
+}
+
+/**
+ * Sole situational acoustic event scheduler for Cup 010 (Item 19):
+ * Preserves the exact 5-sound order (scratch -> "Não." -> "Chega." -> "Eu avisei." -> final knock)
+ * without conditioning every environmental sound universally on text completion (`textFullyRevealed`)
+ * or a rigid 3800ms post-reading wait.
+ * - The first scratch can organically interrupt ordinary table activity shortly after arrival.
+ * - Turning attention toward the low door accelerates perception of the next sound naturally.
+ * - Respects personal spoken choices (`m010_nao`, `m010_eu_avisei`) with generous calm breathing room
+ *   unless the player directs attention right to the door.
+ */
+export function resolveSituationalAcoustic010(
+  world: WorldState,
+  options?: { paused?: boolean; playerInteractedOnTable?: boolean }
+): { choiceId: string; delayMs: number } | null {
+  if (options?.paused) return null;
+  if (world.dramaturgia.activeEpisodeId !== '010') return null;
+  const enc = world.encounter010;
+  if (enc.isDwellingInSilence) return null;
+
+  const focusedAtDoor = enc.spatialZone === 'behind_chair_door';
+  switch (enc.stepId) {
+    case 'm010_chegada_porta_atras':
+      return {
+        choiceId: 'escutar_arranhao_010',
+        delayMs: focusedAtDoor ? 1100 : options?.playerInteractedOnTable ? 950 : 2100,
+      };
+    case 'm010_arranhao':
+      return {
+        choiceId: 'escutar_nao_010',
+        delayMs: focusedAtDoor ? 1800 : 2600,
+      };
+    case 'm010_nao':
+      // Allow player spoken reflection, or let the door continue organically if listening at the door / after stillness
+      return {
+        choiceId: 'escutar_chega_010',
+        delayMs: focusedAtDoor ? 2400 : 4800,
+      };
+    case 'm010_chega':
+      return {
+        choiceId: 'escutar_eu_avisei_010',
+        delayMs: focusedAtDoor ? 1900 : 2700,
+      };
+    case 'm010_eu_avisei':
+      return {
+        choiceId: 'escutar_ultima_batida_010',
+        delayMs: focusedAtDoor ? 2400 : 4800,
+      };
+    default:
+      return null;
+  }
+}
+
 export type OpticalContourClarity002 =
   | 'obscured_by_glare'
   | 'obscured_by_darkness'

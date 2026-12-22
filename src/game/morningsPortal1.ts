@@ -1955,7 +1955,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         beatKind: 'reading_advance',
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_arranhao_010',
-        autonomousDelayMs: 3000,
+        autonomousDelayMs: 2100,
+        stagingAuthority: 'scene',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse:
@@ -1997,8 +1998,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         beatKind: 'reading_advance',
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_nao_010',
-        autonomousDelayMs: 3400,
-        stagingAuthority: enc.listeningSessionActive ? 'scene' : 'dialogue',
+        autonomousDelayMs: 2600,
+        stagingAuthority: 'scene',
         voiceKind: 'narration',
         speaker: null,
         sensoryProse:
@@ -2033,7 +2034,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         beatKind: 'reading_advance',
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_chega_010',
-        autonomousDelayMs: 3600,
+        autonomousDelayMs: 4200,
+        stagingAuthority: 'scene',
         voiceKind: 'narration',
         speaker: null,
         sensoryProse:
@@ -2074,8 +2076,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         beatKind: 'reading_advance',
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_eu_avisei_010',
-        autonomousDelayMs: 3800,
-        stagingAuthority: enc.listeningSessionActive ? 'scene' : 'dialogue',
+        autonomousDelayMs: 2700,
+        stagingAuthority: 'scene',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse:
@@ -2111,7 +2113,8 @@ function getEncounter010Step(world: WorldState): EncounterBeatView<Encounter010S
         beatKind: 'reading_advance',
         conductionOwner: 'environment_event',
         autonomousAdvanceChoiceId: 'escutar_ultima_batida_010',
-        autonomousDelayMs: 3800,
+        autonomousDelayMs: 4200,
+        stagingAuthority: 'scene',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse: 'Na xícara da soleira resta agora apenas um fundo escuro.',
@@ -3563,8 +3566,47 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
   };
 
   switch (choiceId) {
+    case 'perguntar_cadeira_009': {
+      // Item 18: Asking why another cup is set MUST NOT artificially record the silent service
+      // before O Bode physically performs the iron-kettle pour! Conversation stays alive alongside the action.
+      if (!base.secondCupServed) {
+        return {
+          world: {
+            ...world,
+            lastObservation:
+              'O Bode olha com serenidade para o lugar vazio ao seu lado enquanto conduz o gesto em silêncio.',
+            encounter009: {
+              ...base,
+              contextualLeadLine: '— Porque ausência também ocupa mesa quando é reconhecida.',
+              activeEverydayReply: '— Porque ausência também ocupa mesa quando é reconhecida.',
+              stepId: 'm009_chegada_cadeira_lado',
+              bodePose: 'escuta',
+              framing: 'plano_encontro',
+            },
+          },
+          audioCue: 'none',
+          changed: true,
+        };
+      }
+      return {
+        world: {
+          ...world,
+          lastObservation:
+            'O Bode responde com calma enquanto o vapor silencioso sobe da segunda xícara já servida.',
+          encounter009: {
+            ...base,
+            contextualLeadLine: '— Porque ausência também ocupa mesa quando é reconhecida.',
+            stepId: 'm009_bule_ferro_silencioso',
+            bodePose: 'escuta',
+            framing: 'plano_aproximado',
+          },
+        },
+        audioCue: 'none',
+        changed: true,
+      };
+    }
+
     case 'acompanhar_bule_ferro_009':
-    case 'perguntar_cadeira_009':
       return {
         world: {
           ...world,
@@ -3605,10 +3647,7 @@ function advanceEncounter009(world: WorldState, choiceId: string): EncounterTran
             secondCupServed: true,
             silentPourOccurred: true,
             secondCupUntouched: true,
-            contextualLeadLine:
-              choiceId === 'perguntar_cadeira_009'
-                ? '— Porque ausência também ocupa mesa quando é reconhecida.'
-                : null,
+            contextualLeadLine: null,
             stepId: 'm009_bule_ferro_silencioso',
             // §7: Steady-state pose after the finite ~2.4s visual pour gesture settles cleanly into calm listening
             bodePose: 'escuta',
@@ -4277,6 +4316,9 @@ export function moveSecondCupIn004(
   };
 }
 
+/** Minimum physical displacement (logical units) over the sticky stain to count as real wiping rather than jitter. */
+export const CUP005_MIN_WIPE_DISPLACEMENT = 4;
+
 export function wipeStickySugarIn005(
   world: WorldState,
   options?: {
@@ -4291,12 +4333,16 @@ export function wipeStickySugarIn005(
   }
   const enc = world.encounter005;
 
-  // Enforce real 2D contact overlap when napkinPos is supplied (§7): dragging outside stain never alters stain!
+  // Enforce real 2D contact overlap AND real rubbed displacement when napkinPos is supplied (Item 14):
+  // dragging outside the stain or near-stationary pointer jitter NEVER tears the napkin!
   if (options?.napkinPos) {
     const clampedPos = {
       x: Math.max(120, Math.min(880, Math.round(options.napkinPos.x))),
       y: Math.max(250, Math.min(590, Math.round(options.napkinPos.y))),
     };
+    const prevPos = enc.napkinPos ?? { x: 380, y: 580 };
+    const displacement = Math.hypot(clampedPos.x - prevPos.x, clampedPos.y - prevPos.y);
+
     const napkinRect = rectFromCenter(
       clampedPos.x,
       clampedPos.y,
@@ -4304,7 +4350,7 @@ export function wipeStickySugarIn005(
       CUP005_NAPKIN_SIZE.height
     );
     const overlap = checkAreaOverlap(napkinRect, CUP005_STAIN_RECT);
-    if (!overlap.overlapping) {
+    if (!overlap.overlapping || (options.deltaProgress === undefined && displacement < CUP005_MIN_WIPE_DISPLACEMENT)) {
       return {
         world: {
           ...world,
@@ -4318,7 +4364,8 @@ export function wipeStickySugarIn005(
       };
     }
 
-    const stepGain = options.deltaProgress ?? Math.max(0.24, overlap.overlapRatio * 0.44);
+    const effectiveTravel = Math.min(displacement, 48) * Math.max(0.38, overlap.overlapRatio);
+    const stepGain = options.deltaProgress ?? Math.min(0.32, effectiveTravel / 66);
     const computedProgress = Math.min(
       1,
       Number(((enc.sugarWipeProgress ?? 0) + stepGain).toFixed(3))
