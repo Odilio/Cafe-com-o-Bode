@@ -97,27 +97,61 @@ export function resolveNonOverlappingCupPosition004(
   return { x: fallbackX, y: clamped.y };
 }
 
-/**
- * Evaluates Cup 004's live visual reflection correspondence in stage space.
- * Strictly separates narrative discovery memory (`enc.cupsCompared`) from the live
- * visual condition (`correspondenceStrength`): pulling the cups apart reduces visual
- * correspondence naturally even if the discovery was already recorded.
- * Never anticipates the familiar trace during disdain (phase 1) or envy (phase 2).
- */
-export function evaluateCup004Correspondence(world: WorldState): {
+export const CUP004_MAX_DEPTH_DIFF_STAGE_PX = 18;
+export const CUP004_DEPTH_CLARITY_RANGE_PX = 42;
+export const CUP004_MIN_STILLNESS_FOR_CONFIRM = 0.75;
+export const CUP004_MIN_OBSERVABLE_LIQUID_FILL = 0.14;
+
+export interface Cup004CorrespondenceEvaluation {
   canRevealFamiliarTrace: boolean;
   distanceBetweenCups: number;
   stageSeparationRatio: number;
+  /** Vertical depth difference between the two cups in stage pixels: D = |dyStage| */
+  depthDiffStagePx: number;
+  /** Depth clarity factor: clamp01(1 - D / 42) */
+  depthClarity: number;
+  /** Proximity clarity factor: clamp01((2.25 - stageSeparationRatio) / 1.20) */
+  proximityClarity: number;
+  /** Effective coffee surface stillness (0..1; 0 when player cup lacks observable liquid) */
+  surfaceStillness: number;
+  /** True when player's cup holds enough dark coffee to sustain a real surface reflection */
+  hasObservableLiquid: boolean;
+  /** Composite perceptual clarity: depthClarity * proximityClarity * surfaceStillness */
+  comparisonClarity: number;
+  /** True when depth difference satisfies D <= 18 stage px */
+  inDepthRange: boolean;
+  /** True when separation ratio is within [1.0, 1.38] and depth difference satisfies D <= 18 */
   inComparisonRange: boolean;
+  /** True when all spatial, narrative, stillness, and liquid requirements allow confirming comparison */
+  canConfirmComparison: boolean;
   /** 0..1 live continuous visual clarity of the shared reflection correspondence */
   correspondenceStrength: number;
-} {
+}
+
+function clampUnit004(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Evaluates Cup 004's live spatial correspondence in stage space.
+ * Combines horizontal/elliptical separation (`stageSeparationRatio`), tabletop depth alignment
+ * (`D = |dyStage|`), liquid stillness (`surfaceStillness`), and real liquid availability.
+ * Strictly separates narrative discovery memory (`enc.cupsCompared`) from live visual clarity,
+ * and NEVER anticipates the familiar trace during disdain (phase 1) or envy (phase 2).
+ */
+export function evaluateCup004Correspondence(
+  world: WorldState,
+  options?: { surfaceStillness?: number }
+): Cup004CorrespondenceEvaluation {
   const enc = world.encounter004;
   const playerCup = world.tableObjects.xicara;
   const secondCup = enc.secondCupPos ?? { x: 645, y: 455 };
   const distanceBetweenCups = Math.hypot(secondCup.x - playerCup.x, secondCup.y - playerCup.y);
   const stageSeparationRatio = Number(
     computeCup004StageSeparationRatio(secondCup, playerCup).toFixed(3)
+  );
+  const depthDiffStagePx = Number(
+    Math.abs((secondCup.y - playerCup.y) * CUP004_STAGE_SCALE_Y).toFixed(2)
   );
 
   // Never anticipate the familiar trace during disdain (phase 1) or envy (phase 2)
@@ -127,27 +161,101 @@ export function evaluateCup004Correspondence(world: WorldState): {
     enc.stepId === 'm004_comparacao' ||
     enc.stepId === 'm004_silencio_livre';
 
-  // Side-by-side comparison range: within 1.38x saucer clearance so reflection match is visually clear (>= 0.72) before registering
-  const inComparisonRange = stageSeparationRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO;
-  if (!canRevealFamiliarTrace) {
+  const hasObservableLiquid = (playerCup.fill ?? 0) >= CUP004_MIN_OBSERVABLE_LIQUID_FILL;
+  const rawStillness = clampUnit004(options?.surfaceStillness ?? 1);
+  const surfaceStillness = hasObservableLiquid ? Number(rawStillness.toFixed(3)) : 0;
+
+  const depthClarity = Number(
+    clampUnit004(1 - depthDiffStagePx / CUP004_DEPTH_CLARITY_RANGE_PX).toFixed(3)
+  );
+  const proximityClarity = Number(
+    clampUnit004((2.25 - stageSeparationRatio) / 1.2).toFixed(3)
+  );
+  const comparisonClarity = Number(
+    (depthClarity * proximityClarity * surfaceStillness).toFixed(3)
+  );
+
+  const inDepthRange = depthDiffStagePx <= CUP004_MAX_DEPTH_DIFF_STAGE_PX;
+  const inProximityRange =
+    stageSeparationRatio >= 0.99 && stageSeparationRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO;
+  const inComparisonRange = inProximityRange && inDepthRange;
+  const canConfirmComparison =
+    canRevealFamiliarTrace &&
+    inComparisonRange &&
+    hasObservableLiquid &&
+    surfaceStillness >= CUP004_MIN_STILLNESS_FOR_CONFIRM;
+
+  return {
+    canRevealFamiliarTrace,
+    distanceBetweenCups,
+    stageSeparationRatio,
+    depthDiffStagePx,
+    depthClarity,
+    proximityClarity,
+    surfaceStillness,
+    hasObservableLiquid,
+    comparisonClarity,
+    inDepthRange,
+    inComparisonRange,
+    canConfirmComparison,
+    correspondenceStrength: canRevealFamiliarTrace ? Number(comparisonClarity.toFixed(2)) : 0,
+  };
+}
+
+/**
+ * Single authoritative Cup 004 comparison confirmation evaluator shared identically by
+ * `moveSecondCupIn004`, `moveTabletopCupFreely`, and ripple-settle confirmation.
+ * Works symmetrically regardless of which cup moves or which side (left/right) it occupies.
+ */
+export function applyCup004ComparisonRecognition(
+  world: WorldState,
+  options?: { surfaceStillness?: number; allowStepAdvance?: boolean }
+): {
+  evaluation: Cup004CorrespondenceEvaluation;
+  confirmedNow: boolean;
+  shouldAdvance: boolean;
+  encounter004: WorldState['encounter004'];
+  dramaturgia: WorldState['dramaturgia'];
+  observation: string | null;
+} {
+  const evaluation = evaluateCup004Correspondence(world, {
+    surfaceStillness: options?.surfaceStillness,
+  });
+  const enc = world.encounter004;
+  const confirmedNow = evaluation.canConfirmComparison && !enc.cupsCompared;
+  const shouldAdvance =
+    Boolean(options?.allowStepAdvance) && confirmedNow && enc.stepId === 'm004_reflexo_traco';
+
+  if (!confirmedNow) {
     return {
-      canRevealFamiliarTrace: false,
-      distanceBetweenCups,
-      stageSeparationRatio,
-      inComparisonRange,
-      correspondenceStrength: 0,
+      evaluation,
+      confirmedNow: false,
+      shouldAdvance: false,
+      encounter004: enc,
+      dramaturgia: world.dramaturgia,
+      observation: null,
     };
   }
 
-  // Smooth live ramp from ratio 2.25 (far apart -> 0) down to 1.05 (flush side-by-side -> 1.0)
-  const raw = (2.25 - stageSeparationRatio) / (2.25 - 1.05);
-  const clamped = Math.max(0, Math.min(1, raw));
   return {
-    canRevealFamiliarTrace: true,
-    distanceBetweenCups,
-    stageSeparationRatio,
-    inComparisonRange,
-    correspondenceStrength: Number(clamped.toFixed(2)),
+    evaluation,
+    confirmedNow: true,
+    shouldAdvance,
+    encounter004: {
+      ...enc,
+      cupsCompared: true,
+      stepId: shouldAdvance ? 'm004_comparacao' : enc.stepId,
+      bodePose: shouldAdvance ? 'repouso' : enc.bodePose,
+    },
+    dramaturgia: {
+      ...world.dramaturgia,
+      sceneRuntime: {
+        ...world.dramaturgia.sceneRuntime,
+        scene004CupsCompared: true,
+      },
+    },
+    observation:
+      'Lado a lado no mesmo plano do carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.',
   };
 }
 
@@ -275,10 +383,204 @@ export function resolveContrastCup006RenderState(angleDeg: number): {
 
 export type MirrorPerspective006 = 'serene_forehead' | 'tense_jaw' | 'softened_whole';
 
+export const MIRROR006_YAW_MIN = -45;
+export const MIRROR006_YAW_MAX = 45;
+export const MIRROR006_YAW_INITIAL = -24;
+
+export const MIRROR006_PITCH_MIN = -25;
+export const MIRROR006_PITCH_MAX = 25;
+export const MIRROR006_PITCH_INITIAL = 16;
+
+/** Frontal direction & generous angular recognition region where BOTH forehead and clenched jaw are simultaneously visible */
+export const MIRROR006_TARGET_YAW_DEG = 0;
+export const MIRROR006_YAW_TOLERANCE_DEG = 12;
+export const MIRROR006_TARGET_PITCH_DEG = -6;
+export const MIRROR006_PITCH_TOLERANCE_DEG = 10;
+
+export interface ArticulatedMirrorAxes006 {
+  yawDeg: number;
+  pitchDeg: number;
+}
+
+export interface ClampedMirrorAxes006 extends ArticulatedMirrorAxes006 {
+  hitYawLimit: 'min' | 'max' | null;
+  hitPitchLimit: 'min' | 'max' | null;
+}
+
+export function clampMirror006Axes(rawYawDeg: number, rawPitchDeg: number): ClampedMirrorAxes006 {
+  const hitYawLimit: 'min' | 'max' | null =
+    rawYawDeg <= MIRROR006_YAW_MIN
+      ? 'min'
+      : rawYawDeg >= MIRROR006_YAW_MAX
+        ? 'max'
+        : null;
+  const hitPitchLimit: 'min' | 'max' | null =
+    rawPitchDeg <= MIRROR006_PITCH_MIN
+      ? 'min'
+      : rawPitchDeg >= MIRROR006_PITCH_MAX
+        ? 'max'
+        : null;
+  return {
+    yawDeg: Number(Math.max(MIRROR006_YAW_MIN, Math.min(MIRROR006_YAW_MAX, rawYawDeg)).toFixed(1)),
+    pitchDeg: Number(Math.max(MIRROR006_PITCH_MIN, Math.min(MIRROR006_PITCH_MAX, rawPitchDeg)).toFixed(1)),
+    hitYawLimit,
+    hitPitchLimit,
+  };
+}
+
+/**
+ * Resolves the two independent mechanical axes of Cup 006's antique brass mirror
+ * from `Encounter006State`, seamlessly hydrating legacy saves that only stored scalar `mirrorAngle`.
+ */
+export function resolveMirror006AxesFromState(enc: Encounter006State): ArticulatedMirrorAxes006 {
+  if (typeof enc.mirrorYawDeg === 'number' && typeof enc.mirrorPitchDeg === 'number') {
+    const clamped = clampMirror006Axes(enc.mirrorYawDeg, enc.mirrorPitchDeg);
+    return { yawDeg: clamped.yawDeg, pitchDeg: clamped.pitchDeg };
+  }
+  const legacyNorm = ((enc.mirrorAngle % 360) + 360) % 360;
+  const legacyInCandidArc =
+    (legacyNorm >= 55 && legacyNorm <= 175) || (legacyNorm >= 210 && legacyNorm <= 320);
+  if (enc.mirrorJawObserved || enc.mirrorExpression === 'softened_honest' || legacyInCandidArc) {
+    return { yawDeg: MIRROR006_TARGET_YAW_DEG, pitchDeg: MIRROR006_TARGET_PITCH_DEG };
+  }
+  return { yawDeg: MIRROR006_YAW_INITIAL, pitchDeg: MIRROR006_PITCH_INITIAL };
+}
+
+export interface ArticulatedMirrorStudy006 {
+  yawDeg: number;
+  pitchDeg: number;
+  perspective: MirrorPerspective006;
+  /** Lateral shift (SVG units inside oval glass) driven by horizontal base swivel */
+  reflectPanX: number;
+  /** Vertical shift (SVG units inside oval glass) driven by vertical frame tilt around side pivots */
+  reflectPanY: number;
+  /** Fixed tarnish smudge coordinates anchored to the antique glass itself (NEVER moving with face) */
+  smudgeFixedX: number;
+  smudgeFixedY: number;
+  /** Relative offset between reflected face center and fixed glass smudge (communicating genuine reflection depth) */
+  smudgeRelativeOffsetX: number;
+  smudgeRelativeOffsetY: number;
+  /** Localized 0..1 tension intensity on lower jaw/mouth while upper forehead remains continuous */
+  jawTensionOpacity: number;
+  /** Subtle 3D horizontal foreshortening of the oval frame as the brass base swivels */
+  frameScaleX: number;
+  /** Subtle 3D vertical foreshortening of the oval frame as it tilts around side pivots */
+  frameScaleY: number;
+  /** Calibrated visibility booleans derived strictly from the rendered aperture geometry */
+  foreheadVisible: boolean;
+  jawVisible: boolean;
+  bothRegionsObservable: boolean;
+  /** 0..1 warm softness after emotional release */
+  releaseWarmth: number;
+}
+
+/**
+ * Calibrated physical reflection evaluator for Cup 006's articulated brass tabletop mirror (Items 19–24).
+ * - Horizontal base swivel `yawDeg ∈ [-45, +45]` shifts the reflection laterally across the oval glass.
+ * - Vertical frame tilt `pitchDeg ∈ [-25, +25]` shifts the reflection vertically around the side pivots:
+ *   at initial `+16°` upward tilt, `reflectPanY` pushes the portrait downward so only the serene forehead
+ *   appears partially while the jaw sits clipped below the brass bezel; tilting down toward `-6°` brings
+ *   both forehead AND clenched jaw simultaneously inside the oval aperture.
+ * - Glass smudge stays fixed on the silvered glass plane while the reflection glides behind it.
+ */
+export function evaluateArticulatedMirror006(input: {
+  yawDeg: number;
+  pitchDeg: number;
+  expression: Encounter006State['mirrorExpression'];
+  visualSoftened?: boolean;
+}): ArticulatedMirrorStudy006 {
+  const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
+  const visualSoftened = input.visualSoftened ?? input.expression === 'softened_honest';
+
+  // Calibrated reflection shifts inside the oval aperture (oval rx=30, ry=42 centered at 90, 74)
+  // yawDeg = -24 -> reflectPanX = +15.8 (face shifted off to the side); yawDeg = 0 -> reflectPanX = 0 (centered)
+  const reflectPanX = Number((-yawDeg * 0.66).toFixed(2));
+  // pitchDeg = +16 -> reflectPanY = +25.3 (face pushed low, forehead visible, jaw clipped below bottom rim)
+  // pitchDeg = -6  -> reflectPanY = 0     (both forehead & clenched jaw framed cleanly inside oval)
+  const reflectPanY = Number(((pitchDeg - MIRROR006_TARGET_PITCH_DEG) * 1.15).toFixed(2));
+
+  // Fixed tarnish smudge anchored directly to the glass plane
+  const smudgeFixedX = 83;
+  const smudgeFixedY = 82;
+  const smudgeRelativeOffsetX = Number((reflectPanX - (smudgeFixedX - 90)).toFixed(2));
+  const smudgeRelativeOffsetY = Number((reflectPanY - (smudgeFixedY - 74)).toFixed(2));
+
+  // Physical perspective foreshortening of the swiveling arch/oval frame
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+  const frameScaleX = Number((0.86 + 0.14 * Math.cos(yawRad)).toFixed(3));
+  const frameScaleY = Number((0.91 + 0.09 * Math.cos(pitchRad)).toFixed(3));
+
+  // Recognition region strictly calibrated with the rendered oval clip geometry:
+  // Forehead sits inside aperture while face isn't panned completely out of the oval
+  const foreheadVisible = Math.abs(yawDeg) <= 34 && pitchDeg >= -22 && pitchDeg <= 24;
+  // Both forehead AND lower jaw are simultaneously observable within generous tolerance around (0°, -6°):
+  // |yaw| <= 12° AND |pitch - (-6°)| <= 10° (i.e. pitch ∈ [-16°, +4°])
+  const yawAligned = Math.abs(yawDeg - MIRROR006_TARGET_YAW_DEG) <= MIRROR006_YAW_TOLERANCE_DEG;
+  const pitchAligned = Math.abs(pitchDeg - MIRROR006_TARGET_PITCH_DEG) <= MIRROR006_PITCH_TOLERANCE_DEG;
+  const jawVisible = yawAligned && pitchAligned;
+  const bothRegionsObservable = foreheadVisible && jawVisible;
+
+  if (visualSoftened) {
+    return {
+      yawDeg,
+      pitchDeg,
+      perspective: 'softened_whole',
+      reflectPanX,
+      reflectPanY,
+      smudgeFixedX,
+      smudgeFixedY,
+      smudgeRelativeOffsetX,
+      smudgeRelativeOffsetY,
+      jawTensionOpacity: 0,
+      frameScaleX,
+      frameScaleY,
+      foreheadVisible,
+      jawVisible,
+      bothRegionsObservable,
+      releaseWarmth: 1,
+    };
+  }
+
+  // Smooth continuous anatomical tension reveal as the lower face enters the oval aperture
+  const yawClarity = 1 - smoothstep01(8, 28, Math.abs(yawDeg - MIRROR006_TARGET_YAW_DEG));
+  const pitchClarity = 1 - smoothstep01(7, 22, Math.abs(pitchDeg - MIRROR006_TARGET_PITCH_DEG));
+  const jawRevealFactor = Math.max(0, Math.min(1, yawClarity * pitchClarity));
+  const jawTensionOpacity = Number((0.18 + jawRevealFactor * 0.80).toFixed(3));
+  const perspective: MirrorPerspective006 = bothRegionsObservable ? 'tense_jaw' : 'serene_forehead';
+
+  return {
+    yawDeg,
+    pitchDeg,
+    perspective,
+    reflectPanX,
+    reflectPanY,
+    smudgeFixedX,
+    smudgeFixedY,
+    smudgeRelativeOffsetX,
+    smudgeRelativeOffsetY,
+    jawTensionOpacity,
+    frameScaleX,
+    frameScaleY,
+    foreheadVisible,
+    jawVisible,
+    bothRegionsObservable,
+    releaseWarmth: 0,
+  };
+}
+
 export function resolveMirrorPerspective006(
   angleDeg: number,
-  expression: Encounter006State['mirrorExpression']
+  expression: Encounter006State['mirrorExpression'],
+  axes?: ArticulatedMirrorAxes006
 ): MirrorPerspective006 {
+  if (axes) {
+    return evaluateArticulatedMirror006({
+      yawDeg: axes.yawDeg,
+      pitchDeg: axes.pitchDeg,
+      expression,
+    }).perspective;
+  }
   if (expression === 'softened_honest') return 'softened_whole';
   const norm = ((angleDeg % 360) + 360) % 360;
   // Tilting mirror into the candid angle (roughly 55..175 or 210..320) exposes the tense jaw beneath the serene forehead
@@ -290,13 +592,14 @@ export function resolveMirrorPerspective006(
 
 /**
  * Resolves the localized lower-jaw tension transition inside the SAME portrait face for Cup 006's
- * smudged brass mirror (BLOCO II — Item 6). Forehead, eyes, and identity remain continuous while
- * tilting exposes clenched jaw/masseter tension and emotional release smoothly relaxes it.
+ * smudged brass mirror. Forehead, eyes, and identity remain continuous while tilting exposes
+ * clenched jaw/masseter tension and emotional release smoothly relaxes it.
  */
 export function resolveMirror006JawReveal(
   angleDeg: number,
   expression: Encounter006State['mirrorExpression'],
-  visualSoftened = expression === 'softened_honest'
+  visualSoftened = expression === 'softened_honest',
+  axes?: ArticulatedMirrorAxes006
 ): {
   perspective: MirrorPerspective006;
   /** 0..1 localized opacity of the clenched lower-jaw/mouth layer over the serene base face */
@@ -308,6 +611,22 @@ export function resolveMirror006JawReveal(
   /** 0..1 warm softness after emotional release */
   releaseWarmth: number;
 } {
+  if (axes) {
+    const study = evaluateArticulatedMirror006({
+      yawDeg: axes.yawDeg,
+      pitchDeg: axes.pitchDeg,
+      expression,
+      visualSoftened,
+    });
+    return {
+      perspective: study.perspective,
+      jawTensionOpacity: study.jawTensionOpacity,
+      verticalPanPx: study.reflectPanY,
+      smudgeVerticalRatio: 0.62,
+      releaseWarmth: study.releaseWarmth,
+    };
+  }
+
   if (visualSoftened) {
     return {
       perspective: 'softened_whole',
@@ -415,16 +734,19 @@ export function getNextUnobservedCupAngleDelta006(enc: Encounter006State): numbe
 }
 
 /**
- * Computes a gentle tilt delta guiding Cup 006's smudged mirror into the unobserved jaw-revealing angle.
+ * Computes a gentle tilt delta guiding Cup 006's articulated mirror into the unobserved jaw-revealing pose.
  */
 export function getNextUnobservedMirrorAngleDelta006(enc: Encounter006State): number {
-  const currentNorm = ((enc.mirrorAngle % 360) + 360) % 360;
-  const currentPerspective = resolveMirrorPerspective006(currentNorm, enc.mirrorExpression);
-  if (currentPerspective !== 'tense_jaw' && !enc.mirrorJawObserved) {
-    const rawDelta = (108 - currentNorm + 360) % 360;
-    return rawDelta < 15 ? 48 : rawDelta;
+  const axes = resolveMirror006AxesFromState(enc);
+  const study = evaluateArticulatedMirror006({
+    yawDeg: axes.yawDeg,
+    pitchDeg: axes.pitchDeg,
+    expression: enc.mirrorExpression,
+  });
+  if (!study.bothRegionsObservable && !enc.mirrorJawObserved) {
+    return 75;
   }
-  return 34;
+  return 24;
 }
 
 /**

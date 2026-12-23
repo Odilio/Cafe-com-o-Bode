@@ -35,6 +35,7 @@ import {
   resolveProgressiveHintForWorld,
 } from '../../game/progressiveHints';
 import {
+  ContainmentLock007Action,
   getPortal1MorningStep,
   isPortal1MorningId,
   Portal1MorningId,
@@ -59,6 +60,7 @@ import {
   canAddSugarFreelyInActiveEpisode,
   canLegitimatelySipInActiveScene,
   computeBodeActingTimeline,
+  CUP002_LEGIBLE_HOLD_MS,
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
   getAutonomousCafeIntervalMs,
@@ -101,6 +103,7 @@ import {
   UnifiedSipEntryOrigin,
 } from '../../game/playerHandsChoreography';
 import { PlayerHandsOverlay } from './PlayerHandsOverlay';
+import { Cup004SharedEyebrowTrace } from './Cup004SharedEyebrowTrace';
 import {
   getCafeAuthorialTraces,
   getDiegeticUltimoGolePropForEpisode,
@@ -108,6 +111,7 @@ import {
   isDoorPaper010VisibleAtDoor,
 } from '../../game/materialObjects';
 import {
+  CUP004_MIN_OBSERVABLE_LIQUID_FILL,
   describeCup010SoundEvent,
   evaluateCup004Correspondence,
   PersistentCafePOIId,
@@ -197,6 +201,7 @@ interface MorningEncounterViewProps {
   onRotateSpoon002: (delta?: number) => void;
   onToggleClothFilter002: () => void;
   onSetClothCoverage002?: (coverage: number) => void;
+  onConfirmOpticalDiscovery002?: () => void;
   onDemonstrateLight002?: () => void;
   onOpenJar003: (jarId: JarId) => void;
   onPullCork003?: () => void;
@@ -205,7 +210,8 @@ interface MorningEncounterViewProps {
   onAdvanceChalkboardErase003?: () => void;
   onRotateCup014: (deltaDeg: number) => void;
   onInspectSecondCup004?: () => void;
-  onMoveSecondCup004?: (logicalX: number, logicalY: number) => void;
+  onMoveSecondCup004?: (logicalX: number, logicalY: number, surfaceStillness?: number) => void;
+  onConfirmComparisonWhenStill004?: () => void;
   onAdvanceCatTrajectory004?: () => void;
   onWipeStickySugar005?: (arg?: number | { napkinPos: { x: number; y: number } }) => void;
   onEraseChalkLine005?: () => void;
@@ -213,11 +219,13 @@ interface MorningEncounterViewProps {
   onNoticeSmallNapkin005?: () => void;
   onRotateContrastCup006?: (deltaDeg: number) => void;
   onOrientMirror006?: (deltaDeg: number) => void;
+  onAdjustMirrorAxes006?: (deltaYawDeg: number, deltaPitchDeg: number) => void;
   onHoldWarmCup006?: () => void;
   onToggleBlackLid007?: () => void;
   onMoveBlackLid007?: (logicalX: number, logicalY: number) => void;
   onTouchRustyKey007?: () => void;
   onUseKeyOnCellarDoor007?: () => void;
+  onUpdateContainmentLock007?: (action: ContainmentLock007Action) => void;
   onToggleSpatialZone007?: () => void;
   onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
   onAdvanceSpatialWalk007?: () => void;
@@ -318,6 +326,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onRotateSpoon002,
   onToggleClothFilter002,
   onSetClothCoverage002,
+  onConfirmOpticalDiscovery002,
   onDemonstrateLight002,
   onOpenJar003,
   onPullCork003,
@@ -327,6 +336,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onRotateCup014,
   onInspectSecondCup004,
   onMoveSecondCup004,
+  onConfirmComparisonWhenStill004,
   onAdvanceCatTrajectory004,
   onWipeStickySugar005,
   onEraseChalkLine005,
@@ -334,11 +344,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   onNoticeSmallNapkin005,
   onRotateContrastCup006,
   onOrientMirror006,
+  onAdjustMirrorAxes006,
   onHoldWarmCup006,
   onToggleBlackLid007,
   onMoveBlackLid007,
   onTouchRustyKey007,
   onUseKeyOnCellarDoor007,
+  onUpdateContainmentLock007,
   onToggleSpatialZone007,
   onStepSpatialStage007,
   onAdvanceSpatialWalk007,
@@ -520,10 +532,44 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     () => (episodeId === '003' ? evaluateThreeElementState003(world) : null),
     [episodeId, world]
   );
+  const surfaceStillness004 = isCoffeeRippling || isDraggingCup ? 0.42 : 1;
   const correspondence004 = useMemo(
-    () => (episodeId === '004' ? evaluateCup004Correspondence(world) : null),
-    [episodeId, world]
+    () =>
+      episodeId === '004'
+        ? evaluateCup004Correspondence(world, { surfaceStillness: surfaceStillness004 })
+        : null,
+    [episodeId, world, surfaceStillness004]
   );
+
+  // Confirm Cup 004 spatial correspondence automatically once coffee ripples settle
+  // when both cups already rest side-by-side at matching tabletop depth with observable coffee.
+  useEffect(() => {
+    if (
+      episodeId !== '004' ||
+      paused ||
+      world.encounter004.cupsCompared ||
+      isCoffeeRippling ||
+      isDraggingCup ||
+      !correspondence004?.canConfirmComparison ||
+      !onConfirmComparisonWhenStill004
+    ) {
+      return;
+    }
+    const cancel = experienceClock.setTimeout(
+      () => onConfirmComparisonWhenStill004(),
+      world.reducedMotion ? 80 : 180
+    );
+    return () => cancel();
+  }, [
+    episodeId,
+    paused,
+    world.encounter004.cupsCompared,
+    isCoffeeRippling,
+    isDraggingCup,
+    correspondence004?.canConfirmComparison,
+    world.reducedMotion,
+    onConfirmComparisonWhenStill004,
+  ]);
 
   useEffect(() => {
     setHintLevel(0);
@@ -2060,6 +2106,37 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     () => evaluateLightReflectionStudy002(world, isCoffeeRippling),
     [world, isCoffeeRippling]
   );
+  // Brief sustained legibility hold (~680ms) before registering Cup 002 optical discovery so
+  // the player visibly perceives the legible contour in balanced contrast before the beat confirms.
+  useEffect(() => {
+    if (
+      episodeId !== '002' ||
+      paused ||
+      enc002.isDwellingInSilence ||
+      enc002.stepId !== 'm002_explorar_colher' ||
+      !lightStudy002.isLegibleForDiscovery ||
+      isDraggingCloth002 ||
+      isDraggingSpoon002 ||
+      !onConfirmOpticalDiscovery002
+    ) {
+      return;
+    }
+    const holdMs = world.reducedMotion ? 260 : CUP002_LEGIBLE_HOLD_MS;
+    const cancelHold = experienceClock.setTimeout(() => {
+      onConfirmOpticalDiscovery002();
+    }, holdMs);
+    return () => cancelHold();
+  }, [
+    episodeId,
+    paused,
+    enc002.isDwellingInSilence,
+    enc002.stepId,
+    lightStudy002.isLegibleForDiscovery,
+    isDraggingCloth002,
+    isDraggingSpoon002,
+    world.reducedMotion,
+    onConfirmOpticalDiscovery002,
+  ]);
   const coffeeReflection002 = resolveReflection002Asset(
     'coffee',
     undefined,
@@ -2189,19 +2266,25 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     [effectiveBodePose, isPouringAny, bodeLivingActivity, bodeActingPhase]
   );
   bodeCupLiftedRef.current = bodeCupLifted;
-  const spoonSkewDeg002 = lightStudy002.spoonAngleNormalized - 180;
   const spoonReflectShiftX = lightStudy002.spoonReflectShiftPx;
-  const spoonReflectSkew = Math.max(-9, Math.min(9, Math.cos((spoonSkewDeg002 * Math.PI) / 180) * 6));
-  const reflectionPortraitFilter002 =
-    lightStudy002.contourClarity === 'filtered_legible'
-      ? 'sepia(0.16) brightness(0.96) contrast(1.06) saturate(0.92)'
-      : lightStudy002.contourClarity === 'settled_honest'
-        ? 'sepia(0.12) brightness(0.92) contrast(1.04) saturate(0.88)'
-        : lightStudy002.contourClarity === 'obscured_by_darkness'
-          ? 'brightness(0.42) contrast(0.86) saturate(0.55) blur(1.2px)'
-          : lightStudy002.contourClarity === 'glare_deflected'
-            ? 'brightness(1.08) contrast(1.12) saturate(0.82)'
-            : 'brightness(1.26) contrast(1.18) saturate(0.68)';
+  const spoonReflectSkew = Math.max(-9, Math.min(9, lightStudy002.specularShiftNorm * 7));
+  const reflectionPortraitFilter002 = useMemo(() => {
+    if (lightStudy002.contourClarity === 'settled_honest') {
+      const dim = Math.max(0.45, Math.min(1.12, 0.56 + lightStudy002.luminanceL * 0.56));
+      return `sepia(0.12) brightness(${dim.toFixed(2)}) contrast(1.04) saturate(0.88)`;
+    }
+    if (lightStudy002.lightRegime === 'too_dark') {
+      const darkBright = Math.max(0.28, 0.28 + lightStudy002.contrastB * 0.45);
+      const darkBlur = Math.max(0.4, (1 - lightStudy002.contrastB) * 1.9);
+      return `brightness(${darkBright.toFixed(2)}) contrast(0.82) saturate(0.52) blur(${darkBlur.toFixed(2)}px)`;
+    }
+    if (lightStudy002.lightRegime === 'overexposed') {
+      const washBright = 1.04 + (1 - lightStudy002.contrastB) * 0.30;
+      const washBlur = Math.max(0.2, (1 - lightStudy002.contrastB) * 1.1);
+      return `brightness(${washBright.toFixed(2)}) contrast(${(1.08 + (1 - lightStudy002.contrastB) * 0.14).toFixed(2)}) saturate(${(0.9 - (1 - lightStudy002.contrastB) * 0.28).toFixed(2)}) blur(${washBlur.toFixed(2)}px)`;
+    }
+    return `sepia(${(0.10 + lightStudy002.clothCoverage * 0.10).toFixed(2)}) brightness(${(0.88 + lightStudy002.contrastB * 0.10).toFixed(2)}) contrast(${(1.04 + lightStudy002.contrastB * 0.08).toFixed(2)}) saturate(0.92)`;
+  }, [lightStudy002.contourClarity, lightStudy002.lightRegime, lightStudy002.luminanceL, lightStudy002.contrastB, lightStudy002.clothCoverage]);
   const doorSharpened003 =
     episodeId === '003' &&
     (enc003.cafeBreathed ||
@@ -2387,36 +2470,48 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 data-lamp-flickered={enc002.lampFlickered ? 'true' : 'false'}
                 className="absolute inset-0 transition-opacity duration-500"
                 style={{
-                  opacity: isLampFlickering ? 0.14 : lightStudy002.glareLevel,
+                  opacity: isLampFlickering
+                    ? 0.14
+                    : lightStudy002.overheadLampOn
+                      ? Number(Math.max(0, (lightStudy002.luminanceL - 0.16) / 0.84).toFixed(2))
+                      : 0,
                   background:
-                    'radial-gradient(ellipse 46% 58% at 52% 16%, rgba(242,248,255,0.48) 0%, rgba(226,238,252,0.22) 38%, rgba(210,224,242,0.04) 68%, transparent 100%)',
+                    'radial-gradient(ellipse 46% 58% at 52% 16%, rgba(242,248,255,0.52) 0%, rgba(226,238,252,0.24) 38%, rgba(210,224,242,0.05) 68%, transparent 100%)',
                 }}
               />
               {/* Crisp overhead lamp bulb glow positioned at the ceiling pendant above Bode */}
               <div
                 className="absolute left-[786px] top-[52px] w-[54px] h-[54px] rounded-full transition-all duration-300"
                 style={{
-                  opacity: isLampFlickering ? 0.35 : 1,
-                  background: enc002.clothOnLamp
-                    ? 'radial-gradient(circle, rgba(228,196,142,0.72) 0%, rgba(177,125,67,0.18) 65%, transparent 100%)'
-                    : enc002.lampFlickered
-                      ? 'radial-gradient(circle, rgba(246,236,216,0.88) 0%, rgba(216,192,158,0.34) 58%, transparent 100%)'
-                      : 'radial-gradient(circle, rgba(255,255,255,0.96) 0%, rgba(225,240,255,0.54) 55%, transparent 100%)',
-                  boxShadow: enc002.clothOnLamp
-                    ? '0 0 36px rgba(177,125,67,0.45)'
-                    : enc002.lampFlickered
-                      ? '0 0 44px rgba(232,212,180,0.56)'
-                      : '0 0 76px rgba(240,248,255,0.88)',
+                  opacity: !lightStudy002.overheadLampOn
+                    ? 0.08
+                    : isLampFlickering
+                      ? 0.35
+                      : Number(Math.max(0.24, 1 - clothCoverage002 * 0.68).toFixed(2)),
+                  background:
+                    clothCoverage002 >= 0.35
+                      ? 'radial-gradient(circle, rgba(228,196,142,0.72) 0%, rgba(177,125,67,0.18) 65%, transparent 100%)'
+                      : enc002.lampFlickered
+                        ? 'radial-gradient(circle, rgba(246,236,216,0.88) 0%, rgba(216,192,158,0.34) 58%, transparent 100%)'
+                        : 'radial-gradient(circle, rgba(255,255,255,0.96) 0%, rgba(225,240,255,0.54) 55%, transparent 100%)',
+                  boxShadow:
+                    clothCoverage002 >= 0.35
+                      ? `0 0 ${Math.round(44 - clothCoverage002 * 22)}px rgba(177,125,67,0.45)`
+                      : enc002.lampFlickered
+                        ? '0 0 44px rgba(232,212,180,0.56)'
+                        : '0 0 76px rgba(240,248,255,0.88)',
                 }}
               />
-              {/* Burgundy cloth draped cleanly over the ceiling lamp shade well above Bode's horns */}
-              {enc002.clothOnLamp && (
+              {/* Burgundy cloth gradually draping over the ceiling lamp shade as clothCoverage rises */}
+              {clothCoverage002 >= 0.30 && (
                 <div
                   data-testid="cloth-lamp-filter-002"
-                  className="absolute left-[744px] top-[32px] w-[138px] h-[64px] rounded-b-[34px] border border-[#6E2D32]/60 shadow-[0_14px_26px_rgba(0,0,0,0.65)]"
+                  className="absolute left-[744px] top-[32px] w-[138px] rounded-b-[34px] border border-[#6E2D32]/60 shadow-[0_14px_26px_rgba(0,0,0,0.65)] transition-all duration-200"
                   style={{
+                    height: `${Math.round(38 + clothCoverage002 * 34)}px`,
+                    opacity: Number(Math.min(1, 0.38 + clothCoverage002 * 0.62).toFixed(2)),
                     background:
-                      'linear-gradient(180deg, rgba(110,36,42,0.92) 0%, rgba(74,23,28,0.88) 72%, rgba(56,18,22,0.65) 100%)',
+                      'linear-gradient(180deg, rgba(110,36,42,0.94) 0%, rgba(74,23,28,0.90) 72%, rgba(56,18,22,0.72) 100%)',
                   }}
                 >
                   <div
@@ -2428,21 +2523,22 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   />
                 </div>
               )}
-              {/* Item 7: Warm localized candle rim pool over cup & spoon when low candle is lit, vs genuine darkness shroud when both overhead lamp is covered and candle is out */}
+              {/* Continuous 3-regime optical atmosphere: overexposed glare, balanced warm contrast, and excessive darkness shroud */}
               <div
                 data-testid="cup002-lighting-atmosphere"
                 data-lighting-mode={lightStudy002.contourClarity}
-                className="absolute inset-0 transition-opacity duration-500"
+                data-light-regime={lightStudy002.lightRegime}
+                className="absolute inset-0 transition-opacity duration-300"
                 style={{
                   opacity:
-                    lightStudy002.contourClarity === 'obscured_by_darkness'
-                      ? 0.92
-                      : candle.active && clothCoverage002 >= 0.45
-                        ? 0.78
+                    lightStudy002.luminanceL < 0.36
+                      ? Number(Math.min(0.94, ((0.36 - lightStudy002.luminanceL) / 0.28) * 0.94).toFixed(2))
+                      : candle.active && lightStudy002.contrastB > 0.2
+                        ? Number((lightStudy002.contrastB * (0.28 + clothCoverage002 * 0.56)).toFixed(2))
                         : 0,
                   background:
-                    lightStudy002.contourClarity === 'obscured_by_darkness'
-                      ? 'radial-gradient(ellipse 66% 62% at 62% 62%, rgba(6,7,10,0.52) 0%, rgba(4,5,8,0.74) 68%, rgba(2,3,5,0.86) 100%)'
+                    lightStudy002.luminanceL < 0.36
+                      ? 'radial-gradient(ellipse 68% 64% at 62% 62%, rgba(6,7,10,0.56) 0%, rgba(4,5,8,0.78) 68%, rgba(2,3,5,0.90) 100%)'
                       : 'radial-gradient(ellipse 36% 32% at 68% 66%, rgba(235,176,96,0.22) 0%, rgba(196,132,62,0.08) 46%, transparent 78%)',
                 }}
               />
@@ -3567,13 +3663,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     alt="Colher de prata polida"
                     className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]"
                     style={{
-                      filter: `brightness(${(0.92 + lightStudy002.glareOnSpoon * 0.36).toFixed(2)}) contrast(${(1.02 + lightStudy002.glareOnSpoon * 0.18).toFixed(2)})`,
+                      filter: `brightness(${(0.46 + lightStudy002.luminanceL * 0.56 + lightStudy002.glareOnSpoon * 0.24).toFixed(2)}) contrast(${(0.86 + lightStudy002.contrastB * 0.18 + lightStudy002.glareOnSpoon * 0.14).toFixed(2)})`,
                     }}
                   />
-                  {/* Direct face-only protagonist reflection + progressive anomalous fixed smile vs shifting specular glare */}
+                  {/* Silver bowl surface reflection: forced smile belongs strictly inside the curved metal surface,
+                      never floating or counter-rotating independently; specular highlight glides continuously with theta/G */}
                   <svg
                     data-testid="spoon-surface-reflection-002"
                     data-smile-state={enc002.reflectionSmileState}
+                    data-light-regime={lightStudy002.lightRegime}
                     data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
                     viewBox="0 0 142 88"
                     aria-hidden="true"
@@ -3583,151 +3681,179 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       <clipPath id="spoonBowlClip002">
                         <ellipse cx="44" cy="41" rx="22" ry="12" />
                       </clipPath>
-                      <radialGradient id="spoonGlare002" cx="46%" cy="42%" r="54%">
-                        <stop offset="0%" stopColor="rgba(255,255,255,0.68)" />
-                        <stop offset="55%" stopColor="rgba(226,238,252,0.24)" />
+                      <radialGradient id="spoonGlare002" cx="48%" cy="42%" r="54%">
+                        <stop offset="0%" stopColor="rgba(255,255,255,0.74)" />
+                        <stop offset="52%" stopColor="rgba(226,238,252,0.28)" />
                         <stop offset="100%" stopColor="rgba(226,238,252,0)" />
                       </radialGradient>
+                      <linearGradient id="spoonSpecularBand002" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+                        <stop offset="48%" stopColor="rgba(255,255,255,0.78)" />
+                        <stop offset="100%" stopColor="rgba(235,244,255,0)" />
+                      </linearGradient>
                     </defs>
-                    <g
-                      clipPath="url(#spoonBowlClip002)"
-                      data-testid="spoon-anomalous-reflection-002"
-                      data-art-slot={spoonReflection002.slotKey}
-                      data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
-                      opacity={
-                        enc002.reflectionSmileState === 'settled_true'
-                          ? 0.84
-                          : Number((0.26 + lightStudy002.anomalousElementClarity * 0.68).toFixed(2))
-                      }
-                      style={{
-                        transition: isDraggingSpoon002 ? 'none' : 'opacity 320ms ease-out',
-                      }}
-                    >
-                      <image
-                        href={spoonReflection002.src}
-                        x={20 + spoonReflectShiftX * 0.18}
-                        y="18"
-                        width="48"
-                        height="46"
-                        preserveAspectRatio="xMidYMid slice"
+                    <g clipPath="url(#spoonBowlClip002)">
+                      <g
+                        data-testid="spoon-anomalous-reflection-002"
+                        data-art-slot={spoonReflection002.slotKey}
+                        data-anomalous-clarity={lightStudy002.anomalousElementClarity.toFixed(2)}
+                        opacity={
+                          enc002.reflectionSmileState === 'settled_true'
+                            ? Number(Math.max(0.18, 0.24 + lightStudy002.contrastB * 0.62).toFixed(2))
+                            : lightStudy002.lightRegime === 'too_dark'
+                              ? Number(Math.max(0.08, lightStudy002.spoonLegibilityQ * 0.72).toFixed(2))
+                              : Number((0.20 + lightStudy002.anomalousElementClarity * 0.74).toFixed(2))
+                        }
                         style={{
-                          filter: `${reflectionPortraitFilter002} blur(${(
-                            enc002.reflectionSmileState === 'settled_true'
-                              ? 0
-                              : Math.max(0, (1 - lightStudy002.anomalousElementClarity) * 1.8)
-                          ).toFixed(2)}px)`,
-                          transformOrigin: '44px 41px',
-                          // Anomalous reflection resists rotating with the silver spoon while tense
-                          transform:
-                            enc002.reflectionSmileState === 'settled_true'
-                              ? `scaleX(-1) skewX(${(spoonReflectSkew * 0.45).toFixed(1)}deg)`
-                              : `rotate(${(-world.tableObjects.colher.angle * 0.42).toFixed(1)}deg) scaleX(-1) skewX(${(spoonReflectSkew * 0.25).toFixed(1)}deg)`,
+                          transition: isDraggingSpoon002 ? 'none' : 'opacity 260ms ease-out',
                         }}
-                      />
-                      {/* Extraordinary fixed tense-smile contour: quietly perceptible even before first rotation to awaken curiosity (Item 20) */}
-                      {enc002.reflectionSmileState !== 'settled_true' && (
-                        <g
-                          data-testid="spoon-anomalous-contour-002"
-                          data-curiosity-glint={enc002.spoonRotationCount === 0 ? 'true' : undefined}
-                          opacity={Number(
-                            Math.min(
-                              0.92,
-                              Math.max(
-                                enc002.spoonRotationCount === 0 ? 0.38 : 0.22,
-                                lightStudy002.anomalousElementClarity * 0.96
-                              )
-                            ).toFixed(2)
-                          )}
+                      >
+                        <image
+                          href={spoonReflection002.src}
+                          x={20 + spoonReflectShiftX * 0.14}
+                          y="18"
+                          width="48"
+                          height="46"
+                          preserveAspectRatio="xMidYMid slice"
                           style={{
+                            filter: `${reflectionPortraitFilter002} blur(${(
+                              enc002.reflectionSmileState === 'settled_true'
+                                ? Math.max(0, (1 - lightStudy002.contrastB) * 1.1)
+                                : Math.max(0, (1 - lightStudy002.spoonLegibilityQ) * 1.9)
+                            ).toFixed(2)}px)`,
                             transformOrigin: '44px 41px',
-                            transform: `rotate(${(-world.tableObjects.colher.angle * 0.65).toFixed(1)}deg)`,
+                            transform: `scaleX(-1) skewX(${(spoonReflectSkew * 0.35).toFixed(1)}deg)`,
                           }}
-                        >
-                          <path
-                            d="M 33 43 C 39 46.2, 49 46.2, 55 43"
-                            stroke={clothCoverage002 > 0.25 ? '#E7CFA4' : '#DCE6F4'}
-                            strokeWidth="1.25"
-                            strokeLinecap="round"
-                            fill="none"
-                          />
-                          <path
-                            d="M 36 37.5 Q 44 35.8 52 37.5"
-                            stroke={clothCoverage002 > 0.25 ? '#C8AF85' : '#B7C6DA'}
-                            strokeWidth="0.72"
-                            strokeLinecap="round"
-                            fill="none"
-                            opacity="0.62"
-                          />
-                          {enc002.spoonRotationCount === 0 && !world.reducedMotion && (
-                            <ellipse
-                              cx="44"
-                              cy="41.5"
-                              rx="13"
-                              ry="5.4"
+                        />
+                        {/* Extraordinary forced-smile trace embedded directly inside the curved silver reflection */}
+                        {enc002.reflectionSmileState !== 'settled_true' && (
+                          <g
+                            data-testid="spoon-anomalous-contour-002"
+                            data-curiosity-glint={enc002.spoonRotationCount === 0 ? 'true' : undefined}
+                            opacity={
+                              lightStudy002.lightRegime === 'too_dark'
+                                ? Number(Math.max(0.05, lightStudy002.spoonLegibilityQ * 0.65).toFixed(2))
+                                : Number(
+                                    Math.min(
+                                      0.92,
+                                      Math.max(
+                                        enc002.spoonRotationCount === 0 ? 0.30 : 0.16,
+                                        lightStudy002.spoonLegibilityQ * 0.96
+                                      )
+                                    ).toFixed(2)
+                                  )
+                            }
+                            style={{
+                              transformOrigin: '44px 41px',
+                              transform: `translate(${(lightStudy002.specularShiftNorm * 1.8).toFixed(1)}px, 0px) skewX(${(spoonReflectSkew * 0.28).toFixed(1)}deg)`,
+                            }}
+                          >
+                            <path
+                              d="M 33 43 C 39 46.2, 49 46.2, 55 43"
+                              stroke={lightStudy002.clothParticipates ? '#E5CCA0' : '#D5E1F0'}
+                              strokeWidth="1.2"
+                              strokeLinecap="round"
                               fill="none"
-                              stroke="#E5EFFA"
-                              strokeWidth="0.65"
-                              opacity="0.45"
-                              className="animate-pulse"
                             />
-                          )}
-                        </g>
-                      )}
-                    </g>
-                    {/* Ordinary specular glare — scales continuously with glareOnSpoon */}
-                    <ellipse
-                      cx={44 + spoonReflectShiftX * 0.35}
-                      cy="41"
-                      rx="22"
-                      ry="12"
-                      fill="url(#spoonGlare002)"
-                      opacity={Number(Math.max(0.06, (lightStudy002.glareOnSpoon - 0.14) * 1.05).toFixed(2))}
-                    />
-                    {lightStudy002.glareOnSpoon > 0.48 && enc002.reflectionSmileState !== 'settled_true' && (
-                      <path
-                        d="M32 38 L54 45"
-                        stroke="#FFFFFF"
-                        strokeWidth="1.45"
-                        strokeLinecap="round"
-                        opacity={Number(Math.min(0.76, (lightStudy002.glareOnSpoon - 0.44) * 1.5).toFixed(2))}
+                            <path
+                              d="M 36 37.5 Q 44 35.8 52 37.5"
+                              stroke={lightStudy002.clothParticipates ? '#C4AB80' : '#B2C2D8'}
+                              strokeWidth="0.7"
+                              strokeLinecap="round"
+                              fill="none"
+                              opacity="0.58"
+                            />
+                            {enc002.spoonRotationCount === 0 &&
+                              lightStudy002.lightRegime !== 'too_dark' &&
+                              !world.reducedMotion && (
+                                <ellipse
+                                  cx="44"
+                                  cy="41.5"
+                                  rx="12.5"
+                                  ry="5"
+                                  fill="none"
+                                  stroke="#E5EFFA"
+                                  strokeWidth="0.6"
+                                  opacity="0.38"
+                                  className="animate-pulse"
+                                />
+                              )}
+                          </g>
+                        )}
+                      </g>
+                      {/* Concave metallic rim shading unifying reflection with the physical silver bowl */}
+                      <ellipse
+                        cx="44"
+                        cy="41"
+                        rx="22"
+                        ry="12"
+                        fill="none"
+                        stroke="rgba(22,20,24,0.44)"
+                        strokeWidth="2.4"
                       />
-                    )}
-                    {clothCoverage002 > 0.2 && (
-                      <>
+                      {/* Specular highlight gliding continuously across the curved spoon surface according to theta & G */}
+                      <ellipse
+                        data-testid="spoon-specular-highlight-002"
+                        cx={Number((44 + lightStudy002.specularShiftNorm * 10.5).toFixed(1))}
+                        cy={Number((41 - Math.abs(lightStudy002.specularShiftNorm) * 1.6).toFixed(1))}
+                        rx={Number((17 + lightStudy002.specularIncidenceG * 7).toFixed(1))}
+                        ry={Number((8 + lightStudy002.specularIncidenceG * 4.5).toFixed(1))}
+                        fill="url(#spoonGlare002)"
+                        opacity={Number(
+                          Math.min(
+                            0.94,
+                            Math.max(0.03, lightStudy002.luminanceL * (0.18 + lightStudy002.specularIncidenceG * 0.82))
+                          ).toFixed(2)
+                        )}
+                      />
+                      {lightStudy002.glareOnSpoon > 0.42 && (
+                        <path
+                          d={`M${(31 + lightStudy002.specularShiftNorm * 7).toFixed(1)} 37 L${(53 + lightStudy002.specularShiftNorm * 7).toFixed(1)} 45`}
+                          stroke="url(#spoonSpecularBand002)"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          opacity={Number(Math.min(0.82, (lightStudy002.glareOnSpoon - 0.36) * 1.35).toFixed(2))}
+                        />
+                      )}
+                      {/* Excessive darkness metallic veil when L drops too low */}
+                      {lightStudy002.luminanceL < 0.35 && (
+                        <ellipse
+                          cx="44"
+                          cy="41"
+                          rx="22"
+                          ry="12"
+                          fill="#07080B"
+                          opacity={Number(Math.min(0.76, ((0.35 - lightStudy002.luminanceL) / 0.27) * 0.76).toFixed(2))}
+                        />
+                      )}
+                      {lightStudy002.clothParticipates && lightStudy002.contrastB > 0.25 && (
                         <ellipse
                           cx="44"
                           cy="41"
                           rx="18"
                           ry="9"
-                          fill="rgba(214,176,120,0.16)"
-                          opacity={Number(clothCoverage002.toFixed(2))}
+                          fill="rgba(214,176,120,0.14)"
+                          opacity={Number((lightStudy002.contrastB * 0.72).toFixed(2))}
                         />
-                        <path
-                          d="M34 39 A15 7 0 0 1 54 38"
-                          stroke="#D8B579"
-                          strokeWidth="1.15"
-                          fill="none"
-                          opacity={Number((clothCoverage002 * 0.56).toFixed(2))}
-                        />
-                      </>
-                    )}
-                    {enc002.reflectionSmileState === 'settled_true' && (
-                      <>
-                        <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.12)" />
-                        <path
-                          d="M35 43 C41 44, 49 44, 54 43"
-                          stroke="#9E8C72"
-                          strokeWidth="0.9"
-                          fill="none"
-                          opacity="0.42"
-                        />
-                      </>
-                    )}
+                      )}
+                      {enc002.reflectionSmileState === 'settled_true' && (
+                        <>
+                          <ellipse cx="44" cy="41" rx="16" ry="8" fill="rgba(224,212,190,0.10)" />
+                          <path
+                            d="M35 43 C41 44, 49 44, 54 43"
+                            stroke="#9E8C72"
+                            strokeWidth="0.9"
+                            fill="none"
+                            opacity={Number((0.2 + lightStudy002.contrastB * 0.3).toFixed(2))}
+                          />
+                        </>
+                      )}
+                    </g>
                   </svg>
                 </div>
                 <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/90 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                   {lightStudy002.spoonDeflectsGlare
-                    ? 'Colher inclinada · clarão desviado'
+                    ? 'Colher inclinada · brilho desviado'
                     : 'Inclinar colher sob a luz'}
                 </span>
               </button>
@@ -4044,12 +4170,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 focusWorldDetailTarget('pair');
               }}
               onMoveSecondCup004={onMoveSecondCup004}
+              isCoffeeRippling={isCoffeeRippling}
+              onConfirmComparisonWhenStill004={onConfirmComparisonWhenStill004}
               onWipeStickySugar005={(arg) => onWipeStickySugar005?.(arg)}
               onEraseChalkLine005={() => onEraseChalkLine005?.()}
               onWipeChalkRegion005={onWipeChalkRegion005}
               onNoticeSmallNapkin005={() => onNoticeSmallNapkin005?.()}
               onRotateContrastCup006={(d) => onRotateContrastCup006?.(d)}
               onOrientMirror006={(d) => onOrientMirror006?.(d)}
+              onAdjustMirrorAxes006={onAdjustMirrorAxes006}
               onHoldWarmCup006={() => {
                 triggerPlayerHand('cup_embrace', 2250);
                 onHoldWarmCup006?.();
@@ -4061,6 +4190,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onMoveBlackLid007={onMoveBlackLid007}
               onTouchRustyKey007={() => onTouchRustyKey007?.()}
               onUseKeyOnCellarDoor007={onUseKeyOnCellarDoor007}
+              onUpdateContainmentLock007={onUpdateContainmentLock007}
               onToggleSpatialZone007={() => onToggleSpatialZone007?.()}
               onStepSpatialStage007={onStepSpatialStage007}
               onScoopSugar008={onScoopSugar008}
@@ -4666,8 +4796,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       data-art-slot={coffeeReflection002.slotKey}
                       opacity={
                         enc002.reflectionSmileState === 'settled_true'
-                          ? 0.86
-                          : Number((0.46 + lightStudy002.anomalousElementClarity * 0.44).toFixed(2))
+                          ? Number((0.24 + lightStudy002.coffeeLegibility * 0.64).toFixed(2))
+                          : lightStudy002.lightRegime === 'too_dark'
+                            ? Number(Math.max(0.10, lightStudy002.coffeeLegibility * 0.74).toFixed(2))
+                            : Number((0.24 + lightStudy002.coffeeLegibility * 0.66).toFixed(2))
                       }
                     >
                       <image
@@ -4678,7 +4810,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         height="46"
                         preserveAspectRatio="xMidYMid slice"
                         style={{
-                          filter: reflectionPortraitFilter002,
+                          filter: `${reflectionPortraitFilter002} blur(${(
+                            Math.max(0, (1 - lightStudy002.coffeeLegibility) * 1.4)
+                          ).toFixed(2)}px)`,
                           transformOrigin: '80px 40px',
                           transform: isCoffeeRippling && !world.reducedMotion
                             ? 'scale(1.06)'
@@ -4686,22 +4820,32 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                         }}
                       />
                     </g>
-                    {/* Continuous glare wash on coffee surface reacting to cloth coverage */}
+                    {/* Continuous glare wash on coffee surface reacting to luminance L */}
                     <ellipse
                       cx="80"
                       cy="40"
                       rx="28"
                       ry="9"
-                      fill="rgba(244,249,255,0.38)"
-                      opacity={Number(Math.max(0, (lightStudy002.glareOnCoffee - 0.34) * 1.15).toFixed(2))}
+                      fill="rgba(244,249,255,0.40)"
+                      opacity={Number(Math.max(0, (lightStudy002.glareOnCoffee - 0.34) * 1.18).toFixed(2))}
                     />
+                    {lightStudy002.luminanceL < 0.35 && (
+                      <ellipse
+                        cx="80"
+                        cy="40"
+                        rx="28"
+                        ry="9.5"
+                        fill="#06070A"
+                        opacity={Number(Math.min(0.72, ((0.35 - lightStudy002.luminanceL) / 0.27) * 0.72).toFixed(2))}
+                      />
+                    )}
                     {enc002.reflectionSmileState !== 'settled_true' ? (
                       <path
                         d="M64 42 C72 46, 88 46, 96 42"
-                        stroke={clothCoverage002 > 0.25 ? '#DFC292' : '#E5EEFA'}
-                        strokeWidth="1.15"
+                        stroke={lightStudy002.clothParticipates ? '#DFC292' : '#E5EEFA'}
+                        strokeWidth="1.1"
                         fill="none"
-                        opacity={Number((0.24 + lightStudy002.anomalousElementClarity * 0.56).toFixed(2))}
+                        opacity={Number((0.14 + lightStudy002.coffeeLegibility * 0.52).toFixed(2))}
                       />
                     ) : (
                       <>
@@ -4711,17 +4855,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                           stroke="#B8A386"
                           strokeWidth="1"
                           fill="none"
-                          opacity="0.46"
+                          opacity={Number((0.18 + lightStudy002.coffeeLegibility * 0.32).toFixed(2))}
                         />
                       </>
                     )}
-                    {clothCoverage002 > 0.2 && (
+                    {lightStudy002.clothParticipates && lightStudy002.contrastB > 0.25 && (
                       <path
                         d="M62 37 A24 8 0 0 1 94 36"
                         stroke="#D8B579"
                         strokeWidth="1.2"
                         fill="none"
-                        opacity={Number((clothCoverage002 * 0.58).toFixed(2))}
+                        opacity={Number((lightStudy002.contrastB * 0.54).toFixed(2))}
                       />
                     )}
                     {isCoffeeRippling && (
@@ -4738,70 +4882,63 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     )}
                   </svg>
                 )}
-                {/* 004 Direct Protagonist Coffee Surface Reflection responding live to proximity with the second cup */}
-                {episodeId === '004' && cup.fill >= CUP_VISUAL_EMPTY_THRESHOLD && correspondence004 && (
-                  <svg
-                    data-testid="player-cup-reflection-004"
-                    data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
-                    data-can-reveal={correspondence004.canRevealFamiliarTrace ? 'true' : 'false'}
-                    viewBox="0 0 166 136"
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 w-full h-full"
-                  >
-                    <defs>
-                      <clipPath id="coffeeMeniscusClip004">
-                        <ellipse cx="80" cy="40" rx="28" ry="9.5" />
-                      </clipPath>
-                    </defs>
-                    <g clipPath="url(#coffeeMeniscusClip004)">
-                      <image
-                        href={ASSETS.reflexo004TracoProprio}
-                        x="50"
-                        y="17"
-                        width="60"
-                        height="46"
-                        preserveAspectRatio="xMidYMid slice"
-                        opacity={
-                          correspondence004.canRevealFamiliarTrace
-                            ? Number((0.26 + correspondence004.correspondenceStrength * 0.66).toFixed(2))
-                            : 0.22
-                        }
-                        style={{
-                          filter: correspondence004.canRevealFamiliarTrace
-                            ? `sepia(0.18) contrast(${(1.02 + correspondence004.correspondenceStrength * 0.16).toFixed(2)}) brightness(${(0.78 + correspondence004.correspondenceStrength * 0.18).toFixed(2)})`
-                            : 'grayscale(0.35) brightness(0.68) blur(0.8px)',
-                          transition: isDraggingCup ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
-                        }}
-                      />
-                      {/* Continuous shared-surface warmth & alignment veil emerging organically as cups draw near (Item 16) */}
-                      {correspondence004.canRevealFamiliarTrace && (
-                        <ellipse
-                          cx="80"
-                          cy="40"
-                          rx="25"
-                          ry="8.2"
-                          fill={`rgba(218,176,112,${(correspondence004.correspondenceStrength * 0.14).toFixed(3)})`}
-                          style={{
-                            transition: isDraggingCup ? 'none' : 'fill 360ms ease-out',
-                          }}
+                {/* 004 Direct Protagonist Coffee Surface Reflection sharing ONE pictorial eyebrow identity with the second cup.
+                    Strictly never renders when cup lacks sufficient dark coffee, and never anticipates the trace before phase 3. */}
+                {episodeId === '004' &&
+                  cup.fill >= CUP004_MIN_OBSERVABLE_LIQUID_FILL &&
+                  correspondence004 && (
+                    <svg
+                      data-testid="player-cup-reflection-004"
+                      data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
+                      data-depth-diff={correspondence004.depthDiffStagePx.toFixed(1)}
+                      data-can-reveal={correspondence004.canRevealFamiliarTrace ? 'true' : 'false'}
+                      viewBox="0 0 166 136"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full"
+                    >
+                      <defs>
+                        <clipPath id="coffeeMeniscusClip004">
+                          <ellipse cx="80" cy="40" rx="28" ry="9.5" />
+                        </clipPath>
+                      </defs>
+                      {correspondence004.canRevealFamiliarTrace ? (
+                        <Cup004SharedEyebrowTrace
+                          clipId="coffeeMeniscusClip004"
+                          meniscus={{ cx: 80, cy: 40, rx: 28, ry: 9.5 }}
+                          cupLogicalY={cup.y}
+                          correspondence={correspondence004}
+                          isSecondCup={false}
+                          cupsCompared={world.encounter004.cupsCompared}
+                          isDragging={isDraggingCup}
+                          reducedMotion={world.reducedMotion}
                         />
+                      ) : (
+                        <g clipPath="url(#coffeeMeniscusClip004)">
+                          <image
+                            href={ASSETS.reflexo004TracoProprio}
+                            x="50"
+                            y="17"
+                            width="60"
+                            height="46"
+                            preserveAspectRatio="xMidYMid slice"
+                            opacity="0.2"
+                            style={{
+                              filter: 'grayscale(0.45) brightness(0.66) blur(1.1px)',
+                            }}
+                          />
+                          <ellipse
+                            cx="80"
+                            cy="40"
+                            rx="28"
+                            ry="9.5"
+                            fill="none"
+                            stroke="rgba(180,156,120,0.14)"
+                            strokeWidth="1"
+                          />
+                        </g>
                       )}
-                      <ellipse
-                        cx="80"
-                        cy="40"
-                        rx="28"
-                        ry="9.5"
-                        fill="none"
-                        stroke={
-                          correspondence004.canRevealFamiliarTrace
-                            ? `rgba(216,181,121,${(0.16 + correspondence004.correspondenceStrength * 0.44).toFixed(2)})`
-                            : 'rgba(180,156,120,0.14)'
-                        }
-                        strokeWidth="1"
-                      />
-                    </g>
-                  </svg>
-                )}
+                    </svg>
+                  )}
                 {/* 003 Hairline Crack & Coffee Seepage driven directly by threeElement003.cupCrackState */}
                 {episodeId === '003' && threeElement003 && (
                   <svg

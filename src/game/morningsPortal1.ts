@@ -10,6 +10,10 @@ import {
   validateEncounterChoice,
 } from './encounterEngine';
 import {
+  evaluateContainmentLock007,
+  LOCK007_KEY_MAX_DEG,
+} from './lockMechanism007';
+import {
   applyUnifiedSugarToCup,
   computeDetachedLidPosition007,
   isVesselCoveredForDrinking,
@@ -27,12 +31,19 @@ import {
 } from './manipulationGrammar';
 import { updateNarrativeObject } from './narrativeObjects';
 import {
-  computeCup004StageSeparationRatio,
-  CUP004_COMPARISON_MAX_STAGE_RATIO,
+  applyCup004ComparisonRecognition,
+  clampMirror006Axes,
+  CUP004_MIN_OBSERVABLE_LIQUID_FILL,
   CUP004_MIN_SEPARATION_DIST,
+  evaluateArticulatedMirror006,
   getNextUnobservedMirrorAngleDelta006,
   isCup006FullInspectionReady,
+  MIRROR006_PITCH_INITIAL,
+  MIRROR006_TARGET_PITCH_DEG,
+  MIRROR006_TARGET_YAW_DEG,
+  MIRROR006_YAW_INITIAL,
   resolveContrastCupPerspective006,
+  resolveMirror006AxesFromState,
   resolveMirrorPerspective006,
   resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
@@ -151,6 +162,8 @@ export function createInitialEncounter006State(): Encounter006State {
     mirrorInspected: false,
     mirrorJawObserved: false,
     mirrorAngle: 35,
+    mirrorYawDeg: MIRROR006_YAW_INITIAL,
+    mirrorPitchDeg: MIRROR006_PITCH_INITIAL,
     mirrorExpression: 'serene_tense_jaw',
     vinylScratchActive: true,
     cupHeldBothHands: false,
@@ -184,6 +197,10 @@ export function createInitialEncounter007State(): Encounter007State {
     handleMoved: false,
     latchTested: false,
     keyUsed: false,
+    lockKeyEngaged: false,
+    lockKeyAngleDeg: 0,
+    lockLeverIntent: 0,
+    lockStopObserved: false,
     outcome: 'none',
     sipsTaken: 0,
     sipAnimationNonce: 0,
@@ -553,7 +570,9 @@ function getEncounter004Step(world: WorldState): EncounterBeatView<Encounter004S
         isFreeLingering: false,
       };
 
-    case 'm004_reflexo_traco':
+    case 'm004_reflexo_traco': {
+      const hasObservableLiquid =
+        (world.tableObjects.xicara.fill ?? 0) >= CUP004_MIN_OBSERVABLE_LIQUID_FILL;
       return {
         stepId: 'm004_reflexo_traco',
         movement: 5,
@@ -562,28 +581,46 @@ function getEncounter004Step(world: WorldState): EncounterBeatView<Encounter004S
         conductionOwner: 'player_action',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'Quando o líquido assenta, os dois rostos estranhos dissolvem-se num mesmo traço discreto: a linha tensa das suas próprias sobrancelhas, devolvida pelo escuro. A cadeira vazia ao lado range uma única vez.',
+        sensoryProse: hasObservableLiquid
+          ? 'Quando o líquido assenta, os dois rostos estranhos dissolvem-se num mesmo traço discreto: a linha tensa das suas próprias sobrancelhas, devolvida pelo escuro. A cadeira vazia ao lado range uma única vez.'
+          : 'A segunda xícara ainda guarda o traço no escuro do café, mas a sua xícara está seca demais para devolver um reflexo. A cadeira vazia ao lado range uma única vez.',
         lines: withLead(enc.contextualLeadLine, [
           '— Culpa é palavra fácil. Espelho dá mais trabalho.',
-          '— A primeira xícara guarda o seu rosto de todo dia. A segunda mostra aquilo que você prefere ver vestindo o casaco dos outros.',
+          hasObservableLiquid
+            ? '— A primeira xícara guarda o seu rosto de todo dia. A segunda mostra aquilo que você prefere ver vestindo o casaco dos outros.'
+            : '— Sem café na sua xícara, a porcelana clara não devolve superfície para comparar. Se quiser, posso repor um pouco só para você olhar.',
         ]),
         bodePose: 'sorriso_discreto',
         recommendedFraming: 'plano_aproximado',
-        choices: [
-          {
-            id: 'comparar_duas_xicaras_004',
-            label: 'Comparar em silêncio o reflexo da sua xícara com o da segunda',
-            kind: 'action',
-            presentation: 'world_action',
-          },
-          {
-            id: 'aceitar_espelho_004',
-            label: '— Fica mais difícil fingir que o incômodo veio inteiro de fora.',
-            kind: 'speech',
-            presentation: 'dialogue',
-          },
-        ],
+        choices: hasObservableLiquid
+          ? [
+              {
+                id: 'comparar_duas_xicaras_004',
+                label: 'Comparar em silêncio o reflexo da sua xícara com o da segunda',
+                kind: 'action',
+                presentation: 'world_action',
+              },
+              {
+                id: 'aceitar_espelho_004',
+                label: '— Fica mais difícil fingir que o incômodo veio inteiro de fora.',
+                kind: 'speech',
+                presentation: 'dialogue',
+              },
+            ]
+          : [
+              {
+                id: 'repor_superficie_004',
+                label: '— Pode repor um pouco de café para eu olhar a superfície?',
+                kind: 'speech',
+                presentation: 'dialogue',
+              },
+              {
+                id: 'aceitar_espelho_004',
+                label: '— Fica mais difícil fingir que o incômodo veio inteiro de fora.',
+                kind: 'speech',
+                presentation: 'dialogue',
+              },
+            ],
         allowDwellingSilence: true,
         canManipulateCup: true,
         canAskForCoffee: true,
@@ -592,6 +629,7 @@ function getEncounter004Step(world: WorldState): EncounterBeatView<Encounter004S
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm004_comparacao':
       return {
@@ -1415,19 +1453,29 @@ function getEncounter007Step(world: WorldState): EncounterBeatView<Encounter007S
         conductionOwner: 'player_action',
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse:
-          'A chave fria e o trinco antigo estão ao alcance da sua mão. Recuar também é um modo legítimo de saber que a porta existe — ninguém descerá hoje.',
-        lines: withLead(enc.contextualLeadLine, [
-          '— Você pode testar o trinco com a chave para sentir o ferro ceder um pouco, ou dar um passo atrás e voltar à mesa. Em ambos os casos, a porta já deixou de ser invisível.',
-        ]),
+        sensoryProse: enc.lockStopObserved
+          ? 'Sob a tampa de inspeção deslizada, o ferrolho apoia-se em um batente fixo de ferro. A fechadura funciona por inteiro, mas foi construída para conter, não para abrir passagem hoje.'
+          : 'A chave fria, a alavanca e a placa da fechadura estão ao alcance da sua mão. Recuar também é um modo legítimo de saber que a porta existe — ninguém descerá hoje.',
+        lines: withLead(
+          enc.contextualLeadLine,
+          enc.lockStopObserved
+            ? [
+                '— A fechadura obedeceu até onde foi construída para ir, e o batente segurou o resto. Quando quiser, pode recolher a chave e voltar à mesa.',
+              ]
+            : [
+                '— Você pode testar o trinco com a chave para sentir o ferro ceder um pouco, ou dar um passo atrás e voltar à mesa. Em ambos os casos, a porta já deixou de ser invisível.',
+              ]
+        ),
         bodePose: 'escuta',
         recommendedFraming: 'plano_amplo',
         choices: [
           {
             id: 'testar_trinco_007',
-            label: 'Aproximar a chave do trinco e sentir a fechadura ceder sem abrir',
+            label: enc.lockStopObserved
+              ? 'Recolher a chave da fechadura e voltar à mesa'
+              : 'Aproximar a chave do trinco e sentir a fechadura ceder sem abrir',
             kind: 'action',
-            presentation: 'world_action',
+            presentation: enc.lockStopObserved ? 'dialogue' : 'world_action',
           },
           {
             id: 'recuar_limiar_007',
@@ -2437,33 +2485,71 @@ function advanceEncounter004(world: WorldState, choiceId: string): EncounterTran
         changed: true,
       };
 
+    case 'repor_superficie_004': {
+      const refilled = refillCoffeeInPortal1Morning(world);
+      return {
+        ...refilled,
+        world: {
+          ...refilled.world,
+          lastObservation:
+            'O Bode inclina o bule sem pressa e devolve o espelho escuro à sua xícara — apenas para observar, sem pedir que beba.',
+          encounter004: {
+            ...refilled.world.encounter004,
+            contextualLeadLine:
+              '— Pronto. Agora a superfície escura voltou; olhe apenas se quiser.',
+          },
+        },
+      };
+    }
+
     case 'comparar_duas_xicaras_004':
-    case 'aceitar_espelho_004':
+    case 'aceitar_espelho_004': {
+      const needsSurface =
+        choiceId === 'comparar_duas_xicaras_004' &&
+        (world.tableObjects.xicara.fill ?? 0) < CUP004_MIN_OBSERVABLE_LIQUID_FILL;
+      const preparedWorld = needsSurface ? refillCoffeeInPortal1Morning(world).world : world;
+      const preparedBase = preparedWorld.encounter004;
+      const playerCup = preparedWorld.tableObjects.xicara;
+      const preferredRight = playerCup.x + CUP004_MIN_SEPARATION_DIST + 14;
+      const alignedSecondPos = resolveNonOverlappingCupPosition004(
+        {
+          x:
+            preferredRight <= 840
+              ? preferredRight
+              : Math.max(190, playerCup.x - CUP004_MIN_SEPARATION_DIST - 14),
+          y: playerCup.y,
+        },
+        playerCup,
+        { xMin: 190, xMax: 840, yMin: 250, yMax: 545 }
+      );
       return {
         world: {
-          ...world,
+          ...preparedWorld,
           lastObservation:
-            'As duas xícaras repousam lado a lado: a primeira devolve seu rosto habitual; a segunda, o traço que costuma vestir nos outros.',
+            'As duas xícaras repousam lado a lado no mesmo plano: a primeira devolve seu rosto habitual; a segunda, o traço das mesmas sobrancelhas no escuro.',
           dramaturgia: {
-            ...world.dramaturgia,
+            ...preparedWorld.dramaturgia,
             sceneRuntime: {
-              ...world.dramaturgia.sceneRuntime,
+              ...preparedWorld.dramaturgia.sceneRuntime,
               scene004SecondCupInspected: true,
               scene004ReflectionPhase: 3,
               scene004CupsCompared: true,
             },
           },
           encounter004: {
-            ...base,
+            ...preparedBase,
+            secondCupPos:
+              choiceId === 'comparar_duas_xicaras_004' ? alignedSecondPos : preparedBase.secondCupPos,
             cupsCompared: true,
             stepId: 'm004_comparacao',
             bodePose: 'repouso',
             framing: 'plano_encontro',
           },
         },
-        audioCue: 'ceramic',
+        audioCue: needsSurface ? 'pour' : 'ceramic',
         changed: true,
       };
+    }
 
     case 'encerrar_conversa_004':
     case 'falar_fecho_004': {
@@ -3174,6 +3260,10 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
           keyTouched: base.keyTouched || testedLatch,
           latchTested: testedLatch,
           keyUsed: testedLatch,
+          lockKeyEngaged: false,
+          lockKeyAngleDeg: 0,
+          lockLeverIntent: 0,
+          lockStopObserved: base.lockStopObserved ?? false,
           outcome: testedLatch ? 'approached_latch' : 'stepped_back',
           conversationFinished: true,
           stepId: 'm007_silencio_livre',
@@ -4249,13 +4339,15 @@ export function advanceCatTrajectory004(world: WorldState): EncounterTransitionR
 /**
  * Moves Cup 004's second cup independently on the oak tabletop using stage-space saucer geometry.
  * Never mutates `tableObjects.xicara` and never allows visual saucer overlap even near table borders.
- * Bringing both cups into side-by-side comparison during Phase 3 marks `cupsCompared: true`.
+ * Uses the single unified `applyCup004ComparisonRecognition` evaluator (shared identically with
+ * `moveTabletopCupFreely`) requiring matching depth (`D <= 18`), elliptical proximity (`[1.0, 1.38]`),
+ * liquid availability, and calm surface stillness (`>= 0.75`).
  */
 export function moveSecondCupIn004(
   world: WorldState,
   logicalX: number,
   logicalY: number,
-  options?: { allowStepAdvance?: boolean }
+  options?: { allowStepAdvance?: boolean; surfaceStillness?: number }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '004') {
     return { world, audioCue: 'none', changed: false };
@@ -4270,49 +4362,69 @@ export function moveSecondCupIn004(
   const nextX = resolved.x;
   const nextY = resolved.y;
   const prev = enc.secondCupPos ?? CUP004_SECOND_CUP_DEFAULT_POS;
-  const stageRatio = computeCup004StageSeparationRatio({ x: nextX, y: nextY }, playerCup);
-  // Strictly never anticipate the familiar trace during disdain (phase 1) or envy (phase 2)
-  const canCompareNow =
-    enc.reflectionPhase >= 3 ||
-    enc.stepId === 'm004_reflexo_traco' ||
-    enc.stepId === 'm004_comparacao' ||
-    enc.stepId === 'm004_silencio_livre';
-  const inComparisonRange = stageRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO;
-  const comparedNow = canCompareNow && !enc.cupsCompared && inComparisonRange;
-  if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3 && !comparedNow) {
+  const candidateWorld: WorldState = {
+    ...world,
+    encounter004: {
+      ...enc,
+      secondCupPos: { x: nextX, y: nextY },
+    },
+  };
+  const recognition = applyCup004ComparisonRecognition(candidateWorld, options);
+  const { evaluation, confirmedNow } = recognition;
+  if (Math.hypot(nextX - prev.x, nextY - prev.y) < 3 && !confirmedNow) {
     return { world, audioCue: 'none', changed: false };
   }
-  const shouldAdvance =
-    Boolean(options?.allowStepAdvance) &&
-    comparedNow &&
-    enc.stepId === 'm004_reflexo_traco';
 
-  const isPostDiscoveryMove = (enc.cupsCompared || enc.isDwellingInSilence) && !comparedNow;
-  const obs = comparedNow
-    ? 'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.'
-    : !canCompareNow && inComparisonRange
+  const isPostDiscoveryMove = (enc.cupsCompared || enc.isDwellingInSilence) && !confirmedNow;
+  const obs = confirmedNow
+    ? (recognition.observation ??
+      'Lado a lado no mesmo plano do carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.')
+    : !evaluation.canRevealFamiliarTrace && evaluation.inComparisonRange
       ? 'As duas porcelanas repousam lado a lado sem se tocar, mas o reflexo na segunda ainda sustenta um rosto alheio.'
-      : 'Você desloca a segunda xícara sobre o carvalho, observando o ângulo da luz na superfície escura.';
+      : evaluation.canRevealFamiliarTrace && !evaluation.hasObservableLiquid && evaluation.inComparisonRange
+        ? 'A segunda xícara guarda o traço no escuro, mas a sua xícara está vazia demais para sustentar o outro reflexo.'
+        : evaluation.canRevealFamiliarTrace && !evaluation.inDepthRange && evaluation.stageSeparationRatio <= 1.38
+          ? 'As duas xícaras estão próximas, mas em planos diferentes da mesa — o ângulo das superfícies ainda não se encontra.'
+          : 'Você desloca a segunda xícara sobre o carvalho, observando o ângulo da luz na superfície escura.';
 
   return {
     world: {
       ...world,
       lastObservation: isPostDiscoveryMove ? world.lastObservation : obs,
-      dramaturgia: {
-        ...world.dramaturgia,
-        sceneRuntime: {
-          ...world.dramaturgia.sceneRuntime,
-          scene004CupsCompared: world.dramaturgia.sceneRuntime.scene004CupsCompared || comparedNow,
-        },
-      },
-      encounter004: {
-        ...enc,
-        secondCupPos: { x: nextX, y: nextY },
-        cupsCompared: enc.cupsCompared || comparedNow,
-        stepId: shouldAdvance ? 'm004_comparacao' : enc.stepId,
-      },
+      dramaturgia: recognition.dramaturgia,
+      encounter004: recognition.encounter004,
     },
-    audioCue: comparedNow ? 'ceramic' : 'none',
+    audioCue: confirmedNow ? 'ceramic' : 'none',
+    changed: true,
+  };
+}
+
+/**
+ * Re-evaluates Cup 004 spatial correspondence once coffee surface ripples have settled,
+ * confirming comparison cleanly if both cups are already resting side-by-side at matching depth.
+ */
+export function confirmCup004ComparisonWhenStill(
+  world: WorldState,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '004' || world.encounter004.cupsCompared) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const recognition = applyCup004ComparisonRecognition(world, {
+    surfaceStillness: 1,
+    allowStepAdvance: options?.allowStepAdvance ?? true,
+  });
+  if (!recognition.confirmedNow) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  return {
+    world: {
+      ...world,
+      lastObservation: recognition.observation ?? world.lastObservation,
+      dramaturgia: recognition.dramaturgia,
+      encounter004: recognition.encounter004,
+    },
+    audioCue: 'ceramic',
     changed: true,
   };
 }
@@ -4784,37 +4896,76 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
   };
 }
 
-export function orientMirrorIn006(world: WorldState, deltaDeg = 26): EncounterTransitionResult {
+export function adjustMirrorAxesIn006(
+  world: WorldState,
+  input: {
+    deltaYawDeg?: number;
+    deltaPitchDeg?: number;
+    targetYawDeg?: number;
+    targetPitchDeg?: number;
+  }
+): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '006' || world.encounter006.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter006;
-  const nextAngle = normalizeAngle(enc.mirrorAngle + deltaDeg);
-  const mirrorView = resolveMirrorPerspective006(nextAngle, enc.mirrorExpression);
+  const curAxes = resolveMirror006AxesFromState(enc);
+  const rawYaw =
+    typeof input.targetYawDeg === 'number'
+      ? input.targetYawDeg
+      : curAxes.yawDeg + (input.deltaYawDeg ?? 0);
+  const rawPitch =
+    typeof input.targetPitchDeg === 'number'
+      ? input.targetPitchDeg
+      : curAxes.pitchDeg + (input.deltaPitchDeg ?? 0);
+  const clamped = clampMirror006Axes(rawYaw, rawPitch);
+
+  const study = evaluateArticulatedMirror006({
+    yawDeg: clamped.yawDeg,
+    pitchDeg: clamped.pitchDeg,
+    expression: enc.mirrorExpression,
+  });
+
+  // Synchronize scalar mirrorAngle for legacy compatibility & table object orientation
+  // (stays in serene arc < 55 while jaw is out of frame; enters candid arc 108 once both forehead & jaw align)
+  const nextMirrorAngle = study.bothRegionsObservable
+    ? Math.round(108 + clamped.yawDeg * 0.5)
+    : normalizeAngle(Math.round(32 + clamped.yawDeg * 0.35 - (clamped.pitchDeg - MIRROR006_PITCH_INITIAL) * 0.4));
+
   const nextJawObserved =
-    Boolean(enc.mirrorJawObserved) || mirrorView === 'tense_jaw' || mirrorView === 'softened_whole';
+    Boolean(enc.mirrorJawObserved) || study.bothRegionsObservable || study.perspective === 'softened_whole';
   const candidateEnc: Encounter006State = {
     ...enc,
-    mirrorAngle: nextAngle,
+    mirrorAngle: nextMirrorAngle,
+    mirrorYawDeg: clamped.yawDeg,
+    mirrorPitchDeg: clamped.pitchDeg,
     mirrorJawObserved: nextJawObserved,
   };
-  // Unified authority (§2): mirror inspection requires genuinely observing the tense jaw (or settled whole)
   const mirrorReallyObserved = isCup006FullInspectionReady(candidateEnc).mirrorSeen;
 
+  const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
   const obs =
-    mirrorView === 'softened_whole'
-      ? 'No espelho manchado, a mandíbula finalmente soltou a guarda.'
-      : mirrorView === 'tense_jaw'
-        ? 'No ângulo inclinado do espelho manchado, a testa parece serena mas a mandíbula denuncia a tensão mantida à força.'
-        : 'De frente no espelho manchado, a testa parece composta — o reflexo ainda guarda a linha da mandíbula fora do eixo.';
+    study.perspective === 'softened_whole'
+      ? 'No espelho de latão manchado, o rosto inteiro descansa sem a guarda rígida na mandíbula.'
+      : study.bothRegionsObservable
+        ? 'Com a base voltada para você e a moldura inclinada nos pivôs, a testa serena e a mandíbula tensa aparecem juntas no mesmo vidro manchado.'
+        : clamped.hitYawLimit || clamped.hitPitchLimit
+          ? 'O latão encontra o batente suave do suporte; tente girar a base ou inclinar a moldura no sentido oposto.'
+          : Math.abs(clamped.yawDeg) <= 14 && clamped.pitchDeg > 4
+            ? 'O rosto já está de frente sob a mancha do vidro, mas a moldura voltada para cima só alcança a testa — incline a borda para baixo.'
+            : 'Pelo canto do vidro manchado, a testa parece calma e composta enquanto a parte inferior do rosto escapa da moldura.';
+
+  const movedEnough =
+    Math.abs(clamped.yawDeg - curAxes.yawDeg) >= 0.2 ||
+    Math.abs(clamped.pitchDeg - curAxes.pitchDeg) >= 0.2;
 
   return {
     world: {
       ...world,
-      lastObservation: obs,
+      lastObservation: isPostDiscovery ? world.lastObservation : obs,
       tableObjects: {
         ...world.tableObjects,
-        espelho: { ...world.tableObjects.espelho, angle: nextAngle },
+        espelho: { ...world.tableObjects.espelho, angle: nextMirrorAngle },
       },
       dramaturgia: {
         ...world.dramaturgia,
@@ -4829,9 +4980,47 @@ export function orientMirrorIn006(world: WorldState, deltaDeg = 26): EncounterTr
         mirrorInspected: mirrorReallyObserved,
       },
     },
-    audioCue: 'glass',
-    changed: true,
+    audioCue: movedEnough ? 'glass' : clamped.hitYawLimit || clamped.hitPitchLimit ? 'wood_creak' : 'none',
+    changed: movedEnough || Boolean(clamped.hitYawLimit || clamped.hitPitchLimit),
   };
+}
+
+export function orientMirrorIn006(world: WorldState, deltaDeg = 26): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '006' || world.encounter006.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter006;
+  const cur = resolveMirror006AxesFromState(enc);
+  // Single-scalar compatibility helper (keyboard/legacy callers):
+  // Guides both articulated axes proportionally toward the candid whole-face pose (0°, -6°)
+  // without ever allowing endless 360° spinning.
+  const absDelta = Math.abs(deltaDeg);
+  const sign = deltaDeg >= 0 ? 1 : -1;
+  const yawDiff = MIRROR006_TARGET_YAW_DEG - cur.yawDeg;
+  const pitchDiff = MIRROR006_TARGET_PITCH_DEG - cur.pitchDeg;
+
+  let nextYaw: number;
+  let nextPitch: number;
+  if (sign > 0 && absDelta >= 55) {
+    // Full guiding gesture (e.g., assist or broad sweep): align yaw toward frontal & tilt pitch down smoothly
+    nextYaw = MIRROR006_TARGET_YAW_DEG;
+    nextPitch = MIRROR006_TARGET_PITCH_DEG;
+  } else if (sign > 0) {
+    // Incremental positive nudge: advances yaw & pitch proportionally so small nudges (< 15°) stay partial
+    const stepFraction = Math.min(1, absDelta / 42);
+    nextYaw = Math.abs(yawDiff) > 2 ? cur.yawDeg + yawDiff * stepFraction : cur.yawDeg + absDelta * 0.45;
+    nextPitch =
+      Math.abs(pitchDiff) > 2 ? cur.pitchDeg + pitchDiff * stepFraction : cur.pitchDeg - absDelta * 0.25;
+  } else {
+    // Negative nudge: swivels back gently within soft mechanical stops
+    nextYaw = cur.yawDeg + deltaDeg * 0.7;
+    nextPitch = cur.pitchDeg - deltaDeg * 0.3;
+  }
+
+  return adjustMirrorAxesIn006(world, {
+    targetYawDeg: nextYaw,
+    targetPitchDeg: nextPitch,
+  });
 }
 
 export function holdWarmCupIn006(
@@ -5032,6 +5221,15 @@ export function stepSpatialStageIn007(
       : stage === 'hall_mid'
         ? 'Você atravessa o salão silencioso da cafeteria entre a mesa e os fundos da casa.'
         : 'Você retorna à mesa onde repousam a xícara, a tampa preta e a chave enferrujada.';
+  const leavingThreshold = stage !== 'cellar_threshold';
+  if (
+    stage === 'table' &&
+    enc.lockStopObserved &&
+    enc.stepId === 'm007_decisao_limiar' &&
+    !enc.conversationFinished
+  ) {
+    return advanceEncounter007(world, 'testar_trinco_007');
+  }
   const nextStepId =
     stage === 'cellar_threshold' && enc.stepId === 'm007_chave_enferrujada'
       ? 'm007_limiar_porta'
@@ -5047,6 +5245,13 @@ export function stepSpatialStageIn007(
         spatialZone: nextZone,
         spatialWalkTarget: null,
         framing: stage === 'table' ? 'plano_encontro' : 'plano_amplo',
+        ...(leavingThreshold
+          ? {
+              lockKeyEngaged: false,
+              lockKeyAngleDeg: 0,
+              lockLeverIntent: 0,
+            }
+          : {}),
       },
     },
     audioCue: 'wood_creak',
@@ -5067,6 +5272,163 @@ export function advanceSpatialWalkIn007(world: WorldState): EncounterTransitionR
     return { world, audioCue: 'none', changed: false };
   }
   return stepSpatialStageIn007(world, enc.spatialWalkTarget);
+}
+
+export type ContainmentLock007Action =
+  | { type: 'engage_key' }
+  | { type: 'turn_key'; angleDeg: number }
+  | { type: 'move_lever'; intent: number }
+  | { type: 'withdraw_key' };
+
+/**
+ * Direct physical interaction reducer for Cup 007's Containment Lock (Part V — Items 26–37).
+ * - Supports any discovery order (key first, lever first, alternating, or retreating at any moment).
+ * - Leaves the key held inside the keyhole when released so single-pointer manipulation stays fluid.
+ * - Reveals the fixed iron `batente` blocking the `ferrolho` once `R = K * Aefetivo >= 0.85` without ever
+ *   opening the cellar door on Morning 007.
+ */
+export function updateContainmentLockIn007(
+  world: WorldState,
+  action: ContainmentLock007Action
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '007' || world.encounter007.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter007;
+  if (enc.spatialStage !== 'cellar_threshold' && enc.spatialZone !== 'cellar_threshold') {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  const prevEngaged = Boolean(enc.lockKeyEngaged);
+  const prevAngle = typeof enc.lockKeyAngleDeg === 'number' ? enc.lockKeyAngleDeg : 0;
+  const prevLever = typeof enc.lockLeverIntent === 'number' ? enc.lockLeverIntent : 0;
+
+  let nextEngaged = prevEngaged;
+  let nextAngle = prevAngle;
+  let nextLever = prevLever;
+
+  if (action.type === 'engage_key') {
+    nextEngaged = true;
+    nextAngle = prevEngaged ? prevAngle : 0;
+  } else if (action.type === 'turn_key') {
+    if (!prevEngaged) {
+      return { world, audioCue: 'none', changed: false };
+    }
+    nextEngaged = true;
+    nextAngle = Number(Math.max(0, Math.min(LOCK007_KEY_MAX_DEG, action.angleDeg)).toFixed(1));
+  } else if (action.type === 'move_lever') {
+    nextLever = Number(Math.max(0, Math.min(1, action.intent)).toFixed(3));
+  } else if (action.type === 'withdraw_key') {
+    if (!prevEngaged && prevAngle === 0 && prevLever === 0) {
+      return { world, audioCue: 'none', changed: false };
+    }
+    nextEngaged = false;
+    nextAngle = 0;
+    nextLever = 0;
+  }
+
+  const prevEval = evaluateContainmentLock007({
+    keyEngaged: prevEngaged,
+    keyAngleDeg: prevAngle,
+    leverIntent: prevLever,
+  });
+  const nextEval = evaluateContainmentLock007({
+    keyEngaged: nextEngaged,
+    keyAngleDeg: nextAngle,
+    leverIntent: nextLever,
+  });
+
+  const newlyRevealedStop = !enc.lockStopObserved && nextEval.stopRevealed;
+  const lockStopObserved = Boolean(enc.lockStopObserved || nextEval.stopRevealed);
+  const keyTouched = Boolean(enc.keyTouched || nextEngaged || action.type === 'engage_key');
+  const handleMoved = Boolean(enc.handleMoved || nextLever >= 0.12);
+  const latchTested = Boolean(
+    enc.latchTested || nextEval.K >= 0.45 || nextEval.stopRevealed
+  );
+  const keyUsed = Boolean(enc.keyUsed || nextEval.stopRevealed);
+
+  let nextStepId = enc.stepId;
+  if (
+    enc.stepId === 'm007_limiar_porta' &&
+    (nextEngaged || nextLever >= 0.15 || lockStopObserved)
+  ) {
+    nextStepId = 'm007_decisao_limiar';
+  }
+
+  let obs = world.lastObservation;
+  let audioCue: EncounterTransitionResult['audioCue'] = 'none';
+
+  if (action.type === 'withdraw_key') {
+    obs =
+      'Você recolhe a chave enferrujada da fechadura; a alavanca e a tampa de inspeção retornam ao repouso sobre a porta fechada.';
+    audioCue = 'silver';
+  } else if (newlyRevealedStop) {
+    obs =
+      'Sob a pequena tampa deslizada, o ferrolho encosta em um batente fixo de ferro. A fechadura não está quebrada: foi construída para conter, não para abrir.';
+    audioCue = 'wood_creak';
+  } else if (action.type === 'engage_key' && !prevEngaged) {
+    obs =
+      'A ponta da chave enferrujada encontra o encaixe do disco interno e permanece firme na fechadura.';
+    audioCue = 'silver';
+  } else if (
+    action.type === 'turn_key' &&
+    !prevEval.keyAtResistanceLimit &&
+    nextEval.keyAtResistanceLimit
+  ) {
+    obs =
+      'O disco gira até encontrar resistência firme no ferro interno; a chave permanece sustentada nessa posição.';
+    audioCue = 'wood_creak';
+  } else if (
+    action.type === 'move_lever' &&
+    !prevEval.leverHittingLimit &&
+    nextEval.leverHittingLimit &&
+    nextEval.K < 0.85
+  ) {
+    obs =
+      'A alavanca cede apenas um curso curto antes de encontrar o bloqueio interno do disco.';
+    audioCue = 'silver';
+  }
+
+  const nextObjects = newlyRevealedStop
+    ? updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
+        present: true,
+        status:
+          'Fechadura investigada no limiar: a tampa de inspeção revelou o batente fixo impedindo o recuo do ferrolho',
+        addProperties: ['trinco_testado', 'contencao_revelada'],
+        event: {
+          episodeId: '007',
+          text: 'A combinação da chave com a alavanca deslizou a tampa de inspeção e revelou o batente fixo que mantém a porta contida.',
+        },
+      })
+    : world.narrativeObjects;
+
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      narrativeObjects: nextObjects,
+      portal1: newlyRevealedStop
+        ? {
+            ...world.portal1,
+            cellarKeyTurned: true,
+          }
+        : world.portal1,
+      encounter007: {
+        ...enc,
+        stepId: nextStepId,
+        keyTouched,
+        handleMoved,
+        latchTested,
+        keyUsed,
+        lockKeyEngaged: nextEval.keyEngaged,
+        lockKeyAngleDeg: nextEval.keyAngleDeg,
+        lockLeverIntent: nextEval.leverIntent,
+        lockStopObserved,
+      },
+    },
+    audioCue,
+    changed: true,
+  };
 }
 
 export function useKeyOnCellarDoorIn007(world: WorldState): EncounterTransitionResult {

@@ -663,9 +663,10 @@ export function resolveContextualDetailCamera(params: {
       focalY = secondCupStagePos.y - 26;
       detailScale = 1.32;
     } else {
+      const spanX = Math.abs(secondCupStagePos.x - playerCupStagePos.x);
       focalX = Math.round((playerCupStagePos.x + secondCupStagePos.x) / 2);
       focalY = Math.round((playerCupStagePos.y + secondCupStagePos.y) / 2) - 24;
-      detailScale = 1.22;
+      detailScale = Number(Math.max(1.12, Math.min(1.26, 1.28 - spanX / 1500)).toFixed(3));
     }
   } else if (episodeId === '006') {
     if (resolvedTarget.id === 'mirror') {

@@ -343,7 +343,7 @@ export function applyOpticalLabToTable(
         ? {
             ...world.encounter002,
             clothCoverage: clothOcclusion,
-            clothOnLamp: clothOcclusion >= 0.78,
+            clothOnLamp: clothOcclusion >= 0.5,
           }
         : world.encounter002,
   };

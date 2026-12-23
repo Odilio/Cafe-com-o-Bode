@@ -6,6 +6,7 @@ import {
   Animal011SpriteKey,
   computeAnimal011StagePlacement,
   computeCordGeometry015,
+  computeCup013SpoonBowlPos,
   CORD_ANCHOR_015,
   CORD_MAX_LENGTH_015,
   evaluateAnimalPresence011,
@@ -220,6 +221,18 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   } | null>(null);
   const midTransferSent013Ref = useRef<boolean>(false);
   const [postBellHoverPos013, setPostBellHoverPos013] = useState<{ x: number; y: number } | null>(null);
+  const [sugarPouring013, setSugarPouring013] = useState<{
+    spoonPos: { x: number; y: number };
+    bowlPos: { x: number; y: number };
+    cupOpeningPos: { x: number; y: number };
+  } | null>(null);
+  const sugarPourCancel013Ref = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      sugarPourCancel013Ref.current?.();
+      sugarPourCancel013Ref.current = null;
+    };
+  }, [episodeId]);
   const saltContactSound012Ref = useRef<boolean>(false);
 
   const [drag015, setDrag015] = useState<{
@@ -1853,13 +1866,30 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           ? enc.sugarInterruptedAtPos
           : enc.spoonPos ?? (enc.sugarSpoonLifted ? { x: 55, y: 56 } : { x: 52, y: 63 });
 
-    const spoonPos = dragSpoon013 ? { x: dragSpoon013.x, y: dragSpoon013.y } : baseSpoonPos;
+    const spoonPos = sugarPouring013
+      ? sugarPouring013.spoonPos
+      : dragSpoon013
+        ? { x: dragSpoon013.x, y: dragSpoon013.y }
+        : baseSpoonPos;
+    const activeSpoonRotation013 = sugarPouring013
+      ? -34
+      : dragSpoon013 || spoonFrozenByBell || enc.sugarSpoonLifted
+        ? -18
+        : 10;
+    const spoonBowlPos013 = computeCup013SpoonBowlPos(spoonPos, activeSpoonRotation013);
     const spoonHasSugar = Boolean(
-      dragSpoon013?.moved || enc.spoonHasSugar || (enc.sugarSpoonLifted && enc.sugarDecision !== 'set_down')
+      !sugarPouring013 &&
+        (dragSpoon013?.moved ||
+          enc.spoonHasSugar ||
+          (enc.sugarSpoonLifted && enc.sugarDecision !== 'set_down' && enc.sugarDecision !== 'used_later'))
     );
     const livePostBellIntent =
       canResumeSuspendedSpoon013 && dragSpoon013?.moved
-        ? resolveCup013PostBellDropDecision({ x: dragSpoon013.x, y: dragSpoon013.y }, effectiveCupPct)
+        ? resolveCup013PostBellDropDecision(
+            { x: dragSpoon013.x, y: dragSpoon013.y },
+            effectiveCupPct,
+            -18
+          )
         : null;
 
     const handle013PointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1897,16 +1927,36 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       if (!cur || e.pointerId !== cur.pointerId) return;
       dragSpoon013Ref.current = null;
       setDragSpoon013(null);
-      if (cancelled || paused || isBellResonating013) return;
+      if (cancelled || paused || isBellResonating013 || sugarPouring013) return;
       if (canResumeSuspendedSpoon013) {
         if (!cur.moved) return;
-        const decision = resolveCup013PostBellDropDecision({ x: cur.x, y: cur.y }, effectiveCupPct);
-        if (decision) {
+        const dropCenter = { x: cur.x, y: cur.y };
+        const decision = resolveCup013PostBellDropDecision(dropCenter, effectiveCupPct, -18);
+        if (decision === 'used_later') {
           setPostBellHoverPos013(null);
-          onChooseSugarAfterNo013?.(decision, { x: cur.x, y: cur.y });
+          if (world.reducedMotion) {
+            onChooseSugarAfterNo013?.('used_later', dropCenter);
+            return;
+          }
+          // Part VII — Item 42: Visually tip the spoon bowl and drop sugar grains into the cup opening before confirming
+          const bowlAtRelease = computeCup013SpoonBowlPos(dropCenter, -34);
+          setSugarPouring013({
+            spoonPos: dropCenter,
+            bowlPos: bowlAtRelease,
+            cupOpeningPos: { x: effectiveCupPct.x, y: effectiveCupPct.y - 1.4 },
+          });
+          sugarPourCancel013Ref.current?.();
+          sugarPourCancel013Ref.current = experienceClock.setTimeout(() => {
+            sugarPourCancel013Ref.current = null;
+            setSugarPouring013(null);
+            onChooseSugarAfterNo013?.('used_later', dropCenter);
+          }, 360);
+        } else if (decision === 'set_down') {
+          setPostBellHoverPos013(null);
+          onChooseSugarAfterNo013?.('set_down', dropCenter);
         } else {
           // Released calmly in mid-air: keep spoon and hand poised where paused without forcing a choice
-          setPostBellHoverPos013({ x: cur.x, y: cur.y });
+          setPostBellHoverPos013(dropCenter);
         }
         return;
       }
@@ -2028,22 +2078,61 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           </svg>
         </div>
 
+        {/* Falling sugar grain stream from the effective spoon bowl into the cup opening before confirmation */}
+        {sugarPouring013 && (
+          <div
+            aria-hidden="true"
+            data-testid="cup013-sugar-fall"
+            className="pointer-events-none absolute -translate-x-1/2"
+            style={{
+              left: `${sugarPouring013.bowlPos.x}%`,
+              top: `${sugarPouring013.bowlPos.y}%`,
+              width: '34px',
+              height: '76px',
+            }}
+          >
+            <svg viewBox="0 0 34 76" className="h-full w-full overflow-visible">
+              {[
+                { cx: 16, cy: 10, r: 1.9, op: 0.92 },
+                { cx: 19, cy: 18, r: 1.6, op: 0.88 },
+                { cx: 14, cy: 26, r: 1.8, op: 0.9 },
+                { cx: 18, cy: 35, r: 1.5, op: 0.84 },
+                { cx: 15, cy: 45, r: 1.7, op: 0.8 },
+                { cx: 19, cy: 54, r: 1.4, op: 0.72 },
+                { cx: 16, cy: 64, r: 1.3, op: 0.6 },
+              ].map((grain, idx) => (
+                <circle
+                  key={idx}
+                  cx={grain.cx}
+                  cy={grain.cy}
+                  r={grain.r}
+                  fill="#faf5eb"
+                  opacity={grain.op}
+                />
+              ))}
+            </svg>
+          </div>
+        )}
+
         {/* Tactile draggable silver spoon — suspends mid-air on the bell, then lets the player physically return/set down or continue to the cup */}
         <button
           type="button"
           data-testid="cup013-sugar-spoon"
           data-spoon-suspended={spoonFrozenByBell ? 'true' : 'false'}
           data-can-resume={canResumeSuspendedSpoon013 ? 'true' : 'false'}
+          data-spoon-bowl-x={spoonBowlPos013.x}
+          data-spoon-bowl-y={spoonBowlPos013.y}
+          data-post-bell-intent={livePostBellIntent ?? 'none'}
           aria-label={
             isBellResonating013
               ? 'Colher de prata suspensa no ar pelo som da sineta'
               : canResumeSuspendedSpoon013
-                ? 'Colher suspensa com açúcar — devolva ao açucareiro, pouse sobre a mesa ou prossiga até a xícara'
+                ? 'Colher suspensa com açúcar — devolva a concha ao açucareiro, pouse sobre a mesa ou leve a concha até a abertura da xícara'
                 : 'Ergue e arrasta a colher do açucareiro em direção à xícara'
           }
           onPointerDown={(e) => {
             onInterruptAssistedHint?.();
-            if (paused || isBellResonating013) return;
+            if (paused || isBellResonating013 || sugarPouring013) return;
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
             const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
@@ -2064,7 +2153,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           }}
           onLostPointerCapture={(e) => finish013Spoon(e, true)}
           onKeyDown={(e) => {
-            if (paused || isBellResonating013) return;
+            if (paused || isBellResonating013 || sugarPouring013) return;
             if (canResumeSuspendedSpoon013) {
               if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
                 e.preventDefault();
@@ -2084,7 +2173,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             left: `${spoonPos.x}%`,
             top: `${spoonPos.y}%`,
             transform: `translate(-50%, -50%) rotate(${
-              dragSpoon013 || spoonFrozenByBell || enc.sugarSpoonLifted ? -18 : 10
+              livePostBellIntent === 'used_later' ? -24 : activeSpoonRotation013
             }deg) scale(${dragSpoon013 ? 1.08 : 1})`,
           }}
           className={`pointer-events-auto absolute h-[62px] w-[84px] ${

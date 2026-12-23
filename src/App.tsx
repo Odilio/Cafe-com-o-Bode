@@ -47,6 +47,7 @@ import {
   askEverydayTopicIn002,
   askEverydayTopicIn003,
   askEverydayTopicIn014,
+  confirmOpticalDiscoveryIn002,
   demonstrateLightRelationIn002,
   getEncounter002Step,
   getEncounter003Step,
@@ -65,10 +66,13 @@ import {
   touchCrackIn003,
 } from './game/mornings';
 import {
+  adjustMirrorAxesIn006,
   advanceCatTrajectory004,
   advancePortal1Morning,
   advanceSpatialWalkIn007,
   askEverydayTopicPortal1Morning,
+  confirmCup004ComparisonWhenStill,
+  ContainmentLock007Action,
   eraseChalkLineIn005,
   getPortal1MorningStep,
   holdWarmCupIn006,
@@ -92,6 +96,7 @@ import {
   toggleSpatialZoneIn007,
   touchRustyKeyIn007,
   triggerAutonomousSilentPourIn009,
+  updateContainmentLockIn007,
   useKeyOnCellarDoorIn007,
   wipeChalkRegionIn005,
   wipeStickySugarIn005,
@@ -134,6 +139,8 @@ import {
   syncScene014FromTable,
 } from './game/scenes';
 import {
+  MIRROR006_TARGET_PITCH_DEG,
+  MIRROR006_TARGET_YAW_DEG,
   PerspectiveTransitionSpec,
   resolvePerspectiveTransition,
 } from './game/progressiveHintsHelpers';
@@ -244,7 +251,6 @@ import {
   AssistedSequenceOrigin,
   CUP004_MIN_SEPARATION_DIST,
   getNextUnobservedCupAngleDelta006,
-  getNextUnobservedMirrorAngleDelta006,
   shouldApplyAssistedStep,
 } from './game/progressiveHintsHelpers';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
@@ -1664,11 +1670,21 @@ export default function App() {
   const handleSetClothCoverage002 = useCallback((coverage: number) => {
     clearAssistedHintSequence();
     setWorld((prev) => {
-      const res = setClothCoverageIn002(prev, coverage, { allowStepAdvance: true });
+      // Lowering cloth back during m002_filtrar_luz transitions cleanly; raising cloth waits for
+      // the brief sustained perceptual legibility hold (`Q >= 0.78`) in MorningEncounterView.
+      const res = setClothCoverageIn002(prev, coverage, { allowStepAdvance: coverage <= 0.25 });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
   }, [clearAssistedHintSequence]);
+
+  const handleConfirmOpticalDiscovery002 = useCallback(() => {
+    setWorld((prev) => {
+      const res = confirmOpticalDiscoveryIn002(prev);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, []);
 
   const handleDemonstrateLight002 = useCallback(() => {
     clearAssistedHintSequence();
@@ -1751,14 +1767,28 @@ export default function App() {
     });
   }, [clearAssistedHintSequence]);
 
-  const handleMoveSecondCup004 = useCallback((logicalX: number, logicalY: number) => {
-    clearAssistedHintSequence();
+  const handleMoveSecondCup004 = useCallback(
+    (logicalX: number, logicalY: number, surfaceStillness?: number) => {
+      clearAssistedHintSequence();
+      setWorld((prev) => {
+        const res = moveSecondCupIn004(prev, logicalX, logicalY, {
+          allowStepAdvance: true,
+          surfaceStillness,
+        });
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    [clearAssistedHintSequence]
+  );
+
+  const handleConfirmComparisonWhenStill004 = useCallback(() => {
     setWorld((prev) => {
-      const res = moveSecondCupIn004(prev, logicalX, logicalY, { allowStepAdvance: true });
+      const res = confirmCup004ComparisonWhenStill(prev, { allowStepAdvance: true });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
-  }, [clearAssistedHintSequence]);
+  }, []);
 
   const handleAdvanceCatTrajectory004 = useCallback(() => {
     setWorld((prev) => {
@@ -1831,6 +1861,18 @@ export default function App() {
     });
   }, [clearAssistedHintSequence]);
 
+  const handleAdjustMirrorAxes006 = useCallback(
+    (deltaYawDeg: number, deltaPitchDeg: number) => {
+      clearAssistedHintSequence();
+      setWorld((prev) => {
+        const res = adjustMirrorAxesIn006(prev, { deltaYawDeg, deltaPitchDeg });
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    [clearAssistedHintSequence]
+  );
+
   const handleHoldWarmCup006 = useCallback(() => {
     clearAssistedHintSequence();
     setWorld((prev) => {
@@ -1875,6 +1917,18 @@ export default function App() {
       return res.world;
     });
   }, [clearAssistedHintSequence]);
+
+  const handleUpdateContainmentLock007 = useCallback(
+    (action: ContainmentLock007Action) => {
+      clearAssistedHintSequence();
+      setWorld((prev) => {
+        const res = updateContainmentLockIn007(prev, action);
+        if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+        return res.world;
+      });
+    },
+    [clearAssistedHintSequence]
+  );
 
   const handleToggleSpatialZone007 = useCallback(() => {
     clearAssistedHintSequence();
@@ -1981,7 +2035,10 @@ export default function App() {
     clearAssistedHintSequence();
     setWorld((prev) => {
       if (prev.bodeCoffeeService?.active) return prev;
-      const res = moveTabletopCupFreely(prev, logicalX, logicalY);
+      const res = moveTabletopCupFreely(prev, logicalX, logicalY, {
+        allowStepAdvance: true,
+        surfaceStillness: prev.dramaturgia.activeEpisodeId === '004' ? 0.42 : 1,
+      });
       if (res.moved && !prev.muted) {
         const now = performance.now();
         if (now - lastCupSlideSoundAtRef.current >= 360) {
@@ -2252,6 +2309,10 @@ export default function App() {
           break;
         case 'assist_002_filter_lamp': {
           const needsCandle = !world.tableObjects.vela.active;
+          const currentG = Math.abs(
+            Math.cos(((world.tableObjects.colher.angle + 24) * Math.PI) / 180)
+          );
+          const needsSpoonDeflect = currentG > 0.43;
           const steps002: Array<{
             delayMs: number;
             run: (
@@ -2279,12 +2340,24 @@ export default function App() {
               },
             });
           }
+          if (needsSpoonDeflect) {
+            steps002.push({
+              delayMs: needsCandle ? 280 : 0,
+              run: (prev) => rotateSpoonIn002(prev, 72),
+            });
+          }
           steps002.push(
-            { delayMs: needsCandle ? 340 : 0, run: (prev) => setClothCoverageIn002(prev, 0.38) },
-            { delayMs: 360, run: (prev) => setClothCoverageIn002(prev, 0.72) },
             {
-              delayMs: 360,
-              run: (prev) => setClothCoverageIn002(prev, 1, { allowStepAdvance: true }),
+              delayMs: needsCandle || needsSpoonDeflect ? 320 : 0,
+              run: (prev) => setClothCoverageIn002(prev, 0.36),
+            },
+            {
+              delayMs: 340,
+              run: (prev) => setClothCoverageIn002(prev, 0.65),
+            },
+            {
+              delayMs: 420,
+              run: (prev) => confirmOpticalDiscoveryIn002(prev),
             }
           );
           scheduleSteps(steps002);
@@ -2310,21 +2383,35 @@ export default function App() {
             const p = prev.tableObjects.xicara;
             const preferredRight = p.x + CUP004_MIN_SEPARATION_DIST + 12;
             const targetX =
-              preferredRight <= 860
+              preferredRight <= 840
                 ? preferredRight
-                : Math.max(165, p.x - CUP004_MIN_SEPARATION_DIST - 12);
+                : Math.max(190, p.x - CUP004_MIN_SEPARATION_DIST - 12);
             return { x: targetX, y: p.y };
           };
-          scheduleSteps([
-            {
+          const needsCoffeeSurface = (world.tableObjects.xicara.fill ?? 0) < 0.14;
+          const steps004: Array<{
+            delayMs: number;
+            run: (
+              prev: WorldState
+            ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
+          }> = [];
+          if (needsCoffeeSurface) {
+            steps004.push({
               delayMs: 0,
+              run: (prev) => refillCoffeeInPortal1Morning(prev),
+            });
+          }
+          steps004.push(
+            {
+              delayMs: needsCoffeeSurface ? 360 : 0,
               run: (prev) => {
                 const cur = prev.encounter004.secondCupPos ?? { x: 645, y: 455 };
                 const t = calcTarget(prev);
                 return moveSecondCupIn004(
                   prev,
                   Math.round(cur.x + (t.x - cur.x) * 0.45),
-                  Math.round(cur.y + (t.y - cur.y) * 0.45)
+                  Math.round(cur.y + (t.y - cur.y) * 0.45),
+                  { surfaceStillness: 0.5 }
                 );
               },
             },
@@ -2336,18 +2423,23 @@ export default function App() {
                 return moveSecondCupIn004(
                   prev,
                   Math.round(cur.x + (t.x - cur.x) * 0.72),
-                  Math.round(cur.y + (t.y - cur.y) * 0.72)
+                  Math.round(cur.y + (t.y - cur.y) * 0.72),
+                  { surfaceStillness: 0.5 }
                 );
               },
             },
             {
-              delayMs: 280,
+              delayMs: 300,
               run: (prev) => {
                 const t = calcTarget(prev);
-                return moveSecondCupIn004(prev, t.x, t.y);
+                return moveSecondCupIn004(prev, t.x, t.y, {
+                  allowStepAdvance: true,
+                  surfaceStillness: 1,
+                });
               },
-            },
-          ]);
+            }
+          );
+          scheduleSteps(steps004);
           break;
         }
         case 'assist_006_rotate_cup': {
@@ -2361,12 +2453,18 @@ export default function App() {
           break;
         }
         case 'assist_006_orient_mirror': {
-          const totalDelta = getNextUnobservedMirrorAngleDelta006(world.encounter006);
-          const half1 = Math.round(totalDelta * 0.5);
-          const half2 = totalDelta - half1;
+          // Real two-axis articulated adjustment: step 1 swivels brass base toward viewer, step 2 tilts oval frame down
           scheduleSteps([
-            { delayMs: 0, run: (prev) => orientMirrorIn006(prev, half1) },
-            { delayMs: 260, run: (prev) => orientMirrorIn006(prev, half2) },
+            {
+              delayMs: 0,
+              run: (prev) =>
+                adjustMirrorAxesIn006(prev, { targetYawDeg: MIRROR006_TARGET_YAW_DEG }),
+            },
+            {
+              delayMs: 320,
+              run: (prev) =>
+                adjustMirrorAxesIn006(prev, { targetPitchDeg: MIRROR006_TARGET_PITCH_DEG }),
+            },
           ]);
           break;
         }
@@ -2413,9 +2511,18 @@ export default function App() {
           break;
         }
         case 'assist_007_test_latch':
+          // Real physical containment-lock sequence: touch key -> engage tip -> turn 65° -> pull lever to slide inspection cover
           scheduleSteps([
             { delayMs: 0, run: (prev) => touchRustyKeyIn007(prev) },
-            { delayMs: 360, run: (prev) => useKeyOnCellarDoorIn007(prev) },
+            { delayMs: 240, run: (prev) => updateContainmentLockIn007(prev, { type: 'engage_key' }) },
+            {
+              delayMs: 560,
+              run: (prev) => updateContainmentLockIn007(prev, { type: 'turn_key', angleDeg: 65 }),
+            },
+            {
+              delayMs: 920,
+              run: (prev) => updateContainmentLockIn007(prev, { type: 'move_lever', intent: 1 }),
+            },
           ]);
           break;
         case 'assist_011_place_bowl_cloth':
@@ -4124,6 +4231,7 @@ export default function App() {
                 onRotateSpoon002={handleRotateSpoon002}
                 onToggleClothFilter002={handleToggleClothFilter002}
                 onSetClothCoverage002={handleSetClothCoverage002}
+                onConfirmOpticalDiscovery002={handleConfirmOpticalDiscovery002}
                 onDemonstrateLight002={handleDemonstrateLight002}
                 onOpenJar003={handleOpenJarInMorning003}
                 onPullCork003={handlePullCork003}
@@ -4133,6 +4241,7 @@ export default function App() {
                 onRotateCup014={handleRotateCup014}
                 onInspectSecondCup004={handleInspectSecondCup004}
                 onMoveSecondCup004={handleMoveSecondCup004}
+                onConfirmComparisonWhenStill004={handleConfirmComparisonWhenStill004}
                 onAdvanceCatTrajectory004={handleAdvanceCatTrajectory004}
                 onWipeStickySugar005={handleWipeStickySugar005}
                 onEraseChalkLine005={handleEraseChalkLine005}
@@ -4140,11 +4249,13 @@ export default function App() {
                 onNoticeSmallNapkin005={handleNoticeSmallNapkin005}
                 onRotateContrastCup006={handleRotateContrastCup006}
                 onOrientMirror006={handleOrientMirror006}
+                onAdjustMirrorAxes006={handleAdjustMirrorAxes006}
                 onHoldWarmCup006={handleHoldWarmCup006}
                 onToggleBlackLid007={handleToggleBlackLid007}
                 onMoveBlackLid007={handleMoveBlackLid007}
                 onTouchRustyKey007={handleTouchRustyKey007}
                 onUseKeyOnCellarDoor007={handleUseKeyOnCellarDoor007}
+                onUpdateContainmentLock007={handleUpdateContainmentLock007}
                 onToggleSpatialZone007={handleToggleSpatialZone007}
                 onStepSpatialStage007={handleStepSpatialStage007}
                 onAdvanceSpatialWalk007={handleAdvanceSpatialWalk007}

@@ -15,6 +15,7 @@ import {
 } from '../../game/manipulationGrammar';
 import { getPersistedChair009Position } from '../../game/materialObjects';
 import {
+  ContainmentLock007Action,
   evaluateCup007SpatialState,
   Portal1MorningId,
 } from '../../game/morningsPortal1';
@@ -25,8 +26,6 @@ import {
   resolveContrastCup006RenderState,
   resolveContrastCupPerspective006,
   resolveCup005NapkinWearStage,
-  resolveMirror006JawReveal,
-  resolveMirrorPerspective006,
 } from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
 import {
@@ -39,6 +38,9 @@ import {
   PourServingGeometry,
 } from './encounterStageAssets';
 import { AnimatedPourStream } from './LivingBodeActor';
+import { ArticulatedBrassMirror006 } from './ArticulatedBrassMirror006';
+import { CellarContainmentLock007 } from './CellarContainmentLock007';
+import { Cup004SharedEyebrowTrace } from './Cup004SharedEyebrowTrace';
 import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 
 interface Portal1StagePropsProps {
@@ -48,21 +50,25 @@ interface Portal1StagePropsProps {
   stageScale?: number;
   isHallContemplation: boolean;
   isSippingAnim: boolean;
+  isCoffeeRippling?: boolean;
   onSipCup: () => void;
   onRefillCup: () => void;
   onInspectSecondCup004: () => void;
-  onMoveSecondCup004?: (logicalX: number, logicalY: number) => void;
+  onMoveSecondCup004?: (logicalX: number, logicalY: number, surfaceStillness?: number) => void;
+  onConfirmComparisonWhenStill004?: () => void;
   onWipeStickySugar005: (arg?: number | { napkinPos: { x: number; y: number } }) => void;
   onEraseChalkLine005: () => void;
   onWipeChalkRegion005?: (line: 'minor' | 'main', segmentIndex: number) => void;
   onNoticeSmallNapkin005: () => void;
   onRotateContrastCup006: (deltaDeg: number) => void;
   onOrientMirror006: (deltaDeg: number) => void;
+  onAdjustMirrorAxes006?: (deltaYawDeg: number, deltaPitchDeg: number) => void;
   onHoldWarmCup006: () => void;
   onToggleBlackLid007: () => void;
   onMoveBlackLid007?: (logicalX: number, logicalY: number) => void;
   onTouchRustyKey007: () => void;
   onUseKeyOnCellarDoor007?: () => void;
+  onUpdateContainmentLock007?: (action: ContainmentLock007Action) => void;
   onToggleSpatialZone007: () => void;
   onStepSpatialStage007?: (stage: 'table' | 'hall_mid' | 'cellar_threshold') => void;
   onScoopSugar008?: () => void;
@@ -171,21 +177,25 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   stageScale = 1,
   isHallContemplation,
   isSippingAnim,
+  isCoffeeRippling = false,
   onSipCup,
   onRefillCup,
   onInspectSecondCup004,
   onMoveSecondCup004,
+  onConfirmComparisonWhenStill004,
   onWipeStickySugar005,
   onEraseChalkLine005,
   onWipeChalkRegion005,
   onNoticeSmallNapkin005,
   onRotateContrastCup006,
   onOrientMirror006,
+  onAdjustMirrorAxes006,
   onHoldWarmCup006,
   onToggleBlackLid007,
   onMoveBlackLid007,
   onTouchRustyKey007,
   onUseKeyOnCellarDoor007,
+  onUpdateContainmentLock007,
   onToggleSpatialZone007,
   onStepSpatialStage007,
   onScoopSugar008,
@@ -211,6 +221,14 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   const [vinylGroovePulse, setVinylGroovePulse] = useState(false);
   // Dragging state for Cup 004 second cup, Cup 005 napkin (persistent resting position + adhesion anchor), Cup 007 lid & key-to-lock, Cup 008 sugar spoon
   const [isDraggingSecondCup004, setIsDraggingSecondCup004] = useState(false);
+  const [secondCupRippling004, setSecondCupRippling004] = useState(false);
+  const secondCupRippleCancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      secondCupRippleCancelRef.current?.();
+      secondCupRippleCancelRef.current = null;
+    };
+  }, []);
   const [isDraggingNapkin005, setIsDraggingNapkin005] = useState(false);
   const [napkinDragOffset, setNapkinDragOffset] = useState<{ x: number; y: number }>(() => {
     const pos = world.encounter005.napkinPos;
@@ -283,6 +301,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     if (!onHandTargetChange) return;
     if (isHallContemplation) {
       onHandTargetChange(null);
+      return;
+    }
+    if (episodeId === '006') {
+      return;
+    }
+    if (
+      episodeId === '007' &&
+      (world.encounter007.spatialStage === 'cellar_threshold' ||
+        world.encounter007.spatialZone === 'cellar_threshold')
+    ) {
       return;
     }
     if (episodeId === '005' && isDraggingNapkin005) {
@@ -552,7 +580,11 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             ? ASSETS.reflexo004TracoProprio
             : null;
 
-    const correspondence004 = evaluateCup004Correspondence(world);
+    const surfaceStillness004 =
+      isDraggingSecondCup004 || secondCupRippling004 || isCoffeeRippling ? 0.42 : 1;
+    const correspondence004 = evaluateCup004Correspondence(world, {
+      surfaceStillness: surfaceStillness004,
+    });
     const showCorrespondence004 =
       correspondence004.canRevealFamiliarTrace && correspondence004.correspondenceStrength > 0.15;
     const reflectionPhaseLabel =
@@ -619,7 +651,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             const dyStage = dyPx / Math.max(0.25, stageScale);
             const nextX = Math.max(190, Math.min(840, Math.round(drag.origLogicalX + dxStage / 0.51)));
             const nextY = Math.max(250, Math.min(545, Math.round(drag.origLogicalY + dyStage / 0.152)));
-            onMoveSecondCup004(nextX, nextY);
+            onMoveSecondCup004(nextX, nextY, 0.42);
           }}
           onPointerUp={(e) => {
             const drag = secondCupDrag004Ref.current;
@@ -632,6 +664,16 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             }
             if (drag?.moved) {
               e.currentTarget.dataset.dragged = '1';
+              setSecondCupRippling004(true);
+              secondCupRippleCancelRef.current?.();
+              secondCupRippleCancelRef.current = experienceClock.setTimeout(
+                () => {
+                  setSecondCupRippling004(false);
+                  secondCupRippleCancelRef.current = null;
+                  onConfirmComparisonWhenStill004?.();
+                },
+                world.reducedMotion ? 160 : 460
+              );
             }
           }}
           onPointerCancel={() => {
@@ -679,6 +721,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               data-testid="second-cup-reflection-004"
               data-phase={enc004.reflectionPhase}
               data-correspondence-strength={correspondence004.correspondenceStrength.toFixed(2)}
+              data-depth-diff={correspondence004.depthDiffStagePx.toFixed(1)}
               viewBox="0 0 152 124"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full"
@@ -688,49 +731,19 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   <ellipse cx="74" cy="36" rx="26" ry="9.5" />
                 </clipPath>
               </defs>
-              <g clipPath="url(#secondCupMeniscus004)">
-                {correspondence004.canRevealFamiliarTrace ? (
-                  <>
-                    {/* Residual strange face recedes as the two cups draw near and correspondence emerges */}
-                    <image
-                      href={ASSETS.reflexo004Rosto2}
-                      x="48"
-                      y="15"
-                      width="54"
-                      height="44"
-                      preserveAspectRatio="xMidYMid slice"
-                      opacity={Number(Math.max(0.08, (1 - correspondence004.correspondenceStrength) * 0.72).toFixed(2))}
-                      style={{
-                        filter: 'sepia(0.24) contrast(1.08) brightness(0.84)',
-                        transition: isDraggingSecondCup004 ? 'none' : 'opacity 360ms ease-out',
-                      }}
-                    />
-                    {/* Familiar trace clarifies inside the dark coffee surface in direct proportion to live proximity */}
-                    <image
-                      href={ASSETS.reflexo004TracoProprio}
-                      x="44"
-                      y="16"
-                      width="60"
-                      height="48"
-                      preserveAspectRatio="xMidYMid slice"
-                      opacity={Number((0.28 + correspondence004.correspondenceStrength * 0.66).toFixed(2))}
-                      style={{
-                        filter: `sepia(0.18) contrast(${(1.04 + correspondence004.correspondenceStrength * 0.14).toFixed(2)}) brightness(${(0.82 + correspondence004.correspondenceStrength * 0.14).toFixed(2)})`,
-                        transition: isDraggingSecondCup004 ? 'none' : 'opacity 360ms ease-out, filter 360ms ease-out',
-                      }}
-                    />
-                    <ellipse
-                      cx="74"
-                      cy="36"
-                      rx="23"
-                      ry="7.8"
-                      fill={`rgba(218,176,112,${(correspondence004.correspondenceStrength * 0.14).toFixed(3)})`}
-                      style={{
-                        transition: isDraggingSecondCup004 ? 'none' : 'fill 360ms ease-out',
-                      }}
-                    />
-                  </>
-                ) : (
+              {correspondence004.canRevealFamiliarTrace ? (
+                <Cup004SharedEyebrowTrace
+                  clipId="secondCupMeniscus004"
+                  meniscus={{ cx: 74, cy: 36, rx: 26, ry: 9.5 }}
+                  cupLogicalY={secondPos.y}
+                  correspondence={correspondence004}
+                  isSecondCup={true}
+                  cupsCompared={enc004.cupsCompared}
+                  isDragging={isDraggingSecondCup004}
+                  reducedMotion={world.reducedMotion}
+                />
+              ) : (
+                <g clipPath="url(#secondCupMeniscus004)">
                   <image
                     href={reflectionPortraitSrc}
                     x="48"
@@ -746,21 +759,17 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                           : 'sepia(0.24) contrast(1.1) brightness(0.88)',
                     }}
                   />
-                )}
-                <ellipse
-                  cx="74"
-                  cy="36"
-                  rx="26"
-                  ry="9.5"
-                  fill="none"
-                  stroke={
-                    correspondence004.canRevealFamiliarTrace
-                      ? `rgba(216,181,121,${(0.18 + correspondence004.correspondenceStrength * 0.42).toFixed(2)})`
-                      : 'rgba(216,181,121,0.2)'
-                  }
-                  strokeWidth="1"
-                />
-              </g>
+                  <ellipse
+                    cx="74"
+                    cy="36"
+                    rx="26"
+                    ry="9.5"
+                    fill="none"
+                    stroke="rgba(216,181,121,0.2)"
+                    strokeWidth="1"
+                  />
+                </g>
+              )}
             </svg>
           )}
           <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
@@ -1474,17 +1483,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc006 = world.encounter006;
     const study006 = evaluatePerspectiveStudy006(world);
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
-    const mirrorRad = (enc006.mirrorAngle * Math.PI) / 180;
-    const mirrorSmudgeShiftX = Number((Math.sin(mirrorRad) * 10).toFixed(1));
-    const mirrorSmudgeOpacity = enc006.mirrorExpression === 'softened_honest'
-      ? 0.12
-      : Number((0.26 - Math.abs(Math.sin(mirrorRad)) * 0.1).toFixed(2));
     const cupRender006 = resolveContrastCup006RenderState(enc006.cupAngle);
     const cupPerspective006 = cupRender006.perspective;
-    const mirrorPerspective006 = resolveMirrorPerspective006(
-      enc006.mirrorAngle,
-      enc006.mirrorExpression
-    );
     const hintCup006 =
       activeHintTarget === 'contrast_cup_006' || activeHintTarget === 'cup_hands_006';
     const hintMirror006 = activeHintTarget === 'mirror_006';
@@ -1494,11 +1494,6 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const visualMirrorSoftened006 =
       enc006.mirrorExpression === 'softened_honest' &&
       (!enc006.hairlineCrackHeard || releaseBeat006 === 'mirror_softened');
-    const jawReveal006 = resolveMirror006JawReveal(
-      enc006.mirrorAngle,
-      enc006.mirrorExpression,
-      visualMirrorSoftened006
-    );
 
     return (
       <>
@@ -1572,168 +1567,25 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           );
         })()}
 
-        {/* Smudged brass mirror on oak tabletop — localized anatomical jaw reveal inside the SAME face (BLOCO II — Item 6) */}
-        <button
-          type="button"
-          data-testid="smudged-mirror-006"
-          data-art-slot="espelhoManchado006"
-          data-expression={enc006.mirrorExpression}
-          data-mirror-perspective={mirrorPerspective006}
-          data-jaw-tension={jawReveal006.jawTensionOpacity.toFixed(2)}
-          data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
-          onPointerDown={(e) => {
-            onInterruptAssistedHint?.();
-            e.currentTarget.dataset.dragX = String(e.clientX);
-            e.currentTarget.dataset.dragged = '0';
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // Safe fallback
+        {/* Articulated antique brass tabletop mirror — 5 functional parts, independent yaw (base) & pitch (frame rim), fixed glass smudge (Part IV — Items 19–25) */}
+        <ArticulatedBrassMirror006
+          enc006={enc006}
+          visualSoftened={visualMirrorSoftened006}
+          mirrorObserved={study006.mirrorObserved}
+          hintHighlight={hintMirror006}
+          paused={paused}
+          stageScale={stageScale}
+          onAdjustMirrorAxes006={(deltaYaw, deltaPitch) => {
+            if (onAdjustMirrorAxes006) {
+              onAdjustMirrorAxes006(deltaYaw, deltaPitch);
+            } else {
+              onOrientMirror006(deltaYaw !== 0 ? deltaYaw : deltaPitch);
             }
           }}
-          onPointerMove={(e) => {
-            const prevX = Number(e.currentTarget.dataset.dragX);
-            if (!Number.isFinite(prevX) || e.buttons === 0) return;
-            const dx = e.clientX - prevX;
-            if (Math.abs(dx) >= 3) {
-              e.currentTarget.dataset.dragX = String(e.clientX);
-              e.currentTarget.dataset.dragged = '1';
-              onOrientMirror006(Number((dx * 0.9).toFixed(1)));
-            }
-          }}
-          onPointerUp={(e) => {
-            delete e.currentTarget.dataset.dragX;
-            try {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            } catch {
-              // Safe fallback
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              onOrientMirror006(-16);
-            } else if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              onOrientMirror006(16);
-            }
-          }}
-          onClick={(e) => {
-            if (e.currentTarget.dataset.dragged === '1') {
-              e.currentTarget.dataset.dragged = '0';
-              return;
-            }
-            onOrientMirror006(24);
-            onFocusDetailTarget?.('mirror');
-          }}
-          title="Arrastar ou clicar para inclinar o espelho manchado sobre a mesa (setas ← →)"
-          className={`group absolute left-[1152px] top-[524px] w-[152px] h-[152px] cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline-2 rounded-sm z-[22] ${
-            hintMirror006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
-          }`}
-        >
-          {/* Grounded tabletop shadow beneath the brass hand-mirror */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 bottom-[8%] w-[104px] h-[20px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
-          />
-          <div
-            className="relative w-full h-full transition-transform duration-500 group-hover:scale-105"
-            style={{ transform: `rotate(${((enc006.mirrorAngle - 35) % 30) * 0.4}deg)` }}
-          >
-            {/* Antique oval brass hand-mirror frame */}
-            <img
-              src={ASSETS.espelhoSprite}
-              alt="Espelho manchado de latão sobre a mesa"
-              draggable={false}
-              className="pointer-events-none w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.88)]"
-            />
-            {/* Continuous single-person reflection inside the oval brass glass with localized lower-jaw tension transition */}
-            <svg viewBox="0 0 170 170" aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
-              <defs>
-                <clipPath id="mirrorOvalClip006">
-                  <ellipse cx="85" cy="61" rx="26.5" ry="36" />
-                </clipPath>
-                {/* Localized anatomical jaw/mouth/masseter transition mask — leaves forehead, brows, eyes & hair untouched */}
-                <linearGradient id="mirrorJawGrad006" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="black" />
-                  <stop offset="48%" stopColor="black" />
-                  <stop offset="64%" stopColor="white" />
-                  <stop offset="100%" stopColor="white" />
-                </linearGradient>
-                <mask id="mirrorJawMask006">
-                  <rect
-                    x={47 + mirrorSmudgeShiftX * 0.14}
-                    y={23 + jawReveal006.verticalPanPx}
-                    width="76"
-                    height="76"
-                    fill="url(#mirrorJawGrad006)"
-                  />
-                </mask>
-              </defs>
-              <g clipPath="url(#mirrorOvalClip006)">
-                <rect x="54" y="20" width="62" height="82" fill="#14110D" />
-                {/* Base same-person portrait (serene/relaxed jaw) — always continuous, never swaps to unrelated faces */}
-                <image
-                  href={ASSETS.reflexo006Sereno}
-                  x={47 + mirrorSmudgeShiftX * 0.14}
-                  y={23 + jawReveal006.verticalPanPx}
-                  width="76"
-                  height="76"
-                  preserveAspectRatio="xMidYMid slice"
-                  className="transition-all duration-300 ease-out"
-                  opacity="0.96"
-                  style={{
-                    filter:
-                      jawReveal006.releaseWarmth > 0
-                        ? 'sepia(0.14) brightness(0.98) contrast(1.02)'
-                        : 'brightness(0.99) contrast(1.06) saturate(0.88)',
-                  }}
-                />
-                {/* Identical person with clenched jaw/masseter tension revealed strictly through localized lower-face mask */}
-                <image
-                  href={ASSETS.reflexo006MandibulaTensa}
-                  x={47 + mirrorSmudgeShiftX * 0.14}
-                  y={23 + jawReveal006.verticalPanPx}
-                  width="76"
-                  height="76"
-                  preserveAspectRatio="xMidYMid slice"
-                  mask="url(#mirrorJawMask006)"
-                  className="transition-opacity duration-350 ease-out"
-                  opacity={jawReveal006.jawTensionOpacity}
-                  style={{
-                    filter: 'brightness(0.98) contrast(1.08) saturate(0.88)',
-                  }}
-                />
-                {/* Subtle tarnished glass smudge band shifting off the jaw as mirror tilts */}
-                <ellipse
-                  cx={81 + mirrorSmudgeShiftX * 0.7}
-                  cy={25 + jawReveal006.smudgeVerticalRatio * 72}
-                  rx="24"
-                  ry="9"
-                  fill={`rgba(210,214,220,${(mirrorSmudgeOpacity * 0.68).toFixed(2)})`}
-                  transform={`rotate(-12 ${81 + mirrorSmudgeShiftX * 0.7} ${25 + jawReveal006.smudgeVerticalRatio * 72})`}
-                />
-                {/* Delicate inner glass vignette binding portrait seamlessly into the brass bezel */}
-                <ellipse
-                  cx="85"
-                  cy="61"
-                  rx="26.5"
-                  ry="36"
-                  fill="none"
-                  stroke="rgba(16,12,8,0.62)"
-                  strokeWidth="3.2"
-                />
-              </g>
-            </svg>
-          </div>
-          <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-3 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-            {visualMirrorSoftened006
-              ? 'Espelho: mandíbula enfim solta'
-              : mirrorPerspective006 === 'tense_jaw'
-                ? 'Espelho: mandíbula tensa sob a calma'
-                : 'Espelho: testa serena · incline para ver mais'}
-          </span>
-        </button>
+          onInterruptAssistedHint={onInterruptAssistedHint}
+          onFocusDetailTarget={onFocusDetailTarget}
+          onHandTargetChange={onHandTargetChange}
+        />
 
         {/* White-outside / Dark-inside Contrast Teacup on normalized 512×512 canvas with Surface-Mapped Hairline Crack (BLOCO II — Items 4 & 5) */}
         <div
@@ -2128,17 +1980,12 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     }
 
     if (spatialStage007 === 'cellar_threshold') {
-      const keyDistanceToLock007 = Math.hypot(
-        1086 + keyDragOffset007.x - 886,
-        538 + keyDragOffset007.y - 444
-      );
-      const keyNearLockNow007 = isDraggingKey007 && keyDistanceToLock007 < 130;
-
       return (
         <div
           data-testid="cellar-threshold-007"
           data-outcome={enc007.outcome}
           data-key-used={enc007.keyUsed ? 'true' : 'false'}
+          data-stop-observed={enc007.lockStopObserved ? 'true' : 'false'}
           data-latch-phase={latchContactPhase007}
           className="absolute inset-0 z-[22] pointer-events-none"
         >
@@ -2152,137 +1999,22 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             }}
           />
 
-          {/* Direct interactive wrought-iron keyhole & ring latch target aligned to gothic porta_porao.webp (886, 444) */}
-          <button
-            type="button"
-            data-testid="cellar-door-lock-007"
-            data-key-contact={keyNearLockNow007 || latchContactPhase007 === 'contact' ? 'true' : 'false'}
-            data-latch-recoil={latchRecoilActive007 ? 'true' : 'false'}
-            onClick={triggerLatchContact007}
-            title="Tocar a fechadura da porta do porão com a chave"
-            className={`pointer-events-auto group absolute left-[822px] top-[370px] w-[128px] h-[148px] rounded-full cursor-pointer focus-visible:outline-2 transition-all duration-150 ${
-              activeHintTarget === 'rusty_key_007'
-                ? 'ring-1 ring-[#D8B579]/80 shadow-[0_0_24px_rgba(216,181,121,0.38)]'
-                : ''
-            } ${
-              latchContactPhase007 === 'contact'
-                ? 'scale-[0.94] translate-x-[2px] ring-2 ring-[#D8A566]/90'
-                : latchContactPhase007 === 'recoil'
-                  ? 'scale-[0.98] ring-1 ring-[#C58C52]/70'
-                  : ''
-            }`}
-            style={{
-              background:
-                keyNearLockNow007 || latchRecoilActive007
-                  ? 'radial-gradient(circle, rgba(232,196,132,0.56) 0%, rgba(192,144,82,0.24) 58%, transparent 80%)'
-                  : spatial007.latchContactState !== 'idle'
-                    ? 'radial-gradient(circle, rgba(188,136,78,0.34) 0%, rgba(124,84,48,0.12) 55%, transparent 78%)'
-                    : 'radial-gradient(circle, rgba(216,181,121,0.28) 0%, rgba(160,118,68,0.08) 55%, transparent 78%)',
-              opacity: keyNearLockNow007 || latchRecoilActive007 ? 1 : enc007.latchTested ? 0.92 : 0.65,
-            }}
-          >
-            <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-              {spatial007.latchContactState !== 'idle'
-                ? 'Ferro pesado · trancada'
-                : 'Encostar a chave na fechadura'}
-            </span>
-          </button>
-
-          {/* Draggable rusty key in hand at cellar threshold — same iron key from the table, held by pinching hand */}
-          {enc007.keyPresented && (
-            <button
-              type="button"
-              data-testid="threshold-rusty-key-007"
-              onPointerDown={(e) => {
-                onInterruptAssistedHint?.();
-                keyDragRef.current = { startX: e.clientX, startY: e.clientY, moved: false };
-                setIsDraggingKey007(true);
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // Ignore
-                }
-              }}
-              onPointerMove={(e) => {
-                if (paused) return;
-                const drag = keyDragRef.current;
-                if (!drag || e.buttons === 0) return;
-                const dx = (e.clientX - drag.startX) / Math.max(0.25, stageScale);
-                const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
-                if (Math.hypot(dx, dy) > 8) drag.moved = true;
-                setKeyDragOffset007({ x: dx, y: dy });
-              }}
-              onPointerUp={(e) => {
-                const drag = keyDragRef.current;
-                keyDragRef.current = null;
-                setIsDraggingKey007(false);
-                try {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                } catch {
-                  // Ignore
-                }
-                const distToLock = Math.hypot(
-                  1086 + keyDragOffset007.x - 886,
-                  538 + keyDragOffset007.y - 444
-                );
-                setKeyDragOffset007({ x: 0, y: 0 });
-                if (paused) return;
-                if (drag?.moved) {
-                  // Always suppress trailing click after any drag so missed drags never touch the lock!
-                  e.currentTarget.dataset.dragged = '1';
-                  if (distToLock < 130) {
-                    triggerLatchContact007();
-                  }
-                }
-              }}
-              onPointerCancel={() => {
-                keyDragRef.current = null;
-                setIsDraggingKey007(false);
-                setKeyDragOffset007({ x: 0, y: 0 });
-              }}
-              onClick={(e) => {
-                if (e.currentTarget.dataset.dragged === '1') {
-                  e.currentTarget.dataset.dragged = '0';
-                  return;
-                }
+          {/* Integrated 8-piece containment lock mounted directly on the cellar door (Part V — Items 26–37) */}
+          <CellarContainmentLock007
+            enc007={enc007}
+            paused={paused}
+            stageScale={stageScale}
+            hintHighlight={activeHintTarget === 'rusty_key_007'}
+            onUpdateLock={(action) => {
+              if (onUpdateContainmentLock007) {
+                onUpdateContainmentLock007(action);
+              } else if (action.type === 'engage_key' || action.type === 'turn_key') {
                 triggerLatchContact007();
-              }}
-              title="Arrastar a chave enferrujada até a fechadura ou clicar"
-              className={`pointer-events-auto group absolute left-[1030px] top-[510px] w-[112px] h-[56px] touch-none select-none focus-visible:outline-2 rounded-sm ${
-                isDraggingKey007 ? 'cursor-grabbing' : 'cursor-grab'
-              } ${activeHintTarget === 'rusty_key_007' ? 'ring-1 ring-[#D8B579]/85 shadow-[0_0_24px_rgba(216,181,121,0.42)]' : ''}`}
-              style={{
-                transform:
-                  latchContactPhase007 === 'contact'
-                    ? 'translate(-194px, -90px) rotate(-18deg)'
-                    : latchContactPhase007 === 'recoil'
-                      ? 'translate(-134px, -58px) rotate(-12deg)'
-                      : `translate(${keyDragOffset007.x}px, ${keyDragOffset007.y}px) rotate(${
-                          keyNearLockNow007 ? -12 : 0
-                        }deg)`,
-                transition: isDraggingKey007
-                  ? 'none'
-                  : latchContactPhase007 === 'contact'
-                    ? 'transform 130ms cubic-bezier(0.25, 0.9, 0.3, 1)'
-                    : 'transform 310ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              {keyPlate ? (
-                <img src={keyPlate} alt="Chave enferrujada" className="w-full h-full object-contain" />
-              ) : (
-                <svg viewBox="0 0 112 56" className="w-full h-full drop-shadow-[0_12px_18px_rgba(0,0,0,0.92)]">
-                  <circle cx="28" cy="28" r="13" fill="none" stroke="#855137" strokeWidth="5.5" />
-                  <circle cx="28" cy="28" r="13" fill="none" stroke="#B67652" strokeWidth="1.2" strokeDasharray="4 3" />
-                  <rect x="40" y="25" width="54" height="6" rx="2" fill="#764731" />
-                  <rect x="76" y="31" width="6" height="12" rx="1" fill="#6D412C" />
-                  <rect x="86" y="31" width="5" height="9" rx="1" fill="#6D412C" />
-                </svg>
-              )}
-              <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[11px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                Arrastar à fechadura
-              </span>
-            </button>
-          )}
+              }
+            }}
+            onInterruptAssistedHint={onInterruptAssistedHint}
+            onHandTargetChange={onHandTargetChange}
+          />
 
           <div className="pointer-events-auto absolute right-[148px] top-[104px] flex items-center gap-2">
             {onStepSpatialStage007 && (

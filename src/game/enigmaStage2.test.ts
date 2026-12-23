@@ -145,21 +145,24 @@ test('§3 Cup 002 Optical Puzzle: common shadow tracks spoon & cloth while anoma
   assert.notEqual(rotated.commonShadowAngleDeg, before.commonShadowAngleDeg);
   assert.equal(w.encounter002.observedOpticalPhases?.includes('before'), true);
 
-  // Partial & full filtering progressively clarify anomalous fixed smile and soften common shadow
+  // Intermediate balanced filtering clarifies anomalous fixed smile; smothering at 1.0 darkens it again
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
   w = advanceEncounter002(w, 'girar_colher_002').world;
-  const partial = setClothCoverageIn002(w, 0.55);
-  const midStudy = evaluateLightReflectionStudy002(partial.world);
-  const full = setClothCoverageIn002(partial.world, 1.0, { allowStepAdvance: true });
-  const fullStudy = evaluateLightReflectionStudy002(full.world);
+  const slight = setClothCoverageIn002(w, 0.25);
+  const slightStudy = evaluateLightReflectionStudy002(slight.world);
+  const balanced = setClothCoverageIn002(slight.world, 0.65, { allowStepAdvance: true });
+  const balancedStudy = evaluateLightReflectionStudy002(balanced.world);
+  const smothered = setClothCoverageIn002(balanced.world, 1.0);
+  const smotheredStudy = evaluateLightReflectionStudy002(smothered.world);
 
-  assert.equal(midStudy.comparisonPhase, 'during');
-  assert.ok(fullStudy.anomalousElementClarity > midStudy.anomalousElementClarity);
-  assert.ok(fullStudy.commonShadowBlurPx > before.commonShadowBlurPx);
-  assert.equal(full.world.encounter002.observedOpticalPhases?.includes('during'), true);
+  assert.equal(balancedStudy.comparisonPhase, 'during');
+  assert.ok(balancedStudy.anomalousElementClarity > slightStudy.anomalousElementClarity);
+  assert.ok(balancedStudy.anomalousElementClarity > smotheredStudy.anomalousElementClarity);
+  assert.ok(balancedStudy.commonShadowBlurPx > before.commonShadowBlurPx);
+  assert.equal(balanced.world.encounter002.observedOpticalPhases?.includes('during'), true);
 
   // Removing cloth after filtering records 'after' comparison phase while preserving cloth return
-  const removed = setClothCoverageIn002(full.world, 0);
+  const removed = setClothCoverageIn002(balanced.world, 0);
   assert.equal(removed.world.encounter002.observedOpticalPhases?.includes('after'), true);
   assert.equal(removed.world.encounter002.hadFilteredLamp, true);
 });
@@ -461,7 +464,10 @@ test('Refinement 1: Cup 002 shadow offsets track spoon rotation & anomalousEleme
   const c25 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 0.25).world).anomalousElementClarity;
   const c65 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 0.65).world).anomalousElementClarity;
   const c100 = evaluateLightReflectionStudy002(setClothCoverageIn002(w, 1.0).world).anomalousElementClarity;
-  assert.ok(c65 > c25 && c100 > c65, 'anomalous clarity should rise smoothly with cloth filtering');
+  assert.ok(
+    c65 > c25 && c65 > c100,
+    'anomalous clarity should peak at balanced intermediate cloth filtering and drop under glare or smothered darkness'
+  );
 });
 
 test('Refinement 3: Cup 004 bilateral saucer separation, edge safety & live correspondence decoupled from memory', () => {
@@ -754,10 +760,10 @@ test('Gameplay Spec §15 & §17: resolveBodeBehavioralRegime transitions cleanly
   let w002 = enterEpisode(createInitialWorldState(), '002');
   assert.equal(resolveBodeBehavioralRegime(w002), 'cotidiano');
 
-  w002 = rotateSpoonIn002(w002, 55).world;
+  w002 = rotateSpoonIn002(w002, 72).world;
   assert.equal(resolveBodeBehavioralRegime(w002), 'atencao');
 
-  w002 = setClothCoverageIn002(w002, 0.92).world;
+  w002 = setClothCoverageIn002(w002, 0.65).world;
   assert.equal(resolveBodeBehavioralRegime(w002), 'manifestacao');
 
   const w002Settled = {
@@ -796,18 +802,20 @@ test('Gameplay Spec §23: Cup 002 optical contrast is non-monotonic (excessive g
   const harsh = evaluateLightReflectionStudy002(w);
   assert.equal(harsh.contourClarity, 'obscured_by_glare');
 
-  // 2. Balanced contrast (cloth filters overhead lamp while warm candle stays lit) reveals anomaly clearly
-  const balancedW = setClothCoverageIn002(w, 0.92).world;
+  // 2. Balanced contrast (intermediate cloth filters overhead lamp + spoon deflected off specular glare)
+  const angledW = rotateSpoonIn002(w, 72).world;
+  const balancedW = setClothCoverageIn002(angledW, 0.65).world;
   const balanced = evaluateLightReflectionStudy002(balancedW);
   assert.equal(balanced.contourClarity, 'filtered_legible');
   assert.ok(balanced.anomalousElementClarity >= 0.78);
 
-  // 3. Excessive darkness (candle extinguished AND overhead smothered/off) also loses contrast & reduces clarity
+  // 3. Excessive darkness (overhead smothered at c=1 AND candle extinguished) loses contrast & reduces clarity
+  const smotheredW = setClothCoverageIn002(balancedW, 1.0).world;
   const darkW = {
-    ...balancedW,
+    ...smotheredW,
     tableObjects: {
-      ...balancedW.tableObjects,
-      vela: { ...balancedW.tableObjects.vela, active: false },
+      ...smotheredW.tableObjects,
+      vela: { ...smotheredW.tableObjects.vela, active: false },
     },
   };
   const dark = evaluateLightReflectionStudy002(darkW);

@@ -1097,6 +1097,10 @@ export interface Encounter006State {
   observedCupPerspectives?: Array<'exterior_white' | 'rim_contrast' | 'interior_dark'>;
   /** True once the mirror angle actually revealed the tense jaw beneath the serene forehead */
   mirrorJawObserved?: boolean;
+  /** Articulated brass tabletop mirror horizontal base swivel in [-45, +45] deg (initial -24) */
+  mirrorYawDeg?: number;
+  /** Articulated brass tabletop mirror vertical frame tilt around side pivots in [-25, +25] deg (initial +16) */
+  mirrorPitchDeg?: number;
   contextualLeadLine?: string | null;
 }
 
@@ -1136,6 +1140,14 @@ export interface Encounter007State {
   spatialStage?: 'table' | 'hall_mid' | 'cellar_threshold';
   /** Target spatial zone when an autonomous 3-stage walk is in transit through hall_mid */
   spatialWalkTarget?: 'table' | 'cellar_threshold' | null;
+  /** Minimal material state for the fictional multi-piece containment lock on the cellar door (Part V) */
+  lockKeyEngaged?: boolean;
+  /** Key rotation inside the containment lock in [0, 65] degrees */
+  lockKeyAngleDeg?: number;
+  /** Normalized external lever movement intent in [0, 1] */
+  lockLeverIntent?: number;
+  /** True once R = K * Aefetivo >= 0.85 opened the inspection cover enough to reveal the fixed stop */
+  lockStopObserved?: boolean;
   contextualLeadLine?: string | null;
 }
 

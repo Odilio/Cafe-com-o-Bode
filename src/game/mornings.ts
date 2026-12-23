@@ -10,7 +10,13 @@ import {
   validateEncounterChoice,
 } from './encounterEngine';
 import { updateNarrativeObject } from './narrativeObjects';
-import { evaluateLightReflectionStudy002 } from './livingWorld';
+import {
+  CUP002_CLOTH_DRAPE_THRESHOLD,
+  CUP002_CLOTH_PARTICIPATION_MIN,
+  CUP002_OPTIMAL_CLOTH_COVERAGE,
+  CUP002_PEAK_GLARE_ANGLE_DEG,
+  evaluateLightReflectionStudy002,
+} from './livingWorld';
 import { APOTHECARY_JARS_003 } from './scenes';
 import { createCoffeeDrink, normalizeAngle } from './simulation';
 import {
@@ -313,35 +319,39 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         isFreeLingering: false,
       };
 
-    case 'm002_explorar_colher':
+    case 'm002_explorar_colher': {
+      const study002 = evaluateLightReflectionStudy002(world);
+      const legibleNow = study002.isLegibleForDiscovery;
       return {
         stepId: 'm002_explorar_colher',
         movement: 3,
         movementTitle: 'A Colher Polida e o Anteparo',
-        beatKind: enc.clothOnLamp ? 'reading_advance' : 'material_action',
-        conductionOwner: enc.clothOnLamp ? 'environment_event' : 'player_action',
-        autonomousAdvanceChoiceId: enc.clothOnLamp ? 'observar_luz_filtrada_002' : undefined,
-        autonomousDelayMs: enc.clothOnLamp ? 1800 : undefined,
+        beatKind: legibleNow ? 'reading_advance' : 'material_action',
+        conductionOwner: legibleNow ? 'environment_event' : 'player_action',
+        autonomousAdvanceChoiceId: legibleNow ? 'observar_luz_filtrada_002' : undefined,
+        autonomousDelayMs: legibleNow ? 1800 : undefined,
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
-        sensoryProse: enc.clothOnLamp
-          ? 'O pano bordô já amortiza parte do facho branco acima da mesa. A sala ficou menos clara, mas cada contorno sobre o carvalho ficou mais visível.'
-          : 'Na prata polida, o reflexo insiste num sorriso forçado e duro sob a lâmpada branca. Sobre a madeira repousa o pano bordô ao alcance da mão.',
+        sensoryProse: legibleNow
+          ? 'O pano bordô amortiza o excesso da luminária branca enquanto o ângulo da prata desvia o brilho direto. A sala ficou menos clara, mas cada contorno sobre o carvalho ficou legível.'
+          : study002.lightRegime === 'too_dark'
+            ? 'Com a luz contida demais sobre a mesa, o escuro apaga o contorno na prata quase tanto quanto o clarão.'
+            : 'Na prata polida, o reflexo insiste num sorriso forçado e duro sob a lâmpada branca. Sobre a madeira repousa o pano bordô ao alcance da mão.',
         lines: withLeadLine(
           enc.contextualLeadLine,
-          enc.clothOnLamp
+          legibleNow
             ? [
                 '— Principalmente a luz. Claridade demais não revela; achata o cansaço e lustra o sorriso até parecer de catálogo.',
-                '— Veja como o pano bordô que você ergueu já deixou a mesa menos brilhante e, ainda assim, mais nítida.',
+                '— Veja como a luz filtrada pelo pano bordô deixou a mesa menos brilhante e, ainda assim, mais nítida.',
               ]
             : [
                 '— Principalmente a luz. Brilho demais não revela; achata tudo que precisa de sombra para ter contorno.',
                 '— A luz também precisa aprender quando deve parar.',
               ]
         ),
-        bodePose: enc.clothOnLamp ? 'inclinacao_cabeca' : 'manipular_objeto',
+        bodePose: legibleNow ? 'inclinacao_cabeca' : 'manipular_objeto',
         recommendedFraming: 'plano_encontro',
-        choices: enc.clothOnLamp
+        choices: legibleNow
           ? [
               {
                 id: 'observar_luz_filtrada_002',
@@ -372,6 +382,7 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
         steamForeshadowPulse: false,
         isFreeLingering: false,
       };
+    }
 
     case 'm002_filtrar_luz':
       return {
@@ -521,14 +532,84 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
   }
 }
 
-export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTransitionResult {
+/**
+ * Confirms Cup 002's optical discovery once the perceptual legibility model (`Q >= 0.78`
+ * with effective cloth participation) has been reached and sustained during `m002_explorar_colher`.
+ * Preserves cloth stain, narrative beat progression, and never resurrects the forced smile after `settled_true`.
+ */
+export function confirmOpticalDiscoveryIn002(world: WorldState): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter002;
+  if (enc.reflectionSmileState === 'settled_true' || enc.stepId !== 'm002_explorar_colher') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const study = evaluateLightReflectionStudy002(world);
+  if (!study.isLegibleForDiscovery) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const obs =
+    'No contraste equilibrado sob o pano bordô, a sombra comum recua e o sorriso forçado na prata torna-se nítido. O linho guarda uma mancha escura.';
+  const prevPhases = enc.observedOpticalPhases ?? ['before'];
+  const nextPhases: Array<'before' | 'during' | 'after'> = prevPhases.includes('during')
+    ? prevPhases
+    : [...prevPhases, 'during'];
+
+  return {
+    world: {
+      ...world,
+      lastObservation: obs,
+      tableObjects: {
+        ...world.tableObjects,
+        pano: { ...world.tableObjects.pano, active: true },
+      },
+      narrativeObjects: updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
+        status: 'Ergue-se como anteparo parcial à luminária branca, manchado de leve',
+        addProperties: ['manchado'],
+        event: {
+          episodeId: '002',
+          text: 'Posicionado sob a luminária branca até equilibrar o contraste sobre a prata.',
+        },
+      }),
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene002GlareActive: false,
+          scene002GlareFiltered: true,
+          clothStained: true,
+        },
+      },
+      encounter002: {
+        ...enc,
+        clothOnLamp: true,
+        clothPosition: 'lamp',
+        affectedLightSource: 'overhead_lamp',
+        hadFilteredLamp: true,
+        reflectionSmileState: 'softened',
+        observedOpticalPhases: nextPhases,
+        bodePose: 'inclinacao_cabeca',
+        framing: 'plano_detalhe',
+        stepId: 'm002_filtrar_luz',
+      },
+    },
+    audioCue: 'cloth',
+    changed: true,
+  };
+}
+
+export function rotateSpoonIn002(
+  world: WorldState,
+  deltaDeg = 28,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '002') {
     return { world, audioCue: 'none', changed: false };
   }
   const nextAngle = normalizeAngle(world.tableObjects.colher.angle + deltaDeg);
   const enc = world.encounter002;
   const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
-  const filteredNow = enc.clothOnLamp;
   const previewWorld: WorldState = {
     ...world,
     tableObjects: {
@@ -537,24 +618,27 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
     },
   };
   const optical = evaluateLightReflectionStudy002(previewWorld);
+  const isPostDiscovery = enc.reflectionSmileState === 'settled_true' || enc.isDwellingInSilence;
   const obs =
     enc.reflectionSmileState === 'settled_true'
       ? 'A colher gira devagar sem devolver o sorriso forçado; a prata apenas acompanha o contorno quieto da mesa.'
-      : filteredNow
-        ? 'A colher gira na luz filtrada pelo pano bordô: o brilho duro recuou e o contorno ficou mais legível.'
-        : optical.spoonDeflectsGlare
-          ? 'Ao inclinar a colher fora do eixo direto da lâmpada, o clarão cego recua da prata e expõe o sorriso tenso.'
-          : 'A colher de prata apanha de frente o facho branco: o metal polido insiste num sorriso rígido demais para o rosto no café.';
+      : optical.lightRegime === 'too_dark'
+        ? 'A prata gira no escuro denso; sem luz suficiente, os contornos quase desaparecem no metal.'
+        : optical.isLegibleForDiscovery
+          ? 'No contraste contido pelo pano bordô, o brilho cede na concha da prata e o sorriso forçado aparece nítido.'
+          : optical.spoonDeflectsGlare
+            ? 'Ao inclinar a colher fora do eixo direto da lâmpada, o brilho corre pela curva do metal e o contorno responde.'
+            : 'A colher de prata apanha de frente o facho branco: o reflexo direto achata o metal polido.';
 
   const prevPhases = enc.observedOpticalPhases ?? [];
   const nextPhases = prevPhases.includes(optical.comparisonPhase)
     ? prevPhases
     : [...prevPhases, optical.comparisonPhase];
 
-  const alreadyDiscovered = enc.spoonObserved || enc.reflectionSmileState === 'settled_true';
+  const alreadyDiscovered = enc.spoonObserved || isPostDiscovery;
   const next: WorldState = {
     ...world,
-    lastObservation: enc.isDwellingInSilence ? world.lastObservation : obs,
+    lastObservation: isPostDiscovery ? world.lastObservation : obs,
     tableObjects: {
       ...world.tableObjects,
       colher: { ...world.tableObjects.colher, angle: nextAngle },
@@ -562,8 +646,8 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
     narrativeObjects: alreadyDiscovered
       ? world.narrativeObjects
       : updateNarrativeObject(world.narrativeObjects, 'colher_prata', {
-          status: filteredNow
-            ? 'Prata sob luz filtrada, livre do brilho ofuscante'
+          status: optical.isLegibleForDiscovery
+            ? 'Prata sob contraste equilibrado, livre do brilho ofuscante'
             : optical.spoonDeflectsGlare
               ? 'Inclinada fora do clarão direto, expondo a tensão sob o sorriso'
               : 'Devolvendo um sorriso tenso sob a lâmpada branca',
@@ -585,19 +669,32 @@ export function rotateSpoonIn002(world: WorldState, deltaDeg = 28): EncounterTra
       earlySpoonTouched: enc.earlySpoonTouched || isEarly,
       spoonRotationCount: enc.spoonRotationCount + 1,
       observedOpticalPhases: nextPhases,
-      bodePose: isEarly || enc.isDwellingInSilence || alreadyDiscovered ? enc.bodePose : 'olhar_xicara',
-      // Never skip m002_chegada or m002_luz_excessiva on early table interaction!
+      bodePose: isEarly || alreadyDiscovered ? enc.bodePose : 'olhar_xicara',
       stepId: enc.stepId,
     },
   };
+
+  if (
+    options?.allowStepAdvance &&
+    !isEarly &&
+    enc.stepId === 'm002_explorar_colher' &&
+    optical.isLegibleForDiscovery
+  ) {
+    const confirmed = confirmOpticalDiscoveryIn002(next);
+    if (confirmed.changed) {
+      return { world: confirmed.world, audioCue: 'silver', changed: true };
+    }
+  }
+
   return { world: next, audioCue: 'silver', changed: true };
 }
 
 /**
- * Toggling the burgundy cloth between the oak tabletop and the harsh white overhead lamp.
+ * Toggling the burgundy cloth between the oak tabletop (0) and the balanced partial-filtering
+ * region (`CUP002_OPTIMAL_CLOTH_COVERAGE`, 0.65) under the harsh white overhead lamp.
  * - Strictly targets the overhead white lamp ('overhead_lamp'), NEVER the low brass candle.
+ * - Never pushes coverage to smothering darkness (`1.0`) when filtering for contrast.
  * - Removing the cloth restores present harsh white glare while preserving historical filtering & stain.
- * - Early touches NEVER skip m002_chegada or m002_luz_excessiva, and NEVER auto-conclude 002.
  */
 export function toggleClothFilterIn002(
   world: WorldState,
@@ -608,8 +705,41 @@ export function toggleClothFilterIn002(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter002;
-  const nextOnLamp = !enc.clothOnLamp;
+  const currentCoverage =
+    typeof enc.clothCoverage === 'number' ? enc.clothCoverage : enc.clothOnLamp ? 1 : 0;
+  const nextOnLamp = !(enc.clothOnLamp || currentCoverage >= CUP002_CLOTH_DRAPE_THRESHOLD);
+  const nextCoverage = nextOnLamp ? CUP002_OPTIMAL_CLOTH_COVERAGE : 0;
   const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
+
+  // When an explicit dialogue choice asks to filter the lamp during m002_explorar_colher,
+  // also deflect the spoon out of peak glare if it is still locked at theta0 so Q >= 0.78 holds physically.
+  const currentSpoonAngle = world.tableObjects.colher.angle;
+  const currentG = Math.abs(
+    Math.cos(((currentSpoonAngle - CUP002_PEAK_GLARE_ANGLE_DEG) * Math.PI) / 180)
+  );
+  const shouldAdjustSpoonForChoice =
+    nextOnLamp && allowStepAdvance && !isEarly && enc.stepId === 'm002_explorar_colher' && currentG > 0.43;
+  const nextSpoonAngle = shouldAdjustSpoonForChoice
+    ? normalizeAngle(CUP002_PEAK_GLARE_ANGLE_DEG + 72)
+    : currentSpoonAngle;
+
+  const stagedForStudy: WorldState = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      colher: { ...world.tableObjects.colher, angle: nextSpoonAngle },
+      vela:
+        nextOnLamp && allowStepAdvance && !isEarly && byBode
+          ? { ...world.tableObjects.vela, active: true }
+          : world.tableObjects.vela,
+    },
+    encounter002: {
+      ...enc,
+      clothCoverage: nextCoverage,
+      clothOnLamp: nextOnLamp,
+    },
+  };
+  const study = evaluateLightReflectionStudy002(stagedForStudy);
 
   const obs = nextOnLamp
     ? byBode
@@ -617,18 +747,17 @@ export function toggleClothFilterIn002(
       : 'Você posiciona o pano bordô parcialmente sob a luminária branca. O clarão recua, os contornos reaparecem e o tecido ganha uma mancha escura.'
     : 'Você retira o pano bordô da luminária e o devolve manchado ao carvalho. A luz branca volta a cair dura sobre a mesa.';
 
-  const nextSmileState = enc.lampFlickered
-    ? 'settled_true'
-    : nextOnLamp
-      ? 'softened'
-      : 'harsh_tense';
+  const nextSmileState =
+    enc.lampFlickered || enc.reflectionSmileState === 'settled_true'
+      ? 'settled_true'
+      : study.isLegibleForDiscovery || nextOnLamp
+        ? 'softened'
+        : 'harsh_tense';
 
-  // Direct material cloth interaction NEVER fabricates dialogue steps or Bode speeches.
-  // Only explicit dialogue choices (`allowStepAdvance = true`) advance the beat.
   const nextStepId: Encounter002StepId =
     !allowStepAdvance || isEarly
       ? enc.stepId
-      : nextOnLamp && enc.stepId === 'm002_explorar_colher'
+      : nextOnLamp && enc.stepId === 'm002_explorar_colher' && study.isLegibleForDiscovery
         ? 'm002_filtrar_luz'
         : !nextOnLamp && enc.stepId === 'm002_filtrar_luz'
           ? 'm002_pano_retirado'
@@ -640,13 +769,14 @@ export function toggleClothFilterIn002(
     enc.isDwellingInSilence ||
     enc.reflectionSmileState === 'settled_true';
   const shouldRecordDiscovery = !isPostDiscoveryExperiment || nextStepId !== enc.stepId;
+  const markStain = nextOnLamp;
 
   const next: WorldState = {
-    ...world,
+    ...stagedForStudy,
     lastObservation: shouldRecordDiscovery ? obs : world.lastObservation,
     tableObjects: {
-      ...world.tableObjects,
-      pano: { ...world.tableObjects.pano, active: nextOnLamp },
+      ...stagedForStudy.tableObjects,
+      pano: { ...stagedForStudy.tableObjects.pano, active: nextOnLamp },
     },
     narrativeObjects: shouldRecordDiscovery
       ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
@@ -664,22 +794,24 @@ export function toggleClothFilterIn002(
       ...world.dramaturgia,
       sceneRuntime: {
         ...world.dramaturgia.sceneRuntime,
-        // Present glare returns when cloth is removed (unless lamp already settled via flicker)
         scene002GlareActive: !nextOnLamp && !enc.lampFlickered,
-        scene002GlareFiltered: true,
-        clothStained: true,
+        scene002GlareFiltered:
+          world.dramaturgia.sceneRuntime.scene002GlareFiltered || markStain,
+        clothStained: world.dramaturgia.sceneRuntime.clothStained || markStain,
       },
     },
     encounter002: {
       ...enc,
-      lampHarshness: nextOnLamp ? 0.32 : enc.lampFlickered ? 0.56 : 0.96,
+      lampHarshness: Number(study.glareLevel.toFixed(3)),
       clothOnLamp: nextOnLamp,
-      clothCoverage: nextOnLamp ? 1 : 0,
+      clothCoverage: nextCoverage,
       clothPosition: nextOnLamp ? 'lamp' : 'table',
       affectedLightSource: nextOnLamp ? 'overhead_lamp' : 'none',
-      hadFilteredLamp: true,
+      hadFilteredLamp: enc.hadFilteredLamp || markStain,
       clothReturnedToTable: !nextOnLamp && enc.clothOnLamp ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || isEarly,
+      spoonObserved: enc.spoonObserved || shouldAdjustSpoonForChoice,
+      spoonRotationCount: shouldAdjustSpoonForChoice ? enc.spoonRotationCount + 1 : enc.spoonRotationCount,
       reflectionSmileState: nextSmileState,
       observedOpticalPhases: Array.from(
         new Set<'before' | 'during' | 'after'>([
@@ -693,6 +825,7 @@ export function toggleClothFilterIn002(
         : isEarly || !shouldRecordDiscovery
           ? enc.bodePose
           : 'inclinacao_cabeca',
+      framing: nextStepId === 'm002_filtrar_luz' ? 'plano_detalhe' : enc.framing,
       stepId: nextStepId,
     },
   };
@@ -701,14 +834,15 @@ export function toggleClothFilterIn002(
 
 /**
  * Continuous drag/positioning of the burgundy cloth between the oak tabletop (0)
- * and the overhead white lamp (1) in Cup 002.
- * Dynamically softens glare and optical contrast across the drag path and
- * realizes the narrative beat directly when dragged into place (`allowStepAdvance: true`).
+ * and full overhead lamp coverage (1) in Cup 002.
+ * Evaluates the continuous perceptual optical model (`L`, `G`, `B`, `Q`):
+ * - Intermediate coverage builds contrast (`B`), whereas smothering (`~1.0`) plunges into darkness.
+ * - Recognition depends on `Q >= 0.78` with cloth participation, never solely on `clothCoverage >= 0.78`.
  */
 export function setClothCoverageIn002(
   world: WorldState,
   coverage: number,
-  options?: { allowStepAdvance?: boolean }
+  options?: { allowStepAdvance?: boolean; allowEarlyDrape?: boolean }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '002') {
     return { world, audioCue: 'none', changed: false };
@@ -716,30 +850,41 @@ export function setClothCoverageIn002(
   const enc = world.encounter002;
   const clamped = Math.max(0, Math.min(1, Number(coverage.toFixed(3))));
   const wasOnLamp = enc.clothOnLamp;
-  const nextOnLamp = clamped >= 0.78;
-  const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
-  const nextHarshness = enc.lampFlickered
-    ? Number((0.56 - clamped * 0.22).toFixed(3))
-    : Number((0.96 - clamped * 0.66).toFixed(3));
-  const nextSmileState = enc.lampFlickered
+  const isEarly =
+    !options?.allowEarlyDrape &&
+    (enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva');
+  const nextOnLamp = !isEarly && clamped >= CUP002_CLOTH_DRAPE_THRESHOLD;
+  const nextPosition = nextOnLamp ? 'lamp' : clamped >= 0.16 ? 'held' : 'table';
+
+  const previewWorld: WorldState = {
+    ...world,
+    encounter002: {
+      ...enc,
+      clothCoverage: clamped,
+      clothOnLamp: nextOnLamp,
+    },
+  };
+  const study = evaluateLightReflectionStudy002(previewWorld);
+  const nextHarshness = Number(study.glareLevel.toFixed(3));
+  const isSettled = enc.lampFlickered || enc.reflectionSmileState === 'settled_true';
+  const nextSmileState = isSettled
     ? 'settled_true'
-    : nextOnLamp
+    : study.isLegibleForDiscovery
       ? 'softened'
       : 'harsh_tense';
-  const nextPosition = nextOnLamp ? 'lamp' : clamped >= 0.16 ? 'held' : 'table';
 
   const allowAdvance = Boolean(options?.allowStepAdvance) && !isEarly;
   const nextStepId: Encounter002StepId = !allowAdvance
     ? enc.stepId
-    : nextOnLamp && enc.stepId === 'm002_explorar_colher'
+    : study.isLegibleForDiscovery && enc.stepId === 'm002_explorar_colher'
       ? 'm002_filtrar_luz'
-      : !nextOnLamp && clamped <= 0.25 && enc.stepId === 'm002_filtrar_luz'
+      : clamped <= 0.25 && enc.stepId === 'm002_filtrar_luz'
         ? 'm002_pano_retirado'
         : enc.stepId;
 
-  const reachedFilter = !isEarly && nextOnLamp && !wasOnLamp;
-  const loweredBack = !isEarly && !nextOnLamp && wasOnLamp;
-  const effectiveOnLamp = !isEarly && nextOnLamp;
+  const reachedLegible = !isEarly && study.isLegibleForDiscovery && !enc.hadFilteredLamp;
+  const loweredBack = !isEarly && clamped <= 0.25 && (wasOnLamp || enc.stepId === 'm002_filtrar_luz');
+  const markStain = !isEarly && (study.isLegibleForDiscovery || nextStepId === 'm002_filtrar_luz');
   const isPostDiscoveryExperiment =
     enc.hadFilteredLamp ||
     enc.lampFlickered ||
@@ -747,35 +892,43 @@ export function setClothCoverageIn002(
     enc.reflectionSmileState === 'settled_true';
   const shouldRecordDiscovery =
     (!isPostDiscoveryExperiment || nextStepId !== enc.stepId) &&
-    (reachedFilter || loweredBack);
-  const obs = reachedFilter
-    ? 'Você ergue o pano bordô sob a luminária branca: o clarão cede, os contornos na mesa ficam mais nítidos e o tecido absorve uma mancha escura.'
-    : loweredBack
-      ? 'Você traz o pano bordô manchado de volta ao carvalho. O clarão branco retorna sobre a mesa.'
-      : isEarly && clamped >= 0.2
-        ? 'Você ergue a ponta do pano bordô por um instante; o tecido pesado apenas filtra a luz de passagem antes de voltar ao carvalho.'
-        : clamped >= 0.2
-          ? 'Você ergue parcialmente o pano bordô entre a lâmpada branca e a mesa, sentindo o brilho variar sobre o café e a prata.'
-          : 'O pano bordô repousa sobre a madeira de carvalho.';
+    (reachedLegible || loweredBack || nextStepId === 'm002_filtrar_luz');
+
+  const obs =
+    nextStepId === 'm002_filtrar_luz' || reachedLegible
+      ? 'Você ergue o pano bordô sob a luminária branca: o clarão cede até o contraste legível, o sorriso na prata aparece nítido e o tecido guarda uma mancha escura.'
+      : loweredBack
+        ? 'Você traz o pano bordô manchado de volta ao carvalho. O clarão branco retorna sobre a mesa.'
+        : study.lightRegime === 'too_dark'
+          ? 'Coberta demais, a luminária quase apaga a mesa; sem luz suficiente, os contornos somem na sombra.'
+          : isEarly && clamped >= 0.2
+            ? 'Você ergue a ponta do pano bordô por um instante; o tecido pesado filtra a luz de passagem sobre o carvalho.'
+            : clamped >= CUP002_CLOTH_PARTICIPATION_MIN
+              ? 'O pano bordô reduz o excesso de brilho sobre a mesa; conforme você ajusta a altura e a colher, os contornos ganham contraste.'
+              : 'O pano bordô repousa sobre a madeira de carvalho.';
 
   const next: WorldState = {
     ...world,
     lastObservation:
-      shouldRecordDiscovery || (isEarly && clamped >= 0.2) ? obs : world.lastObservation,
+      !isPostDiscoveryExperiment && (shouldRecordDiscovery || (isEarly && clamped >= 0.2) || study.lightRegime === 'too_dark')
+        ? obs
+        : nextStepId !== enc.stepId
+          ? obs
+          : world.lastObservation,
     tableObjects: {
       ...world.tableObjects,
-      pano: { ...world.tableObjects.pano, active: effectiveOnLamp },
+      pano: { ...world.tableObjects.pano, active: nextOnLamp },
     },
     narrativeObjects: shouldRecordDiscovery
       ? updateNarrativeObject(world.narrativeObjects, 'pano_bordo', {
-          status: effectiveOnLamp
+          status: nextOnLamp
             ? 'Ergue-se como anteparo parcial à luminária branca, manchado de leve'
             : 'Devolvido à mesa com uma mancha escura de uso',
           addProperties: ['manchado'],
           event: {
             episodeId: '002',
-            text: effectiveOnLamp
-              ? 'Posicionado diretamente sob a luminária branca para abrandar o clarão.'
+            text: nextOnLamp
+              ? 'Posicionado diretamente sob a luminária branca para equilibrar o contraste.'
               : 'Recolhido de volta ao carvalho após filtrar a luz branca.',
           },
         })
@@ -784,46 +937,43 @@ export function setClothCoverageIn002(
       ...world.dramaturgia,
       sceneRuntime: {
         ...world.dramaturgia.sceneRuntime,
-        scene002GlareActive: !effectiveOnLamp && !enc.lampFlickered,
+        scene002GlareActive: !nextOnLamp && !enc.lampFlickered,
         scene002GlareFiltered:
-          world.dramaturgia.sceneRuntime.scene002GlareFiltered || effectiveOnLamp,
-        clothStained: world.dramaturgia.sceneRuntime.clothStained || effectiveOnLamp,
+          world.dramaturgia.sceneRuntime.scene002GlareFiltered || markStain,
+        clothStained: world.dramaturgia.sceneRuntime.clothStained || markStain,
       },
     },
     encounter002: {
       ...enc,
       clothCoverage: clamped,
       lampHarshness: nextHarshness,
-      clothOnLamp: effectiveOnLamp,
+      clothOnLamp: nextOnLamp,
       clothPosition: isEarly ? (clamped >= 0.16 ? 'held' : 'table') : nextPosition,
       affectedLightSource: !isEarly && clamped >= 0.2 ? 'overhead_lamp' : 'none',
-      hadFilteredLamp: enc.hadFilteredLamp || effectiveOnLamp,
+      hadFilteredLamp: enc.hadFilteredLamp || markStain,
       clothReturnedToTable: loweredBack ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || (isEarly && clamped >= 0.16),
       reflectionSmileState: isEarly ? enc.reflectionSmileState : nextSmileState,
       observedOpticalPhases: Array.from(
-        new Set([
+        new Set<'before' | 'during' | 'after'>([
           ...(enc.observedOpticalPhases ?? []),
-          effectiveOnLamp || clamped >= 0.35
-            ? 'during'
-            : enc.hadFilteredLamp || loweredBack
-              ? 'after'
-              : 'before',
+          study.comparisonPhase,
         ])
       ),
       bodePose:
-        shouldRecordDiscovery && reachedFilter
+        shouldRecordDiscovery && (reachedLegible || nextStepId === 'm002_filtrar_luz')
           ? 'inclinacao_cabeca'
           : loweredBack && nextStepId === 'm002_pano_retirado'
-          ? 'olhar_xicara'
-          : enc.bodePose,
+            ? 'olhar_xicara'
+            : enc.bodePose,
       framing: nextStepId === 'm002_filtrar_luz' ? 'plano_detalhe' : enc.framing,
       stepId: nextStepId,
     },
   };
   return {
     world: next,
-    audioCue: reachedFilter || loweredBack ? 'cloth' : 'none',
+    audioCue:
+      (nextOnLamp !== wasOnLamp && !isEarly) || reachedLegible || loweredBack ? 'cloth' : 'none',
     changed: true,
   };
 }
@@ -831,26 +981,40 @@ export function setClothCoverageIn002(
 /**
  * Allows the player to invite O Bode to demonstrate the optical relation between
  * the harsh white lamp, the burgundy cloth, and the silver spoon directly on the table.
- * Improves contour visibility (`filtered_legible` / `softened`) without prematurely
- * forcing the post-flicker `settled_true` expression or skipping narrative steps.
+ * Uses the exact same perceptual mechanism (`c = 0.65`, spoon deflected away from theta0)
+ * so legibility (`Q >= 0.78`) emerges naturally without artificially flipping flags.
  */
 export function demonstrateLightRelationIn002(world: WorldState): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '002' || world.encounter002.isDwellingInSilence) {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter002;
-  const nextAngle = normalizeAngle(world.tableObjects.colher.angle + 26);
+  const currentG = Math.abs(
+    Math.cos(((world.tableObjects.colher.angle - CUP002_PEAK_GLARE_ANGLE_DEG) * Math.PI) / 180)
+  );
+  const nextAngle =
+    currentG > 0.42
+      ? normalizeAngle(CUP002_PEAK_GLARE_ANGLE_DEG + 72)
+      : normalizeAngle(world.tableObjects.colher.angle + 26);
 
-  if (!enc.clothOnLamp) {
-    const filtered = toggleClothFilterIn002(world, true, false);
+  const studyBefore = evaluateLightReflectionStudy002(world);
+  if (!studyBefore.clothParticipates || studyBefore.lightRegime !== 'legible') {
+    const withCandle: WorldState = {
+      ...world,
+      tableObjects: {
+        ...world.tableObjects,
+        vela: { ...world.tableObjects.vela, active: true },
+        colher: { ...world.tableObjects.colher, angle: nextAngle },
+      },
+    };
+    const filtered = setClothCoverageIn002(withCandle, CUP002_OPTIMAL_CLOTH_COVERAGE, {
+      allowStepAdvance: false,
+      allowEarlyDrape: true,
+    });
     const next: WorldState = {
       ...filtered.world,
       lastObservation:
-        'O Bode ergue o pano bordô sob a luminária branca e inclina de leve a colher de prata: a mesa fica menos clara, mas cada contorno torna-se nítido.',
-      tableObjects: {
-        ...filtered.world.tableObjects,
-        colher: { ...filtered.world.tableObjects.colher, angle: nextAngle },
-      },
+        'O Bode ergue o pano bordô sob a luminária branca e inclina a colher de prata para fora do brilho direto: a mesa fica menos clara, mas cada contorno torna-se nítido.',
       dramaturgia: {
         ...filtered.world.dramaturgia,
         sceneRuntime: {
@@ -869,12 +1033,12 @@ export function demonstrateLightRelationIn002(world: WorldState): EncounterTrans
     return { world: next, audioCue: 'cloth', changed: true };
   }
 
-  const spun = rotateSpoonIn002(world, 26);
+  const spun = rotateSpoonIn002(world, nextAngle - world.tableObjects.colher.angle);
   return {
     world: {
       ...spun.world,
       lastObservation:
-        'Com o pano bordô já amortecendo a luminária, o Bode inclina a colher devagar: sem o clarão duro, o metal devolve o contorno real sem exagerar o sorriso.',
+        'Com o pano bordô amortecendo a luminária no ponto certo, o Bode inclina a colher devagar: sem o clarão duro, o metal devolve o contorno com nitidez.',
       encounter002: {
         ...spun.world.encounter002,
         bodeAdjustedCloth: true,

@@ -2807,29 +2807,61 @@ export function ringBrassBellIn013(
 }
 
 /**
- * Resolves a physical post-bell drop of the suspended silver spoon in Episode 013 (Part VI — Item 17):
- * - Bringing the spoon onto the coffee cup continues the gesture permitted by the manuscript ('used_later').
- * - Returning the spoon to the sugar bowl or setting it calmly down on the oak table completes 'set_down'.
+ * Computes the effective world-percentage position of the silver spoon's bowl (concha)
+ * from the spoon element's center (`84×62`px inside `1920×1080` stage, bowl at SVG `(22, 34)`
+ * in `88×56` viewBox) and its current tilt angle (`-18°` while lifted/suspended).
+ */
+export function computeCup013SpoonBowlPos(
+  spoonCenterPct: { x: number; y: number },
+  rotationDeg = -18
+): { x: number; y: number } {
+  const localDxPx = -21; // ((22 - 44) / 88) * 84
+  const localDyPx = 6.64; // ((34 - 28) / 56) * 62
+  const rad = (rotationDeg * Math.PI) / 180;
+  const rotDxPx = localDxPx * Math.cos(rad) - localDyPx * Math.sin(rad);
+  const rotDyPx = localDxPx * Math.sin(rad) + localDyPx * Math.cos(rad);
+  return {
+    x: Number((spoonCenterPct.x + rotDxPx / 19.2).toFixed(2)),
+    y: Number((spoonCenterPct.y + rotDyPx / 10.8).toFixed(2)),
+  };
+}
+
+/**
+ * Resolves a physical post-bell drop of the suspended silver spoon in Episode 013 (Part VII — Item 42):
+ * - Evaluates sugar transfer strictly from the **effective spoon bowl position** (`computeCup013SpoonBowlPos`)
+ *   relative to the coffee cup opening and sugar bowl opening — never from handle-only proximity.
+ * - Bringing the spoon bowl over the coffee cup opening continues the gesture permitted by the manuscript ('used_later').
+ * - Returning the spoon bowl to the sugar bowl opening or setting it calmly down on the oak table completes 'set_down'.
  * - Releasing mid-air between them returns null so the spoon stays poised without forcing any choice.
  */
 export function resolveCup013PostBellDropDecision(
   dropPos: { x: number; y: number },
-  cupStagePct: { x: number; y: number } = { x: 60, y: 72.2 }
+  cupStagePct: { x: number; y: number } = { x: 60, y: 72.2 },
+  rotationDeg = -18
 ): Exclude<SugarAfterNoDecision013, 'none'> | null {
-  const sugarBowlPos = { x: 52, y: 65 };
-  const distToCup = Math.hypot(dropPos.x - cupStagePct.x, dropPos.y - cupStagePct.y);
-  const distToBowl = Math.hypot(dropPos.x - sugarBowlPos.x, dropPos.y - sugarBowlPos.y);
+  const bowlPos = computeCup013SpoonBowlPos(dropPos, rotationDeg);
+  const sugarBowlOpeningPos = { x: 52, y: 65 };
+  const cupOpeningPos = { x: cupStagePct.x, y: cupStagePct.y - 1.4 };
 
-  // If clearly closer to the sugar bowl and inside its drop radius, return to the bowl
-  if (distToBowl <= 10.5 && distToBowl <= distToCup) {
+  const distBowlToCupOpening = Math.hypot(
+    bowlPos.x - cupOpeningPos.x,
+    bowlPos.y - cupOpeningPos.y
+  );
+  const distBowlToSugarOpening = Math.hypot(
+    bowlPos.x - sugarBowlOpeningPos.x,
+    bowlPos.y - sugarBowlOpeningPos.y
+  );
+
+  // Returning the spoon bowl directly over the sugar bowl opening preserves sugar coherently
+  if (distBowlToSugarOpening <= 7.6 && distBowlToSugarOpening <= distBowlToCupOpening) {
     return 'set_down';
   }
-  // Bringing the spoon over or directly into the player's coffee cup continues sweetening
-  if (distToCup <= 12.5) {
+  // Bringing the spoon bowl itself over the coffee cup opening continues sweetening (rejects handle-only proximity)
+  if (distBowlToCupOpening <= 7.6) {
     return 'used_later';
   }
-  // Setting the spoon calmly down on the oak table (lowered near the table surface or beside the bowl/napkin)
-  if (dropPos.y >= 70 || (dropPos.x <= 46 && dropPos.y >= 58)) {
+  // Setting the spoon calmly down on the oak table (clearly lowered onto wood away from the cup opening)
+  if (bowlPos.y >= 76.5 || (bowlPos.x <= 46 && bowlPos.y >= 59)) {
     return 'set_down';
   }
   return null;

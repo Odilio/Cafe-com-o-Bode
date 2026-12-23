@@ -207,7 +207,16 @@ test('Item 10: Cup 002 removes redundant confirmation button after filtering lig
 
   const exploreFiltered = getEncounter002Step({
     ...w002,
-    encounter002: { ...w002.encounter002, stepId: 'm002_explorar_colher', clothOnLamp: true },
+    tableObjects: {
+      ...w002.tableObjects,
+      colher: { ...w002.tableObjects.colher, angle: 48 },
+    },
+    encounter002: {
+      ...w002.encounter002,
+      stepId: 'm002_explorar_colher',
+      clothOnLamp: true,
+      clothCoverage: 0.65,
+    },
   });
   const cFiltered = resolveBeatConduction(exploreFiltered);
   assert.equal(cFiltered.conductionOwner, 'environment_event');

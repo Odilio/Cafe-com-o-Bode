@@ -15,6 +15,7 @@ import {
   advanceEncounter003,
   pullCorkIn003,
   rotateJarIn003,
+  rotateSpoonIn002,
   setClothCoverageIn002,
 } from './mornings';
 import {
@@ -72,7 +73,9 @@ test('§2 & §5: Cup 002 continuous cloth coverage adjusts glare smoothly and di
   assert.equal(halfway.encounter002.clothOnLamp, false);
   assert.equal(halfway.encounter002.stepId, 'm002_explorar_colher');
 
-  const covered = setClothCoverageIn002(halfway, 0.85, { allowStepAdvance: true }).world;
+  // Cloth alone without resolving specular angle keeps Q < 0.78; deflecting spoon + intermediate cloth confirms discovery
+  const angled = rotateSpoonIn002(halfway, 42).world;
+  const covered = setClothCoverageIn002(angled, 0.65, { allowStepAdvance: true }).world;
   assert.equal(covered.encounter002.clothOnLamp, true);
   assert.equal(covered.encounter002.stepId, 'm002_filtrar_luz');
 

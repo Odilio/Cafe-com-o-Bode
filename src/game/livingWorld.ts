@@ -17,8 +17,7 @@ import {
   isWorkshopBrewActive,
 } from './coffeeWorkshop';
 import {
-  computeCup004StageSeparationRatio,
-  CUP004_COMPARISON_MAX_STAGE_RATIO,
+  applyCup004ComparisonRecognition,
   isCup006FullInspectionReady,
   resolveNonOverlappingCupPosition004,
 } from './progressiveHintsHelpers';
@@ -506,14 +505,16 @@ export function resolveBodeBehavioralRegime(
     if (enc.reflectionSmileState === 'settled_true' || enc.stepId === 'm002_silencio_livre' || options.isFreeLingering) {
       return 'retorno';
     }
+    const study002 = evaluateLightReflectionStudy002(world);
     if (
       enc.lampFlickered ||
-      (rawCoverage >= 0.78 && world.tableObjects.vela.active) ||
+      study002.isLegibleForDiscovery ||
+      enc.stepId === 'm002_filtrar_luz' ||
       enc.stepId === 'm002_comparacao'
     ) {
       return 'manifestacao';
     }
-    if (rawCoverage >= 0.25 || enc.spoonObserved || options.isManipulating) {
+    if (rawCoverage >= 0.22 || enc.spoonObserved || options.isManipulating) {
       return 'atencao';
     }
     return 'cotidiano';
@@ -1328,10 +1329,20 @@ export type OpticalExpressionRead002 =
  * Filtering & angle improve perceptual clarity; the lamp flicker manifestation transforms
  * the expression itself (`settled_calm`).
  */
-export function evaluateLightReflectionStudy002(
-  world: WorldState,
-  isCoffeeRippling = false
-): {
+export const CUP002_PEAK_GLARE_ANGLE_DEG = -24;
+export const CUP002_RECOGNITION_Q_THRESHOLD = 0.78;
+export const CUP002_CLOTH_PARTICIPATION_MIN = 0.30;
+export const CUP002_CLOTH_DRAPE_THRESHOLD = 0.50;
+export const CUP002_OPTIMAL_CLOTH_COVERAGE = 0.65;
+export const CUP002_LEGIBLE_HOLD_MS = 680;
+
+export type OpticalLightRegime002 = 'overexposed' | 'legible' | 'too_dark';
+
+function clampUnitOptical(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+export interface LightReflectionStudy002 {
   glareLevel: number;
   glareOnCoffee: number;
   glareOnSpoon: number;
@@ -1343,64 +1354,127 @@ export function evaluateLightReflectionStudy002(
   spoonExpressionPlate: OpticalExpressionRead002;
   spoonAngleNormalized: number;
   spoonReflectShiftPx: number;
-  /** Common cast shadow governed strictly by lamp harshness, cloth filtering, and spoon orientation */
+  /** Signed normalized specular glide (-1..1) across the curved spoon bowl derived from sin(theta - theta0) */
+  specularShiftNorm: number;
+  /** Perceptual optical model variables (strictly internal — never displayed as numbers to player) */
+  clothCoverage: number;
+  candleStateV: 0 | 1;
+  overheadLampOn: boolean;
+  luminanceL: number;
+  specularIncidenceG: number;
+  contrastB: number;
+  spoonLegibilityQ: number;
+  coffeeLegibility: number;
+  lightRegime: OpticalLightRegime002;
+  clothParticipates: boolean;
+  isLegibleForDiscovery: boolean;
+  /** Common cast shadow governed strictly by lamp luminance, cloth diffusion, and spoon orientation */
   commonShadowAngleDeg: number;
   commonShadowLengthPx: number;
   commonShadowBlurPx: number;
   commonShadowOpacity: number;
   commonShadowOffsetX: number;
   commonShadowOffsetY: number;
-  /** Progressive clarity (0..1) of the anomalous fixed smile that refuses to follow light orientation */
+  /** Progressive clarity (0..1) of the anomalous forced smile embedded inside the silver spoon surface */
   anomalousElementClarity: number;
   /** Current optical study phase for before/during/after filtering comparison */
   comparisonPhase: 'before' | 'during' | 'after';
   opticalObservation: string;
-} {
+}
+
+export function evaluateLightReflectionStudy002(
+  world: WorldState,
+  isCoffeeRippling = false
+): LightReflectionStudy002 {
   const enc = world.encounter002;
   const angle = ((world.tableObjects.colher.angle % 360) + 360) % 360;
-  const shiftPx = Number((Math.sin((angle * Math.PI) / 180) * 12).toFixed(1));
   const surfaceStillness = isCoffeeRippling ? 0.35 : 1;
-  const rawCoverage =
+
+  // Independent physical variables:
+  // c in [0, 1] (lamp cloth coverage), v in {0, 1} (candle state), theta (spoon orientation in radians)
+  const clothCoverage =
     typeof enc.clothCoverage === 'number'
-      ? Math.max(0, Math.min(1, enc.clothCoverage))
+      ? clampUnitOptical(enc.clothCoverage)
       : enc.clothOnLamp
-        ? 1
+        ? CUP002_OPTIMAL_CLOTH_COVERAGE
         : 0;
-  const effectiveFiltered = enc.clothOnLamp || rawCoverage >= 0.78;
+  const candleStateV: 0 | 1 = world.tableObjects.vela.active ? 1 : 0;
+  const overheadLampOn = world.opticalControls?.overheadOn !== false;
 
-  // Forgiving specular incidence curve centered on resting spoon angle (-24°):
-  // tilting either left or right ~60°+ symmetrically deflects the direct overhead beam.
-  const glareIncidence = Math.abs(Math.cos(((angle + 24) * Math.PI) / 180));
-  const spoonDeflectsGlare =
-    !effectiveFiltered && enc.reflectionSmileState !== 'settled_true' && glareIncidence < 0.58;
+  const thetaRad = (angle * Math.PI) / 180;
+  const theta0Rad = (CUP002_PEAK_GLARE_ANGLE_DEG * Math.PI) / 180;
+  const deltaThetaRad = thetaRad - theta0Rad;
 
-  // Common cast shadow physically follows object orientation and lamp diffusion
-  const rad = (angle * Math.PI) / 180;
+  // Stylized luminance L, specular incidence G, available contrast B, spoon legibility Q, coffee legibility
+  const lampTerm = overheadLampOn ? 0.82 * (1 - clothCoverage) : 0;
+  const luminanceL = Number((0.08 + lampTerm + 0.10 * candleStateV).toFixed(4));
+  const specularIncidenceG = Number(Math.abs(Math.cos(deltaThetaRad)).toFixed(4));
+  const contrastB = Number(
+    clampUnitOptical(Math.min((luminanceL - 0.12) / 0.23, (0.90 - luminanceL) / 0.32)).toFixed(4)
+  );
+  const spoonLegibilityQ = Number(
+    (contrastB * (0.5 + 0.5 * (1 - specularIncidenceG))).toFixed(4)
+  );
+  const coffeeLegibility = Number((contrastB * surfaceStillness).toFixed(4));
+
+  const lightRegime: OpticalLightRegime002 =
+    luminanceL < 0.35 && contrastB < 0.72
+      ? 'too_dark'
+      : luminanceL > 0.58 && contrastB < 0.72
+        ? 'overexposed'
+        : 'legible';
+
+  const clothParticipates = clothCoverage >= CUP002_CLOTH_PARTICIPATION_MIN;
+  const isSettled = enc.reflectionSmileState === 'settled_true';
+  const isLegibleForDiscovery =
+    !isSettled && clothParticipates && spoonLegibilityQ >= CUP002_RECOGNITION_Q_THRESHOLD;
+
+  const specularShiftNorm = Number(Math.sin(deltaThetaRad).toFixed(3));
+  const shiftPx = Number((specularShiftNorm * 12).toFixed(1));
+  const spoonDeflectsGlare = !isSettled && specularIncidenceG < 0.58 && luminanceL >= 0.28;
+
+  // Continuous glare responses driven directly by luminance L and specular incidence G
+  // (continues responding naturally even after settled_true discovery!)
+  const glareLevel = Number(clampUnitOptical((luminanceL - 0.12) / 0.88).toFixed(2));
+  const glareOnSpoon = Number(
+    clampUnitOptical(0.06 + luminanceL * (0.28 + 0.64 * specularIncidenceG)).toFixed(2)
+  );
+  const glareOnCoffee = Number(
+    clampUnitOptical(0.04 + lampTerm * (isCoffeeRippling ? 0.96 : 0.82)).toFixed(2)
+  );
+
+  // Common cast shadow physically follows spoon orientation, cloth diffusion, and light availability
+  const rad = thetaRad;
   const commonShadowAngleDeg = Number((angle + 4 + Math.sin(rad) * 9).toFixed(1));
-  const diffusionFactor =
-    enc.reflectionSmileState === 'settled_true'
-      ? 0.55
-      : effectiveFiltered
-        ? 0.85
-        : rawCoverage * 0.72;
-  const commonShadowLengthPx = Number((26 - diffusionFactor * 11 + Math.abs(Math.cos(rad)) * 6).toFixed(1));
-  const commonShadowBlurPx = Number((2.6 + diffusionFactor * 11.5).toFixed(1));
-  const commonShadowOpacity = Number(Math.max(0.16, 0.62 - diffusionFactor * 0.34).toFixed(2));
-  const commonShadowOffsetX = Number((6 + Math.cos(rad) * (commonShadowLengthPx * 0.24)).toFixed(1));
-  const commonShadowOffsetY = Number((9 + (1 - diffusionFactor * 0.45) * 7 + Math.abs(Math.sin(rad)) * 3).toFixed(1));
+  const diffusionFactor = overheadLampOn ? clampUnitOptical(clothCoverage * 0.92) : 0.95;
+  const lightStrengthFactor = clampUnitOptical((luminanceL - 0.08) / 0.92);
+  const commonShadowLengthPx = Number(
+    ((26 - diffusionFactor * 10 + Math.abs(Math.cos(rad)) * 6) * (0.72 + lightStrengthFactor * 0.28)).toFixed(1)
+  );
+  const commonShadowBlurPx = Number(
+    (2.4 + diffusionFactor * 11.8 + (1 - lightStrengthFactor) * 4.5).toFixed(1)
+  );
+  const commonShadowOpacity = Number(
+    Math.max(0.12, (0.64 - diffusionFactor * 0.30) * (0.32 + lightStrengthFactor * 0.68)).toFixed(2)
+  );
+  const commonShadowOffsetX = Number(
+    (6 + Math.cos(rad) * (commonShadowLengthPx * 0.24)).toFixed(1)
+  );
+  const commonShadowOffsetY = Number(
+    (9 + (1 - diffusionFactor * 0.45) * 7 + Math.abs(Math.sin(rad)) * 3).toFixed(1)
+  );
 
   const comparisonPhase: 'before' | 'during' | 'after' =
-    enc.reflectionSmileState === 'settled_true' || (enc.hadFilteredLamp && !effectiveFiltered)
+    isSettled || (enc.hadFilteredLamp && !clothParticipates)
       ? 'after'
-      : effectiveFiltered || rawCoverage >= 0.25
+      : clothParticipates || enc.clothOnLamp
         ? 'during'
         : 'before';
 
-  if (enc.reflectionSmileState === 'settled_true') {
-    const glareOnSpoon = Number((0.26 + glareIncidence * 0.14).toFixed(2));
+  if (isSettled) {
     return {
-      glareLevel: 0.42,
-      glareOnCoffee: isCoffeeRippling ? 0.48 : 0.32,
+      glareLevel,
+      glareOnCoffee,
       glareOnSpoon,
       surfaceStillness,
       spoonDeflectsGlare: false,
@@ -1410,13 +1484,25 @@ export function evaluateLightReflectionStudy002(
       spoonExpressionPlate: 'settled_calm',
       spoonAngleNormalized: angle,
       spoonReflectShiftPx: shiftPx,
+      specularShiftNorm,
+      clothCoverage,
+      candleStateV,
+      overheadLampOn,
+      luminanceL,
+      specularIncidenceG,
+      contrastB,
+      spoonLegibilityQ,
+      coffeeLegibility,
+      lightRegime,
+      clothParticipates,
+      isLegibleForDiscovery: false,
       commonShadowAngleDeg,
       commonShadowLengthPx,
       commonShadowBlurPx,
       commonShadowOpacity,
       commonShadowOffsetX,
       commonShadowOffsetY,
-      anomalousElementClarity: 0.12,
+      anomalousElementClarity: 0,
       comparisonPhase,
       opticalObservation: isCoffeeRippling
         ? 'A superfície escura ondula de leve e volta a assentar o mesmo rosto sem pose.'
@@ -1424,154 +1510,80 @@ export function evaluateLightReflectionStudy002(
     };
   }
 
-  // §23 Non-monotonic optical contrast: excessive darkness (candle out + lamp off or heavily smothered)
-  // conceals the contour just as harsh direct glare does — discovery requires balanced contrast, not extinguishing all light.
-  const candleLit = Boolean(world.tableObjects.vela.active);
-  const overheadOff = world.opticalControls?.overheadOn === false;
-  const excessiveDarkness = !candleLit && (overheadOff || rawCoverage >= 0.85);
-  if (excessiveDarkness) {
-    return {
-      glareLevel: 0.08,
-      glareOnCoffee: 0.06,
-      glareOnSpoon: 0.08,
-      surfaceStillness,
-      spoonDeflectsGlare: false,
-      contourClarity: 'obscured_by_darkness',
-      expressionRead: 'serene_glare',
-      coffeeExpressionPlate: 'serene_glare',
-      spoonExpressionPlate: 'serene_glare',
-      spoonAngleNormalized: angle,
-      spoonReflectShiftPx: shiftPx,
-      commonShadowAngleDeg,
-      commonShadowLengthPx: Number((commonShadowLengthPx * 0.72).toFixed(1)),
-      commonShadowBlurPx: Number((commonShadowBlurPx + 6).toFixed(1)),
-      commonShadowOpacity: 0.14,
-      commonShadowOffsetX,
-      commonShadowOffsetY,
-      anomalousElementClarity: 0.2,
-      comparisonPhase,
-      opticalObservation:
-        'Sem a chama baixa e com a luminária coberta, o escuro apaga o contraste na prata quase tanto quanto o clarão direto.',
-    };
-  }
-
-  if (effectiveFiltered) {
-    const glareOnSpoon = Number((0.18 + glareIncidence * 0.14).toFixed(2));
-    const anomalousElementClarity = Number(
-      Math.min(1, 0.78 + (1 - glareIncidence) * 0.22).toFixed(2)
-    );
-    return {
-      glareLevel: Number((0.24 + (1 - rawCoverage) * 0.14).toFixed(2)),
-      glareOnCoffee: isCoffeeRippling ? 0.36 : 0.22,
-      glareOnSpoon,
-      surfaceStillness,
-      spoonDeflectsGlare: false,
-      contourClarity: 'filtered_legible',
-      expressionRead: 'tense_smile_exposed',
-      coffeeExpressionPlate: 'serene_glare',
-      spoonExpressionPlate: 'tense_smile_exposed',
-      spoonAngleNormalized: angle,
-      spoonReflectShiftPx: shiftPx,
-      commonShadowAngleDeg,
-      commonShadowLengthPx,
-      commonShadowBlurPx,
-      commonShadowOpacity,
-      commonShadowOffsetX,
-      commonShadowOffsetY,
-      anomalousElementClarity,
-      comparisonPhase,
-      opticalObservation: isCoffeeRippling
-        ? 'Na luz filtrada pelo pano bordô, a sombra comum suaviza enquanto a ondulação quebra a pose no café.'
-        : 'Sob o pano bordô, a sombra comum recua com a luz — mas o sorriso preso na prata permanece imóvel.',
-    };
-  }
-
-  // Partial continuous cloth shading (0 < rawCoverage < 0.78) progressively softens glare before full drape
-  const partialDamp = rawCoverage * 0.46;
-  const glareOnSpoon = Number(Math.max(0.24, 0.34 + glareIncidence * 0.62 - partialDamp * 0.5).toFixed(2));
-  const glareOnCoffee = Number(
-    Math.min(0.98, Math.max(0.38, enc.lampHarshness - partialDamp)).toFixed(2)
-  );
+  // Anomalous smile clarity tracks Q continuously; slight arrival floor in glare preserves subtle curiosity glint,
+  // while excessive darkness collapses clarity just as harsh direct glare does.
   const anomalousElementClarity = Number(
-    Math.min(0.88, Math.max(0.18, rawCoverage * 0.65 + (1 - glareIncidence) * 0.48)).toFixed(2)
+    (lightRegime === 'too_dark'
+      ? Math.max(0.05, spoonLegibilityQ * 0.85)
+      : Math.max(0.14 + (1 - specularIncidenceG) * 0.08, spoonLegibilityQ)
+    ).toFixed(2)
   );
 
-  if (rawCoverage >= 0.28) {
-    return {
-      glareLevel: Number(Math.max(0.38, enc.lampHarshness - partialDamp).toFixed(2)),
-      glareOnCoffee,
-      glareOnSpoon,
-      surfaceStillness,
-      spoonDeflectsGlare,
-      contourClarity: 'glare_deflected',
-      expressionRead: 'tense_smile_exposed',
-      coffeeExpressionPlate: 'serene_glare',
-      spoonExpressionPlate: 'tense_smile_exposed',
-      spoonAngleNormalized: angle,
-      spoonReflectShiftPx: shiftPx,
-      commonShadowAngleDeg,
-      commonShadowLengthPx,
-      commonShadowBlurPx,
-      commonShadowOpacity,
-      commonShadowOffsetX,
-      commonShadowOffsetY,
-      anomalousElementClarity,
-      comparisonPhase,
-      opticalObservation:
-        'À medida que o pano bordô filtra a luminária, a sombra comum suaviza aos poucos enquanto o contorno preso no metal permanece.',
-    };
-  }
+  const contourClarity: OpticalContourClarity002 =
+    lightRegime === 'too_dark'
+      ? 'obscured_by_darkness'
+      : isLegibleForDiscovery
+        ? 'filtered_legible'
+        : contrastB >= 0.25 || spoonDeflectsGlare
+          ? 'glare_deflected'
+          : 'obscured_by_glare';
 
-  if (spoonDeflectsGlare) {
-    return {
-      glareLevel: Number(Math.max(0.58, enc.lampHarshness - 0.16).toFixed(2)),
-      glareOnCoffee,
-      glareOnSpoon,
-      surfaceStillness,
-      spoonDeflectsGlare: true,
-      contourClarity: 'glare_deflected',
-      expressionRead: 'tense_smile_exposed',
-      coffeeExpressionPlate: 'serene_glare',
-      spoonExpressionPlate: 'tense_smile_exposed',
-      spoonAngleNormalized: angle,
-      spoonReflectShiftPx: shiftPx,
-      commonShadowAngleDeg,
-      commonShadowLengthPx,
-      commonShadowBlurPx,
-      commonShadowOpacity,
-      commonShadowOffsetX,
-      commonShadowOffsetY,
-      anomalousElementClarity,
-      comparisonPhase,
-      opticalObservation: isCoffeeRippling
-        ? 'A sombra da colher acompanha o giro sobre a madeira, mas o maxilar preso insiste na curva do metal.'
-        : 'Fora do eixo direto da lâmpada, a sombra comum gira com a colher — enquanto o sorriso tenso não acompanha a luz.',
-    };
-  }
+  const expressionRead: OpticalExpressionRead002 =
+    contourClarity === 'obscured_by_darkness'
+      ? 'serene_glare'
+      : contourClarity === 'filtered_legible' || contourClarity === 'glare_deflected' || enc.spoonRotationCount > 0
+        ? 'tense_smile_exposed'
+        : 'serene_glare';
+
+  const opticalObservation =
+    contourClarity === 'obscured_by_darkness'
+      ? 'Com pouca luz alcançando a prata, o escuro apaga os contornos no metal quase tanto quanto o clarão direto.'
+      : contourClarity === 'filtered_legible'
+        ? isCoffeeRippling
+          ? 'Na luz contida pelo pano bordô, a sombra comum suaviza enquanto a ondulação quebra a pose no café.'
+          : 'No contraste equilibrado sob o pano bordô, a sombra comum recua — mas o sorriso forçado dentro da prata fica nítido.'
+        : contourClarity === 'glare_deflected'
+          ? clothParticipates
+            ? 'O pano bordô reduz o excesso de luz, mas o brilho direto na concha da prata ainda disputa o contorno.'
+            : 'Fora do eixo direto da lâmpada, o brilho corre pela curva da colher, embora a luz alta ainda achate o contraste.'
+          : isCoffeeRippling
+            ? 'O toque agita o café escuro, mas o clarão branco logo volta a achatar a superfície.'
+            : 'A luz branca incide direto: a sombra na madeira é dura e o clarão quase apaga o contorno na prata.';
 
   return {
-    glareLevel: enc.lampHarshness,
+    glareLevel,
     glareOnCoffee,
     glareOnSpoon,
     surfaceStillness,
-    spoonDeflectsGlare: false,
-    contourClarity: 'obscured_by_glare',
-    expressionRead: enc.spoonRotationCount > 0 ? 'tense_smile_exposed' : 'serene_glare',
+    spoonDeflectsGlare,
+    contourClarity,
+    expressionRead,
     coffeeExpressionPlate: 'serene_glare',
-    spoonExpressionPlate: 'tense_smile_exposed',
+    spoonExpressionPlate:
+      contourClarity === 'obscured_by_darkness' ? 'serene_glare' : 'tense_smile_exposed',
     spoonAngleNormalized: angle,
     spoonReflectShiftPx: shiftPx,
+    specularShiftNorm,
+    clothCoverage,
+    candleStateV,
+    overheadLampOn,
+    luminanceL,
+    specularIncidenceG,
+    contrastB,
+    spoonLegibilityQ,
+    coffeeLegibility,
+    lightRegime,
+    clothParticipates,
+    isLegibleForDiscovery,
     commonShadowAngleDeg,
     commonShadowLengthPx,
     commonShadowBlurPx,
     commonShadowOpacity,
     commonShadowOffsetX,
     commonShadowOffsetY,
-    anomalousElementClarity: Number(Math.max(0.15, (1 - glareIncidence) * 0.35).toFixed(2)),
+    anomalousElementClarity,
     comparisonPhase,
-    opticalObservation: isCoffeeRippling
-      ? 'O toque agita o café escuro, mas o clarão branco logo volta a achatar a superfície.'
-      : 'A luz branca incide direto: a sombra na madeira é dura e o clarão quase apaga o contorno na prata.',
+    opticalObservation,
   };
 }
 
@@ -1820,7 +1832,8 @@ export function isWithinTabletopContact(
 export function moveTabletopCupFreely(
   world: WorldState,
   logicalX: number,
-  logicalY: number
+  logicalY: number,
+  options?: { surfaceStillness?: number; allowStepAdvance?: boolean }
 ): { world: WorldState; ringAdded: CoffeeRingMark | null; moved: boolean } {
   const cup = world.tableObjects.xicara;
   let nextX = Math.max(190, Math.min(820, Math.round(logicalX)));
@@ -1884,31 +1897,20 @@ export function moveTabletopCupFreely(
   let nextDramaturgia = world.dramaturgia;
   let nextObservation = world.lastObservation;
   if (world.dramaturgia.activeEpisodeId === '004') {
-    const secondCup = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
-    const stageRatio = computeCup004StageSeparationRatio({ x: nextX, y: nextY }, secondCup);
-    const canCompareNow =
-      world.encounter004.reflectionPhase >= 3 ||
-      world.encounter004.stepId === 'm004_reflexo_traco' ||
-      world.encounter004.stepId === 'm004_comparacao' ||
-      world.encounter004.stepId === 'm004_silencio_livre';
-    if (
-      canCompareNow &&
-      !world.encounter004.cupsCompared &&
-      stageRatio <= CUP004_COMPARISON_MAX_STAGE_RATIO
-    ) {
-      nextEncounter004 = {
-        ...world.encounter004,
-        cupsCompared: true,
-      };
-      nextDramaturgia = {
-        ...world.dramaturgia,
-        sceneRuntime: {
-          ...world.dramaturgia.sceneRuntime,
-          scene004CupsCompared: true,
-        },
-      };
-      nextObservation =
-        'Lado a lado no carvalho, as duas superfícies escuras devolvem enfim o mesmo traço.';
+    const candidateWorld: WorldState = {
+      ...world,
+      tableObjects: {
+        ...world.tableObjects,
+        xicara: { ...cup, x: nextX, y: nextY },
+      },
+    };
+    const recognition = applyCup004ComparisonRecognition(candidateWorld, options);
+    if (recognition.confirmedNow) {
+      nextEncounter004 = recognition.encounter004;
+      nextDramaturgia = recognition.dramaturgia;
+      if (recognition.observation) {
+        nextObservation = recognition.observation;
+      }
     }
   }
 
