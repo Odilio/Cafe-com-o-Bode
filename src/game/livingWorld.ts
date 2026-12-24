@@ -1349,6 +1349,8 @@ export const CUP002_SPOON_LOGICAL_BOUNDS = {
 /** Projected cloth-light boundary normal (sweeping gently from rear-left oak edge toward front-right) */
 export const CUP002_LIGHT_EDGE_NORMAL = { x: 0.12, y: 0.9928 } as const;
 export const CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX = 210;
+export const CUP002_LIGHT_TRANSITION_WIDTH_PX = CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX * 2;
+export const CUP002_LIGHT_FRONTIER_ORIGIN = CUP002_SPOON_DEFAULT_STAGE;
 
 export type OpticalLightRegime002 = 'overexposed' | 'legible' | 'too_dark';
 
@@ -1359,6 +1361,115 @@ function clampUnitOptical(value: number): number {
 function smoothstep01(t: number): number {
   const c = clampUnitOptical(t);
   return c * c * (3 - 2 * c);
+}
+
+/**
+ * Single canonical logical-table (1000x750) -> seated stage (1600x900) porcelain mapping.
+ * Shared across visual rendering (encounterStageAssets) and Cup 002 spatial optics (Item 26).
+ */
+export function mapCupToStageCoords(logicalX: number, logicalY: number): { x: number; y: number } {
+  const normX = Math.max(0.18, Math.min(0.84, logicalX / 1000));
+  const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
+  return {
+    x: Math.round(775 + (normX - 0.18) * 510),
+    y: Math.round(644 + (normY - 0.24) * 114),
+  };
+}
+
+export interface Cup002LocalStagePoints {
+  bodyCenter: { x: number; y: number };
+  openingCenter: { x: number; y: number };
+  coffeeSurface: { x: number; y: number };
+  rim: { x: number; y: number };
+  contactRegion: { x: number; y: number };
+}
+
+/**
+ * Derives localized 1600x900 stage evaluation points on Cup 002's porcelain directly from
+ * the canonical cup position (166x136 plate centered at seatedCupStagePos).
+ */
+export function computeCup002LocalStagePoints(logical: { x: number; y: number }): Cup002LocalStagePoints {
+  const bodyCenter = mapCupToStageCoords(logical.x, logical.y);
+  // In the 166x136 porcelain plate centered at bodyCenter:
+  // center=(83,68), coffee meniscus=(80,40) -> (-3, -28), rim front/top=(80,31) -> (-3, -37),
+  // porcelain handle/contact region=(124,64) -> (+41, -4)
+  return {
+    bodyCenter,
+    openingCenter: { x: bodyCenter.x - 3, y: bodyCenter.y - 29 },
+    coffeeSurface: { x: bodyCenter.x - 3, y: bodyCenter.y - 28 },
+    rim: { x: bodyCenter.x - 3, y: bodyCenter.y - 37 },
+    contactRegion: { x: bodyCenter.x + 41, y: bodyCenter.y - 4 },
+  };
+}
+
+export interface LightFrontierDefinition002 {
+  clothCoverage: number;
+  active: boolean;
+  origin: { x: number; y: number };
+  /** Unit normal pointing from the filtered (upper/back) side toward the direct-light (front) side */
+  normal: { x: number; y: number };
+  /** Signed offset u along normal from origin where localFiltration === 0.5 */
+  edgeU: number;
+  /** Exact 1600x900 stage point lying on the frontier centerline at origin.x */
+  boundaryCenterStage: { x: number; y: number };
+  /** Rotation angle in degrees of the frontier line on screen */
+  tiltDeg: number;
+  /** Shared total transition band width (420px) used identically by math and visual projection */
+  totalTransitionWidthPx: number;
+  halfTransitionWidthPx: number;
+  /** Sign convention: +1 means (edgeU - pointU) > 0 lies inside the filtered region */
+  filteredSideSign: 1;
+}
+
+/**
+ * Single shared frontier definition consumed by BOTH evaluateSpatialLightAtPoint002
+ * and the tabletop visual projection in MorningEncounterView (Item 25).
+ */
+export function computeLightFrontier002(clothCoverage: number): LightFrontierDefinition002 {
+  const c = clampUnitOptical(clothCoverage);
+  const edgeU = Number((-215 + 430 * c).toFixed(1));
+  const boundaryStageY = Number(
+    (CUP002_LIGHT_FRONTIER_ORIGIN.y + edgeU / CUP002_LIGHT_EDGE_NORMAL.y).toFixed(1)
+  );
+  const tiltDeg = Number(
+    ((-Math.atan2(CUP002_LIGHT_EDGE_NORMAL.x, CUP002_LIGHT_EDGE_NORMAL.y) * 180) / Math.PI).toFixed(1)
+  );
+  return {
+    clothCoverage: c,
+    active: c > 0.005,
+    origin: { ...CUP002_LIGHT_FRONTIER_ORIGIN },
+    normal: { ...CUP002_LIGHT_EDGE_NORMAL },
+    edgeU,
+    boundaryCenterStage: { x: CUP002_LIGHT_FRONTIER_ORIGIN.x, y: boundaryStageY },
+    tiltDeg,
+    totalTransitionWidthPx: CUP002_LIGHT_TRANSITION_WIDTH_PX,
+    halfTransitionWidthPx: CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX,
+    filteredSideSign: 1,
+  };
+}
+
+/**
+ * Continuous filtration function f(P) in [0, 1] evaluated directly from LightFrontierDefinition002.
+ */
+export function evaluateLightFiltrationOnFrontier002(
+  frontier: LightFrontierDefinition002,
+  stagePoint: { x: number; y: number }
+): { signedDistancePx: number; localFiltration: number; edgeU: number } {
+  const pointU =
+    (stagePoint.x - frontier.origin.x) * frontier.normal.x +
+    (stagePoint.y - frontier.origin.y) * frontier.normal.y;
+  const signedDistancePx = frontier.filteredSideSign * (frontier.edgeU - pointU);
+  if (!frontier.active) {
+    return { signedDistancePx: -999, localFiltration: 0, edgeU: frontier.edgeU };
+  }
+  const halfW = frontier.halfTransitionWidthPx;
+  const t = (signedDistancePx + halfW) / frontier.totalTransitionWidthPx;
+  const localFiltration = Number(smoothstep01(t).toFixed(4));
+  return {
+    signedDistancePx: Number(signedDistancePx.toFixed(1)),
+    localFiltration,
+    edgeU: frontier.edgeU,
+  };
 }
 
 export function mapSpoon002ToStageCoords(logical: { x: number; y: number }): { x: number; y: number } {
@@ -1389,41 +1500,108 @@ export function mapStageCoordsToSpoon002(stage: { x: number; y: number }): { x: 
   };
 }
 
-function mapCup002ToStageCoords(logical: { x: number; y: number }): { x: number; y: number } {
-  const clampedX = Math.max(185, Math.min(840, logical.x));
-  const clampedY = Math.max(330, Math.min(625, logical.y));
-  const stageX = 330 + ((clampedX - 185) / (840 - 185)) * 960;
-  const stageY = 626 + ((clampedY - 330) / (625 - 330)) * 188;
-  return { x: Number(stageX.toFixed(1)), y: Number(stageY.toFixed(1)) };
+export type Spoon002ContactRegion = 'bowl' | 'handle';
+
+export interface Spoon002LocalContactResult {
+  region: Spoon002ContactRegion;
+  mode: 'move' | 'rotate';
+  /** Pointer offset in spoon-local stage pixels (origin at spoon center, +x toward handle tip, -x toward bowl) */
+  localPoint: { x: number; y: number };
+  insideExactShape: boolean;
+}
+
+/**
+ * Classifies a pointer contact on Cup 002's silver spoon in SPOON-LOCAL coordinates
+ * after inverse-rotating around the spoon center (Items 27–28).
+ * Spoon geometry in 142x88 local plate centered at (71, 44):
+ * - Concave bowl ellipse: center (-27, -2), rx = 28, ry = 18
+ * - Slim neck + handle capsule: x in [2, 67], y = 0, radius = 14
+ */
+export function classifySpoon002LocalContact(params: {
+  pointerClientX: number;
+  pointerClientY: number;
+  spoonCenterClientX: number;
+  spoonCenterClientY: number;
+  spoonAngleDeg: number;
+  stagePixelScale: number;
+  forceMove?: boolean;
+}): Spoon002LocalContactResult {
+  const scale = Math.max(0.25, params.stagePixelScale);
+  const dxStage = (params.pointerClientX - params.spoonCenterClientX) / scale;
+  const dyStage = (params.pointerClientY - params.spoonCenterClientY) / scale;
+  const rad = (params.spoonAngleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  // Inverse rotation R(-theta) from stage offset to spoon-local offset
+  const rawLocalX = dxStage * cosA + dyStage * sinA;
+  const rawLocalY = -dxStage * sinA + dyStage * cosA;
+  // Clamp recorded local grab anchor to the physical silhouette so hands stay on silver
+  const clampedLocalX = Number(Math.max(-56, Math.min(66, rawLocalX)).toFixed(1));
+  const clampedLocalY = Number(Math.max(-22, Math.min(22, rawLocalY)).toFixed(1));
+
+  // Bowl ellipse test: center (-27, -2), rx=28, ry=18
+  const bowlNorm =
+    Math.pow((rawLocalX - -27) / 28, 2) + Math.pow((rawLocalY - -2) / 18, 2);
+  const inBowlEllipse = bowlNorm <= 1;
+
+  // Handle capsule test: segment x in [4, 67], y = 0, radius = 14
+  const segX = Math.max(4, Math.min(67, rawLocalX));
+  const distToHandle = Math.hypot(rawLocalX - segX, rawLocalY);
+  const inHandleCapsule = distToHandle <= 14;
+
+  let region: Spoon002ContactRegion;
+  let insideExactShape = true;
+  if (inBowlEllipse && !inHandleCapsule) {
+    region = 'bowl';
+  } else if (inHandleCapsule && !inBowlEllipse) {
+    region = 'handle';
+  } else if (inBowlEllipse && inHandleCapsule) {
+    region = rawLocalX < 2 ? 'bowl' : 'handle';
+  } else {
+    insideExactShape = false;
+    region = rawLocalX < 2 ? 'bowl' : 'handle';
+  }
+
+  const mode: 'move' | 'rotate' =
+    params.forceMove || region === 'bowl' ? 'move' : 'rotate';
+
+  return {
+    region,
+    mode,
+    localPoint: { x: clampedLocalX, y: clampedLocalY },
+    insideExactShape,
+  };
+}
+
+/**
+ * Maps a preserved spoon-local point (lx, ly) into live 1600x900 stage coordinates
+ * given current spoon center and orientation angle (Item 28).
+ */
+export function transformSpoon002LocalToStage(
+  spoonStagePos: { x: number; y: number },
+  spoonAngleDeg: number,
+  localPoint: { x: number; y: number }
+): { x: number; y: number } {
+  const rad = (spoonAngleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  return {
+    x: Number((spoonStagePos.x + localPoint.x * cosA - localPoint.y * sinA).toFixed(1)),
+    y: Number((spoonStagePos.y + localPoint.x * sinA + localPoint.y * cosA).toFixed(1)),
+  };
 }
 
 /**
  * Evaluates local filtration f in [0, 1] at any 1600x900 tabletop point using
- * signed distance to the cloth's projected light edge + smoothstep.
+ * the single shared LightFrontierDefinition002 (Item 25).
  * Single optical authority: NEVER double-multiplied by global clothCoverage.
  */
 export function evaluateSpatialLightAtPoint002(
   stagePoint: { x: number; y: number },
   clothCoverage: number
 ): { signedDistancePx: number; localFiltration: number; edgeU: number } {
-  const c = clampUnitOptical(clothCoverage);
-  const edgeU = -215 + 430 * c;
-  const pointU =
-    (stagePoint.x - CUP002_SPOON_DEFAULT_STAGE.x) * CUP002_LIGHT_EDGE_NORMAL.x +
-    (stagePoint.y - CUP002_SPOON_DEFAULT_STAGE.y) * CUP002_LIGHT_EDGE_NORMAL.y;
-  // Positive signedDistancePx => point lies inside the cloth's filtered region
-  const signedDistancePx = edgeU - pointU;
-  if (c <= 0.005) {
-    return { signedDistancePx: -999, localFiltration: 0, edgeU };
-  }
-  const halfW = CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX;
-  const t = (signedDistancePx + halfW) / (2 * halfW);
-  const localFiltration = Number(smoothstep01(t).toFixed(4));
-  return {
-    signedDistancePx: Number(signedDistancePx.toFixed(1)),
-    localFiltration,
-    edgeU: Number(edgeU.toFixed(1)),
-  };
+  const frontier = computeLightFrontier002(clothCoverage);
+  return evaluateLightFiltrationOnFrontier002(frontier, stagePoint);
 }
 
 export interface LightReflectionStudy002 {
@@ -1452,18 +1630,27 @@ export interface LightReflectionStudy002 {
   lightRegime: OpticalLightRegime002;
   clothParticipates: boolean;
   isLegibleForDiscovery: boolean;
-  /** Spatial localized filtration & tabletop boundary geometry (Part IV — Items 28–31) */
+  /** Shared spatial light frontier definition (Item 25) */
+  lightFrontier: LightFrontierDefinition002;
+  /** Spatial localized filtration & tabletop boundary geometry (Part IV — Items 25–31) */
   spoonStagePos: { x: number; y: number };
+  cupLocalPoints: Cup002LocalStagePoints;
   projectedBoundaryEdgeU: number;
   projectedBoundaryStageY: number;
   projectedBoundaryTiltDeg: number;
   localFiltrationSmile: number;
   localFiltrationBowl: number;
+  localFiltrationBowlFront: number;
+  localFiltrationBowlRear: number;
   localFiltrationHandle: number;
   localFiltrationCup: number;
+  localFiltrationCupRim: number;
+  localFiltrationCupBody: number;
+  localFiltrationCupContact: number;
   coffeeLuminanceL: number;
   coffeeContrastB: number;
   spoonLightSplitDelta: number;
+  bowlLightGradientDelta: number;
   lightBoundaryCrossesSpoon: boolean;
   /** Common cast shadow governed strictly by lamp luminance, cloth diffusion, and spoon orientation */
   commonShadowAngleDeg: number;
@@ -1503,50 +1690,56 @@ export function evaluateLightReflectionStudy002(
   const theta0Rad = (CUP002_PEAK_GLARE_ANGLE_DEG * Math.PI) / 180;
   const deltaThetaRad = thetaRad - theta0Rad;
 
+  // Shared frontier authority used identically by evaluation & tabletop projection (Item 25)
+  const lightFrontier = computeLightFrontier002(clothCoverage);
+
   // Sample relevant tabletop points in 1600x900 stage coordinates
   const spoonStagePos = mapSpoon002ToStageCoords(world.tableObjects.colher);
-  const cosA = Math.cos(thetaRad);
-  const sinA = Math.sin(thetaRad);
-  // Bowl center sits at (-27, -3) in spoon local coords; smile region at (-23, +2); handle tip at (+46, 0)
-  const spoonBowlStage = {
-    x: spoonStagePos.x + -27 * cosA - -3 * sinA,
-    y: spoonStagePos.y + -27 * sinA + -3 * cosA,
-  };
-  const spoonSmileStage = {
-    x: spoonStagePos.x + -23 * cosA - 2 * sinA,
-    y: spoonStagePos.y + -23 * sinA + 2 * cosA,
-  };
-  const spoonHandleStage = {
-    x: spoonStagePos.x + 46 * cosA,
-    y: spoonStagePos.y + 46 * sinA,
-  };
-  const cupStagePos = mapCup002ToStageCoords(world.tableObjects.xicara);
+  // Local spoon points: bowl front (-44, -2), bowl center (-27, -3), smile (-23, +2), bowl rear (-10, -2), handle (+46, 0)
+  const spoonBowlFrontStage = transformSpoon002LocalToStage(spoonStagePos, angle, { x: -44, y: -2 });
+  const spoonBowlStage = transformSpoon002LocalToStage(spoonStagePos, angle, { x: -27, y: -3 });
+  const spoonSmileStage = transformSpoon002LocalToStage(spoonStagePos, angle, { x: -23, y: 2 });
+  const spoonBowlRearStage = transformSpoon002LocalToStage(spoonStagePos, angle, { x: -10, y: -2 });
+  const spoonHandleStage = transformSpoon002LocalToStage(spoonStagePos, angle, { x: 46, y: 0 });
 
-  // Single-authority local filtration f in [0, 1] via signed distance to projected cloth edge
-  const smileSpatial = evaluateSpatialLightAtPoint002(spoonSmileStage, clothCoverage);
-  const bowlSpatial = evaluateSpatialLightAtPoint002(spoonBowlStage, clothCoverage);
-  const handleSpatial = evaluateSpatialLightAtPoint002(spoonHandleStage, clothCoverage);
-  const cupSpatial = evaluateSpatialLightAtPoint002(cupStagePos, clothCoverage);
+  // Single canonical cup coordinates + localized porcelain regions (Item 26)
+  const cupLocalPoints = computeCup002LocalStagePoints(world.tableObjects.xicara);
+
+  // Single-authority local filtration f in [0, 1] via signed distance to shared frontier
+  const smileSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, spoonSmileStage);
+  const bowlSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, spoonBowlStage);
+  const bowlFrontSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, spoonBowlFrontStage);
+  const bowlRearSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, spoonBowlRearStage);
+  const handleSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, spoonHandleStage);
+  const cupCoffeeSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, cupLocalPoints.coffeeSurface);
+  const cupRimSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, cupLocalPoints.rim);
+  const cupBodySpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, cupLocalPoints.bodyCenter);
+  const cupContactSpatial = evaluateLightFiltrationOnFrontier002(lightFrontier, cupLocalPoints.contactRegion);
 
   const localFiltrationSmile = smileSpatial.localFiltration;
   const localFiltrationBowl = bowlSpatial.localFiltration;
+  const localFiltrationBowlFront = bowlFrontSpatial.localFiltration;
+  const localFiltrationBowlRear = bowlRearSpatial.localFiltration;
   const localFiltrationHandle = handleSpatial.localFiltration;
-  const localFiltrationCup = cupSpatial.localFiltration;
+  const localFiltrationCup = cupCoffeeSpatial.localFiltration;
+  const localFiltrationCupRim = cupRimSpatial.localFiltration;
+  const localFiltrationCupBody = cupBodySpatial.localFiltration;
+  const localFiltrationCupContact = cupContactSpatial.localFiltration;
+
   const spoonLightSplitDelta = Number(Math.abs(localFiltrationBowl - localFiltrationHandle).toFixed(3));
+  const bowlLightGradientDelta = Number(
+    (localFiltrationBowlFront - localFiltrationBowlRear).toFixed(3)
+  );
   const lightBoundaryCrossesSpoon =
     clothCoverage > 0.05 &&
     ((localFiltrationBowl > 0.14 && localFiltrationBowl < 0.88) ||
       (localFiltrationHandle > 0.14 && localFiltrationHandle < 0.88)) &&
     spoonLightSplitDelta >= 0.06;
 
-  // Projected visual boundary center Y at stage X = 1256 (for painterly tabletop overlay)
-  const projectedBoundaryEdgeU = smileSpatial.edgeU;
-  const projectedBoundaryStageY = Number(
-    (CUP002_SPOON_DEFAULT_STAGE.y + projectedBoundaryEdgeU / CUP002_LIGHT_EDGE_NORMAL.y).toFixed(1)
-  );
-  const projectedBoundaryTiltDeg = Number(
-    ((-Math.atan2(CUP002_LIGHT_EDGE_NORMAL.x, CUP002_LIGHT_EDGE_NORMAL.y) * 180) / Math.PI).toFixed(1)
-  );
+  // Projected visual boundary parameters derived strictly from lightFrontier
+  const projectedBoundaryEdgeU = lightFrontier.edgeU;
+  const projectedBoundaryStageY = lightFrontier.boundaryCenterStage.y;
+  const projectedBoundaryTiltDeg = lightFrontier.tiltDeg;
 
   // Stylized luminance L, specular incidence G, available contrast B, spoon legibility Q (smile region)
   const lampTerm = overheadLampOn ? 0.82 * (1 - localFiltrationSmile) : 0;
@@ -1559,7 +1752,7 @@ export function evaluateLightReflectionStudy002(
     (contrastB * (0.5 + 0.5 * (1 - specularIncidenceG))).toFixed(4)
   );
 
-  // Localized coffee-cup optics evaluated strictly at the cup's own tabletop coordinates
+  // Localized coffee-cup optics evaluated strictly at the cup's rendered coffee surface coordinates
   const cupLampTerm = overheadLampOn ? 0.82 * (1 - localFiltrationCup) : 0;
   const coffeeLuminanceL = Number((0.08 + cupLampTerm + 0.10 * candleStateV).toFixed(4));
   const coffeeContrastB = Number(
@@ -1650,17 +1843,25 @@ export function evaluateLightReflectionStudy002(
       lightRegime,
       clothParticipates,
       isLegibleForDiscovery: false,
+      lightFrontier,
       spoonStagePos,
+      cupLocalPoints,
       projectedBoundaryEdgeU,
       projectedBoundaryStageY,
       projectedBoundaryTiltDeg,
       localFiltrationSmile,
       localFiltrationBowl,
+      localFiltrationBowlFront,
+      localFiltrationBowlRear,
       localFiltrationHandle,
       localFiltrationCup,
+      localFiltrationCupRim,
+      localFiltrationCupBody,
+      localFiltrationCupContact,
       coffeeLuminanceL,
       coffeeContrastB,
       spoonLightSplitDelta,
+      bowlLightGradientDelta,
       lightBoundaryCrossesSpoon,
       commonShadowAngleDeg,
       commonShadowLengthPx,
@@ -1741,17 +1942,25 @@ export function evaluateLightReflectionStudy002(
     lightRegime,
     clothParticipates,
     isLegibleForDiscovery,
+    lightFrontier,
     spoonStagePos,
+    cupLocalPoints,
     projectedBoundaryEdgeU,
     projectedBoundaryStageY,
     projectedBoundaryTiltDeg,
     localFiltrationSmile,
     localFiltrationBowl,
+    localFiltrationBowlFront,
+    localFiltrationBowlRear,
     localFiltrationHandle,
     localFiltrationCup,
+    localFiltrationCupRim,
+    localFiltrationCupBody,
+    localFiltrationCupContact,
     coffeeLuminanceL,
     coffeeContrastB,
     spoonLightSplitDelta,
+    bowlLightGradientDelta,
     lightBoundaryCrossesSpoon,
     commonShadowAngleDeg,
     commonShadowLengthPx,

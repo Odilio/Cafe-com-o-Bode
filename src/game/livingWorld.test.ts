@@ -1855,12 +1855,14 @@ test('Part II (Items 4–18): Cup 007 two-circuit observation lock obeys real ke
   assert.equal(openInGate.nextCoverSlidePx, 24);
   assert.equal(openInGate.blockedBy, 'none');
 
-  // While cover sits inside interference band (12, 36), key rotation is clamped to [25.375°, 39.625°]
+  // While cover sits inside interference band (12, 36), key rotation is clamped precisely to [25.375°, 39.625°] (no rounding escape!)
   const keyClampedHigh = stepKeyRotation007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }, 65);
-  assert.equal(keyClampedHigh.nextKeyAngleDeg, Number(LOCK007_COMPATIBLE_ANGLE_MAX.toFixed(2)));
+  assert.equal(keyClampedHigh.nextKeyAngleDeg, LOCK007_COMPATIBLE_ANGLE_MAX);
+  assert.equal(computeWitnessCorrespondence007(keyClampedHigh.nextKeyAngleDeg).aligned, true);
   assert.equal(keyClampedHigh.blockedBy, 'cover_interference_on_key');
   const keyClampedLow = stepKeyRotation007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }, 0);
-  assert.equal(keyClampedLow.nextKeyAngleDeg, Number(LOCK007_COMPATIBLE_ANGLE_MIN.toFixed(2)));
+  assert.equal(keyClampedLow.nextKeyAngleDeg, LOCK007_COMPATIBLE_ANGLE_MIN);
+  assert.equal(computeWitnessCorrespondence007(keyClampedLow.nextKeyAngleDeg).aligned, true);
   assert.equal(keyClampedLow.blockedBy, 'cover_interference_on_key');
 
   // Once cover reaches >= 36 (e.g. 133), key recovers full [0°, 65°] range
@@ -2174,6 +2176,508 @@ test('Part X (Item 60): Legacy Cup 007 save migration never fabricates lockInter
   assert.equal(hydrated.encounter007.stepId, 'm007_silencio_livre');
   assert.equal(hydrated.encounter007.conversationFinished, true);
 });
+
+test('Versão 35 Part II (Items 4–6): Cup 007 blocks withdraw_key inside interference band (12, 36), preserves exact boundary floats, and keeps key orientation unified', async () => {
+  const {
+    canWithdrawKey007,
+    computeWitnessCorrespondence007,
+    evaluateContainmentLock007,
+    LOCK007_COMPATIBLE_ANGLE_MAX,
+    LOCK007_COMPATIBLE_ANGLE_MIN,
+    LOCK007_KEY_SEATED_BOW_ZERO_POS,
+    LOCK007_KEY_TIP_OFFSET_FROM_BOW,
+    LOCK007_KEYHOLE_POS,
+    stepCoverSlide007,
+    stepKeyRotation007,
+  } = await import('./lockMechanism007');
+  const { enterEpisode } = await import('./dramaturgia');
+  const {
+    advancePortal1Morning,
+    stepSpatialStageIn007,
+    toggleBlackLidIn007,
+    updateContainmentLockIn007,
+  } = await import('./morningsPortal1');
+
+  // Item 6: unified free/seated key orientation (bow left, bit pointing right dx > 0, dy = 0)
+  assert.ok(LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx > 0);
+  assert.equal(LOCK007_KEY_TIP_OFFSET_FROM_BOW.dy, 0);
+  assert.equal(
+    LOCK007_KEYHOLE_POS.x - LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx,
+    LOCK007_KEY_SEATED_BOW_ZERO_POS.x
+  );
+  assert.equal(
+    LOCK007_KEYHOLE_POS.y - LOCK007_KEY_TIP_OFFSET_FROM_BOW.dy,
+    LOCK007_KEY_SEATED_BOW_ZERO_POS.y
+  );
+
+  // Item 5: exact float boundaries 25.375° & 39.625° never escape aligned === true
+  for (const edgeDeg of [LOCK007_COMPATIBLE_ANGLE_MIN, LOCK007_COMPATIBLE_ANGLE_MAX]) {
+    const corr = computeWitnessCorrespondence007(edgeDeg);
+    assert.equal(corr.aligned, true, `Exact boundary ${edgeDeg}° must remain witness-aligned`);
+    const stepped = stepKeyRotation007(
+      { keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 },
+      edgeDeg === LOCK007_COMPATIBLE_ANGLE_MIN ? 0 : 65
+    );
+    assert.equal(stepped.nextKeyAngleDeg, edgeDeg);
+    const evaluated = evaluateContainmentLock007({
+      keyEngaged: true,
+      keyAngleDeg: stepped.nextKeyAngleDeg,
+      coverSlidePx: 24,
+    });
+    assert.equal(evaluated.correspondenceAligned, true);
+  }
+
+  // Item 4: exact repro — engage_key -> 32.5° -> slide_cover 24 -> withdraw_key must be rejected
+  assert.equal(canWithdrawKey007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }).allowed, false);
+  assert.equal(canWithdrawKey007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 12 }).allowed, true);
+  assert.equal(canWithdrawKey007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 36 }).allowed, true);
+
+  let w = enterEpisode(createInitialWorldState(), '007');
+  w = toggleBlackLidIn007(w, { allowStepAdvance: true }).world;
+  w = advancePortal1Morning(w, '007', 'receber_chave_007').world;
+  w = advancePortal1Morning(w, '007', 'tocar_chave_e_ir_007').world;
+  w = stepSpatialStageIn007(w, 'cellar_threshold').world;
+  w = advancePortal1Morning(w, '007', 'reconhecer_limiar_007').world;
+
+  w = updateContainmentLockIn007(w, { type: 'engage_key' }).world;
+  w = updateContainmentLockIn007(w, { type: 'turn_key', angleDeg: 32.5 }).world;
+  w = updateContainmentLockIn007(w, { type: 'slide_cover', slidePx: 24 }).world;
+  assert.equal(w.encounter007.lockCoverSlidePx, 24);
+
+  const blockedWithdraw = updateContainmentLockIn007(w, { type: 'withdraw_key' });
+  assert.equal(
+    blockedWithdraw.world.encounter007.lockKeyEngaged,
+    true,
+    'withdraw_key MUST be rejected while cover rests inside interference band (12, 36)'
+  );
+  assert.equal(blockedWithdraw.audioCue, 'lock_interference_hit');
+
+  // Hardening check: if an inconsistent unaligned state sits inside (12, 36), stepCoverSlide007 must not bypass the gate
+  const hardened = stepCoverSlide007({ keyEngaged: false, keyAngleDeg: 0, coverSlidePx: 24 }, 100);
+  assert.equal(hardened.nextCoverSlidePx, 24);
+  assert.equal(hardened.blockedBy, 'gate_opening');
+});
+
+test('Versão 35 Part III (Items 13–21): Cup 006 live tabletop movement, 2.5D complementary mirror reflection, spatial porcelain occlusion, and zero-loss drag accumulation', async () => {
+  const {
+    clampCup006StagePos,
+    evaluateArticulatedMirror006,
+    evaluateMirror006PorcelainReflection,
+    resolveCup006StagePosFromState,
+    stepMirrorPointerDrag006,
+  } = await import('./progressiveHintsHelpers');
+  const { enterEpisode } = await import('./dramaturgia');
+  const {
+    adjustMirrorAxesIn006,
+    moveContrastCupIn006,
+    rotateContrastCupIn006,
+  } = await import('./morningsPortal1');
+
+  let w = enterEpisode(createInitialWorldState(), '006');
+  const defaultPos = resolveCup006StagePosFromState(w.encounter006);
+
+  // Item 13: moving cup clamps to tabletop and avoids the mirror base at (1228, 612)
+  const attemptOntoMirror = clampCup006StagePos(1225, 610);
+  assert.ok(
+    Math.hypot(attemptOntoMirror.x - 1228, attemptOntoMirror.y - 612) >= 134,
+    'Porcelain must not overlap the brass mirror base'
+  );
+
+  // Moving porcelain closer to mirror (default x=1065 -> closer x=1118, y=595) decreases 2.5D distance & increases apparentScale (Item 16)
+  const farRef = evaluateMirror006PorcelainReflection({
+    yawDeg: -26,
+    pitchDeg: -10,
+    cupStagePos: defaultPos,
+    cupAngleDeg: 20,
+    cupYawDeg: 28,
+  });
+  const movedCloser = moveContrastCupIn006(w, 1118, 595);
+  assert.equal(movedCloser.changed, true);
+  const nearPos = resolveCup006StagePosFromState(movedCloser.world.encounter006);
+  const nearRef = evaluateMirror006PorcelainReflection({
+    yawDeg: -26,
+    pitchDeg: -10,
+    cupStagePos: nearPos,
+    cupAngleDeg: 20,
+    cupYawDeg: 28,
+  });
+  assert.equal(farRef.visible, true);
+  assert.equal(nearRef.visible, true);
+  assert.ok(
+    nearRef.distance25D < farRef.distance25D,
+    `Moving cup closer must shorten 2.5D reflection path (${nearRef.distance25D} < ${farRef.distance25D})`
+  );
+  assert.ok(
+    nearRef.apparentScale > farRef.apparentScale,
+    `Moving cup closer must enlarge reflected apparentScale (${nearRef.apparentScale} > ${farRef.apparentScale})`
+  );
+
+  // Items 17–18: realistic tabletop pose where direct view shows white exterior (Dd) while mirror shows dark interior (Dr)
+  let wComp = rotateContrastCupIn006(movedCloser.world, 20).world;
+  const compRef = evaluateMirror006PorcelainReflection({
+    yawDeg: -26,
+    pitchDeg: -10,
+    cupStagePos: resolveCup006StagePosFromState(wComp.encounter006),
+    cupAngleDeg: wComp.encounter006.cupAngle,
+    cupYawDeg: wComp.encounter006.cupYawDeg,
+  });
+  assert.equal(compRef.directRender.perspective, 'exterior_white');
+  assert.equal(compRef.reflectedRender.perspective, 'interior_dark');
+  assert.equal(compRef.complementaryInteriorInMirror, true);
+
+  // Item 20: Spatial porcelain-on-face occlusion at yaw = -17°, pitch = -6° with default cup
+  const occludedEval = evaluateArticulatedMirror006({
+    yawDeg: -17,
+    pitchDeg: -6,
+    expression: 'serene_tense_jaw',
+    cupReflection: evaluateMirror006PorcelainReflection({
+      yawDeg: -17,
+      pitchDeg: -6,
+      cupStagePos: defaultPos,
+      cupAngleDeg: 0,
+      cupYawDeg: 28,
+    }),
+  });
+  assert.ok(
+    occludedEval.jawOccludedRatio > 0,
+    `Expected porcelain to partially occlude jaw at (-17°, -6°), got jawOccludedRatio=${occludedEval.jawOccludedRatio}`
+  );
+  assert.equal(occludedEval.bothRegionsObservable, false);
+
+  let wOcc = enterEpisode(createInitialWorldState(), '006');
+  const startYaw = wOcc.encounter006.mirrorYawDeg ?? 26;
+  const startPitch = wOcc.encounter006.mirrorPitchDeg ?? -11;
+  wOcc = adjustMirrorAxesIn006(wOcc, {
+    deltaYawDeg: -17 - startYaw,
+    deltaPitchDeg: -6 - startPitch,
+  }).world;
+  assert.equal(
+    wOcc.encounter006.mirrorJawObserved,
+    false,
+    'Occluded jaw at (-17°, -6°) must NOT be marked observed'
+  );
+
+  // Frontal orientation (0°, -6°) has zero porcelain occlusion and observes jaw cleanly
+  const clearEval = evaluateArticulatedMirror006({
+    yawDeg: 0,
+    pitchDeg: -6,
+    expression: 'serene_tense_jaw',
+    cupReflection: evaluateMirror006PorcelainReflection({
+      yawDeg: 0,
+      pitchDeg: -6,
+      cupStagePos: defaultPos,
+      cupAngleDeg: 0,
+      cupYawDeg: 28,
+    }),
+  });
+  assert.equal(clearEval.jawOccludedRatio, 0);
+  assert.equal(clearEval.bothRegionsObservable, true);
+  wOcc = adjustMirrorAxesIn006(wOcc, { deltaYawDeg: 17, deltaPitchDeg: 0 }).world;
+  assert.equal(wOcc.encounter006.mirrorJawObserved, true);
+
+  // Item 21: Zero-loss origin-anchored pointer drag accumulation (40 tiny steps === 1 jump for both base swivel & frame tilt)
+  const startClientX = 400;
+  const startClientY = 300;
+  const startYawDeg = 10;
+  const startPitchDeg = -8;
+  const stagePixelScale = 0.75;
+  const totalClientDx = 60;
+  const totalClientDy = 40;
+
+  let appliedYaw = startYawDeg;
+  for (let i = 1; i <= 40; i += 1) {
+    const step = stepMirrorPointerDrag006({
+      part: 'base',
+      startClientX,
+      startClientY,
+      currentClientX: startClientX + (totalClientDx * i) / 40,
+      currentClientY: startClientY,
+      startYawDeg,
+      startPitchDeg,
+      lastAppliedYawDeg: appliedYaw,
+      lastAppliedPitchDeg: startPitchDeg,
+      stagePixelScale,
+    });
+    if (step.shouldApply) {
+      appliedYaw = step.nextAppliedYawDeg;
+    }
+  }
+  const singleYawJump = stepMirrorPointerDrag006({
+    part: 'base',
+    startClientX,
+    startClientY,
+    currentClientX: startClientX + totalClientDx,
+    currentClientY: startClientY,
+    startYawDeg,
+    startPitchDeg,
+    lastAppliedYawDeg: startYawDeg,
+    lastAppliedPitchDeg: startPitchDeg,
+    stagePixelScale,
+  });
+  assert.ok(
+    Math.abs(appliedYaw - singleYawJump.nextAppliedYawDeg) < 0.06,
+    `40 tiny yaw drags (${appliedYaw}) must match single jump (${singleYawJump.nextAppliedYawDeg}) without dropped movement`
+  );
+
+  let appliedPitch = startPitchDeg;
+  for (let i = 1; i <= 40; i += 1) {
+    const step = stepMirrorPointerDrag006({
+      part: 'frame',
+      startClientX,
+      startClientY,
+      currentClientX: startClientX,
+      currentClientY: startClientY + (totalClientDy * i) / 40,
+      startYawDeg,
+      startPitchDeg,
+      lastAppliedYawDeg: startYawDeg,
+      lastAppliedPitchDeg: appliedPitch,
+      stagePixelScale,
+    });
+    if (step.shouldApply) {
+      appliedPitch = step.nextAppliedPitchDeg;
+    }
+  }
+  const singlePitchJump = stepMirrorPointerDrag006({
+    part: 'frame',
+    startClientX,
+    startClientY,
+    currentClientX: startClientX,
+    currentClientY: startClientY + totalClientDy,
+    startYawDeg,
+    startPitchDeg,
+    lastAppliedYawDeg: startYawDeg,
+    lastAppliedPitchDeg: startPitchDeg,
+    stagePixelScale,
+  });
+  assert.ok(
+    Math.abs(appliedPitch - singlePitchJump.nextAppliedPitchDeg) < 0.06,
+    `40 tiny pitch drags (${appliedPitch}) must match single jump (${singlePitchJump.nextAppliedPitchDeg}) without dropped movement`
+  );
+});
+
+test('Versão 35 Part IV (Items 25–31): Cup 002 shared 420px light frontier, single canonical cup coordinates, rotated spoon local grab, and regional lighting', async () => {
+  const {
+    classifySpoon002LocalContact,
+    computeCup002LocalStagePoints,
+    computeLightFrontier002,
+    CUP002_LIGHT_TRANSITION_WIDTH_PX,
+    evaluateLightFiltrationOnFrontier002,
+    evaluateSpatialLightAtPoint002,
+    mapCupToStageCoords,
+    transformSpoon002LocalToStage,
+  } = await import('./livingWorld');
+  const { mapCupToStageCoords: stageMapCupToStageCoords } = await import(
+    '../components/encounter/encounterStageAssets'
+  );
+  const { enterEpisode } = await import('./dramaturgia');
+  const { moveSpoonIn002, rotateSpoonIn002, setClothCoverageIn002 } = await import('./mornings');
+
+  // Item 25: Unified 420px frontier shared identically between calculation and visual presentation
+  assert.equal(CUP002_LIGHT_TRANSITION_WIDTH_PX, 420);
+  const frontier = computeLightFrontier002(0.55);
+  assert.equal(frontier.totalTransitionWidthPx, 420);
+  assert.equal(frontier.halfTransitionWidthPx, 210);
+  const samplePt = { x: 1120, y: 650 };
+  assert.deepEqual(
+    evaluateLightFiltrationOnFrontier002(frontier, samplePt),
+    evaluateSpatialLightAtPoint002(samplePt, 0.55)
+  );
+  // Boundary centerline evaluates to exact midpoint filtration 0.5
+  const atBoundary = evaluateLightFiltrationOnFrontier002(frontier, frontier.boundaryCenterStage);
+  assert.ok(Math.abs(atBoundary.localFiltration - 0.5) < 0.002);
+
+  // Item 26: Single canonical mapCupToStageCoords with local porcelain regions
+  assert.equal(stageMapCupToStageCoords, mapCupToStageCoords);
+  const cupPts = computeCup002LocalStagePoints({ x: 415, y: 455 });
+  assert.deepEqual(cupPts.bodyCenter, mapCupToStageCoords(415, 455));
+  assert.ok(cupPts.coffeeSurface.y < cupPts.bodyCenter.y, 'Coffee meniscus sits above cup body center');
+  assert.ok(cupPts.rim.y < cupPts.coffeeSurface.y, 'Porcelain rim sits above coffee surface');
+  assert.ok(cupPts.contactRegion.x > cupPts.bodyCenter.x, 'Porcelain handle sits right of cup center');
+
+  // Item 27: Spoon-local contact classification works accurately at 0°, 90°, 180°, and 270°
+  const cx = 600;
+  const cy = 400;
+  const scale = 0.8;
+  for (const angleDeg of [0, 90, 180, 270]) {
+    const bowlWorld = transformSpoon002LocalToStage({ x: 0, y: 0 }, angleDeg, { x: -27, y: -2 });
+    const handleWorld = transformSpoon002LocalToStage({ x: 0, y: 0 }, angleDeg, { x: 42, y: 0 });
+
+    const bowlHit = classifySpoon002LocalContact({
+      pointerClientX: cx + bowlWorld.x * scale,
+      pointerClientY: cy + bowlWorld.y * scale,
+      spoonCenterClientX: cx,
+      spoonCenterClientY: cy,
+      spoonAngleDeg: angleDeg,
+      stagePixelScale: scale,
+    });
+    assert.equal(bowlHit.region, 'bowl', `Rotated ${angleDeg}° bowl must classify as bowl`);
+    assert.equal(bowlHit.mode, 'move', `Rotated ${angleDeg}° bowl must lock move mode`);
+    assert.equal(bowlHit.insideExactShape, true);
+    assert.ok(Math.abs(bowlHit.localPoint.x - -27) < 0.5);
+
+    const handleHit = classifySpoon002LocalContact({
+      pointerClientX: cx + handleWorld.x * scale,
+      pointerClientY: cy + handleWorld.y * scale,
+      spoonCenterClientX: cx,
+      spoonCenterClientY: cy,
+      spoonAngleDeg: angleDeg,
+      stagePixelScale: scale,
+    });
+    assert.equal(handleHit.region, 'handle', `Rotated ${angleDeg}° handle must classify as handle`);
+    assert.equal(handleHit.mode, 'rotate', `Rotated ${angleDeg}° handle must lock rotate mode`);
+    assert.equal(handleHit.insideExactShape, true);
+    assert.ok(Math.abs(handleHit.localPoint.x - 42) < 0.5);
+  }
+
+  // Item 28 & 30: Preserved grab point transform + regional bowl-front/rear/handle filtration
+  const stageGrab = transformSpoon002LocalToStage({ x: 1200, y: 640 }, 90, { x: 40, y: 0 });
+  assert.ok(Math.abs(stageGrab.x - 1200) < 0.2 && Math.abs(stageGrab.y - 680) < 0.2);
+
+  let w002 = enterEpisode(createInitialWorldState(), '002');
+  w002 = setClothCoverageIn002(rotateSpoonIn002(w002, 114).world, 0.52).world; // 90° vertical across frontier
+  const study = evaluateLightReflectionStudy002(w002, false);
+  assert.equal(study.lightFrontier.totalTransitionWidthPx, 420);
+  assert.deepEqual(study.cupLocalPoints.bodyCenter, mapCupToStageCoords(w002.tableObjects.xicara.x, w002.tableObjects.xicara.y));
+  assert.notEqual(study.localFiltrationBowlFront, study.localFiltrationBowlRear);
+  assert.ok(Math.abs(study.bowlLightGradientDelta) > 0.01);
+
+  // Item 29: Repeatable spatial optics across distinct cloth coverage + spoon positions
+  const altCloth = setClothCoverageIn002(w002, 0.36).world;
+  const altSpoon = moveSpoonIn002(altCloth, 415, 390).world;
+  const altStudy = evaluateLightReflectionStudy002(altSpoon, false);
+  assert.ok(altStudy.localFiltrationSmile > 0.35 && altStudy.contrastB > 0.6);
+});
+
+test('Versão 35 Part V (Items 33–35): Cup 003 early dry-crack payoff, camera-stable jar opening -> persistent Medo, and wet vs dry porcelain reaction', async () => {
+  const { enterEpisode } = await import('./dramaturgia');
+  const { advanceEncounter003, openJarIn003, touchCrackIn003 } = await import('./mornings');
+  const { hydrateWorldState } = await import('./storage');
+
+  let w = enterEpisode(createInitialWorldState(), '003');
+  // Optional early dry-crack observation records crackNoticedEarly without triggering premature leak
+  const earlyTouch = touchCrackIn003(w);
+  assert.equal(earlyTouch.world.encounter003.crackNoticedEarly, true);
+  assert.equal(earlyTouch.world.encounter003.cupLeaking, false);
+
+  // Progress through canonical chalkboard setup -> jar offered -> open jar directly without forcing framing jump
+  w = earlyTouch.world;
+  w = advanceEncounter003(w, 'notar_quadro_003').world;
+  w = advanceEncounter003(w, 'apagar_quadro_003').world;
+  w = advanceEncounter003(w, 'perguntar_apagar_003').world;
+  w = advanceEncounter003(w, 'perguntar_rachadura_003').world;
+  const framingBeforeJar = w.encounter003.framing;
+  const jarRes = openJarIn003(w, 'medo_escuro', true);
+  assert.equal(jarRes.world.encounter003.framing, framingBeforeJar, 'Opening jar must not yank camera framing');
+  assert.equal(jarRes.world.encounter003.chalkBoardStage, 'reappeared');
+  assert.equal(jarRes.world.encounter003.medoReappeared, true);
+
+  // Persistence across reload preserves "Medo" on chalkboard
+  const reloaded = hydrateWorldState(JSON.parse(JSON.stringify(jarRes.world)));
+  assert.equal(reloaded.encounter003.chalkBoardStage, 'reappeared');
+  assert.equal(reloaded.encounter003.chalkWord, 'Medo');
+
+  // Wet porcelain with prior early crack observation rewards perception cleanly
+  const wetBeforeResist: WorldState = {
+    ...jarRes.world,
+    tableObjects: { ...jarRes.world.tableObjects, xicara: { ...jarRes.world.tableObjects.xicara, fill: 0.75 } },
+  };
+  const wetResist = advanceEncounter003(wetBeforeResist, 'resistir_nome_003');
+  assert.equal(wetResist.world.encounter003.cupLeaking, true);
+  assert.ok(wetResist.world.lastObservation.includes('mesma fissura que antes estava seca'));
+  const retouchWet = touchCrackIn003(wetResist.world);
+  assert.ok(retouchWet.world.lastObservation.includes('há pouco estava completamente seca'));
+
+  // Empty porcelain crackles dry without creating liquid and reflects early crack awareness
+  const emptyBeforeResist: WorldState = {
+    ...jarRes.world,
+    tableObjects: { ...jarRes.world.tableObjects, xicara: { ...jarRes.world.tableObjects.xicara, fill: 0 } },
+  };
+  const dryResist = advanceEncounter003(emptyBeforeResist, 'resistir_nome_003');
+  assert.equal(dryResist.world.encounter003.cupLeaking, false);
+  assert.equal(dryResist.world.tableObjects.xicara.fill, 0);
+  assert.ok(dryResist.world.lastObservation.includes('mesma fissura que antes repousava quieta'));
+  const retouchDry = touchCrackIn003(dryResist.world);
+  assert.ok(retouchDry.world.lastObservation.includes('vinco mais vivo'));
+});
+
+test('Versão 35 Part VI & VIII (Items 37–40, 48): Cup 016 architectural depth lighting, plank underside shadows, distinct material responses, and Cup 006 mirror hydration clamping', async () => {
+  const {
+    computeLanternFlameOrigin016,
+    DOOR_THRESHOLD_STEP_TARGET_016,
+    evaluateCellarArchitectureLight016,
+    evaluateCellarObjectReveal016,
+    lightLanternIn016,
+    moveLanternBeamIn016,
+    setCellarDescentViewIn016,
+    SHELF_ITEM_POSITIONS_016,
+  } = await import('./morningsPortal1Late');
+  const { hydrateWorldState } = await import('./storage');
+
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    visit: { ...w.visit, episodeId: '016', phase: 'active' },
+    dramaturgia: { ...w.dramaturgia, activeEpisodeId: '016' },
+  };
+  w = lightLanternIn016(w).world;
+  w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  w = moveLanternBeamIn016(w, DOOR_THRESHOLD_STEP_TARGET_016.x, DOOR_THRESHOLD_STEP_TARGET_016.y).world;
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+
+  // Flame above upper plank (y=12) casts a deeper, stronger underside shadow below the upper plank than flame well below (y=68)
+  const highFlameWorld = moveLanternBeamIn016(w, 66, 12).world;
+  const lowFlameWorld = moveLanternBeamIn016(w, 66, 68).world;
+  const highArch = evaluateCellarArchitectureLight016(highFlameWorld.encounter016);
+  const lowArch = evaluateCellarArchitectureLight016(lowFlameWorld.encounter016);
+  assert.deepEqual(highArch.flame, computeLanternFlameOrigin016(66, 12));
+  assert.ok(highArch.upperPlankLight > highArch.lowerPlankLight);
+  assert.ok(lowArch.lowerPlankLight > lowArch.upperPlankLight);
+  assert.ok(
+    highArch.upperPlankUndersideShadow.dropPx > lowArch.upperPlankUndersideShadow.dropPx,
+    'Flame above upper plank must cast a longer underside shadow than flame below it'
+  );
+  assert.ok(
+    highArch.upperPlankUndersideShadow.opacity > lowArch.upperPlankUndersideShadow.opacity,
+    'Flame above upper plank must cast a stronger underside shadow than flame below it'
+  );
+
+  // Item 39: Distinct material optical response under the SAME radial flame at equal mid-range light
+  const midShelfWorld = moveLanternBeamIn016(w, 68, 36).world;
+  const glassRev = evaluateCellarObjectReveal016(midShelfWorld.encounter016, 'frasco_medo');
+  const steelRev = evaluateCellarObjectReveal016(midShelfWorld.encounter016, 'faca_limpa');
+  const clothRev = evaluateCellarObjectReveal016(midShelfWorld.encounter016, 'pano_manchado');
+  const paperRev = evaluateCellarObjectReveal016(midShelfWorld.encounter016, 'guardanapo_nao');
+  assert.equal(glassRev.materialResponse.materialKind, 'glass');
+  assert.equal(steelRev.materialResponse.materialKind, 'steel');
+  assert.equal(clothRev.materialResponse.materialKind, 'cloth');
+  assert.equal(paperRev.materialResponse.materialKind, 'paper');
+  // At close illumination on each vestige, steel/glass have much higher specularGlintFactor than matte cloth
+  const onKnife = evaluateCellarObjectReveal016(
+    moveLanternBeamIn016(w, SHELF_ITEM_POSITIONS_016.faca_limpa.x, SHELF_ITEM_POSITIONS_016.faca_limpa.y).world
+      .encounter016,
+    'faca_limpa'
+  );
+  const onCloth = evaluateCellarObjectReveal016(
+    moveLanternBeamIn016(w, SHELF_ITEM_POSITIONS_016.pano_manchado.x, SHELF_ITEM_POSITIONS_016.pano_manchado.y).world
+      .encounter016,
+    'pano_manchado'
+  );
+  assert.ok(
+    onKnife.materialResponse.specularGlintFactor > onCloth.materialResponse.specularGlintFactor + 0.5,
+    'Steel blade must produce markedly sharper specular glint than matte cloth under the same lantern'
+  );
+  assert.ok(onCloth.materialResponse.textureReliefFactor > 0.7);
+
+  // Item 48: Cup 006 mirror axes sanitize/clamp cleanly on save hydration
+  const rawSave = JSON.parse(JSON.stringify(createInitialWorldState()));
+  rawSave.encounter006.mirrorYawDeg = 180;
+  rawSave.encounter006.mirrorPitchDeg = -90;
+  const hydrated006 = hydrateWorldState(rawSave);
+  assert.equal(hydrated006.encounter006.mirrorYawDeg, 45);
+  assert.equal(hydrated006.encounter006.mirrorPitchDeg, -25);
+});
+
+
 
 
 

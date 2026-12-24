@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
 import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 import {
-  clampMirror006Axes,
   CUP006_CRACK_GEOMETRY,
   CUP006_DEFAULT_STAGE_POS,
   evaluateArticulatedMirror006,
@@ -10,11 +9,9 @@ import {
   MIRROR006_GLASS_CX,
   MIRROR006_GLASS_CY,
   MIRROR006_PITCH_MAX,
-  MIRROR006_PITCH_MIN,
   MIRROR006_YAW_MAX,
-  MIRROR006_YAW_MIN,
-  resolveContrastCup006RenderState,
   resolveMirror006AxesFromState,
+  stepMirrorPointerDrag006,
 } from '../../game/progressiveHintsHelpers';
 import { Encounter006State } from '../../game/types';
 
@@ -54,46 +51,47 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
   onHandTargetChange,
 }) => {
   const axes = resolveMirror006AxesFromState(enc006);
+  const mirrorGlassStagePos = {
+    x: MIRROR_STAGE_LEFT + MIRROR006_GLASS_CX,
+    y: MIRROR_STAGE_TOP + MIRROR006_GLASS_CY,
+  };
+
+  const cupReflection = evaluateMirror006PorcelainReflection({
+    yawDeg: axes.yawDeg,
+    pitchDeg: axes.pitchDeg,
+    mirrorStagePos: mirrorGlassStagePos,
+    cupStagePos,
+    cupAngleDeg: enc006.cupAngle,
+    cupYawDeg: enc006.cupYawDeg,
+  });
+
   const evaluation = evaluateArticulatedMirror006({
     yawDeg: axes.yawDeg,
     pitchDeg: axes.pitchDeg,
     expression: enc006.mirrorExpression,
     visualSoftened,
-  });
-
-  const cupReflection = evaluateMirror006PorcelainReflection({
-    yawDeg: axes.yawDeg,
-    pitchDeg: axes.pitchDeg,
-    mirrorStagePos: {
-      x: MIRROR_STAGE_LEFT + MIRROR006_GLASS_CX,
-      y: MIRROR_STAGE_TOP + MIRROR006_GLASS_CY,
-    },
+    mirrorStagePos: mirrorGlassStagePos,
     cupStagePos,
+    cupReflection,
   });
 
-  const cupRender006 = resolveContrastCup006RenderState(enc006.cupAngle);
+  // Independent reflected porcelain surface weights derived from Dr = max(0, dot(nCup, vr)) (Items 17–18)
+  const reflectedCupRender = cupReflection.reflectedRender;
 
   const [activeGrab, setActiveGrab] = useState<ActiveMirrorGrabPart>(null);
   const [limitResistance, setLimitResistance] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     part: Exclude<ActiveMirrorGrabPart, null>;
     pointerId: number;
-    lastClientX: number;
-    lastClientY: number;
-    accumYaw: number;
-    accumPitch: number;
+    startClientX: number;
+    startClientY: number;
+    startYawDeg: number;
+    startPitchDeg: number;
+    lastAppliedYawDeg: number;
+    lastAppliedPitchDeg: number;
     moved: boolean;
-    liveYaw: number;
-    livePitch: number;
   } | null>(null);
-
-  // Keep live ref synced whenever external state (e.g. assisted hint) changes
-  useEffect(() => {
-    if (dragRef.current) {
-      dragRef.current.liveYaw = axes.yawDeg;
-      dragRef.current.livePitch = axes.pitchDeg;
-    }
-  }, [axes.yawDeg, axes.pitchDeg]);
 
   // Report physical first-person hand anchor tracking the exact manipulated region (base vs top/bottom rim)
   useEffect(() => {
@@ -143,6 +141,17 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
     };
   }, [onHandTargetChange]);
 
+  const resolveEffectiveStageScale = (): number => {
+    const el = containerRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 12) {
+        return rect.width / MIRROR_STAGE_SIZE;
+      }
+    }
+    return Math.max(0.2, stageScale);
+  };
+
   const startPartDrag = (
     part: Exclude<ActiveMirrorGrabPart, null>,
     e: React.PointerEvent<Element>
@@ -154,13 +163,13 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
     dragRef.current = {
       part,
       pointerId: e.pointerId,
-      lastClientX: e.clientX,
-      lastClientY: e.clientY,
-      accumYaw: 0,
-      accumPitch: 0,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startYawDeg: axes.yawDeg,
+      startPitchDeg: axes.pitchDeg,
+      lastAppliedYawDeg: axes.yawDeg,
+      lastAppliedPitchDeg: axes.pitchDeg,
       moved: false,
-      liveYaw: axes.yawDeg,
-      livePitch: axes.pitchDeg,
     };
     setActiveGrab(part);
     setLimitResistance({ dx: 0, dy: 0 });
@@ -175,52 +184,55 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
     const drag = dragRef.current;
     if (paused || !drag || e.pointerId !== drag.pointerId || e.buttons === 0) return;
     e.stopPropagation();
-    const scale = Math.max(0.25, stageScale);
-    const dx = (e.clientX - drag.lastClientX) / scale;
-    const dy = (e.clientY - drag.lastClientY) / scale;
-    drag.lastClientX = e.clientX;
-    drag.lastClientY = e.clientY;
-
-    if (Math.hypot(dx, dy) > 1.2) {
+    const effScale = resolveEffectiveStageScale();
+    if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 1.2) {
       drag.moved = true;
     }
 
+    // Grabbing top rim downward tilts reflective face downward (pitch decreases),
+    // while pulling bottom rim upward also tilts downward (natural lever torque around side pivots).
+    const torqueClientY =
+      drag.part === 'top_rim'
+        ? drag.startClientY - (e.clientY - drag.startClientY)
+        : e.clientY;
+
+    // Origin-anchored zero-loss step accumulator (Items 21 & 22): tiny sub-degree moves accumulate identically!
+    const step = stepMirrorPointerDrag006({
+      part: drag.part === 'base' ? 'base' : 'frame',
+      startClientX: drag.startClientX,
+      startClientY: drag.startClientY,
+      currentClientX: e.clientX,
+      currentClientY: torqueClientY,
+      startYawDeg: drag.startYawDeg,
+      startPitchDeg: drag.startPitchDeg,
+      lastAppliedYawDeg: drag.lastAppliedYawDeg,
+      lastAppliedPitchDeg: drag.lastAppliedPitchDeg,
+      stagePixelScale: effScale,
+    });
+
     if (drag.part === 'base') {
-      // Grabbing the brass base swivels horizontally around the vertical stem
-      const deltaYaw = dx * 0.58;
-      const proposed = drag.liveYaw + deltaYaw;
-      const clamped = clampMirror006Axes(proposed, drag.livePitch);
-      if (clamped.hitYawLimit) {
-        const pushSign = clamped.hitYawLimit === 'max' ? 1 : -1;
+      if (step.hitLimit) {
+        const pushSign = step.hitLimit === 'max' ? 1 : -1;
         setLimitResistance({ dx: pushSign * 2.2, dy: 0 });
       } else {
         setLimitResistance({ dx: 0, dy: 0 });
       }
-      const appliedDelta = Number((clamped.yawDeg - drag.liveYaw).toFixed(1));
-      if (Math.abs(appliedDelta) >= 0.4) {
-        drag.liveYaw = clamped.yawDeg;
-        onAdjustMirrorAxes006(appliedDelta, 0);
+      if (step.shouldApply) {
+        drag.lastAppliedYawDeg = step.nextAppliedYawDeg;
+        onAdjustMirrorAxes006(step.deltaYawDeg, 0);
       }
       return;
     }
 
-    // Grabbing top or bottom oval rim tilts the mirror around the side pivots.
-    // Dragging the top rim downward tilts the reflective face downward (pitch decreases),
-    // while pulling the bottom rim upward also tilts the mirror downward (natural lever torque).
-    const torqueSign = drag.part === 'top_rim' ? -1 : 1;
-    const deltaPitch = dy * torqueSign * 0.46;
-    const proposedPitch = drag.livePitch + deltaPitch;
-    const clamped = clampMirror006Axes(drag.liveYaw, proposedPitch);
-    if (clamped.hitPitchLimit) {
-      const pushSign = dy >= 0 ? 1 : -1;
+    if (step.hitLimit) {
+      const pushSign = e.clientY >= drag.startClientY ? 1 : -1;
       setLimitResistance({ dx: 0, dy: pushSign * 2.1 });
     } else {
       setLimitResistance({ dx: 0, dy: 0 });
     }
-    const appliedPitch = Number((clamped.pitchDeg - drag.livePitch).toFixed(1));
-    if (Math.abs(appliedPitch) >= 0.4) {
-      drag.livePitch = clamped.pitchDeg;
-      onAdjustMirrorAxes006(0, appliedPitch);
+    if (step.shouldApply) {
+      drag.lastAppliedPitchDeg = step.nextAppliedPitchDeg;
+      onAdjustMirrorAxes006(0, step.deltaPitchDeg);
     }
   };
 
@@ -286,10 +298,10 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
   // Unified composite portrait coordinates computed directly by the aperture evaluator
   const { portraitSize, portraitX, portraitY } = evaluation;
 
-  // Optional porcelain cup reflection positioning inside the oval glass clip
-  const reflectedCupSize = 62;
-  const reflectedCupCx = Number((MIRROR006_GLASS_CX + cupReflection.cupReflectOffsetX).toFixed(2));
-  const reflectedCupCy = Number((pivotY + cupReflection.cupReflectOffsetY).toFixed(2));
+  // Optional porcelain cup reflection positioning & true 2.5D apparent angular size inside the oval glass clip
+  const reflectedCupSize = Number((58 * cupReflection.apparentScale).toFixed(2));
+  const reflectedCupCx = cupReflection.cupGlassCx;
+  const reflectedCupCy = cupReflection.cupGlassCy;
   const reflectedCupX = Number((reflectedCupCx - reflectedCupSize / 2).toFixed(2));
   const reflectedCupY = Number((reflectedCupCy - reflectedCupSize / 2).toFixed(2));
 
@@ -308,13 +320,13 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
 
   // Subtle ambient patina opacity on the antique glass
   const smudgeOpacity = visualSoftened ? 0.16 : 0.27;
-  // Smoothly fade self-portrait as mirror angles away from observer squarely onto the tabletop teacup
-  const portraitBaseOpacity = Number(
-    Math.max(0.06, 0.96 - cupReflection.visibility * 0.9).toFixed(2)
-  );
+  // Item 20: NEVER globally dissolve the face when porcelain enters a corner of the oval —
+  // reflected porcelain sits physically in front of the face with localized spatial occlusion.
+  const portraitBaseOpacity = 0.96;
 
   return (
     <div
+      ref={containerRef}
       role="application"
       tabIndex={0}
       aria-label="Espelho de latão articulado sobre a mesa. Arraste a base para girar lateralmente ou a borda superior e inferior da moldura para inclinar. Setas do teclado também ajustam."
@@ -322,14 +334,21 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
       data-art-slot="espelhoManchado006"
       data-expression={enc006.mirrorExpression}
       data-mirror-perspective={evaluation.perspective}
-      data-mirror-yaw={axes.yawDeg.toFixed(1)}
-      data-mirror-pitch={axes.pitchDeg.toFixed(1)}
+      data-mirror-yaw={axes.yawDeg.toFixed(2)}
+      data-mirror-pitch={axes.pitchDeg.toFixed(2)}
       data-forehead-ratio={evaluation.foreheadVisibleRatio.toFixed(2)}
       data-jaw-ratio={evaluation.jawVisibleRatio.toFixed(2)}
+      data-effective-forehead-vis={evaluation.effectiveForeheadVisibility.toFixed(2)}
+      data-effective-jaw-vis={evaluation.effectiveJawVisibility.toFixed(2)}
+      data-jaw-occluded={evaluation.jawOccludedRatio.toFixed(2)}
       data-both-observable={evaluation.bothRegionsObservable ? 'true' : 'false'}
       data-jaw-tension={evaluation.jawTensionOpacity.toFixed(2)}
       data-porcelain-reflected={cupReflection.visible ? 'true' : 'false'}
       data-porcelain-visibility={cupReflection.visibility.toFixed(2)}
+      data-porcelain-scale={cupReflection.apparentScale.toFixed(2)}
+      data-reflected-cup-perspective={reflectedCupRender.perspective}
+      data-direct-cup-perspective={cupReflection.directRender.perspective}
+      data-porcelain-complementary={cupReflection.complementaryInteriorInMirror ? 'true' : 'false'}
       data-perspective-mirror={mirrorObserved ? 'true' : 'false'}
       onKeyDown={handleKeyboardAdjust}
       style={{
@@ -678,27 +697,27 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
               )}
             </g>
 
-            {/* LAYER B — Optional complementary porcelain reflection when mirror faces the teacup (Item 24) */}
-            {cupReflection.visibility > 0.02 && (
+            {/* LAYER B — Optional 2.5D complementary porcelain reflection rendered in front of face with localized depth (Items 16–20) */}
+            {cupReflection.visibility > 0.04 && (
               <g
                 data-part="reflected-porcelain"
                 data-testid="mirror-006-porcelain-reflection"
-                opacity={Number((cupReflection.visibility * 0.92).toFixed(3))}
+                data-reflected-perspective={reflectedCupRender.perspective}
+                opacity={Number(Math.min(0.96, cupReflection.visibility * 1.06).toFixed(3))}
                 transform={`translate(${reflectedCupCx} ${reflectedCupCy}) scale(-1 1) translate(${-reflectedCupCx} ${-reflectedCupCy})`}
                 style={{
-                  filter: 'sepia(0.18) brightness(0.84) contrast(1.06) saturate(0.78)',
+                  filter: 'sepia(0.16) brightness(0.86) contrast(1.06) saturate(0.82)',
                 }}
               >
-                {/* Soft dark oak tabletop plane echo behind the reflected teacup */}
-                <rect x="44" y={reflectedCupCy + 2} width="92" height="60" fill="rgba(26,18,12,0.58)" />
+                {/* Localized grounded saucer shadow beneath the reflected porcelain (never veiling the whole oval!) */}
                 <ellipse
                   cx={reflectedCupCx}
-                  cy={reflectedCupCy + 16}
-                  rx="24"
-                  ry="8"
-                  fill="rgba(12,8,5,0.72)"
+                  cy={reflectedCupCy + 15 * cupReflection.apparentScale}
+                  rx={23 * cupReflection.apparentScale}
+                  ry={8.5 * cupReflection.apparentScale}
+                  fill="rgba(12,8,5,0.78)"
                 />
-                {cupRender006.wExterior > 0.02 && (
+                {reflectedCupRender.wExterior > 0.02 && (
                   <image
                     href={ASSETS.xicara006Exterior}
                     x={reflectedCupX}
@@ -706,10 +725,10 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
                     width={reflectedCupSize}
                     height={reflectedCupSize}
                     preserveAspectRatio="xMidYMid meet"
-                    opacity={cupRender006.wExterior}
+                    opacity={reflectedCupRender.wExterior}
                   />
                 )}
-                {cupRender006.wRim > 0.02 && (
+                {reflectedCupRender.wRim > 0.02 && (
                   <image
                     href={ASSETS.xicara006Borda}
                     x={reflectedCupX}
@@ -717,10 +736,10 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
                     width={reflectedCupSize}
                     height={reflectedCupSize}
                     preserveAspectRatio="xMidYMid meet"
-                    opacity={cupRender006.wRim}
+                    opacity={reflectedCupRender.wRim}
                   />
                 )}
-                {cupRender006.wInterior > 0.02 && (
+                {reflectedCupRender.wInterior > 0.02 && (
                   <image
                     href={ASSETS.xicara006Interior}
                     x={reflectedCupX}
@@ -728,10 +747,10 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
                     width={reflectedCupSize}
                     height={reflectedCupSize}
                     preserveAspectRatio="xMidYMid meet"
-                    opacity={cupRender006.wInterior}
+                    opacity={reflectedCupRender.wInterior}
                   />
                 )}
-                {enc006.hairlineCrackHeard && cupRender006.perspective !== 'exterior_white' && (
+                {enc006.hairlineCrackHeard && reflectedCupRender.perspective !== 'exterior_white' && (
                   <svg
                     x={reflectedCupX}
                     y={reflectedCupY}
@@ -741,7 +760,7 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
                     aria-hidden="true"
                   >
                     <path
-                      d={CUP006_CRACK_GEOMETRY[cupRender006.perspective].primaryPath}
+                      d={CUP006_CRACK_GEOMETRY[reflectedCupRender.perspective].primaryPath}
                       fill="none"
                       stroke="rgba(225,214,196,0.72)"
                       strokeWidth="5"

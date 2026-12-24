@@ -81,6 +81,7 @@ import {
   isPortal1MorningId,
   listenChairCreakIn009,
   moveBlackLidIn007,
+  moveContrastCupIn006,
   moveSecondCupIn004,
   noticeSmallNapkinIn005,
   observeCellarDoorFromTableIn007,
@@ -1887,6 +1888,15 @@ export default function App() {
     clearAssistedHintSequence();
     setWorld((prev) => {
       const res = rotateContrastCupIn006(prev, deltaDeg);
+      if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
+      return res.world;
+    });
+  }, [clearAssistedHintSequence]);
+
+  const handleMoveContrastCup006 = useCallback((stageX: number, stageY: number) => {
+    clearAssistedHintSequence();
+    setWorld((prev) => {
+      const res = moveContrastCupIn006(prev, stageX, stageY);
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -4293,6 +4303,7 @@ export default function App() {
                 onWipeChalkRegion005={handleWipeChalkRegion005}
                 onNoticeSmallNapkin005={handleNoticeSmallNapkin005}
                 onRotateContrastCup006={handleRotateContrastCup006}
+                onMoveContrastCup006={handleMoveContrastCup006}
                 onOrientMirror006={handleOrientMirror006}
                 onAdjustMirrorAxes006={handleAdjustMirrorAxes006}
                 onHoldWarmCup006={handleHoldWarmCup006}

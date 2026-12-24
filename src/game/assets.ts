@@ -144,6 +144,8 @@ export const ASSETS = {
   tampaPreta007: null as string | null,
   chaveEnferrujada007: null as string | null,
   facaAfiada007: null as string | null,
+  ferroForjado007: '/assets/runtime/objetos/ferro_forjado_007.jpg',
+  lataoEnvelhecido007: '/assets/runtime/objetos/latao_envelhecido_007.jpg',
   acucareiro008: null as string | null,
   portaAtrasCadeira010: null as string | null,
 

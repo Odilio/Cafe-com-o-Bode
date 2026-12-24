@@ -13,6 +13,7 @@ import {
   CUP012_DEFAULT_X,
   CUP012_DEFAULT_Y,
   evaluateAnimalPresence011,
+  evaluateCellarArchitectureLight016,
   evaluateCellarObjectReveal016,
   getStepsRegionForView016,
   getStepTargetForView016,
@@ -2986,9 +2987,10 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             );
           })()}
 
-          {/* Cumulative light perception depth cues anchored to the unified flame origin (Part VII — Item 45) */}
+          {/* Cumulative light perception depth cues anchored to the unified flame origin (Part VII — Item 45 & Versão 35 Items 37–39) */}
           {(() => {
-            const unifiedFlame016 = computeLanternFlameOrigin016(enc.lanternX, enc.lanternY);
+            const archLight016 = evaluateCellarArchitectureLight016(enc);
+            const unifiedFlame016 = archLight016.flame;
             return (
               <>
                 <div
@@ -3004,10 +3006,95 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   }}
                 />
 
-                {/* Right-wall wooden shelf items — 3 continuous perception conditions (silhouette -> material identity -> detailed recognition) driven strictly by CURRENT local light intensity (Part VII — Items 45–50) */}
+                {/* Layer 1 (Back masonry wall & damp stone steps): cool mineral surface response distinct from warm timber (Items 37–38) */}
+                {inDeepCellar && (
+                  <div
+                    aria-hidden="true"
+                    data-testid="cup016-arch-stone-wall"
+                    data-stone-light={archLight016.stoneWallLight.toFixed(2)}
+                    data-steps-light={archLight016.stepsLight.toFixed(2)}
+                    className="pointer-events-none absolute inset-0"
+                  >
+                    <div
+                      className="absolute left-[18%] top-[10%] h-[54%] w-[44%]"
+                      style={{
+                        opacity: Number((archLight016.stoneWallLight * 0.42).toFixed(2)),
+                        background: `radial-gradient(ellipse 76% 70% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 18) / 44) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 10) / 54) * 100))}%, rgba(188,194,198,0.22) 0%, rgba(132,126,118,0.09) 48%, transparent 80%)`,
+                      }}
+                    />
+                    <div
+                      className="absolute left-[14%] top-[56%] h-[38%] w-[44%]"
+                      style={{
+                        opacity: Number((archLight016.stepsLight * 0.48).toFixed(2)),
+                        background: `radial-gradient(ellipse 72% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 14) / 44) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 56) / 38) * 100))}%, rgba(214,186,144,0.24) 0%, rgba(124,116,110,0.10) 52%, transparent 82%)`,
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* Layer 2 & 3 (Right-wall wooden shelf architecture + 4 vestiges with distinct material responses under ONE flame origin) */}
                 {inDeepCellar ? (
                   <div data-testid="cup016-cellar-shelf" className="pointer-events-none absolute inset-0">
-                    {/* Localized warm lantern specular wash across the wooden shelf planks anchored strictly to unified flame origin */}
+                    {/* Separated architectural timber response: upright support + upper/lower oak planks + directional underside shadows (Item 38) */}
+                    <div
+                      aria-hidden="true"
+                      data-testid="cup016-arch-shelf-wood"
+                      data-upper-plank-light={archLight016.upperPlankLight.toFixed(2)}
+                      data-lower-plank-light={archLight016.lowerPlankLight.toFixed(2)}
+                      className="pointer-events-none absolute inset-0"
+                    >
+                      {/* Warm matte oak shelf upright beam catchlight */}
+                      <div
+                        className="absolute left-[54.2%] top-[15%] h-[50%] w-[2.4%] rounded-[1px]"
+                        style={{
+                          opacity: Number((archLight016.shelfUprightLight * 0.65).toFixed(2)),
+                          background: `linear-gradient(to right, rgba(232,174,98,0.34), rgba(136,86,42,0.12) 60%, rgba(12,7,4,0.38))`,
+                        }}
+                      />
+                      {/* Upper wooden shelf plank warm catchlight & directional underside cast shadow */}
+                      <div
+                        className="absolute left-[54%] top-[24.2%] h-[2.2%] w-[32%] rounded-[1px]"
+                        style={{
+                          opacity: Number((archLight016.upperPlankLight * 0.72).toFixed(2)),
+                          background: `radial-gradient(ellipse 72% 140% at ${Math.max(6, Math.min(94, ((unifiedFlame016.x - 54) / 32) * 100))}% 20%, rgba(244,192,114,0.44) 0%, rgba(176,116,54,0.18) 54%, transparent 88%)`,
+                        }}
+                      />
+                      <div
+                        data-testid="cup016-upper-plank-shadow"
+                        data-shadow-drop={archLight016.upperPlankUndersideShadow.dropPx}
+                        data-shadow-opacity={archLight016.upperPlankUndersideShadow.opacity}
+                        className="absolute left-[54%] top-[26.2%] w-[32%] rounded-b-sm"
+                        style={{
+                          height: `${archLight016.upperPlankUndersideShadow.dropPx}px`,
+                          opacity: archLight016.upperPlankUndersideShadow.opacity,
+                          transform: `translateX(${archLight016.upperPlankUndersideShadow.offsetX}px)`,
+                          background:
+                            'linear-gradient(to bottom, rgba(4,3,2,0.92) 0%, rgba(8,5,3,0.58) 46%, transparent 100%)',
+                        }}
+                      />
+                      {/* Lower wooden shelf plank warm catchlight & directional underside cast shadow */}
+                      <div
+                        className="absolute left-[54%] top-[51.5%] h-[2.4%] w-[32%] rounded-[1px]"
+                        style={{
+                          opacity: Number((archLight016.lowerPlankLight * 0.72).toFixed(2)),
+                          background: `radial-gradient(ellipse 72% 140% at ${Math.max(6, Math.min(94, ((unifiedFlame016.x - 54) / 32) * 100))}% 20%, rgba(244,192,114,0.44) 0%, rgba(176,116,54,0.18) 54%, transparent 88%)`,
+                        }}
+                      />
+                      <div
+                        data-testid="cup016-lower-plank-shadow"
+                        data-shadow-drop={archLight016.lowerPlankUndersideShadow.dropPx}
+                        data-shadow-opacity={archLight016.lowerPlankUndersideShadow.opacity}
+                        className="absolute left-[54%] top-[53.7%] w-[32%] rounded-b-sm"
+                        style={{
+                          height: `${archLight016.lowerPlankUndersideShadow.dropPx}px`,
+                          opacity: archLight016.lowerPlankUndersideShadow.opacity,
+                          transform: `translateX(${archLight016.lowerPlankUndersideShadow.offsetX}px)`,
+                          background:
+                            'linear-gradient(to bottom, rgba(4,3,2,0.92) 0%, rgba(8,5,3,0.58) 46%, transparent 100%)',
+                        }}
+                      />
+                    </div>
+                    {/* Localized warm lantern specular wash across the wooden shelf bay anchored strictly to unified flame origin */}
                     <div
                       aria-hidden="true"
                       className={`pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300 ${
@@ -3020,22 +3107,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           activeHintTarget === 'cellar_shelf_016'
                             ? 0.72
                             : Math.min(
-                                0.62,
+                                0.56,
                                 Math.max(
                                   0.04,
-                                  Math.max(
-                                    ...SHELF_016_META.map(
-                                      (m) => evaluateCellarObjectReveal016(enc, m.id).lightIntensity
-                                    )
-                                  ) * 0.72
+                                  Math.max(archLight016.upperPlankLight, archLight016.lowerPlankLight) * 0.62
                                 )
                               ),
-                        background: `radial-gradient(ellipse 74% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 52) / 36) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 18) / 44) * 100))}%, rgba(242,190,108,0.28) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
+                        background: `radial-gradient(ellipse 74% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 52) / 36) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 18) / 44) * 100))}%, rgba(242,190,108,0.24) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
                       }}
                     />
                     {SHELF_016_META.map((item) => {
                       const pos = SHELF_ITEM_POSITIONS_016[item.id];
                       const reveal = evaluateCellarObjectReveal016(enc, item.id);
+                      const mat = reveal.materialResponse;
                       const seen = enc.inspectedShelfItems.includes(item.id);
                       // Strictly CURRENT lighting drives visual perception & detail visibility (Item 50 — moving lantern away returns discovered item to darkness!)
                       const light = reveal.lightIntensity;
@@ -3060,6 +3144,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           type="button"
                           data-testid={`cup016-shelf-${item.id}`}
                           data-canonical-vestige="true"
+                          data-material-kind={mat.materialKind}
+                          data-specular-glint={mat.specularGlintFactor.toFixed(2)}
                           data-reveal-stage={revealStage}
                           data-perception-stage={reveal.perceptionStage}
                           data-light-intensity={light.toFixed(3)}
@@ -3087,14 +3173,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           }}
                           className="pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-none items-end justify-center pb-0.5 transition-[filter] duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
                         >
-                          {/* Anchored wood-plank contact shadow & warm lantern rim catchlight */}
-                          <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]" />
+                          {/* Directional plank contact shadow offsetting softly away from the lantern flame */}
+                          <span
+                            className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]"
+                            style={{ transform: `translateX(${mat.contactShadowOffsetX}px)` }}
+                          />
                           {matFactor > 0.08 && (
                             <span
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-x-2 bottom-1 h-5 rounded-full transition-opacity duration-200"
                               style={{
-                                opacity: Number((matFactor * 0.44).toFixed(2)),
+                                opacity: Number((matFactor * (mat.materialKind === 'cloth' ? 0.30 : 0.44)).toFixed(2)),
                                 background:
                                   'radial-gradient(ellipse at 50% 60%, rgba(242,194,114,0.38), transparent 72%)',
                               }}
@@ -3108,11 +3197,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                                 className="relative h-[52px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                                 draggable={false}
                               />
-                              {/* Stage 2 (material_identity): subtle amber glass shoulder & cork rim glint */}
+                              {/* Glass material response (Item 39): curved amber contour & shoulder rim glint gliding toward flame BEFORE "Medo" label reads */}
                               <span
                                 aria-hidden="true"
-                                style={{ opacity: Number((matFactor * 0.65).toFixed(2)) }}
-                                className="pointer-events-none absolute left-[11px] top-[14px] h-[18px] w-[3px] rounded-full bg-gradient-to-b from-[#f7d89c]/75 via-[#d4964c]/35 to-transparent"
+                                style={{
+                                  opacity: Number((mat.specularGlintFactor * 0.84).toFixed(2)),
+                                  transform: `translateX(${(mat.glintShiftPx * 0.55).toFixed(1)}px)`,
+                                }}
+                                className="pointer-events-none absolute left-[12px] top-[13px] h-[22px] w-[3.5px] rounded-full bg-gradient-to-b from-[#fce6b8]/90 via-[#d8984c]/48 to-transparent"
+                              />
+                              <span
+                                aria-hidden="true"
+                                style={{ opacity: Number((mat.specularGlintFactor * 0.46).toFixed(2)) }}
+                                className="pointer-events-none absolute right-[9px] top-[18px] h-[14px] w-[1.5px] rounded-full bg-gradient-to-b from-[#f3cb84]/70 to-transparent"
                               />
                               {/* Stage 3 (detailed_recognition): handwritten "Medo" parchment label emerges strictly under close current light */}
                               <span
@@ -3136,6 +3233,28 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                                 className="relative h-[40px] w-auto object-contain brightness-[0.82] sepia-[0.28] drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                                 draggable={false}
                               />
+                              {/* Cloth material response (Item 39): matte soft cloth fold relief BEFORE dark stain emerges */}
+                              <svg
+                                viewBox="0 0 58 42"
+                                aria-hidden="true"
+                                style={{ opacity: Number((mat.textureReliefFactor * 0.72).toFixed(2)) }}
+                                className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200"
+                              >
+                                <path
+                                  d="M 10 26 Q 26 17, 46 25"
+                                  fill="none"
+                                  stroke="rgba(226,184,132,0.42)"
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                />
+                                <path
+                                  d="M 14 31 Q 30 24, 48 30"
+                                  fill="none"
+                                  stroke="rgba(24,14,10,0.52)"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
                               {/* Stage 3 (detailed_recognition): dark-amber coffee stain across folds emerges strictly in close light */}
                               <svg
                                 viewBox="0 0 58 42"
@@ -3160,12 +3279,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                                 className="relative h-[30px] w-[62px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
                                 draggable={false}
                               />
-                              {/* Stage 2 (material_identity): fine metallic blade catchlight before full blade & handle clarify */}
+                              {/* Steel material response (Item 39): narrow crisp metallic bevel glint gliding along blade edge BEFORE full blade & handle clarify */}
                               <span
                                 aria-hidden="true"
                                 data-testid="cup016-detail-faca_limpa"
-                                style={{ opacity: Number((matFactor * 0.88).toFixed(2)) }}
-                                className="pointer-events-none absolute left-[8px] top-[15px] h-[1.5px] w-[28px] rotate-[-4deg] bg-gradient-to-r from-[#f8f1e4]/90 to-transparent transition-opacity duration-200"
+                                style={{
+                                  opacity: Number((mat.specularGlintFactor * 0.94).toFixed(2)),
+                                  transform: `translateX(${(mat.glintShiftPx * 0.85).toFixed(1)}px) rotate(-4deg)`,
+                                }}
+                                className="pointer-events-none absolute left-[10px] top-[14.5px] h-[1.8px] w-[26px] bg-gradient-to-r from-transparent via-[#fff7e8]/95 to-transparent transition-opacity duration-200"
                               />
                             </div>
                           )}
@@ -3174,10 +3296,16 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                               className="relative flex h-[34px] w-[52px] items-center justify-center rounded-[2px] border border-[#bcae97]/55 bg-gradient-to-br from-[#e6ddcc] to-[#c3b59d] shadow-[0_6px_12px_rgba(0,0,0,0.88)]"
                               style={{ transform: 'rotate(10deg) skewY(5deg) scaleY(0.84)' }}
                             >
+                              {/* Paper material response (Item 39): matte pale edge & central fold crease emerge cleanly BEFORE handwritten "Não" */}
                               <span
                                 aria-hidden="true"
-                                style={{ opacity: Number((0.2 + matFactor * 0.8).toFixed(2)) }}
-                                className="pointer-events-none absolute inset-y-0 left-1/2 w-[1px] bg-[#96866e]/55"
+                                style={{ opacity: Number((0.18 + mat.textureReliefFactor * 0.82).toFixed(2)) }}
+                                className="pointer-events-none absolute inset-y-0 left-1/2 w-[1.2px] bg-[#8d7c64]/62"
+                              />
+                              <span
+                                aria-hidden="true"
+                                style={{ opacity: Number((mat.textureReliefFactor * 0.45).toFixed(2)) }}
+                                className="pointer-events-none absolute inset-x-1 top-[2px] h-[1px] bg-[#f7f0e2]/75"
                               />
                               {/* Stage 3 (detailed_recognition): handwritten "Não" emerges strictly in close current light */}
                               <span
@@ -3200,6 +3328,20 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     })}
                   </div>
                 ) : null}
+
+                {/* Layer 4 (Subtle foreground stone archway occlusion framing cellar depth without obscuring the shelf) */}
+                {inDeepCellar && (
+                  <div
+                    aria-hidden="true"
+                    data-testid="cup016-arch-foreground-occlusion"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      opacity: archLight016.foregroundArchwayOcclusion,
+                      background:
+                        'radial-gradient(ellipse 84% 88% at 54% 52%, transparent 64%, rgba(6,4,3,0.58) 88%, rgba(4,3,2,0.88) 100%)',
+                    }}
+                  />
+                )}
 
                 {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the unified flame origin (Part VII — Item 45) */}
                 <div

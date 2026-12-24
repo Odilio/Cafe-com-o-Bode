@@ -1,5 +1,5 @@
 /**
- * Pure kinematic model for Cup 007's Observation & Containment Instrument (Part II — Items 4–18).
+ * Pure kinematic model for Cup 007's Observation & Containment Instrument (Part II — Items 3–11).
  *
  * Adapted directly from the functional prototype `Estudo_Mecanismo_de_Observacao.html`
  * inside one unified `500 × 300` mechanical coordinate space, combining TWO distinct circuits:
@@ -19,8 +19,13 @@
  *        * `[0, 12]`: initial free play
  *        * `(12, 36)`: interference zone requiring `C >= 0.85` (`θ ∈ [25.375°, 39.625°]`)
  *        * `[36, 133]`: free travel exposing the internal mechanism
- *    - Mutual geometric coherence: while cover occupies `(12, 36)`, key rotation is bounded to `[25.375°, 39.625°]`;
- *      once cover passes `>= 36`, full `[0°, 65°]` key rotation is restored so the player can watch the bolt hit the stop!
+ *    - Mutual geometric coherence (Items 4–5):
+ *        * While cover occupies `(12, 36)`, key rotation is bounded strictly to `[25.375°, 39.625°]`
+ *          at full floating-point precision AND key withdrawal is physically blocked.
+ *        * Once cover passes `>= 36`, full `[0°, 65°]` key rotation and withdrawal are restored.
+ *    - Physical key orientation continuity (Item 6):
+ *        * Free key and seated key share the exact same bow-to-tip vector `{ dx: +71, dy: 0 }`:
+ *          approaching from the left seats the tip at `(112, 130)` with bow at `(41, 130)` — zero flip.
  */
 
 export const LOCK007_SVG_WIDTH = 500;
@@ -29,14 +34,23 @@ export const LOCK007_SVG_HEIGHT = 300;
 /** Keyhole / rotary disk center `O = (112, 130)` in unified `500 × 300` coordinates */
 export const LOCK007_KEYHOLE_POS = { x: 112, y: 130 } as const;
 
-/** Key resting bow position to the right of the cover within comfortable reach at the cellar threshold */
-export const LOCK007_KEY_REST_BOW_POS = { x: 422, y: 222 } as const;
+/**
+ * Exact bow-to-tip offset shared continuously before AND after engagement (Item 6):
+ * Bow sits 71 units to the left of the tip/bit (`bow = (41, 130)` when tip seats at `O = (112, 130)` at `0°`).
+ */
+export const LOCK007_KEY_TIP_OFFSET_FROM_BOW = { dx: 71, dy: 0 } as const;
 
 /**
- * Vector from the rusty key's bow center (where fingers pinch) to its real bit/tip point
- * when oriented horizontally toward the keyhole at rest.
+ * Key resting bow position on the lower-left door planks, oriented identically to the seated `0°` key
+ * so dragging straight up-right seats the bit into `(112, 130)` with zero orientation inversion.
  */
-export const LOCK007_KEY_TIP_OFFSET_FROM_BOW = { dx: -72, dy: 4 } as const;
+export const LOCK007_KEY_REST_BOW_POS = { x: 34, y: 236 } as const;
+
+/** Seated bow position at `θ = 0°` — mathematically identical to `KEYHOLE_POS - KEY_TIP_OFFSET_FROM_BOW` */
+export const LOCK007_KEY_SEATED_BOW_ZERO_POS = {
+  x: LOCK007_KEYHOLE_POS.x - LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx,
+  y: LOCK007_KEYHOLE_POS.y - LOCK007_KEY_TIP_OFFSET_FROM_BOW.dy,
+} as const;
 
 /** Generous ergonomic catch radius around the keyhole center evaluated strictly at the key's real tip/bit */
 export const LOCK007_KEY_ENGAGE_RADIUS_PX = 46;
@@ -115,28 +129,28 @@ export interface ContainmentLock007Input {
 
 export interface ContainmentLock007State {
   keyEngaged: boolean;
-  /** Clamped key rotation in `[0..65]` degrees */
+  /** Clamped key rotation in `[0..65]` degrees (full floating-point precision, Item 5) */
   keyAngleDeg: number;
   /** Normalized key rotation `keyAngleDeg / 65` */
-  K: number;
-  /** Center displacement of the moving witness slot `d = 0.8 * (θ - 32.5)` */
-  witnessDisplacement: number;
-  /** Witness slot overlap correspondence `C ∈ [0, 1]` */
-  correspondenceC: number;
-  /** True when `C >= 0.85` (`θ ∈ [25.375°, 39.625°]`) */
-  correspondenceAligned: boolean;
-  /** Current effective cover horizontal slide in `[0..133]` */
+  keyTurnRatio: number;
+  /** Current effective horizontal slide of the inspection cover in `[0..133]` (full floating-point precision) */
   coverSlidePx: number;
-  /** Normalized cover slide in `[0..1]` */
-  coverSlideNormalized: number;
-  /** True while cover physically occupies the interference passage `(12, 36)` */
+  /** Normalized cover opening `[0..1]` */
+  coverOpenRatio: number;
+  /** Witness slot displacement `d = 0.8 * (θ - 32.5)` */
+  witnessDisplacement: number;
+  /** Exact witness overlap correspondence `C ∈ [0, 1]` */
+  correspondenceC: number;
+  /** True strictly when `C >= 0.85` (`θ ∈ [25.375°, 39.625°]`) */
+  correspondenceAligned: boolean;
+  /** True while the sliding cover physically occupies the interference band `(12, 36)` */
   coverInInterferenceZone: boolean;
-  /** True once cover has cleared the interference zone (`>= 36`) */
-  coverClearedGate: boolean;
-  /** True when cover is slid far enough (`>= 72`) to clearly observe the internal mechanism */
+  /** True when the key may be physically withdrawn without colliding with the sliding cover (Item 4) */
+  canWithdrawKey: boolean;
+  /** True once the sliding cover has moved far enough (`>= 72`) to expose the internal cavity */
   interiorExposed: boolean;
-  /** Rigid crank-slider coordinates for disk pin, linkage rod (`ℓ = 70`), and bolt */
-  geometry: CrankSliderGeometry007;
+  /** Exact rigid crank-slider geometry (`ℓ = 70`) */
+  crankSlider: CrankSliderGeometry007;
   /** Fixed X coordinate of the immovable `batente`'s right contact face (`geo(65).lugX - 14`) */
   batenteContactX: number;
   /** Effective physical clearance in SVG units between bolt nose and fixed `batente` (`>= 0`) */
@@ -165,8 +179,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function round3(value: number): number {
-  return Number(value.toFixed(3));
+function isCoverInsideInterferenceBand(slidePx: number): boolean {
+  return slidePx > LOCK007_COVER_GATE_START + 1e-6 && slidePx < LOCK007_COVER_GATE_END - 1e-6;
 }
 
 /**
@@ -175,6 +189,9 @@ function round3(value: number): number {
  *   Fixed aperture:  [-12, 12]
  *   Moving aperture: [d - 9, d + 9]
  *   C = max(0, min(12, d + 9) - max(-12, d - 9)) / 18
+ *
+ * Preserves full IEEE-754 floating-point precision so boundary angles `25.375°` and `39.625°`
+ * evaluate to exact `C = 0.85` without rounding distortion (Item 5).
  */
 export function computeWitnessCorrespondence007(angleDeg: number): {
   displacement: number;
@@ -190,8 +207,8 @@ export function computeWitnessCorrespondence007(angleDeg: number): {
   );
   const C = overlapWidth / (LOCK007_WITNESS_MOVING_HALF * 2);
   return {
-    displacement: round3(d),
-    correspondenceC: round3(C),
+    displacement: d,
+    correspondenceC: C,
     aligned: C >= LOCK007_CORRESPONDENCE_THRESHOLD - 1e-9,
   };
 }
@@ -213,13 +230,13 @@ export function computeCrankSliderGeometry007(angleDeg: number): CrankSliderGeom
   const boltNoseX = lugX - LOCK007_BOLT_NOSE_OFFSET_FROM_LUG;
   const boltTranslateX = lugX - LOCK007_BOLT_LOCAL_LUG_X;
   return {
-    pinX: round3(pinX),
-    pinY: round3(pinY),
-    lugX: round3(lugX),
+    pinX,
+    pinY,
+    lugX,
     lugY,
-    rodLength: round3(rodLength),
-    boltNoseX: round3(boltNoseX),
-    boltTranslateX: round3(boltTranslateX),
+    rodLength,
+    boltNoseX,
+    boltTranslateX,
   };
 }
 
@@ -228,6 +245,7 @@ export const LOCK007_BATENTE_CONTACT_X = computeCrankSliderGeometry007(LOCK007_K
 
 /**
  * Computes the physical tip/bit coordinate of the rusty key from its bow center and rotation angle.
+ * Uses the exact same orientation (`dx = +71, dy = 0`) before and after seating (Item 6).
  */
 export function computeKeyTipPos007(bowPos: Point2D, rotationDeg = 0): Point2D {
   const rad = (rotationDeg * Math.PI) / 180;
@@ -236,8 +254,8 @@ export function computeKeyTipPos007(bowPos: Point2D, rotationDeg = 0): Point2D {
   const ox = LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx;
   const oy = LOCK007_KEY_TIP_OFFSET_FROM_BOW.dy;
   return {
-    x: Number((bowPos.x + ox * cos - oy * sin).toFixed(1)),
-    y: Number((bowPos.y + ox * sin + oy * cos).toFixed(1)),
+    x: bowPos.x + ox * cos - oy * sin,
+    y: bowPos.y + ox * sin + oy * cos,
   };
 }
 
@@ -250,11 +268,9 @@ export function evaluateKeyTipEngagement007(
   rotationDeg = 0
 ): KeyTipEngagement007 {
   const keyTipPos = computeKeyTipPos007(bowPos, rotationDeg);
-  const distancePx = Number(
-    Math.hypot(
-      keyTipPos.x - LOCK007_KEYHOLE_POS.x,
-      keyTipPos.y - LOCK007_KEYHOLE_POS.y
-    ).toFixed(1)
+  const distancePx = Math.hypot(
+    keyTipPos.x - LOCK007_KEYHOLE_POS.x,
+    keyTipPos.y - LOCK007_KEYHOLE_POS.y
   );
   return {
     keyTipPos,
@@ -264,139 +280,155 @@ export function evaluateKeyTipEngagement007(
 }
 
 /**
- * Pure constrained transition when the player turns the engaged key toward `proposedAngleDeg`.
- * - Enforces `[0°, 65°]` physical limits (contact with fixed `batente` at `65°`).
- * - While the cover occupies the interference zone `(12, 36)`, clamps key rotation strictly
- *   to `[25.375°, 39.625°]` so pieces never pass through each other.
- * - Never moves the cover autonomously when the key turns.
+ * Authoritative geometric check governing whether the seated key may be withdrawn (Item 4).
+ * While the sliding cover occupies the interference zone `(12, 36)`, the key is physically captured
+ * by the observation gate and cannot be removed until the cover clears `<= 12` or `>= 36`.
+ */
+export function canWithdrawKey007(input: ContainmentLock007Input): {
+  allowed: boolean;
+  blockedBy: 'none' | 'cover_interference_on_key';
+} {
+  const slide = clamp(input.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+  if (input.keyEngaged && isCoverInsideInterferenceBand(slide)) {
+    return { allowed: false, blockedBy: 'cover_interference_on_key' };
+  }
+  return { allowed: true, blockedBy: 'none' };
+}
+
+/**
+ * Steps key rotation toward `targetAngleDeg` while strictly respecting mutual geometric coherence
+ * with the sliding cover:
+ * - While `coverSlidePx ∈ (12, 36)`, key rotation is bounded strictly to `[25.375°, 39.625°]` at full precision.
+ * - Once `coverSlidePx <= 12` or `coverSlidePx >= 36`, full `[0°, 65°]` travel is free up to the fixed `batente`.
  */
 export function stepKeyRotation007(
-  current: ContainmentLock007Input,
-  proposedAngleDeg: number
+  input: ContainmentLock007Input,
+  targetAngleDeg: number
 ): LockStepResult007 {
-  const currentSlide = clamp(current.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
-  if (!current.keyEngaged) {
+  const currentAngle = clamp(input.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG);
+  const currentSlide = clamp(input.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+
+  if (!input.keyEngaged) {
     return {
-      nextKeyAngleDeg: 0,
+      nextKeyAngleDeg: currentAngle,
       nextCoverSlidePx: currentSlide,
       blockedBy: 'none',
       changed: false,
     };
   }
-  const currentAngle = clamp(current.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG);
-  const rawClamped = clamp(proposedAngleDeg, 0, LOCK007_KEY_MAX_DEG);
-  const inInterference =
-    currentSlide > LOCK007_COVER_GATE_START + 0.001 &&
-    currentSlide < LOCK007_COVER_GATE_END - 0.001;
 
-  let nextAngle = rawClamped;
+  const clampedRequested = clamp(targetAngleDeg, 0, LOCK007_KEY_MAX_DEG);
+  const coverInInterference = isCoverInsideInterferenceBand(currentSlide);
+
+  let nextAngle = clampedRequested;
   let blockedBy: LockStepResult007['blockedBy'] = 'none';
 
-  if (inInterference) {
-    const gated = clamp(rawClamped, LOCK007_COMPATIBLE_ANGLE_MIN, LOCK007_COMPATIBLE_ANGLE_MAX);
-    if (Math.abs(gated - rawClamped) > 1e-6) {
+  if (coverInInterference) {
+    if (nextAngle < LOCK007_COMPATIBLE_ANGLE_MIN) {
+      nextAngle = LOCK007_COMPATIBLE_ANGLE_MIN;
+      blockedBy = 'cover_interference_on_key';
+    } else if (nextAngle > LOCK007_COMPATIBLE_ANGLE_MAX) {
+      nextAngle = LOCK007_COMPATIBLE_ANGLE_MAX;
       blockedBy = 'cover_interference_on_key';
     }
-    nextAngle = gated;
-  } else if (proposedAngleDeg >= LOCK007_KEY_MAX_DEG - 0.01) {
-    const geom = computeCrankSliderGeometry007(nextAngle);
-    const gap = Math.max(0, geom.boltNoseX - LOCK007_BATENTE_CONTACT_X);
-    if (gap <= LOCK007_CONTACT_GAP_TOLERANCE_PX) {
-      blockedBy = 'batente_stop';
-    }
+  } else if (targetAngleDeg >= LOCK007_KEY_MAX_DEG - 0.05) {
+    blockedBy = 'batente_stop';
   }
 
-  const roundedAngle = Number(nextAngle.toFixed(2));
   return {
-    nextKeyAngleDeg: roundedAngle,
-    nextCoverSlidePx: Number(currentSlide.toFixed(2)),
+    nextKeyAngleDeg: nextAngle,
+    nextCoverSlidePx: currentSlide,
     blockedBy,
-    changed: Math.abs(roundedAngle - currentAngle) > 1e-4 || blockedBy !== 'none',
+    changed: Math.abs(nextAngle - currentAngle) > 1e-6 || blockedBy !== 'none',
   };
 }
 
 /**
- * Pure constrained transition when the player slides the inspection cover handle toward `proposedSlidePx`.
- * - If `C < 0.85`:
- *     * Opening from `<= 12` stops strictly at `12` (`gate_opening`) and NEVER stores blocked intent.
- *     * Closing from `>= 36` stops strictly at `36` (`gate_closing`) until the key returns to `[25.375°, 39.625°]`.
- * - If `C >= 0.85`, slides freely across `[0, 133]`.
+ * Steps sliding cover translation toward `targetSlidePx` while strictly enforcing the interference
+ * zone `(12, 36)` WITHOUT ever storing blocked intent:
+ * - Opening (`current <= 12` -> `target > 12`) requires `keyEngaged && C >= 0.85`; otherwise stops cleanly at `12`.
+ * - Closing (`current >= 36` -> `target < 36`) requires `keyEngaged && C >= 0.85`; otherwise stops cleanly at `36`.
+ * - Safety hardening (Item 4): if `current` is already inside `(12, 36)` and `(!keyEngaged || C < 0.85)`,
+ *   refuses incompatible travel instead of allowing escape past the gate.
  */
 export function stepCoverSlide007(
-  current: ContainmentLock007Input,
-  proposedSlidePx: number
+  input: ContainmentLock007Input,
+  targetSlidePx: number
 ): LockStepResult007 {
-  const currentAngle = current.keyEngaged
-    ? clamp(current.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG)
-    : 0;
-  const currentSlide = clamp(current.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
-  let target = clamp(proposedSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+  const currentAngle = clamp(input.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG);
+  const currentSlide = clamp(input.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+  const requested = clamp(targetSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
   const witness = computeWitnessCorrespondence007(currentAngle);
+  const gateOpen = input.keyEngaged && witness.aligned;
+
+  let nextSlide = requested;
   let blockedBy: LockStepResult007['blockedBy'] = 'none';
 
-  if (!witness.aligned) {
-    if (currentSlide <= LOCK007_COVER_GATE_START + 0.001 && target > LOCK007_COVER_GATE_START) {
-      target = LOCK007_COVER_GATE_START;
+  if (isCoverInsideInterferenceBand(currentSlide) && !gateOpen) {
+    // Physical containment invariant: never allow the cover to slide out of the interference zone
+    // when the key/witness is no longer in a compatible configuration.
+    nextSlide = currentSlide;
+    blockedBy = requested >= currentSlide ? 'gate_opening' : 'gate_closing';
+  } else if (currentSlide <= LOCK007_COVER_GATE_START + 1e-6 && requested > LOCK007_COVER_GATE_START) {
+    if (!gateOpen) {
+      nextSlide = LOCK007_COVER_GATE_START;
       blockedBy = 'gate_opening';
-    } else if (currentSlide >= LOCK007_COVER_GATE_END - 0.001 && target < LOCK007_COVER_GATE_END) {
-      target = LOCK007_COVER_GATE_END;
+    }
+  } else if (currentSlide >= LOCK007_COVER_GATE_END - 1e-6 && requested < LOCK007_COVER_GATE_END) {
+    if (!gateOpen) {
+      nextSlide = LOCK007_COVER_GATE_END;
       blockedBy = 'gate_closing';
     }
   }
 
-  const roundedSlide = Number(target.toFixed(2));
   return {
-    nextKeyAngleDeg: Number(currentAngle.toFixed(2)),
-    nextCoverSlidePx: roundedSlide,
+    nextKeyAngleDeg: currentAngle,
+    nextCoverSlidePx: nextSlide,
     blockedBy,
-    changed: Math.abs(roundedSlide - currentSlide) > 1e-4 || blockedBy !== 'none',
+    changed: Math.abs(nextSlide - currentSlide) > 1e-6 || blockedBy !== 'none',
   };
 }
 
 /**
- * Evaluates the full geometric & mechanical state of Cup 007's Observation Instrument.
+ * Pure deterministic evaluator for Cup 007's Observation & Containment Instrument.
+ * All visual pieces, witness overlap, bolt contact, and narrative observations derive strictly from this output.
  */
 export function evaluateContainmentLock007(
   input: ContainmentLock007Input
 ): ContainmentLock007State {
   const keyEngaged = Boolean(input.keyEngaged);
-  const keyAngleDeg = keyEngaged
-    ? Number(clamp(input.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG).toFixed(2))
-    : 0;
-  const coverSlidePx = Number(clamp(input.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE).toFixed(2));
-  const K = round3(keyAngleDeg / LOCK007_KEY_MAX_DEG);
+  const keyAngleDeg = clamp(input.keyAngleDeg, 0, LOCK007_KEY_MAX_DEG);
+  const coverSlidePx = clamp(input.coverSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
 
   const witness = computeWitnessCorrespondence007(keyAngleDeg);
-  const geometry = computeCrankSliderGeometry007(keyAngleDeg);
-  const gapPx = round3(Math.max(0, geometry.boltNoseX - LOCK007_BATENTE_CONTACT_X));
-  const boltPressedAgainstStop = keyEngaged && gapPx <= LOCK007_CONTACT_GAP_TOLERANCE_PX;
+  const crankSlider = computeCrankSliderGeometry007(keyAngleDeg);
+  const gapPx = Math.max(0, crankSlider.boltNoseX - LOCK007_BATENTE_CONTACT_X);
+  const boltPressedAgainstStop = gapPx <= LOCK007_CONTACT_GAP_TOLERANCE_PX;
 
-  const coverInInterferenceZone =
-    coverSlidePx > LOCK007_COVER_GATE_START + 0.001 &&
-    coverSlidePx < LOCK007_COVER_GATE_END - 0.001;
-  const coverClearedGate = coverSlidePx >= LOCK007_COVER_GATE_END - 0.001;
+  const coverInInterferenceZone = isCoverInsideInterferenceBand(coverSlidePx);
+  const canWithdrawKey = !keyEngaged || !coverInInterferenceZone;
   const interiorExposed = coverSlidePx >= LOCK007_INTERIOR_EXPOSED_SLIDE;
   const stopRevealed = interiorExposed && boltPressedAgainstStop;
 
   return {
     keyEngaged,
     keyAngleDeg,
-    K,
+    keyTurnRatio: keyAngleDeg / LOCK007_KEY_MAX_DEG,
+    coverSlidePx,
+    coverOpenRatio: coverSlidePx / LOCK007_COVER_MAX_SLIDE,
     witnessDisplacement: witness.displacement,
     correspondenceC: witness.correspondenceC,
     correspondenceAligned: witness.aligned,
-    coverSlidePx,
-    coverSlideNormalized: round3(coverSlidePx / LOCK007_COVER_MAX_SLIDE),
     coverInInterferenceZone,
-    coverClearedGate,
+    canWithdrawKey,
     interiorExposed,
-    geometry,
+    crankSlider,
     batenteContactX: LOCK007_BATENTE_CONTACT_X,
     gapPx,
     boltPressedAgainstStop,
     stopRevealed,
     diskAngleDeg: keyAngleDeg,
-    witnessPlateTranslateX: round3(3 * witness.displacement),
+    witnessPlateTranslateX: witness.displacement * 3,
     doorRemainsClosed: true,
   };
 }

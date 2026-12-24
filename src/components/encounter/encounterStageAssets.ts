@@ -775,11 +775,4 @@ export function getSharedCameraTransform(
   }
 }
 
-export function mapCupToStageCoords(logicalX: number, logicalY: number): { x: number; y: number } {
-  const normX = Math.max(0.18, Math.min(0.84, logicalX / 1000));
-  const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
-  return {
-    x: Math.round(775 + (normX - 0.18) * 510),
-    y: Math.round(644 + (normY - 0.24) * 114),
-  };
-}
+export { mapCupToStageCoords } from '../../game/livingWorld';

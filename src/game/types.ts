@@ -1110,6 +1110,10 @@ export interface Encounter006State {
   mirrorYawDeg?: number;
   /** Articulated brass tabletop mirror vertical frame tilt around side pivots in [-25, +25] deg (initial +16) */
   mirrorPitchDeg?: number;
+  /** Live 1920×1080 tabletop center coordinates of Cup 006's porcelain teacup (Item 13) */
+  cupPos?: { x: number; y: number };
+  /** Horizontal azimuthal lean of Cup 006's opening normal in [-180, 180] deg (default +28° toward mirror) */
+  cupYawDeg?: number;
   contextualLeadLine?: string | null;
 }
 

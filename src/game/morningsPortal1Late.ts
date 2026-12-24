@@ -908,6 +908,24 @@ export function isPointInRegion2D(x: number, y: number, region: RectRegion2D): b
   return x >= region.xMin && x <= region.xMax && y >= region.yMin && y <= region.yMax;
 }
 
+export type CellarMaterialKind016 = 'glass' | 'steel' | 'cloth' | 'paper';
+
+export interface CellarMaterialResponse016 {
+  materialKind: CellarMaterialKind016;
+  /** Signed horizontal direction from flame to object (-1..+1), drives glint side & contact shadow shift */
+  flameRelativeDx: number;
+  /** Signed vertical direction from flame to object (-1..+1) */
+  flameRelativeDy: number;
+  /** Specular glint intensity (high & sharp on steel/glass, soft/matte on cloth/paper) */
+  specularGlintFactor: number;
+  /** Matte surface fold/crease relief emerging before fine detail (strongest on cloth/paper) */
+  textureReliefFactor: number;
+  /** Directional highlight offset in local pixels (-6..+6) shifting naturally as lantern passes */
+  glintShiftPx: number;
+  /** Subtle directional contact shadow shift away from flame (-5..+5 px) */
+  contactShadowOffsetX: number;
+}
+
 export interface CellarObjectReveal016 {
   /** Current local light intensity I(d) = 1 / (1 + (d / r)^2) in [0, 1] strictly from current lantern flame */
   lightIntensity: number;
@@ -925,10 +943,72 @@ export interface CellarObjectReveal016 {
   inBeamRange: boolean;
   /** Monotonic historical memory of whether this vestige was already recognized */
   recognized: boolean;
+  /** Material-specific optical reaction under the SAME radial lantern flame (Versão 35 — Item 39) */
+  materialResponse: CellarMaterialResponse016;
+}
+
+const SHELF_ITEM_MATERIAL_KIND_016: Record<CellarShelfItemId016, CellarMaterialKind016> = {
+  frasco_medo: 'glass',
+  faca_limpa: 'steel',
+  pano_manchado: 'cloth',
+  guardanapo_nao: 'paper',
+};
+
+function computeMaterialResponse016(
+  itemId: CellarShelfItemId016,
+  lightIntensity: number,
+  materialIdentityFactor: number,
+  dxPct: number,
+  dyPct: number
+): CellarMaterialResponse016 {
+  const materialKind = SHELF_ITEM_MATERIAL_KIND_016[itemId];
+  const flameRelativeDx = Number(Math.max(-1, Math.min(1, dxPct / 24)).toFixed(2));
+  const flameRelativeDy = Number(Math.max(-1, Math.min(1, dyPct / 24)).toFixed(2));
+  // Glint leans toward the lantern flame (-flameRelativeDx); cast contact shadow shifts away (+flameRelativeDx)
+  const glintShiftPx = Number((-flameRelativeDx * 5.5).toFixed(1));
+  const contactShadowOffsetX = Number((flameRelativeDx * 4.2).toFixed(1));
+
+  let specularGlintFactor = 0;
+  let textureReliefFactor = 0;
+  if (materialKind === 'steel') {
+    // Narrow steel edge catches light early and crisply under the same radial flame
+    specularGlintFactor = Number(
+      Math.max(0, Math.min(1, (lightIntensity - 0.14) / 0.34)).toFixed(2)
+    );
+    textureReliefFactor = Number((materialIdentityFactor * 0.45).toFixed(2));
+  } else if (materialKind === 'glass') {
+    // Curved dark glass shoulder catches a warm amber contour rim before the parchment label reads
+    specularGlintFactor = Number(
+      Math.max(0, Math.min(1, (lightIntensity - 0.16) / 0.38)).toFixed(2)
+    );
+    textureReliefFactor = Number((materialIdentityFactor * 0.58).toFixed(2));
+  } else if (materialKind === 'cloth') {
+    // Matte folded cloth absorbs specular glare while revealing soft fabric folds early
+    specularGlintFactor = Number((materialIdentityFactor * 0.16).toFixed(2));
+    textureReliefFactor = Number(
+      Math.max(0, Math.min(1, (lightIntensity - 0.15) / 0.34)).toFixed(2)
+    );
+  } else {
+    // Matte folded paper clarifies pale contour & central crease cleanly without metallic shine
+    specularGlintFactor = Number((materialIdentityFactor * 0.22).toFixed(2));
+    textureReliefFactor = Number(
+      Math.max(0, Math.min(1, (lightIntensity - 0.16) / 0.32)).toFixed(2)
+    );
+  }
+
+  return {
+    materialKind,
+    flameRelativeDx,
+    flameRelativeDy,
+    specularGlintFactor,
+    textureReliefFactor,
+    glintShiftPx,
+    contactShadowOffsetX,
+  };
 }
 
 /**
- * Progressive physical cellar lighting evaluator for Cup 016 (Part VII — Items 45–50).
+ * Progressive physical cellar lighting evaluator for Cup 016 (Part VII — Items 45–50 & Versão 35 Item 39).
  * - Uses the unified visual flame origin (`computeLanternFlameOrigin016`).
  * - Measures aspect-correct 16:9 distance `d = sqrt((16 * dx)^2 + (9 * dy)^2)` and smooth
  *   inverse-square falloff `I(d) = 1 / (1 + (d / r)^2)`.
@@ -950,6 +1030,7 @@ export function evaluateCellarObjectReveal016(
       detailFactor: 0,
       inBeamRange: false,
       recognized,
+      materialResponse: computeMaterialResponse016(itemId, 0, 0, 0, 0),
     };
   }
   const flame = computeLanternFlameOrigin016(enc.lanternX, enc.lanternY);
@@ -984,6 +1065,101 @@ export function evaluateCellarObjectReveal016(
     detailFactor,
     inBeamRange: lightIntensity >= CELLAR_DETAIL_RECOGNITION_THRESHOLD_016,
     recognized,
+    materialResponse: computeMaterialResponse016(itemId, lightIntensity, materialIdentityFactor, dx, dy),
+  };
+}
+
+export interface CellarPlankShadow016 {
+  opacity: number;
+  dropPx: number;
+  offsetX: number;
+}
+
+export interface CellarArchitectureLight016 {
+  flame: LanternFlameOrigin016;
+  /** Mineral damp masonry response on rear cellar wall (cooler, rougher bounce than wood) */
+  stoneWallLight: number;
+  /** Damp stone steps grazing luminance */
+  stepsLight: number;
+  /** Warm matte oak luminance along upper shelf plank (y ~ 26%) */
+  upperPlankLight: number;
+  /** Warm matte oak luminance along lower shelf plank (y ~ 53%) */
+  lowerPlankLight: number;
+  /** Vertical shelf frame timber catchlight */
+  shelfUprightLight: number;
+  /** Directional cast shadow below upper wooden plank driven by flame height & angle */
+  upperPlankUndersideShadow: CellarPlankShadow016;
+  /** Directional cast shadow below lower wooden plank driven by flame height & angle */
+  lowerPlankUndersideShadow: CellarPlankShadow016;
+  /** Subtle near-plane stone archway occlusion framing the cellar depth */
+  foregroundArchwayOcclusion: number;
+}
+
+function sampleRadialCellarLight016(
+  flame: LanternFlameOrigin016,
+  targetX: number,
+  targetY: number,
+  radius: number
+): number {
+  const d = Math.hypot(16 * (targetX - flame.x), 9 * (targetY - flame.y));
+  return Number((1 / (1 + (d / radius) ** 2)).toFixed(3));
+}
+
+function computePlankUndersideShadow016(
+  flame: LanternFlameOrigin016,
+  plankCenterX: number,
+  plankY: number,
+  plankLight: number
+): CellarPlankShadow016 {
+  // When flame is above or near plank level, wood plank casts a crisp downward shadow underneath;
+  // when flame dips well below the plank, the underside receives direct upward warm light so shadow softens.
+  const heightAbovePlank = plankY - flame.y; // > 0 when flame is higher on screen (smaller Y%)
+  const directionalCast = Math.max(0.18, Math.min(1, 0.56 + heightAbovePlank / 38));
+  const opacity = Number(Math.max(0.08, Math.min(0.84, plankLight * 0.92 * directionalCast)).toFixed(2));
+  const dropPx = Number(Math.max(8, Math.min(34, 14 + heightAbovePlank * 0.42)).toFixed(1));
+  const offsetX = Number(Math.max(-14, Math.min(14, (plankCenterX - flame.x) * 0.45)).toFixed(1));
+  return { opacity, dropPx, offsetX };
+}
+
+/**
+ * Evaluates separated architectural depth layers in Cup 016's cellar using the EXACT SAME
+ * computeLanternFlameOrigin016 radial flame origin (Versão 35 — Items 37–38).
+ */
+export function evaluateCellarArchitectureLight016(
+  enc: Pick<Encounter016State, 'lanternLit' | 'descentView' | 'lanternX' | 'lanternY'>
+): CellarArchitectureLight016 {
+  const flame = computeLanternFlameOrigin016(enc.lanternX, enc.lanternY);
+  if (!enc.lanternLit || (enc.descentView ?? 'table') !== 'cellar_steps') {
+    return {
+      flame,
+      stoneWallLight: 0,
+      stepsLight: 0,
+      upperPlankLight: 0,
+      lowerPlankLight: 0,
+      shelfUprightLight: 0,
+      upperPlankUndersideShadow: { opacity: 0, dropPx: 14, offsetX: 0 },
+      lowerPlankUndersideShadow: { opacity: 0, dropPx: 14, offsetX: 0 },
+      foregroundArchwayOcclusion: 0.72,
+    };
+  }
+  const stoneWallLight = sampleRadialCellarLight016(flame, 44, 38, 220);
+  const stepsLight = sampleRadialCellarLight016(flame, 34, 72, 195);
+  const upperPlankLight = sampleRadialCellarLight016(flame, 68, 26, 175);
+  const lowerPlankLight = sampleRadialCellarLight016(flame, 68, 53, 175);
+  const shelfUprightLight = sampleRadialCellarLight016(flame, 55, 39, 185);
+  const archProximity = sampleRadialCellarLight016(flame, 14, 24, 210);
+  const foregroundArchwayOcclusion = Number(Math.max(0.32, Math.min(0.84, 0.78 - archProximity * 0.34)).toFixed(2));
+
+  return {
+    flame,
+    stoneWallLight,
+    stepsLight,
+    upperPlankLight,
+    lowerPlankLight,
+    shelfUprightLight,
+    upperPlankUndersideShadow: computePlankUndersideShadow016(flame, 68, 26, upperPlankLight),
+    lowerPlankUndersideShadow: computePlankUndersideShadow016(flame, 68, 53, lowerPlankLight),
+    foregroundArchwayOcclusion,
   };
 }
 

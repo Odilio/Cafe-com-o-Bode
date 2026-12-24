@@ -21,11 +21,13 @@ import {
 } from '../../game/morningsPortal1';
 import { ProgressiveHintTarget } from '../../game/progressiveHints';
 import {
+  clampCup006StagePos,
   CUP006_CRACK_GEOMETRY,
   evaluateCup004Correspondence,
   resolveContrastCup006RenderState,
   resolveContrastCupPerspective006,
   resolveCup005NapkinWearStage,
+  resolveCup006StagePosFromState,
 } from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
 import {
@@ -61,6 +63,7 @@ interface Portal1StagePropsProps {
   onWipeChalkRegion005?: (line: 'minor' | 'main', segmentIndex: number) => void;
   onNoticeSmallNapkin005: () => void;
   onRotateContrastCup006: (deltaDeg: number) => void;
+  onMoveContrastCup006?: (stageX: number, stageY: number) => void;
   onOrientMirror006: (deltaDeg: number) => void;
   onAdjustMirrorAxes006?: (deltaYawDeg: number, deltaPitchDeg: number) => void;
   onHoldWarmCup006: () => void;
@@ -188,6 +191,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
   onWipeChalkRegion005,
   onNoticeSmallNapkin005,
   onRotateContrastCup006,
+  onMoveContrastCup006,
   onOrientMirror006,
   onAdjustMirrorAxes006,
   onHoldWarmCup006,
@@ -1485,6 +1489,9 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
     const cupRender006 = resolveContrastCup006RenderState(enc006.cupAngle);
     const cupPerspective006 = cupRender006.perspective;
+    const cupPos006 = resolveCup006StagePosFromState(enc006);
+    const cupLeft006 = Math.round(cupPos006.x - 83);
+    const cupTop006 = Math.round(cupPos006.y - 83);
     const hintCup006 =
       activeHintTarget === 'contrast_cup_006' || activeHintTarget === 'cup_hands_006';
     const hintMirror006 = activeHintTarget === 'mirror_006';
@@ -1575,7 +1582,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           hintHighlight={hintMirror006}
           paused={paused}
           stageScale={stageScale}
-          cupStagePos={{ x: 982 + 83, y: 528 + 83 }}
+          cupStagePos={cupPos006}
           onAdjustMirrorAxes006={(deltaYaw, deltaPitch) => {
             if (onAdjustMirrorAxes006) {
               onAdjustMirrorAxes006(deltaYaw, deltaPitch);
@@ -1588,18 +1595,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           onHandTargetChange={onHandTargetChange}
         />
 
-        {/* White-outside / Dark-inside Contrast Teacup on normalized 512×512 canvas with Surface-Mapped Hairline Crack (BLOCO II — Items 4 & 5) */}
+        {/* White-outside / Dark-inside Contrast Teacup on normalized 512×512 canvas with Surface-Mapped Hairline Crack & two natural grab regions (Part III — Items 12–15 & 22) */}
         <div
           data-testid="contrast-cup-006"
           data-art-slot="xicaraContraste006"
           data-cup-perspective={cupPerspective006}
+          data-cup-x={Math.round(cupPos006.x)}
+          data-cup-y={Math.round(cupPos006.y)}
           data-cracked={enc006.hairlineCrackHeard ? 'true' : 'false'}
           data-heat={warmthRatio.toFixed(2)}
           data-perspective-contrast={study006.contrastObserved ? 'true' : 'false'}
           data-perspective-mirror={study006.mirrorObserved ? 'true' : 'false'}
           data-discovered-relations={study006.discoveredRelationsCount}
           data-perspective-release={study006.releaseReached ? 'true' : 'false'}
-          className={`absolute left-[982px] top-[528px] w-[166px] h-[166px] z-[22] rounded-sm ${
+          style={{ left: `${cupLeft006}px`, top: `${cupTop006}px` }}
+          className={`absolute w-[166px] h-[166px] z-[22] rounded-sm ${
             hintCup006 ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.36)]' : ''
           }`}
         >
@@ -1607,8 +1617,27 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             type="button"
             onPointerDown={(e) => {
               onInterruptAssistedHint?.();
-              e.currentTarget.dataset.dragX = String(e.clientX);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const effScale = rect.width > 12 ? rect.width / 166 : Math.max(0.25, stageScale || 1);
+              const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+              const grabMode = relY >= 0.56 && onMoveContrastCup006 ? 'move' : 'rotate';
+              e.currentTarget.dataset.grabMode = grabMode;
+              e.currentTarget.dataset.originClientX = String(e.clientX);
+              e.currentTarget.dataset.originClientY = String(e.clientY);
+              e.currentTarget.dataset.effScale = String(effScale);
+              e.currentTarget.dataset.startCupX = String(cupPos006.x);
+              e.currentTarget.dataset.startCupY = String(cupPos006.y);
+              e.currentTarget.dataset.accumRotDeg = '0';
               e.currentTarget.dataset.dragged = '0';
+              onHandTargetChange?.({
+                x: cupPos006.x,
+                y: cupPos006.y,
+                cupWidthPx: 166,
+                cupHeightPx: 166,
+                objectKind: 'cup',
+                contactRegion: grabMode === 'move' ? 'saucer_rim' : 'rim',
+                activeDrag: true,
+              });
               try {
                 e.currentTarget.setPointerCapture(e.pointerId);
               } catch {
@@ -1616,24 +1645,92 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
               }
             }}
             onPointerMove={(e) => {
-              const prevX = Number(e.currentTarget.dataset.dragX);
-              if (!Number.isFinite(prevX) || e.buttons === 0) return;
-              const dx = e.clientX - prevX;
-              if (Math.abs(dx) >= 3) {
-                e.currentTarget.dataset.dragX = String(e.clientX);
-                e.currentTarget.dataset.dragged = '1';
-                onRotateContrastCup006(Number((dx * 1.1).toFixed(1)));
+              const grabMode = e.currentTarget.dataset.grabMode;
+              if (!grabMode || e.buttons === 0) return;
+              const originX = Number(e.currentTarget.dataset.originClientX);
+              const originY = Number(e.currentTarget.dataset.originClientY);
+              const effScale = Math.max(0.15, Number(e.currentTarget.dataset.effScale) || stageScale || 1);
+              if (!Number.isFinite(originX) || !Number.isFinite(originY)) return;
+
+              const stageDx = (e.clientX - originX) / effScale;
+              const stageDy = (e.clientY - originY) / effScale;
+
+              if (grabMode === 'move' && onMoveContrastCup006) {
+                if (Math.hypot(stageDx, stageDy) >= 2.5) {
+                  e.currentTarget.dataset.dragged = '1';
+                  const startX = Number(e.currentTarget.dataset.startCupX);
+                  const startY = Number(e.currentTarget.dataset.startCupY);
+                  const clamped = clampCup006StagePos(startX + stageDx, startY + stageDy);
+                  onMoveContrastCup006(clamped.x, clamped.y);
+                  onHandTargetChange?.({
+                    x: clamped.x,
+                    y: clamped.y,
+                    cupWidthPx: 166,
+                    cupHeightPx: 166,
+                    objectKind: 'cup',
+                    contactRegion: 'saucer_rim',
+                    activeDrag: true,
+                  });
+                }
+                return;
+              }
+
+              // Upper region: continuous origin-anchored rotation/tilt in unified stage space (zero drift)
+              const prevAccum = Number(e.currentTarget.dataset.accumRotDeg) || 0;
+              const totalTargetDeg = (stageDx - stageDy * 0.42) * 1.1;
+              const deltaStep = totalTargetDeg - prevAccum;
+              if (Math.abs(deltaStep) >= 0.35) {
+                e.currentTarget.dataset.accumRotDeg = String(totalTargetDeg);
+                if (Math.hypot(stageDx, stageDy) >= 3) {
+                  e.currentTarget.dataset.dragged = '1';
+                }
+                onRotateContrastCup006(deltaStep);
+                onHandTargetChange?.({
+                  x: cupPos006.x,
+                  y: cupPos006.y,
+                  cupWidthPx: 166,
+                  cupHeightPx: 166,
+                  objectKind: 'cup',
+                  contactRegion: 'rim',
+                  activeDrag: true,
+                });
               }
             }}
             onPointerUp={(e) => {
-              delete e.currentTarget.dataset.dragX;
+              delete e.currentTarget.dataset.grabMode;
+              delete e.currentTarget.dataset.originClientX;
+              delete e.currentTarget.dataset.originClientY;
+              delete e.currentTarget.dataset.effScale;
+              delete e.currentTarget.dataset.startCupX;
+              delete e.currentTarget.dataset.startCupY;
+              delete e.currentTarget.dataset.accumRotDeg;
+              onHandTargetChange?.(null);
               try {
                 e.currentTarget.releasePointerCapture(e.pointerId);
               } catch {
                 // Safe fallback
               }
             }}
+            onPointerCancel={() => {
+              onHandTargetChange?.(null);
+            }}
             onKeyDown={(e) => {
+              if (e.shiftKey && onMoveContrastCup006) {
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  onMoveContrastCup006(cupPos006.x - 24, cupPos006.y);
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  onMoveContrastCup006(cupPos006.x + 24, cupPos006.y);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  onMoveContrastCup006(cupPos006.x, cupPos006.y - 18);
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  onMoveContrastCup006(cupPos006.x, cupPos006.y + 18);
+                }
+                return;
+              }
               if (e.key === 'ArrowLeft') {
                 e.preventDefault();
                 onRotateContrastCup006(-20);
@@ -1652,8 +1749,8 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
             }}
             title={
               study006.cupWarmNow
-                ? 'Segurar a xícara morna ou arrastar para girar a porcelana branca e escura'
-                : 'Segurar a porcelana já fria ou arrastar para girar'
+                ? 'Segurar a xícara morna, arrastar a borda para girar ou a base para deslocar sobre a mesa'
+                : 'Segurar a porcelana já fria, arrastar a borda para girar ou a base para deslocar sobre a mesa'
             }
             className={`relative w-full h-full cursor-grab active:cursor-grabbing touch-none select-none focus:outline-none transition-transform duration-500 ${
               isSippingAnim ? '-translate-y-7 -rotate-6 scale-105' : 'hover:scale-[1.03]'
@@ -2004,6 +2101,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           <CellarContainmentLock007
             enc007={enc007}
             paused={paused}
+            reducedMotion={world.reducedMotion}
             stageScale={stageScale}
             hintHighlight={activeHintTarget === 'rusty_key_007'}
             onUpdateLock={(action) => {

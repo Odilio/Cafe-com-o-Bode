@@ -10,6 +10,7 @@ import {
   validateEncounterChoice,
 } from './encounterEngine';
 import {
+  canWithdrawKey007,
   evaluateContainmentLock007,
   LOCK007_COVER_GATE_START,
   LOCK007_COVER_MAX_SLIDE,
@@ -35,9 +36,12 @@ import {
 import { updateNarrativeObject } from './narrativeObjects';
 import {
   applyCup004ComparisonRecognition,
+  clampCup006StagePos,
   clampMirror006Axes,
   CUP004_MIN_OBSERVABLE_LIQUID_FILL,
   CUP004_MIN_SEPARATION_DIST,
+  CUP006_DEFAULT_STAGE_POS,
+  CUP006_DEFAULT_YAW_DEG,
   evaluateArticulatedMirror006,
   evaluateMirror006PorcelainReflection,
   getNextUnobservedMirrorAngleDelta006,
@@ -47,6 +51,7 @@ import {
   MIRROR006_TARGET_YAW_DEG,
   MIRROR006_YAW_INITIAL,
   resolveContrastCupPerspective006,
+  resolveCup006StagePosFromState,
   resolveMirror006AxesFromState,
   resolveMirrorPerspective006,
   resolveNonOverlappingCupPosition004,
@@ -168,6 +173,8 @@ export function createInitialEncounter006State(): Encounter006State {
     mirrorAngle: 35,
     mirrorYawDeg: MIRROR006_YAW_INITIAL,
     mirrorPitchDeg: MIRROR006_PITCH_INITIAL,
+    cupPos: { ...CUP006_DEFAULT_STAGE_POS },
+    cupYawDeg: CUP006_DEFAULT_YAW_DEG,
     mirrorExpression: 'serene_tense_jaw',
     vinylScratchActive: true,
     cupHeldBothHands: false,
@@ -4936,6 +4943,52 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
   };
 }
 
+export function moveContrastCupIn006(
+  world: WorldState,
+  stageX: number,
+  stageY: number
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '006' || world.encounter006.isDwellingInSilence) {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter006;
+  const prevPos = resolveCup006StagePosFromState(enc);
+  const nextPos = clampCup006StagePos(stageX, stageY);
+  const movedDist = Math.hypot(nextPos.x - prevPos.x, nextPos.y - prevPos.y);
+  if (movedDist < 0.4) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  const axes = resolveMirror006AxesFromState(enc);
+  const cupReflection = evaluateMirror006PorcelainReflection({
+    yawDeg: axes.yawDeg,
+    pitchDeg: axes.pitchDeg,
+    cupStagePos: nextPos,
+    cupAngleDeg: enc.cupAngle,
+    cupYawDeg: enc.cupYawDeg,
+  });
+
+  const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
+  const obs = cupReflection.complementaryInteriorInMirror
+    ? 'Deslocada sobre o carvalho, a porcelana branca devolve no espelho inclinado o escuro que escondia por dentro.'
+    : cupReflection.visible
+      ? 'Aproximada do latão sobre a madeira, a xícara entra no reflexo do espelho manchado.'
+      : world.lastObservation;
+
+  return {
+    world: {
+      ...world,
+      lastObservation: isPostDiscovery ? world.lastObservation : obs,
+      encounter006: {
+        ...enc,
+        cupPos: nextPos,
+      },
+    },
+    audioCue: movedDist >= 10 ? 'ceramic' : 'none',
+    changed: true,
+  };
+}
+
 export function adjustMirrorAxesIn006(
   world: WorldState,
   input: {
@@ -4950,6 +5003,7 @@ export function adjustMirrorAxesIn006(
   }
   const enc = world.encounter006;
   const curAxes = resolveMirror006AxesFromState(enc);
+  const liveCupPos = resolveCup006StagePosFromState(enc);
   const rawYaw =
     typeof input.targetYawDeg === 'number'
       ? input.targetYawDeg
@@ -4960,10 +5014,20 @@ export function adjustMirrorAxesIn006(
       : curAxes.pitchDeg + (input.deltaPitchDeg ?? 0);
   const clamped = clampMirror006Axes(rawYaw, rawPitch);
 
+  const cupReflection = evaluateMirror006PorcelainReflection({
+    yawDeg: clamped.yawDeg,
+    pitchDeg: clamped.pitchDeg,
+    cupStagePos: liveCupPos,
+    cupAngleDeg: enc.cupAngle,
+    cupYawDeg: enc.cupYawDeg,
+  });
+
   const study = evaluateArticulatedMirror006({
     yawDeg: clamped.yawDeg,
     pitchDeg: clamped.pitchDeg,
     expression: enc.mirrorExpression,
+    cupStagePos: liveCupPos,
+    cupReflection,
   });
 
   // Synchronize scalar mirrorAngle for legacy compatibility & table object orientation
@@ -4983,30 +5047,27 @@ export function adjustMirrorAxesIn006(
   };
   const mirrorReallyObserved = isCup006FullInspectionReady(candidateEnc).mirrorSeen;
 
-  const cupReflection = evaluateMirror006PorcelainReflection({
-    yawDeg: clamped.yawDeg,
-    pitchDeg: clamped.pitchDeg,
-  });
-
   const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
   const obs =
     study.perspective === 'softened_whole'
       ? 'No espelho de latão manchado, o rosto inteiro descansa sem a guarda rígida na mandíbula.'
       : study.bothRegionsObservable
         ? 'Com a base voltada para você e a moldura inclinada nos pivôs, a testa serena e a mandíbula tensa aparecem juntas no mesmo vidro manchado.'
-        : cupReflection.visible
-          ? 'Voltado para o tampo, o vidro manchado devolve o contorno da xícara de porcelana sobre o carvalho.'
-          : !study.foreheadVisible && study.jawVisible
-            ? 'Inclinada demais para baixo, a moldura alcança apenas a parte inferior do rosto — a testa escapa pela borda superior.'
-            : clamped.hitYawLimit || clamped.hitPitchLimit
-              ? 'O latão encontra o batente suave do suporte; tente girar a base ou inclinar a moldura no sentido oposto.'
-              : study.foreheadVisible && !study.jawVisible && Math.abs(clamped.yawDeg) <= 14
-                ? 'O rosto já está de frente sob a mancha do vidro, mas a moldura voltada para cima só alcança a testa — incline a borda para baixo.'
-                : 'Pelo canto do vidro manchado, a testa parece calma e composta enquanto a parte inferior do rosto escapa da moldura.';
+        : cupReflection.complementaryInteriorInMirror
+          ? 'Pelo ângulo do espelho inclinado, o vidro devolve o interior escuro da porcelana enquanto a parede branca permanece voltada para você.'
+          : cupReflection.visible
+            ? 'Voltado para o tampo, o vidro manchado devolve a xícara de porcelana sobre o carvalho.'
+            : !study.foreheadVisible && study.jawVisible
+              ? 'Inclinada demais para baixo, a moldura alcança apenas a parte inferior do rosto — a testa escapa pela borda superior.'
+              : clamped.hitYawLimit || clamped.hitPitchLimit
+                ? 'O latão encontra o batente suave do suporte; tente girar a base ou inclinar a moldura no sentido oposto.'
+                : study.foreheadVisible && !study.jawVisible && Math.abs(clamped.yawDeg) <= 14
+                  ? 'O rosto já está de frente sob a mancha do vidro, mas a moldura voltada para cima só alcança a testa — incline a borda para baixo.'
+                  : 'Pelo canto do vidro manchado, a testa parece calma e composta enquanto a parte inferior do rosto escapa da moldura.';
 
   const movedEnough =
-    Math.abs(clamped.yawDeg - curAxes.yawDeg) >= 0.2 ||
-    Math.abs(clamped.pitchDeg - curAxes.pitchDeg) >= 0.2;
+    Math.abs(clamped.yawDeg - curAxes.yawDeg) >= 0.04 ||
+    Math.abs(clamped.pitchDeg - curAxes.pitchDeg) >= 0.04;
 
   return {
     world: {
@@ -5350,7 +5411,7 @@ export function updateContainmentLockIn007(
     typeof enc.lockCoverSlidePx === 'number'
       ? enc.lockCoverSlidePx
       : typeof enc.lockLeverIntent === 'number'
-        ? Number((enc.lockLeverIntent * LOCK007_COVER_MAX_SLIDE).toFixed(2))
+        ? enc.lockLeverIntent * LOCK007_COVER_MAX_SLIDE
         : 0;
 
   const prevEval = evaluateContainmentLock007({
@@ -5393,8 +5454,19 @@ export function updateContainmentLockIn007(
     if (!prevEngaged && prevAngle === 0) {
       return { world, audioCue: 'none', changed: false };
     }
-    nextEngaged = false;
-    nextAngle = 0;
+    const withdrawCheck = canWithdrawKey007({
+      keyEngaged: prevEngaged,
+      keyAngleDeg: prevAngle,
+      coverSlidePx: prevSlide,
+    });
+    if (!withdrawCheck.allowed) {
+      nextEngaged = prevEngaged;
+      nextAngle = prevAngle;
+      blockedBy = withdrawCheck.blockedBy;
+    } else {
+      nextEngaged = false;
+      nextAngle = 0;
+    }
   }
 
   const nextEval = evaluateContainmentLock007({
@@ -5444,7 +5516,9 @@ export function updateContainmentLockIn007(
   const crossedSlideNotch = Math.floor(prevSlide / 12) !== Math.floor(nextSlide / 12);
   const crossedPlayNotch = Math.floor(prevSlide / 4) !== Math.floor(nextSlide / 4);
 
-  if (action.type === 'withdraw_key') {
+  if (action.type === 'withdraw_key' && blockedBy === 'cover_interference_on_key') {
+    audioCue = 'lock_interference_hit';
+  } else if (action.type === 'withdraw_key') {
     obs =
       nextEval.interiorExposed
         ? 'Você recolhe a chave enferrujada; o interior da fechadura permanece visível sob a cobertura afastada.'
@@ -5540,7 +5614,7 @@ export function updateContainmentLockIn007(
         lockKeyEngaged: nextEval.keyEngaged,
         lockKeyAngleDeg: nextEval.keyAngleDeg,
         lockCoverSlidePx: nextEval.coverSlidePx,
-        lockLeverIntent: nextEval.coverSlideNormalized,
+        lockLeverIntent: nextEval.coverOpenRatio,
       },
     },
     audioCue,

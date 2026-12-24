@@ -698,10 +698,38 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
         ? Boolean(raw006.mirrorInspected)
         : Boolean(raw006.mirrorJawObserved);
 
+      const cupPos =
+        raw006.cupPos &&
+        typeof raw006.cupPos.x === 'number' &&
+        Number.isFinite(raw006.cupPos.x) &&
+        typeof raw006.cupPos.y === 'number' &&
+        Number.isFinite(raw006.cupPos.y)
+          ? { x: raw006.cupPos.x, y: raw006.cupPos.y }
+          : base.encounter006.cupPos;
+
+      const cupYawDeg =
+        typeof raw006.cupYawDeg === 'number' && Number.isFinite(raw006.cupYawDeg)
+          ? raw006.cupYawDeg
+          : base.encounter006.cupYawDeg;
+
+      const mirrorYawDeg =
+        typeof raw006.mirrorYawDeg === 'number' && Number.isFinite(raw006.mirrorYawDeg)
+          ? Math.max(-45, Math.min(45, raw006.mirrorYawDeg))
+          : base.encounter006.mirrorYawDeg;
+
+      const mirrorPitchDeg =
+        typeof raw006.mirrorPitchDeg === 'number' && Number.isFinite(raw006.mirrorPitchDeg)
+          ? Math.max(-25, Math.min(25, raw006.mirrorPitchDeg))
+          : base.encounter006.mirrorPitchDeg;
+
       return {
         ...merged006,
         observedCupPerspectives,
         mirrorJawObserved,
+        cupPos,
+        cupYawDeg,
+        mirrorYawDeg,
+        mirrorPitchDeg,
       };
     })(),
     encounter007: (() => {

@@ -2270,14 +2270,20 @@ export function touchCrackIn003(world: WorldState): EncounterTransitionResult {
   const isBeforeResistance = !enc.resistanceSpoken && !enc.medoSpokenByProtagonist;
 
   const obs = isLeakingNow
-    ? 'A fissura na porcelana está morna e úmida sob os dedos; o fio fino de café pinga devagar no pires enquanto a palavra ainda não foi dita.'
+    ? enc.crackNoticedEarly
+      ? 'A mesma fissura que há pouco estava completamente seca agora aquece e umedece sob os dedos; o fio fino de café pinga devagar no pires enquanto a palavra ainda não foi dita.'
+      : 'A fissura na porcelana está morna e úmida sob os dedos; o fio fino de café pinga devagar no pires enquanto a palavra ainda não foi dita.'
     : enc.medoSpokenByProtagonist
       ? hadLeak
         ? 'A fissura voltou a secar. Apenas o rastro escuro no pires guarda a lembrança do que vazou.'
         : 'A fissura fina segue completamente seca na porcelana vazia. Nenhum líquido vazou durante a recusa, mas o traço permanece visível sob os dedos.'
-      : hasLiquidNow
-        ? 'Você percorre com o dedo a fissura fina na porcelana. Ela está morna pelo café, mas completamente seca — nenhuma gota escapa.'
-        : 'Você percorre com o dedo a fissura fina na porcelana vazia. Está fria e completamente seca sob o toque.';
+      : enc.resistanceSpoken && !hasLiquidNow
+        ? enc.crackNoticedEarly
+          ? 'A mesma fissura seca que você já havia percorrido agora marca um vinco mais vivo na porcelana vazia, estalado pelo nome trocado.'
+          : 'A fissura seca na porcelana vazia mostra um vinco mais vivo depois do estalo — sem líquido, apenas o traço mais acentuado sob os dedos.'
+        : hasLiquidNow
+          ? 'Você percorre com o dedo a fissura fina na porcelana. Ela está morna pelo café, mas completamente seca — nenhuma gota escapa.'
+          : 'Você percorre com o dedo a fissura fina na porcelana vazia. Está fria e completamente seca sob o toque.';
 
   const next: WorldState = {
     ...world,
@@ -2554,8 +2560,12 @@ export function advanceEncounter003(
         opacity: 0.34,
       };
       const obs = didLeak
-        ? 'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
-        : 'Assim que você chama aquilo de “cansaço”, a porcelana vazia estala de leve na fissura seca — sem líquido para escorrer, o traço apenas se acentua.';
+        ? baseEnc.crackNoticedEarly
+          ? 'A mesma fissura que antes estava seca cede assim que você chama aquilo de “cansaço”: um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
+          : 'Assim que você chama aquilo de “cansaço”, um fio fino de café vaza pela rachadura da xícara e deixa uma gota escura no pires.'
+        : baseEnc.crackNoticedEarly
+          ? 'A mesma fissura que antes repousava quieta na porcelana vazia estala assim que você chama aquilo de “cansaço” — sem líquido para escorrer, o traço apenas se acentua.'
+          : 'Assim que você chama aquilo de “cansaço”, a porcelana vazia estala de leve na fissura seca — sem líquido para escorrer, o traço apenas se acentua.';
 
       return {
         world: {

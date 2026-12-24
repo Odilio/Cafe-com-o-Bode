@@ -343,6 +343,45 @@ function smoothstep01(edge0: number, edge1: number, x: number): number {
 }
 
 /**
+ * Maps a continuous opening-exposure factor `depth ∈ [0, 1]` (e.g. `Dd` or `Dr`) into crisp
+ * 3-view porcelain turnaround weights (`exterior_white`, `rim_contrast`, `interior_dark`)
+ * with tight smoothstep transitions preventing prolonged double handles or ghosted saucers.
+ */
+export function resolveContrastCup006RenderStateFromDepth(rawDepth: number): {
+  perspective: ContrastCupPerspective006;
+  depthTilt: number;
+  wExterior: number;
+  wRim: number;
+  wInterior: number;
+  /** Subtle perspective foreshortening feedback during transition */
+  tiltScaleY: number;
+} {
+  const depthTilt = Number(Math.max(0, Math.min(1, rawDepth)).toFixed(3));
+  const extToRim = smoothstep01(0.21, 0.29, depthTilt);
+  const rimToInt = smoothstep01(0.71, 0.79, depthTilt);
+
+  const wExterior = Number((1 - extToRim).toFixed(3));
+  const wInterior = Number(rimToInt.toFixed(3));
+  const wRim = Number(Math.max(0, extToRim - rimToInt).toFixed(3));
+
+  const perspective: ContrastCupPerspective006 =
+    depthTilt >= 0.75 ? 'interior_dark' : depthTilt >= 0.25 ? 'rim_contrast' : 'exterior_white';
+
+  const midBump =
+    Math.sin(extToRim * Math.PI) * 0.025 + Math.sin(rimToInt * Math.PI) * 0.025;
+  const tiltScaleY = Number((1 - midBump).toFixed(4));
+
+  return {
+    perspective,
+    depthTilt,
+    wExterior,
+    wRim,
+    wInterior,
+    tiltScaleY,
+  };
+}
+
+/**
  * Resolves crisp 3-view turnaround opacities for Cup 006 (BLOCO II — Item 4).
  * Restricts cross-blending to narrow transition bands so canonical angles display a single
  * crisp porcelain silhouette with zero prolonged double handles or double saucers.
@@ -358,29 +397,12 @@ export function resolveContrastCup006RenderState(angleDeg: number): {
 } {
   const norm = ((angleDeg % 360) + 360) % 360;
   const perspective = resolveContrastCupPerspective006(norm);
-  const depthTilt = Number(((1 - Math.cos((norm * Math.PI) / 180)) / 2).toFixed(3));
-
-  // Tight smoothstep windows around depthTilt = 0.25 (exterior <-> rim) and 0.75 (rim <-> interior)
-  // preventing prolonged double handles or ghosted saucers while preserving crisp center alignment (Item 17)
-  const extToRim = smoothstep01(0.21, 0.29, depthTilt);
-  const rimToInt = smoothstep01(0.71, 0.79, depthTilt);
-
-  const wExterior = Number((1 - extToRim).toFixed(3));
-  const wInterior = Number(rimToInt.toFixed(3));
-  const wRim = Number(Math.max(0, extToRim - rimToInt).toFixed(3));
-
-  // Brief subtle vertical compression peak right at transition midpoints for physical tilt feel
-  const midBump =
-    Math.sin(extToRim * Math.PI) * 0.025 + Math.sin(rimToInt * Math.PI) * 0.025;
-  const tiltScaleY = Number((1 - midBump).toFixed(4));
+  const depthTilt = (1 - Math.cos((norm * Math.PI) / 180)) / 2;
+  const base = resolveContrastCup006RenderStateFromDepth(depthTilt);
 
   return {
+    ...base,
     perspective,
-    depthTilt,
-    wExterior,
-    wRim,
-    wInterior,
-    tiltScaleY,
   };
 }
 
@@ -425,6 +447,63 @@ export const MIRROR006_JAW_GRID: ReadonlyArray<readonly [number, number]> = [
 /** Default 1920×1080 logical stage centers of the mirror oval glass and contrast teacup */
 export const MIRROR006_DEFAULT_STAGE_POS = { x: 1228, y: 576 } as const;
 export const CUP006_DEFAULT_STAGE_POS = { x: 1065, y: 611 } as const;
+export const CUP006_DEFAULT_YAW_DEG = 28;
+/** Legitimate oak tabletop movement bounds for Cup 006 porcelain (1920×1080 stage center coordinates) */
+export const CUP006_TABLE_BOUNDS = {
+  minX: 780,
+  maxX: 1175,
+  minY: 532,
+  maxY: 678,
+  mirrorBaseCenterX: 1228,
+  mirrorBaseCenterY: 612,
+  minDistFromMirrorBase: 136,
+} as const;
+
+export function clampCup006StagePos(
+  rawX: number,
+  rawY: number
+): { x: number; y: number } {
+  let x = Math.max(
+    CUP006_TABLE_BOUNDS.minX,
+    Math.min(CUP006_TABLE_BOUNDS.maxX, Number.isFinite(rawX) ? rawX : CUP006_DEFAULT_STAGE_POS.x)
+  );
+  let y = Math.max(
+    CUP006_TABLE_BOUNDS.minY,
+    Math.min(CUP006_TABLE_BOUNDS.maxY, Number.isFinite(rawY) ? rawY : CUP006_DEFAULT_STAGE_POS.y)
+  );
+
+  // Prevent porcelain saucer from overlapping the antique brass mirror base
+  const dx = x - CUP006_TABLE_BOUNDS.mirrorBaseCenterX;
+  const dy = y - CUP006_TABLE_BOUNDS.mirrorBaseCenterY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < CUP006_TABLE_BOUNDS.minDistFromMirrorBase) {
+    const ux = dist > 0.001 ? dx / dist : -1;
+    const uy = dist > 0.001 ? dy / dist : 0;
+    x = Math.max(
+      CUP006_TABLE_BOUNDS.minX,
+      Math.min(
+        CUP006_TABLE_BOUNDS.maxX,
+        CUP006_TABLE_BOUNDS.mirrorBaseCenterX + ux * CUP006_TABLE_BOUNDS.minDistFromMirrorBase
+      )
+    );
+    y = Math.max(
+      CUP006_TABLE_BOUNDS.minY,
+      Math.min(
+        CUP006_TABLE_BOUNDS.maxY,
+        CUP006_TABLE_BOUNDS.mirrorBaseCenterY + uy * CUP006_TABLE_BOUNDS.minDistFromMirrorBase
+      )
+    );
+  }
+
+  return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+}
+
+export function resolveCup006StagePosFromState(enc: Encounter006State): { x: number; y: number } {
+  if (enc.cupPos && typeof enc.cupPos.x === 'number' && typeof enc.cupPos.y === 'number') {
+    return clampCup006StagePos(enc.cupPos.x, enc.cupPos.y);
+  }
+  return { ...CUP006_DEFAULT_STAGE_POS };
+}
 
 export interface ArticulatedMirrorAxes006 {
   yawDeg: number;
@@ -450,10 +529,68 @@ export function clampMirror006Axes(rawYawDeg: number, rawPitchDeg: number): Clam
         ? 'max'
         : null;
   return {
-    yawDeg: Number(Math.max(MIRROR006_YAW_MIN, Math.min(MIRROR006_YAW_MAX, rawYawDeg)).toFixed(1)),
-    pitchDeg: Number(Math.max(MIRROR006_PITCH_MIN, Math.min(MIRROR006_PITCH_MAX, rawPitchDeg)).toFixed(1)),
+    yawDeg: Number(Math.max(MIRROR006_YAW_MIN, Math.min(MIRROR006_YAW_MAX, rawYawDeg)).toFixed(2)),
+    pitchDeg: Number(Math.max(MIRROR006_PITCH_MIN, Math.min(MIRROR006_PITCH_MAX, rawPitchDeg)).toFixed(2)),
     hitYawLimit,
     hitPitchLimit,
+  };
+}
+
+/**
+ * Pure zero-loss mirror drag step accumulator (Part III — Items 21 & 22).
+ * Computes angular transform from gesture origin in unified 1920×1080 logical stage coordinates
+ * so sequences of tiny pointer movements (`< 0.4°`) never lose travel and match large drags identically.
+ */
+export function stepMirrorPointerDrag006(input: {
+  part: 'base' | 'frame';
+  startClientX: number;
+  startClientY: number;
+  currentClientX: number;
+  currentClientY: number;
+  startYawDeg: number;
+  startPitchDeg: number;
+  lastAppliedYawDeg: number;
+  lastAppliedPitchDeg: number;
+  /** Effective pixels-per-stage-unit scale (rendered mirror width / 260 stage px) */
+  stagePixelScale: number;
+}): {
+  deltaYawDeg: number;
+  deltaPitchDeg: number;
+  nextAppliedYawDeg: number;
+  nextAppliedPitchDeg: number;
+  hitLimit: 'min' | 'max' | null;
+  shouldApply: boolean;
+} {
+  const safeScale = Math.max(0.15, input.stagePixelScale);
+  const totalStageDx = (input.currentClientX - input.startClientX) / safeScale;
+  const totalStageDy = (input.currentClientY - input.startClientY) / safeScale;
+
+  if (input.part === 'base') {
+    const rawTargetYaw = input.startYawDeg + totalStageDx * 0.46;
+    const clamped = clampMirror006Axes(rawTargetYaw, input.startPitchDeg);
+    const deltaYawDeg = clamped.yawDeg - input.lastAppliedYawDeg;
+    const shouldApply = Math.abs(deltaYawDeg) >= 0.05;
+    return {
+      deltaYawDeg: shouldApply ? deltaYawDeg : 0,
+      deltaPitchDeg: 0,
+      nextAppliedYawDeg: shouldApply ? clamped.yawDeg : input.lastAppliedYawDeg,
+      nextAppliedPitchDeg: input.lastAppliedPitchDeg,
+      hitLimit: clamped.hitYawLimit,
+      shouldApply,
+    };
+  }
+
+  const rawTargetPitch = input.startPitchDeg + totalStageDy * 0.38;
+  const clamped = clampMirror006Axes(input.startYawDeg, rawTargetPitch);
+  const deltaPitchDeg = clamped.pitchDeg - input.lastAppliedPitchDeg;
+  const shouldApply = Math.abs(deltaPitchDeg) >= 0.05;
+  return {
+    deltaYawDeg: 0,
+    deltaPitchDeg: shouldApply ? deltaPitchDeg : 0,
+    nextAppliedYawDeg: input.lastAppliedYawDeg,
+    nextAppliedPitchDeg: shouldApply ? clamped.pitchDeg : input.lastAppliedPitchDeg,
+    hitLimit: clamped.hitPitchLimit,
+    shouldApply,
   };
 }
 
@@ -473,6 +610,185 @@ export function resolveMirror006AxesFromState(enc: Encounter006State): Articulat
     return { yawDeg: MIRROR006_TARGET_YAW_DEG, pitchDeg: MIRROR006_TARGET_PITCH_DEG };
   }
   return { yawDeg: MIRROR006_YAW_INITIAL, pitchDeg: MIRROR006_PITCH_INITIAL };
+}
+
+export interface Mirror006PorcelainReflection {
+  /** True when the 2.5D reflection ray r = 2(n·v)n - v intercepts the teacup's angular aperture */
+  visible: boolean;
+  /** 0..1 smooth entry visibility inside the silvered oval glass */
+  visibility: number;
+  /** Angular deviation in degrees between reflected ray r and mirror->porcelain direction u */
+  angularErrorDeg: number;
+  /** Reflected ray unit vector r = 2(n·v)n - v */
+  reflectedRay: { x: number; y: number; z: number };
+  /** Unit direction vector u = normalize(P - M) from mirror glass center to teacup */
+  cupDirection: { x: number; y: number; z: number };
+  /** True 2.5D spatial distance ||P - M|| (eliminating fixed hardcoded depth; Item 16) */
+  distance25D: number;
+  /** Apparent angular size scale inside the mirror inversely proportional to ||P - M|| */
+  apparentScale: number;
+  /** Projected teacup center offset inside the oval glass (SVG units relative to glass center) */
+  cupReflectOffsetX: number;
+  cupReflectOffsetY: number;
+  /** Exact reflected porcelain center and occlusion radii inside mirror SVG coordinates */
+  cupGlassCx: number;
+  cupGlassCy: number;
+  cupOccludeRx: number;
+  cupOccludeRy: number;
+  /** Unit 3D opening normal nCup of the porcelain vessel */
+  cupOpeningNormal: { x: number; y: number; z: number };
+  /** Direct observer exposure Dd = max(0, dot(nCup, vd)) */
+  directDotDd: number;
+  /** Mirror reflected exposure Dr = max(0, dot(nCup, vr)) */
+  reflectedDotDr: number;
+  /** Independent direct surface representation derived from Dd (Item 17–18) */
+  directRender: ReturnType<typeof resolveContrastCup006RenderStateFromDepth>;
+  /** Independent reflected surface representation derived from Dr (Item 17–18) */
+  reflectedRender: ReturnType<typeof resolveContrastCup006RenderStateFromDepth>;
+  /** True when direct view shows exterior while angled mirror simultaneously reveals dark interior/rim */
+  complementaryInteriorInMirror: boolean;
+}
+
+function normalize3(x: number, y: number, z: number): { x: number; y: number; z: number; len: number } {
+  const len = Math.hypot(x, y, z) || 1;
+  return { x: x / len, y: y / len, z: z / len, len };
+}
+
+/**
+ * Evaluates unified 2.5D reflection geometry (`M`, `E`, `P`, `n`, `v`, `r`, `u`, `||P - M||`) and
+ * independent direct (`Dd`) vs reflected (`Dr`) porcelain surface observations for Cup 006
+ * (Part III — Items 16–19). Strictly optional; never required to conclude Morning 006.
+ */
+export function evaluateMirror006PorcelainReflection(input: {
+  yawDeg: number;
+  pitchDeg: number;
+  mirrorStagePos?: { x: number; y: number };
+  cupStagePos?: { x: number; y: number };
+  cupAngleDeg?: number;
+  cupYawDeg?: number;
+}): Mirror006PorcelainReflection {
+  const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
+  const mirrorPos = input.mirrorStagePos ?? MIRROR006_DEFAULT_STAGE_POS;
+  const cupPos = input.cupStagePos ?? CUP006_DEFAULT_STAGE_POS;
+  const cupAngleDeg = typeof input.cupAngleDeg === 'number' ? input.cupAngleDeg : 20;
+  const cupYawDeg = typeof input.cupYawDeg === 'number' ? input.cupYawDeg : CUP006_DEFAULT_YAW_DEG;
+
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+
+  // 1. Unified 2.5D positions (+X right, +Y up, +Z toward seated observer)
+  const M = { x: mirrorPos.x, y: -(mirrorPos.y - 600) + 52, z: 0 }; // default: (1228, 76, 0)
+  const E = { x: mirrorPos.x, y: M.y + 56, z: 540 }; // seated observer eye directly before table
+  const P = {
+    x: cupPos.x,
+    y: 18,
+    z: Math.max(38, (cupPos.y - 510) * 1.45), // lower on screen (larger y) = closer to observer (+Z)
+  };
+
+  // 2. Mirror normal n(yaw, pitch), observer direction v = normalize(E - M), reflected ray r = 2(n·v)n - v
+  const n = {
+    x: Math.sin(yawRad) * Math.cos(pitchRad),
+    y: Math.sin(pitchRad),
+    z: Math.cos(yawRad) * Math.cos(pitchRad),
+  };
+  const v = normalize3(E.x - M.x, E.y - M.y, E.z - M.z);
+  const dotNV = n.x * v.x + n.y * v.y + n.z * v.z;
+  const r = normalize3(
+    2 * dotNV * n.x - v.x,
+    2 * dotNV * n.y - v.y,
+    2 * dotNV * n.z - v.z
+  );
+
+  // 3. Mirror-to-porcelain direction u = normalize(P - M) & true 2.5D distance ||P - M||
+  const u = normalize3(P.x - M.x, P.y - M.y, P.z - M.z);
+  const distance25D = u.len;
+  const referenceDistance = 226.57; // default distance at default cup & mirror positions
+  const apparentScale = Number(
+    Math.max(0.62, Math.min(1.52, referenceDistance / Math.max(85, distance25D))).toFixed(3)
+  );
+
+  const cosErr = Math.max(-1, Math.min(1, r.x * u.x + r.y * u.y + r.z * u.z));
+  const angularErrorDeg = Number(((Math.acos(cosErr) * 180) / Math.PI).toFixed(2));
+
+  // Smooth entry into oval glass aperture cone (slightly broader when cup moves closer)
+  const coneInner = 11 * Math.min(1.18, Math.max(0.88, apparentScale));
+  const coneOuter = 24 * Math.min(1.18, Math.max(0.88, apparentScale));
+  const visibility = Number((1 - smoothstep01(coneInner, coneOuter, angularErrorDeg)).toFixed(3));
+  const visible = visibility >= 0.18;
+
+  // Project horizontal & vertical angular delta into oval glass space so reflected cup glides with mirror rotation
+  const rayAzimuth = Math.atan2(r.x, Math.max(0.01, r.z));
+  const cupAzimuth = Math.atan2(u.x, Math.max(0.01, u.z));
+  const rayElevation = Math.asin(Math.max(-1, Math.min(1, r.y)));
+  const cupElevation = Math.asin(Math.max(-1, Math.min(1, u.y)));
+
+  const dAzDeg = ((cupAzimuth - rayAzimuth) * 180) / Math.PI;
+  const dElDeg = ((cupElevation - rayElevation) * 180) / Math.PI;
+
+  const cupReflectOffsetX = Number(Math.max(-36, Math.min(36, dAzDeg * 1.15)).toFixed(2));
+  const cupReflectOffsetY = Number(Math.max(-44, Math.min(44, -dElDeg * 1.35 + 10)).toFixed(2));
+  const cupGlassCx = Number((MIRROR006_GLASS_CX + cupReflectOffsetX).toFixed(2));
+  const cupGlassCy = Number((MIRROR006_GLASS_CY + cupReflectOffsetY).toFixed(2));
+  const cupOccludeRx = Number((25 * apparentScale).toFixed(2));
+  const cupOccludeRy = Number((24 * apparentScale).toFixed(2));
+
+  // 4. Independent direct vs reflected surface perspectives via cup opening normal nCup (Items 17–18)
+  const normAngle = ((cupAngleDeg % 360) + 360) % 360;
+  const depthTilt = (1 - Math.cos((normAngle * Math.PI) / 180)) / 2;
+  const cupYawRad = (cupYawDeg * Math.PI) / 180;
+  const nCup = normalize3(
+    Math.sin(cupYawRad) * (1 - 0.55 * depthTilt) * 0.72,
+    0.52 + 0.25 * (1 - Math.abs(depthTilt - 0.5) * 2),
+    -0.68 + 1.58 * depthTilt
+  );
+
+  // Direct view direction vd = normalize(E - P) and reflected view direction vr = normalize(M - P)
+  const vd = normalize3(E.x - P.x, E.y - P.y, E.z - P.z);
+  const vr = normalize3(M.x - P.x, M.y - P.y, M.z - P.z);
+
+  const directDotDd = Number(Math.max(0, nCup.x * vd.x + nCup.y * vd.y + nCup.z * vd.z).toFixed(4));
+  const reflectedDotDr = Number(Math.max(0, nCup.x * vr.x + nCup.y * vr.y + nCup.z * vr.z).toFixed(4));
+
+  const directRender = resolveContrastCup006RenderStateFromDepth(directDotDd);
+  const reflectedRender = resolveContrastCup006RenderStateFromDepth(reflectedDotDr);
+  const complementaryInteriorInMirror =
+    visible &&
+    directRender.perspective === 'exterior_white' &&
+    (reflectedRender.perspective === 'interior_dark' || reflectedRender.perspective === 'rim_contrast');
+
+  return {
+    visible,
+    visibility,
+    angularErrorDeg,
+    reflectedRay: {
+      x: Number(r.x.toFixed(4)),
+      y: Number(r.y.toFixed(4)),
+      z: Number(r.z.toFixed(4)),
+    },
+    cupDirection: {
+      x: Number(u.x.toFixed(4)),
+      y: Number(u.y.toFixed(4)),
+      z: Number(u.z.toFixed(4)),
+    },
+    distance25D: Number(distance25D.toFixed(2)),
+    apparentScale,
+    cupReflectOffsetX,
+    cupReflectOffsetY,
+    cupGlassCx,
+    cupGlassCy,
+    cupOccludeRx,
+    cupOccludeRy,
+    cupOpeningNormal: {
+      x: Number(nCup.x.toFixed(4)),
+      y: Number(nCup.y.toFixed(4)),
+      z: Number(nCup.z.toFixed(4)),
+    },
+    directDotDd,
+    reflectedDotDr,
+    directRender,
+    reflectedRender,
+    complementaryInteriorInMirror,
+  };
 }
 
 export interface ArticulatedMirrorStudy006 {
@@ -505,10 +821,16 @@ export interface ArticulatedMirrorStudy006 {
   frameScaleX: number;
   /** Subtle 3D vertical foreshortening of the oval frame as it tilts around side pivots */
   frameScaleY: number;
-  /** Fraction (0..1) of representative anatomical points inside the rendered oval aperture */
+  /** Raw anatomical framing fraction (0..1) inside the rendered oval aperture (before porcelain occlusion) */
   foreheadVisibleRatio: number;
   jawVisibleRatio: number;
-  /** Calibrated visibility booleans derived strictly from oval-aperture point inclusion (>= 0.70) */
+  /** Fraction (0..1) of in-aperture anatomical points physically occluded by the reflected porcelain (Item 20) */
+  foreheadOccludedRatio: number;
+  jawOccludedRatio: number;
+  /** Effective unobstructed visibility fraction (0..1) used identically by rendering and narrative recognition */
+  effectiveForeheadVisibility: number;
+  effectiveJawVisibility: number;
+  /** Calibrated visibility booleans derived strictly from unobstructed oval-aperture inclusion (>= 0.70) */
   foreheadVisible: boolean;
   jawVisible: boolean;
   bothRegionsObservable: boolean;
@@ -516,7 +838,7 @@ export interface ArticulatedMirrorStudy006 {
   releaseWarmth: number;
 }
 
-function measureRegionOvalInclusion(
+function measureRegionOvalAndOcclusion(
   points: ReadonlyArray<readonly [number, number]>,
   portraitX: number,
   portraitY: number,
@@ -524,9 +846,15 @@ function measureRegionOvalInclusion(
   xc: number,
   yc: number,
   rx: number,
-  ry: number
-): number {
+  ry: number,
+  occluder: { cx: number; cy: number; rx: number; ry: number } | null
+): {
+  framedRatio: number;
+  occludedRatio: number;
+  effectiveRatio: number;
+} {
   let inside = 0;
+  let occluded = 0;
   for (let i = 0; i < points.length; i += 1) {
     const [u, v] = points[i];
     const x = portraitX + u * portraitSize;
@@ -535,9 +863,19 @@ function measureRegionOvalInclusion(
     const dy = (y - yc) / ry;
     if (dx * dx + dy * dy <= 1) {
       inside += 1;
+      if (occluder) {
+        const odx = (x - occluder.cx) / occluder.rx;
+        const ody = (y - occluder.cy) / occluder.ry;
+        if (odx * odx + ody * ody <= 1) {
+          occluded += 1;
+        }
+      }
     }
   }
-  return Number((inside / points.length).toFixed(4));
+  const framedRatio = Number((inside / points.length).toFixed(4));
+  const occludedRatio = Number((occluded / points.length).toFixed(4));
+  const effectiveRatio = Number(((inside - occluded) / points.length).toFixed(4));
+  return { framedRatio, occludedRatio, effectiveRatio };
 }
 
 /**
@@ -546,24 +884,23 @@ function measureRegionOvalInclusion(
  *   serene upper face and contracted lower jaw are ALWAYS present at constant strength (`jawTensionOpacity = 1`).
  * - Horizontal base swivel `yawDeg ∈ [-45, +45]` and vertical tilt `pitchDeg ∈ [-25, +25]` only pan the
  *   reflection inside the oval opening; they never fade facial tension in or out.
- * - Forehead & jaw observability are computed strictly by testing representative anatomical point grids
- *   against the rendered oval equation `((x - xc)/rx)² + ((y - yc)/ry)² <= 1` (`>= 70%` inside).
- * - Glass smudge stays fixed on the silvered glass plane while the reflection glides behind it.
+ * - Separates anatomical framing, spatial occlusion by reflected porcelain inside the glass (Item 20),
+ *   and effective visibility so visual presentation and `mirrorJawObserved` share one exact authority.
  */
 export function evaluateArticulatedMirror006(input: {
   yawDeg: number;
   pitchDeg: number;
   expression: Encounter006State['mirrorExpression'];
   visualSoftened?: boolean;
+  cupStagePos?: { x: number; y: number };
+  mirrorStagePos?: { x: number; y: number };
+  cupReflection?: Mirror006PorcelainReflection;
 }): ArticulatedMirrorStudy006 {
   const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
   const visualSoftened = input.visualSoftened ?? input.expression === 'softened_honest';
 
   // Calibrated reflection shifts inside the oval aperture (centered at 90, 74)
-  // yawDeg = -24 -> reflectPanX = +15.84 (face shifted off to the side); yawDeg = 0 -> reflectPanX = 0
   const reflectPanX = Number((-yawDeg * 0.66).toFixed(2));
-  // pitchDeg = +16 -> reflectPanY = +25.3 (face pushed low, forehead visible, jaw clipped below bottom rim)
-  // pitchDeg = -6  -> reflectPanY = 0     (both forehead & clenched jaw framed cleanly inside oval)
   const reflectPanY = Number(((pitchDeg - MIRROR006_TARGET_PITCH_DEG) * 1.15).toFixed(2));
 
   // Fixed tarnish smudge anchored directly to the glass plane
@@ -584,8 +921,26 @@ export function evaluateArticulatedMirror006(input: {
   const portraitX = Number((MIRROR006_GLASS_CX - portraitSize / 2 + reflectPanX).toFixed(2));
   const portraitY = Number((MIRROR006_GLASS_CY - portraitSize / 2 + reflectPanY).toFixed(2));
 
-  // Real oval-aperture point-inclusion testing on the exact rendered portrait coordinates
-  const foreheadVisibleRatio = measureRegionOvalInclusion(
+  // Spatial occlusion by reflected porcelain sitting closer to the mirror than the seated protagonist (Item 20)
+  const cupRef =
+    input.cupReflection ??
+    evaluateMirror006PorcelainReflection({
+      yawDeg,
+      pitchDeg,
+      cupStagePos: input.cupStagePos,
+      mirrorStagePos: input.mirrorStagePos,
+    });
+  const occluder =
+    cupRef.visible && cupRef.visibility >= 0.25
+      ? {
+          cx: cupRef.cupGlassCx,
+          cy: cupRef.cupGlassCy,
+          rx: cupRef.cupOccludeRx,
+          ry: cupRef.cupOccludeRy,
+        }
+      : null;
+
+  const foreheadMeasure = measureRegionOvalAndOcclusion(
     MIRROR006_FOREHEAD_GRID,
     portraitX,
     portraitY,
@@ -593,9 +948,10 @@ export function evaluateArticulatedMirror006(input: {
     MIRROR006_GLASS_CX,
     MIRROR006_GLASS_CY,
     glassRx,
-    glassRy
+    glassRy,
+    occluder
   );
-  const jawVisibleRatio = measureRegionOvalInclusion(
+  const jawMeasure = measureRegionOvalAndOcclusion(
     MIRROR006_JAW_GRID,
     portraitX,
     portraitY,
@@ -603,11 +959,12 @@ export function evaluateArticulatedMirror006(input: {
     MIRROR006_GLASS_CX,
     MIRROR006_GLASS_CY,
     glassRx,
-    glassRy
+    glassRy,
+    occluder
   );
 
-  const foreheadVisible = foreheadVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
-  const jawVisible = jawVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
+  const foreheadVisible = foreheadMeasure.effectiveRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
+  const jawVisible = jawMeasure.effectiveRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
   const bothRegionsObservable = foreheadVisible && jawVisible;
 
   if (visualSoftened) {
@@ -629,8 +986,12 @@ export function evaluateArticulatedMirror006(input: {
       jawTensionOpacity: 0,
       frameScaleX,
       frameScaleY,
-      foreheadVisibleRatio,
-      jawVisibleRatio,
+      foreheadVisibleRatio: foreheadMeasure.framedRatio,
+      jawVisibleRatio: jawMeasure.framedRatio,
+      foreheadOccludedRatio: foreheadMeasure.occludedRatio,
+      jawOccludedRatio: jawMeasure.occludedRatio,
+      effectiveForeheadVisibility: foreheadMeasure.effectiveRatio,
+      effectiveJawVisibility: jawMeasure.effectiveRatio,
       foreheadVisible,
       jawVisible,
       bothRegionsObservable,
@@ -660,104 +1021,16 @@ export function evaluateArticulatedMirror006(input: {
     jawTensionOpacity,
     frameScaleX,
     frameScaleY,
-    foreheadVisibleRatio,
-    jawVisibleRatio,
+    foreheadVisibleRatio: foreheadMeasure.framedRatio,
+    jawVisibleRatio: jawMeasure.framedRatio,
+    foreheadOccludedRatio: foreheadMeasure.occludedRatio,
+    jawOccludedRatio: jawMeasure.occludedRatio,
+    effectiveForeheadVisibility: foreheadMeasure.effectiveRatio,
+    effectiveJawVisibility: jawMeasure.effectiveRatio,
     foreheadVisible,
     jawVisible,
     bothRegionsObservable,
     releaseWarmth: 0,
-  };
-}
-
-export interface Mirror006PorcelainReflection {
-  /** True when the simplified reflection ray R = 2(V·N)N - V intercepts the teacup's angular cone */
-  visible: boolean;
-  /** 0..1 smooth reflection visibility inside the silvered oval glass */
-  visibility: number;
-  /** Angular deviation in degrees between reflected ray R and mirror->cup direction D_cup */
-  angularErrorDeg: number;
-  /** Reflected ray unit vector R = 2(V·N)N - V */
-  reflectedRay: { x: number; y: number; z: number };
-  /** Unit direction vector from mirror glass center to teacup */
-  cupDirection: { x: number; y: number; z: number };
-  /** Projected teacup center offset inside the oval glass (SVG units relative to glass center) */
-  cupReflectOffsetX: number;
-  cupReflectOffsetY: number;
-}
-
-/**
- * Evaluates optional complementary reflection of Cup 006's porcelain teacup inside the articulated brass mirror
- * using simplified 3D reflection geometry `R = 2(V·N)N - V` evaluated against the teacup's actual relative
- * tabletop position (Part III — Item 24). Strictly optional; never required for narrative completion.
- */
-export function evaluateMirror006PorcelainReflection(input: {
-  yawDeg: number;
-  pitchDeg: number;
-  mirrorStagePos?: { x: number; y: number };
-  cupStagePos?: { x: number; y: number };
-}): Mirror006PorcelainReflection {
-  const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
-  const mirrorPos = input.mirrorStagePos ?? MIRROR006_DEFAULT_STAGE_POS;
-  const cupPos = input.cupStagePos ?? CUP006_DEFAULT_STAGE_POS;
-
-  const yawRad = (yawDeg * Math.PI) / 180;
-  const pitchRad = (pitchDeg * Math.PI) / 180;
-
-  // Mirror surface normal N oriented by horizontal base yaw and vertical pivot pitch
-  const nx = Math.sin(yawRad) * Math.cos(pitchRad);
-  const ny = Math.sin(pitchRad);
-  const nz = Math.cos(yawRad) * Math.cos(pitchRad);
-
-  // Observer direction V = (0, 0, 1) -> reflected viewing ray R = 2(V·N)N - V
-  const dotVN = nz;
-  const rx = 2 * dotVN * nx;
-  const ry = 2 * dotVN * ny;
-  const rz = 2 * dotVN * nz - 1;
-
-  // Actual 3D vector from mirror glass center to teacup resting on the oak tabletop (+X right, +Y up, +Z toward viewer)
-  const rawDx = cupPos.x - mirrorPos.x;
-  const rawDy = -(cupPos.y - mirrorPos.y) - 34;
-  const rawDz = 135;
-  const dist = Math.hypot(rawDx, rawDy, rawDz) || 1;
-  const cx = rawDx / dist;
-  const cy = rawDy / dist;
-  const cz = rawDz / dist;
-
-  const cosErr = Math.max(-1, Math.min(1, rx * cx + ry * cy + rz * cz));
-  const angularErrorDeg = Number(((Math.acos(cosErr) * 180) / Math.PI).toFixed(2));
-
-  // Natural smooth reflection visibility inside a 24° cone around exact reflection alignment
-  const visibility = Number((1 - smoothstep01(11, 24, angularErrorDeg)).toFixed(3));
-  const visible = visibility >= 0.18;
-
-  // Project horizontal & vertical angular delta into oval glass space so the reflected cup glides with mirror rotation
-  const rayAzimuth = Math.atan2(rx, Math.max(0.01, rz));
-  const cupAzimuth = Math.atan2(cx, Math.max(0.01, cz));
-  const rayElevation = Math.asin(Math.max(-1, Math.min(1, ry)));
-  const cupElevation = Math.asin(Math.max(-1, Math.min(1, cy)));
-
-  const dAzDeg = ((cupAzimuth - rayAzimuth) * 180) / Math.PI;
-  const dElDeg = ((cupElevation - rayElevation) * 180) / Math.PI;
-
-  const cupReflectOffsetX = Number(Math.max(-36, Math.min(36, dAzDeg * 1.15)).toFixed(2));
-  const cupReflectOffsetY = Number(Math.max(-44, Math.min(44, -dElDeg * 1.35 + 4)).toFixed(2));
-
-  return {
-    visible,
-    visibility,
-    angularErrorDeg,
-    reflectedRay: {
-      x: Number(rx.toFixed(4)),
-      y: Number(ry.toFixed(4)),
-      z: Number(rz.toFixed(4)),
-    },
-    cupDirection: {
-      x: Number(cx.toFixed(4)),
-      y: Number(cy.toFixed(4)),
-      z: Number(cz.toFixed(4)),
-    },
-    cupReflectOffsetX,
-    cupReflectOffsetY,
   };
 }
 
