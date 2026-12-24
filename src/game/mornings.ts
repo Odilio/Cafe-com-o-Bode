@@ -15,6 +15,7 @@ import {
   CUP002_CLOTH_PARTICIPATION_MIN,
   CUP002_OPTIMAL_CLOTH_COVERAGE,
   CUP002_PEAK_GLARE_ANGLE_DEG,
+  CUP002_SPOON_LOGICAL_BOUNDS,
   evaluateLightReflectionStudy002,
 } from './livingWorld';
 import { APOTHECARY_JARS_003 } from './scenes';
@@ -360,20 +361,35 @@ export function getEncounter002Step(world: WorldState): EncounterBeatView<Encoun
                 presentation: 'world_action',
               },
             ]
-          : [
-              {
-                id: 'erguer_pano_002',
-                label: 'Posicionar o pano bordô parcialmente sob a luminária branca',
-                kind: 'action',
-                presentation: 'world_action',
-              },
-              {
-                id: 'pedir_bode_pano_002',
-                label: '— Pode filtrar um pouco essa lâmpada com o pano?',
-                kind: 'speech',
-                presentation: 'dialogue',
-              },
-            ],
+          : enc.clothOnLamp
+            ? [
+                {
+                  id: 'girar_colher_002',
+                  label: 'Inclinar a colher de prata para fora do brilho direto',
+                  kind: 'action',
+                  presentation: 'world_action',
+                },
+                {
+                  id: 'pedir_bode_pano_002',
+                  label: '— Pode mostrar como a luz filtrada e a colher se ajustam juntas?',
+                  kind: 'speech',
+                  presentation: 'dialogue',
+                },
+              ]
+            : [
+                {
+                  id: 'erguer_pano_002',
+                  label: 'Posicionar o pano bordô parcialmente sob a luminária branca',
+                  kind: 'action',
+                  presentation: 'world_action',
+                },
+                {
+                  id: 'pedir_bode_pano_002',
+                  label: '— Pode filtrar um pouco essa lâmpada com o pano?',
+                  kind: 'speech',
+                  presentation: 'dialogue',
+                },
+              ],
         allowDwellingSilence: true,
         canManipulateCup: true,
         canAskForCoffee: true,
@@ -690,10 +706,98 @@ export function rotateSpoonIn002(
 }
 
 /**
+ * Repositions the silver spoon across the oak tabletop in Cup 002 (Part IV — Item 31).
+ * Allows sliding the spoon into or out of the cloth's projected filtered region while
+ * preserving the mandatory participation of the burgundy cloth (`clothParticipates`).
+ */
+export function moveSpoonIn002(
+  world: WorldState,
+  logicalX: number,
+  logicalY: number,
+  options?: { allowStepAdvance?: boolean }
+): EncounterTransitionResult {
+  if (world.dramaturgia.activeEpisodeId !== '002') {
+    return { world, audioCue: 'none', changed: false };
+  }
+  const enc = world.encounter002;
+  const clampedX = Math.round(
+    Math.max(CUP002_SPOON_LOGICAL_BOUNDS.minX, Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxX, logicalX))
+  );
+  const clampedY = Math.round(
+    Math.max(CUP002_SPOON_LOGICAL_BOUNDS.minY, Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxY, logicalY))
+  );
+  const movedDist = Math.hypot(
+    clampedX - world.tableObjects.colher.x,
+    clampedY - world.tableObjects.colher.y
+  );
+  if (movedDist < 1) {
+    return { world, audioCue: 'none', changed: false };
+  }
+
+  const nextColher = { ...world.tableObjects.colher, x: clampedX, y: clampedY };
+  const previewWorld: WorldState = {
+    ...world,
+    tableObjects: {
+      ...world.tableObjects,
+      colher: nextColher,
+    },
+  };
+  const optical = evaluateLightReflectionStudy002(previewWorld);
+  const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
+  const alreadyDiscovered =
+    enc.lampFlickered ||
+    enc.isDwellingInSilence ||
+    enc.reflectionSmileState === 'settled_true' ||
+    enc.stepId === 'm002_filtrar_luz' ||
+    enc.stepId === 'm002_pano_retirado' ||
+    enc.stepId === 'm002_comparacao' ||
+    enc.stepId === 'm002_silencio_livre';
+
+  const obs =
+    enc.reflectionSmileState === 'settled_true'
+      ? 'A colher desliza pelo carvalho entre luz e sombra; na concha de prata o rosto segue calmo e inteiro.'
+      : optical.isLegibleForDiscovery
+        ? 'Você desliza a prata para dentro da faixa filtrada pelo pano; a sombra na madeira suaviza e o sorriso tenso desponta nítido na concha.'
+        : optical.lightBoundaryCrossesSpoon
+          ? 'A borda da luz filtrada atravessa a colher: metade da prata ainda brilha seca enquanto a concha entra em penumbra.'
+          : optical.lightRegime === 'too_dark'
+            ? 'Mais fundo na sombra do pano, a prata escurece demais e o contorno volta a sumir.'
+            : 'Você desliza a colher sobre o carvalho, mas sob o clarão direto da luminária a prata ainda achata o reflexo.';
+
+  const next: WorldState = {
+    ...previewWorld,
+    lastObservation: alreadyDiscovered ? world.lastObservation : obs,
+    encounter002: {
+      ...enc,
+      spoonObserved: true,
+      earlySpoonTouched: enc.earlySpoonTouched || isEarly,
+      bodePose: isEarly || alreadyDiscovered ? enc.bodePose : 'olhar_xicara',
+    },
+  };
+
+  if (
+    options?.allowStepAdvance &&
+    !isEarly &&
+    enc.stepId === 'm002_explorar_colher' &&
+    optical.isLegibleForDiscovery
+  ) {
+    const confirmed = confirmOpticalDiscoveryIn002(next);
+    if (confirmed.changed) {
+      return { world: confirmed.world, audioCue: 'silver', changed: true };
+    }
+  }
+
+  return { world: next, audioCue: 'silver', changed: true };
+}
+
+/**
  * Toggling the burgundy cloth between the oak tabletop (0) and the balanced partial-filtering
  * region (`CUP002_OPTIMAL_CLOTH_COVERAGE`, 0.65) under the harsh white overhead lamp.
  * - Strictly targets the overhead white lamp ('overhead_lamp'), NEVER the low brass candle.
  * - Never pushes coverage to smothering darkness (`1.0`) when filtering for contrast.
+ * - Normal manipulation (`byBode = false`) ONLY acts on the cloth and NEVER silently rotates
+ *   the spoon behind the player's back (Item 34). Only an explicit Bode demonstration (`byBode = true`)
+ *   visibly adjusts both cloth and spoon together.
  * - Removing the cloth restores present harsh white glare while preserving historical filtering & stain.
  */
 export function toggleClothFilterIn002(
@@ -711,15 +815,15 @@ export function toggleClothFilterIn002(
   const nextCoverage = nextOnLamp ? CUP002_OPTIMAL_CLOTH_COVERAGE : 0;
   const isEarly = enc.stepId === 'm002_chegada' || enc.stepId === 'm002_luz_excessiva';
 
-  // When an explicit dialogue choice asks to filter the lamp during m002_explorar_colher,
-  // also deflect the spoon out of peak glare if it is still locked at theta0 so Q >= 0.78 holds physically.
+  // Item 34: Normal cloth manipulation NEVER silently auto-rotates the spoon.
+  // Only an explicit Bode demonstration (byBode === true) visibly adjusts both the cloth and spoon angle.
   const currentSpoonAngle = world.tableObjects.colher.angle;
   const currentG = Math.abs(
     Math.cos(((currentSpoonAngle - CUP002_PEAK_GLARE_ANGLE_DEG) * Math.PI) / 180)
   );
-  const shouldAdjustSpoonForChoice =
-    nextOnLamp && allowStepAdvance && !isEarly && enc.stepId === 'm002_explorar_colher' && currentG > 0.43;
-  const nextSpoonAngle = shouldAdjustSpoonForChoice
+  const shouldAdjustSpoonForBodeDemo =
+    byBode && nextOnLamp && allowStepAdvance && !isEarly && enc.stepId === 'm002_explorar_colher' && currentG > 0.43;
+  const nextSpoonAngle = shouldAdjustSpoonForBodeDemo
     ? normalizeAngle(CUP002_PEAK_GLARE_ANGLE_DEG + 72)
     : currentSpoonAngle;
 
@@ -743,8 +847,12 @@ export function toggleClothFilterIn002(
 
   const obs = nextOnLamp
     ? byBode
-      ? 'O Bode ergue o pano bordô como anteparo parcial sob a luminária branca. A mesa fica menos clara e mais visível; o linho ganha uma mancha escura.'
-      : 'Você posiciona o pano bordô parcialmente sob a luminária branca. O clarão recua, os contornos reaparecem e o tecido ganha uma mancha escura.'
+      ? shouldAdjustSpoonForBodeDemo
+        ? 'O Bode ergue o pano bordô como anteparo parcial sob a luminária branca e inclina de leve a colher de prata para fora do clarão direto; o contorno tenso surge nítido no metal e o linho ganha uma mancha escura.'
+        : 'O Bode ergue o pano bordô como anteparo parcial sob a luminária branca. A mesa fica menos clara e mais visível; o linho ganha uma mancha escura.'
+      : study.isLegibleForDiscovery
+        ? 'Você posiciona o pano bordô parcialmente sob a luminária branca. O clarão recua, os contornos reaparecem nítidos na prata e o tecido ganha uma mancha escura.'
+        : 'Você posiciona o pano bordô parcialmente sob a luminária branca. A luz filtrada cai sobre a mesa e mancha de leve o linho, mas o brilho direto na concha da prata ainda disputa o contorno.'
     : 'Você retira o pano bordô da luminária e o devolve manchado ao carvalho. A luz branca volta a cair dura sobre a mesa.';
 
   const nextSmileState =
@@ -810,8 +918,8 @@ export function toggleClothFilterIn002(
       hadFilteredLamp: enc.hadFilteredLamp || markStain,
       clothReturnedToTable: !nextOnLamp && enc.clothOnLamp ? true : enc.clothReturnedToTable,
       earlyClothTouched: enc.earlyClothTouched || isEarly,
-      spoonObserved: enc.spoonObserved || shouldAdjustSpoonForChoice,
-      spoonRotationCount: shouldAdjustSpoonForChoice ? enc.spoonRotationCount + 1 : enc.spoonRotationCount,
+      spoonObserved: enc.spoonObserved || shouldAdjustSpoonForBodeDemo,
+      spoonRotationCount: shouldAdjustSpoonForBodeDemo ? enc.spoonRotationCount + 1 : enc.spoonRotationCount,
       reflectionSmileState: nextSmileState,
       observedOpticalPhases: Array.from(
         new Set<'before' | 'during' | 'after'>([
@@ -1145,19 +1253,32 @@ export function advanceEncounter002(
     }
 
     case 'girar_colher_002': {
-      // Physical gesture -> rotates the silver spoon and registers its specular shift
+      // Physical gesture -> rotates the silver spoon and registers its specular shift.
+      // When the cloth is already filtering the lamp, tilting the spoon cleanly off the -24°
+      // glare axis (toward 66°, perpendicular to specular glare) achieves optical legibility
+      // regardless of where Morning 001 left the spoon and advances honestly to m002_filtrar_luz.
+      const tiltDelta = baseEnc.clothOnLamp
+        ? 66 - world.tableObjects.colher.angle
+        : 32;
       const spun = rotateSpoonIn002(
         { ...world, encounter002: { ...baseEnc, stepId: 'm002_explorar_colher' } },
-        32
+        tiltDelta
       );
+      const studyAfterSpin = evaluateLightReflectionStudy002(spun.world);
+      const advancesToFiltered =
+        baseEnc.stepId === 'm002_explorar_colher' && studyAfterSpin.isLegibleForDiscovery;
       return {
         ...spun,
         world: {
           ...spun.world,
           encounter002: {
             ...spun.world.encounter002,
-            stepId: 'm002_explorar_colher',
-            bodePose: spun.world.encounter002.clothOnLamp ? 'inclinacao_cabeca' : 'olhar_xicara',
+            stepId: advancesToFiltered ? 'm002_filtrar_luz' : 'm002_explorar_colher',
+            framing: advancesToFiltered ? 'plano_detalhe' : spun.world.encounter002.framing,
+            bodePose:
+              advancesToFiltered || spun.world.encounter002.clothOnLamp
+                ? 'inclinacao_cabeca'
+                : 'olhar_xicara',
           },
         },
       };

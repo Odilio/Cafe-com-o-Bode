@@ -705,9 +705,10 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       };
     })(),
     encounter007: (() => {
+      const raw007 = parsed.encounter007;
       const merged007 = {
         ...base.encounter007,
-        ...(parsed.encounter007 ?? {}),
+        ...(raw007 ?? {}),
       };
       // Legacy migration (§10): if black lid was already lifted in an older save lacking `blackLidPos`,
       // backfill its independent resting coordinate beside the hydrated cup so lid/cup stay decoupled.
@@ -716,7 +717,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
           ? computeDetachedLidPosition007(hydratedTableObjects.xicara)
           : merged007.blackLidPos ?? null;
       const rawSpatialStage =
-        parsed.encounter007?.spatialStage ??
+        raw007?.spatialStage ??
         (merged007.spatialZone === 'cellar_threshold'
           ? ('cellar_threshold' as const)
           : ('table' as const));
@@ -727,11 +728,27 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             ? ('cellar_threshold' as const)
             : ('table' as const)
           : rawSpatialStage;
+      // Part X — Item 60: Sanitize Cup 007 lock mechanism fields on legacy saves without fabricating
+      // unexperienced interior/stop observations while preserving already-completed scene states.
+      const lockKeyAngleDeg =
+        typeof raw007?.lockKeyAngleDeg === 'number' && Number.isFinite(raw007.lockKeyAngleDeg)
+          ? Math.max(0, Math.min(65, raw007.lockKeyAngleDeg))
+          : 0;
+      const lockCoverSlidePx =
+        typeof raw007?.lockCoverSlidePx === 'number' && Number.isFinite(raw007.lockCoverSlidePx)
+          ? Math.max(0, Math.min(133, raw007.lockCoverSlidePx))
+          : 0;
+      const lockInteriorObserved = raw007?.lockInteriorObserved === true;
+      const lockStopObserved = raw007?.lockStopObserved === true;
       return {
         ...merged007,
         blackLidPos: migratedBlackLidPos,
         spatialStage: sanitizedSpatialStage,
         spatialWalkTarget: null,
+        lockKeyAngleDeg,
+        lockCoverSlidePx,
+        lockInteriorObserved,
+        lockStopObserved,
       };
     })(),
     encounter008: {
@@ -754,9 +771,15 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
       ...(parsed.encounter011 ?? {}),
     },
     encounter012: (() => {
+      const raw012 = parsed.encounter012;
+      const sanitizedCupY =
+        typeof raw012?.cupPositionY === 'number' && Number.isFinite(raw012.cupPositionY)
+          ? Math.max(72, Math.min(88, raw012.cupPositionY))
+          : base.encounter012.cupPositionY ?? 79;
       const merged012 = {
         ...base.encounter012,
-        ...(parsed.encounter012 ?? {}),
+        ...(raw012 ?? {}),
+        cupPositionY: sanitizedCupY,
         saltSegmentsTraced: 4,
       };
       // Bloco G #29: If reload happened during active salt resistance/oscillation before stabilization,
@@ -770,6 +793,7 @@ export function hydrateWorldState(parsed: Partial<WorldState>): WorldState {
             flameStabilized: false,
             voiceSpokeCalmly: false,
             cupPositionX: Math.min(merged012.cupPositionX ?? 34, 42),
+            cupPositionY: sanitizedCupY,
           }
         : merged012;
     })(),

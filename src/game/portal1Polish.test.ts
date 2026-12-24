@@ -864,8 +864,9 @@ test('v46 BLOCO II (Items 4–7): normalized Cup 006 porcelain, surface crack, l
   const mirrorReleased = resolveMirror006JawReveal(108, 'softened_honest', true);
   assert.equal(mirrorUp.perspective, 'serene_forehead');
   assert.equal(mirrorTilted.perspective, 'tense_jaw');
-  assert.ok(mirrorTilted.jawTensionOpacity > 0.9, 'Tilted mirror must reveal localized jaw tension');
-  assert.ok(mirrorUp.jawTensionOpacity < 0.2, 'Upright mirror must keep jaw veiled');
+  assert.equal(mirrorUp.jawTensionOpacity, 1, 'Jaw tension is already constantly present in the composite face before release');
+  assert.equal(mirrorTilted.jawTensionOpacity, 1, 'Tilting pans the aperture rather than fading jaw tension');
+  assert.ok(mirrorUp.verticalPanPx > mirrorTilted.verticalPanPx, 'Tilting mirror shifts face vertically inside oval aperture');
   assert.equal(mirrorReleased.jawTensionOpacity, 0, 'Softened honest release relaxes jaw completely');
 
   // Cup 014 normalized 640×560 transparent porcelain sprites & sharpened turnaround

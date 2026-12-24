@@ -3043,6 +3043,145 @@ class CafeAudioEngine {
     });
   }
 
+  private lastLock007CueMs: Record<string, number> = {};
+
+  /**
+   * Specific physical acoustics for Cup 007's Observation & Containment Instrument (Part II — Item 16).
+   * Distinguishes key engagement, rotational friction, initial cover play, interference stop,
+   * guide sliding, internal linkage movement, and final heavy iron batente contact without
+   * spamming on every pointer update or emitting gamey reward chimes.
+   */
+  public playLock007Cue(
+    kind:
+      | 'key_engage'
+      | 'key_friction'
+      | 'cover_play'
+      | 'interference_hit'
+      | 'cover_slide'
+      | 'linkage_move'
+      | 'batente_stop'
+      | 'key_withdraw'
+  ): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target || this.isAudioOutputBlocked()) return;
+    const nowMs = Date.now();
+    const minIntervalMs =
+      kind === 'key_friction'
+        ? 95
+        : kind === 'cover_slide' || kind === 'linkage_move'
+          ? 110
+          : kind === 'interference_hit' || kind === 'batente_stop'
+            ? 150
+            : 80;
+    const prevMs = this.lastLock007CueMs[kind] ?? 0;
+    if (nowMs - prevMs < minIntervalMs) return;
+    this.lastLock007CueMs[kind] = nowMs;
+
+    const now = this.ctx.currentTime;
+
+    if (kind === 'key_engage' || kind === 'key_withdraw') {
+      const startFreq = kind === 'key_engage' ? 420 : 310;
+      const endFreq = kind === 'key_engage' ? 215 : 240;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.065);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.048, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.095);
+      osc.connect(gain);
+      gain.connect(target);
+      osc.start(now);
+      osc.stop(now + 0.11);
+      return;
+    }
+
+    if (kind === 'key_friction' || kind === 'linkage_move') {
+      const dur = kind === 'key_friction' ? 0.075 : 0.09;
+      const len = Math.max(128, Math.floor(this.ctx.sampleRate * dur));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.sin((i / len) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(kind === 'key_friction' ? 1180 : 690, now);
+      filter.Q.value = kind === 'key_friction' ? 4.8 : 3.2;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(kind === 'key_friction' ? 0.024 : 0.03, now);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(target);
+      src.start(now);
+      return;
+    }
+
+    if (kind === 'cover_play' || kind === 'cover_slide') {
+      const dur = kind === 'cover_play' ? 0.065 : 0.11;
+      const len = Math.max(128, Math.floor(this.ctx.sampleRate * dur));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.sin((i / len) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(kind === 'cover_play' ? 540 : 880, now);
+      filter.frequency.linearRampToValueAtTime(kind === 'cover_play' ? 410 : 720, now + dur);
+      filter.Q.value = 3.5;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(kind === 'cover_play' ? 0.028 : 0.034, now);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(target);
+      src.start(now);
+      return;
+    }
+
+    if (kind === 'interference_hit') {
+      // Crisp dead-stop metallic clink against the interference plate
+      [540, 210].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = idx === 0 ? 'square' : 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.68, now + 0.055);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(idx === 0 ? 0.022 : 0.042, now + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.07);
+        osc.connect(gain);
+        gain.connect(target);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      });
+      return;
+    }
+
+    // 'batente_stop': heavy solid wrought-iron bolt striking immovable iron batente
+    [126, 365].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.58, now + 0.12);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(idx === 0 ? 0.072 : 0.034, now + 0.007);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.15);
+      osc.connect(gain);
+      gain.connect(target);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    });
+  }
+
   public playDoorScratch(options?: { proximity?: 'table' | 'behind_chair_door' }): void {
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
@@ -3677,6 +3816,30 @@ class CafeAudioEngine {
         return;
       case 'voice_eu_avisei':
         this.playDoorVoice010('eu_avisei');
+        return;
+      case 'lock_key_engage':
+        this.playLock007Cue('key_engage');
+        return;
+      case 'lock_key_friction':
+        this.playLock007Cue('key_friction');
+        return;
+      case 'lock_cover_play':
+        this.playLock007Cue('cover_play');
+        return;
+      case 'lock_interference_hit':
+        this.playLock007Cue('interference_hit');
+        return;
+      case 'lock_cover_slide':
+        this.playLock007Cue('cover_slide');
+        return;
+      case 'lock_linkage_move':
+        this.playLock007Cue('linkage_move');
+        return;
+      case 'lock_batente_stop':
+        this.playLock007Cue('batente_stop');
+        return;
+      case 'lock_key_withdraw':
+        this.playLock007Cue('key_withdraw');
         return;
       case 'door_knock':
         this.playDoorKnock();

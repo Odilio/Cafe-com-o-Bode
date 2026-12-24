@@ -72,6 +72,7 @@ function completeMorning002(after001: WorldState): WorldState {
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
   w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
   w = advanceEncounter002(w, 'erguer_pano_002').world;
+  w = advanceEncounter002(w, 'girar_colher_002').world;
   w = advanceEncounter002(w, 'retirar_pano_002').world;
   w = advanceEncounter002(w, 'observar_contraste_002').world;
   w = advanceEncounter002(w, 'permanecer_manha_002').world;
@@ -159,18 +160,25 @@ test('Morning 002 (A Máscara da Luz): full canonical flow, cloth removal restor
   assert.equal(w.encounter002.spoonObserved, true);
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
 
-  // Step 3 -> Step 4: Partial cloth filter over overhead lamp (NEVER auto-concludes 002!)
+  // Step 3 -> Step 4: Partial cloth filter over overhead lamp (Item 34: NEVER silently rotates spoon!)
+  const spoonAngleBeforeCloth = w.tableObjects.colher.angle;
   const filtered = advanceEncounter002(w, 'erguer_pano_002');
   assert.equal(filtered.changed, true);
   assert.equal(filtered.audioCue, 'cloth');
   w = filtered.world;
-  assert.equal(w.encounter002.stepId, 'm002_filtrar_luz');
+  assert.equal(w.tableObjects.colher.angle, spoonAngleBeforeCloth);
   assert.equal(w.encounter002.clothOnLamp, true);
   assert.equal(w.encounter002.clothPosition, 'lamp');
   assert.equal(w.encounter002.affectedLightSource, 'overhead_lamp');
   assert.equal(w.encounter002.hadFilteredLamp, true);
-  assert.equal(w.encounter002.reflectionSmileState, 'softened');
   assert.equal(w.dramaturgia.sceneRuntime.clothStained, true);
+  assert.equal(w.encounter002.stepId, 'm002_explorar_colher');
+  // Tilting the spoon out of direct glare completes optical legibility cleanly (NEVER auto-concludes 002!)
+  const tilted = advanceEncounter002(w, 'girar_colher_002');
+  assert.equal(tilted.changed, true);
+  w = tilted.world;
+  assert.equal(w.encounter002.stepId, 'm002_filtrar_luz');
+  assert.equal(w.encounter002.reflectionSmileState, 'softened');
   assert.equal(w.dramaturgia.completedEpisodes.includes('002'), false);
 
   // Step 4 -> Step 5: Removing cloth from lamp restores PRESENT harsh glare while keeping stain & hadFilteredLamp!

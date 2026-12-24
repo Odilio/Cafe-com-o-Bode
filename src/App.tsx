@@ -52,6 +52,7 @@ import {
   getEncounter002Step,
   getEncounter003Step,
   getEncounter014Step,
+  moveSpoonIn002,
   observeElementIn003,
   openJarIn003,
   pullCorkIn003,
@@ -470,6 +471,30 @@ function playEncounterAudioCue(
       return;
     case 'voice_eu_avisei':
       cafeAudio.playDoorVoice010('eu_avisei', { proximity: options?.proximity010 });
+      return;
+    case 'lock_key_engage':
+      cafeAudio.playLock007Cue('key_engage');
+      return;
+    case 'lock_key_friction':
+      cafeAudio.playLock007Cue('key_friction');
+      return;
+    case 'lock_cover_play':
+      cafeAudio.playLock007Cue('cover_play');
+      return;
+    case 'lock_interference_hit':
+      cafeAudio.playLock007Cue('interference_hit');
+      return;
+    case 'lock_cover_slide':
+      cafeAudio.playLock007Cue('cover_slide');
+      return;
+    case 'lock_linkage_move':
+      cafeAudio.playLock007Cue('linkage_move');
+      return;
+    case 'lock_batente_stop':
+      cafeAudio.playLock007Cue('batente_stop');
+      return;
+    case 'lock_key_withdraw':
+      cafeAudio.playLock007Cue('key_withdraw');
       return;
     case 'door_knock':
       cafeAudio.playDoorKnock({ proximity: options?.proximity010 });
@@ -1658,6 +1683,21 @@ export default function App() {
     });
   }, [clearAssistedHintSequence]);
 
+  const handleMoveSpoon002 = useCallback((logicalX: number, logicalY: number) => {
+    clearAssistedHintSequence();
+    setWorld((prev) => {
+      const res = moveSpoonIn002(prev, logicalX, logicalY);
+      if (res.changed && res.audioCue !== 'none') {
+        const now = performance.now();
+        if (now - lastSpoonSoundAtRef.current >= 280) {
+          lastSpoonSoundAtRef.current = now;
+          playEncounterAudioCue(res.audioCue);
+        }
+      }
+      return res.world;
+    });
+  }, [clearAssistedHintSequence]);
+
   const handleToggleClothFilter002 = useCallback(() => {
     clearAssistedHintSequence();
     setWorld((prev) => {
@@ -2207,10 +2247,10 @@ export default function App() {
     });
   }, [clearAssistedHintSequence]);
 
-  const handleMoveCupToSaltBoundary012 = useCallback((targetX?: number) => {
+  const handleMoveCupToSaltBoundary012 = useCallback((targetX?: number, targetY?: number) => {
     clearAssistedHintSequence();
     setWorld((prev) => {
-      const res = moveCupToSaltBoundaryIn012(prev, targetX, { staged: true });
+      const res = moveCupToSaltBoundaryIn012(prev, targetX, { staged: true, targetY });
       if (res.changed && res.audioCue !== 'none') playEncounterAudioCue(res.audioCue);
       return res.world;
     });
@@ -2511,17 +2551,21 @@ export default function App() {
           break;
         }
         case 'assist_007_test_latch':
-          // Real physical containment-lock sequence: touch key -> engage tip -> turn 65° -> pull lever to slide inspection cover
+          // Real two-circuit observation demonstration: engage key -> align witness at 32.5° -> slide cover open -> turn to 65° to witness batente stop
           scheduleSteps([
             { delayMs: 0, run: (prev) => touchRustyKeyIn007(prev) },
             { delayMs: 240, run: (prev) => updateContainmentLockIn007(prev, { type: 'engage_key' }) },
             {
               delayMs: 560,
-              run: (prev) => updateContainmentLockIn007(prev, { type: 'turn_key', angleDeg: 65 }),
+              run: (prev) => updateContainmentLockIn007(prev, { type: 'turn_key', angleDeg: 32.5 }),
             },
             {
-              delayMs: 920,
-              run: (prev) => updateContainmentLockIn007(prev, { type: 'move_lever', intent: 1 }),
+              delayMs: 960,
+              run: (prev) => updateContainmentLockIn007(prev, { type: 'slide_cover', slidePx: 133 }),
+            },
+            {
+              delayMs: 1380,
+              run: (prev) => updateContainmentLockIn007(prev, { type: 'turn_key', angleDeg: 65 }),
             },
           ]);
           break;
@@ -4229,6 +4273,7 @@ export default function App() {
                 onStirCup={handleStirFreeCoffee}
                 onToggleCandle={() => handleToggleActive('vela')}
                 onRotateSpoon002={handleRotateSpoon002}
+                onMoveSpoon002={handleMoveSpoon002}
                 onToggleClothFilter002={handleToggleClothFilter002}
                 onSetClothCoverage002={handleSetClothCoverage002}
                 onConfirmOpticalDiscovery002={handleConfirmOpticalDiscovery002}

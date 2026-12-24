@@ -1336,10 +1336,94 @@ export const CUP002_CLOTH_DRAPE_THRESHOLD = 0.50;
 export const CUP002_OPTIMAL_CLOTH_COVERAGE = 0.65;
 export const CUP002_LEGIBLE_HOLD_MS = 680;
 
+/** Canonical Cup 002 tabletop coordinate mapping (shared between optical evaluator and stage renderer) */
+export const CUP002_SPOON_DEFAULT_LOGICAL = { x: 545, y: 425 } as const;
+export const CUP002_SPOON_DEFAULT_STAGE = { x: 1256, y: 634 } as const;
+export const CUP002_SPOON_LOGICAL_BOUNDS = {
+  minX: 340,
+  maxX: 675,
+  minY: 360,
+  maxY: 520,
+} as const;
+
+/** Projected cloth-light boundary normal (sweeping gently from rear-left oak edge toward front-right) */
+export const CUP002_LIGHT_EDGE_NORMAL = { x: 0.12, y: 0.9928 } as const;
+export const CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX = 210;
+
 export type OpticalLightRegime002 = 'overexposed' | 'legible' | 'too_dark';
 
 function clampUnitOptical(value: number): number {
   return Math.max(0, Math.min(1, value));
+}
+
+function smoothstep01(t: number): number {
+  const c = clampUnitOptical(t);
+  return c * c * (3 - 2 * c);
+}
+
+export function mapSpoon002ToStageCoords(logical: { x: number; y: number }): { x: number; y: number } {
+  const cx = Math.max(
+    CUP002_SPOON_LOGICAL_BOUNDS.minX,
+    Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxX, logical.x)
+  );
+  const cy = Math.max(
+    CUP002_SPOON_LOGICAL_BOUNDS.minY,
+    Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxY, logical.y)
+  );
+  return {
+    x: Number((CUP002_SPOON_DEFAULT_STAGE.x + (cx - CUP002_SPOON_DEFAULT_LOGICAL.x) * 1.45).toFixed(1)),
+    y: Number((CUP002_SPOON_DEFAULT_STAGE.y + (cy - CUP002_SPOON_DEFAULT_LOGICAL.y) * 1.05).toFixed(1)),
+  };
+}
+
+export function mapStageCoordsToSpoon002(stage: { x: number; y: number }): { x: number; y: number } {
+  const rawX = CUP002_SPOON_DEFAULT_LOGICAL.x + (stage.x - CUP002_SPOON_DEFAULT_STAGE.x) / 1.45;
+  const rawY = CUP002_SPOON_DEFAULT_LOGICAL.y + (stage.y - CUP002_SPOON_DEFAULT_STAGE.y) / 1.05;
+  return {
+    x: Math.round(
+      Math.max(CUP002_SPOON_LOGICAL_BOUNDS.minX, Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxX, rawX))
+    ),
+    y: Math.round(
+      Math.max(CUP002_SPOON_LOGICAL_BOUNDS.minY, Math.min(CUP002_SPOON_LOGICAL_BOUNDS.maxY, rawY))
+    ),
+  };
+}
+
+function mapCup002ToStageCoords(logical: { x: number; y: number }): { x: number; y: number } {
+  const clampedX = Math.max(185, Math.min(840, logical.x));
+  const clampedY = Math.max(330, Math.min(625, logical.y));
+  const stageX = 330 + ((clampedX - 185) / (840 - 185)) * 960;
+  const stageY = 626 + ((clampedY - 330) / (625 - 330)) * 188;
+  return { x: Number(stageX.toFixed(1)), y: Number(stageY.toFixed(1)) };
+}
+
+/**
+ * Evaluates local filtration f in [0, 1] at any 1600x900 tabletop point using
+ * signed distance to the cloth's projected light edge + smoothstep.
+ * Single optical authority: NEVER double-multiplied by global clothCoverage.
+ */
+export function evaluateSpatialLightAtPoint002(
+  stagePoint: { x: number; y: number },
+  clothCoverage: number
+): { signedDistancePx: number; localFiltration: number; edgeU: number } {
+  const c = clampUnitOptical(clothCoverage);
+  const edgeU = -215 + 430 * c;
+  const pointU =
+    (stagePoint.x - CUP002_SPOON_DEFAULT_STAGE.x) * CUP002_LIGHT_EDGE_NORMAL.x +
+    (stagePoint.y - CUP002_SPOON_DEFAULT_STAGE.y) * CUP002_LIGHT_EDGE_NORMAL.y;
+  // Positive signedDistancePx => point lies inside the cloth's filtered region
+  const signedDistancePx = edgeU - pointU;
+  if (c <= 0.005) {
+    return { signedDistancePx: -999, localFiltration: 0, edgeU };
+  }
+  const halfW = CUP002_LIGHT_PENUMBRA_HALF_WIDTH_PX;
+  const t = (signedDistancePx + halfW) / (2 * halfW);
+  const localFiltration = Number(smoothstep01(t).toFixed(4));
+  return {
+    signedDistancePx: Number(signedDistancePx.toFixed(1)),
+    localFiltration,
+    edgeU: Number(edgeU.toFixed(1)),
+  };
 }
 
 export interface LightReflectionStudy002 {
@@ -1368,6 +1452,19 @@ export interface LightReflectionStudy002 {
   lightRegime: OpticalLightRegime002;
   clothParticipates: boolean;
   isLegibleForDiscovery: boolean;
+  /** Spatial localized filtration & tabletop boundary geometry (Part IV — Items 28–31) */
+  spoonStagePos: { x: number; y: number };
+  projectedBoundaryEdgeU: number;
+  projectedBoundaryStageY: number;
+  projectedBoundaryTiltDeg: number;
+  localFiltrationSmile: number;
+  localFiltrationBowl: number;
+  localFiltrationHandle: number;
+  localFiltrationCup: number;
+  coffeeLuminanceL: number;
+  coffeeContrastB: number;
+  spoonLightSplitDelta: number;
+  lightBoundaryCrossesSpoon: boolean;
   /** Common cast shadow governed strictly by lamp luminance, cloth diffusion, and spoon orientation */
   commonShadowAngleDeg: number;
   commonShadowLengthPx: number;
@@ -1391,7 +1488,8 @@ export function evaluateLightReflectionStudy002(
   const surfaceStillness = isCoffeeRippling ? 0.35 : 1;
 
   // Independent physical variables:
-  // c in [0, 1] (lamp cloth coverage), v in {0, 1} (candle state), theta (spoon orientation in radians)
+  // c in [0, 1] (lamp cloth position/coverage), v in {0, 1} (candle state),
+  // theta (spoon orientation), and tabletop coordinates of spoon & cup
   const clothCoverage =
     typeof enc.clothCoverage === 'number'
       ? clampUnitOptical(enc.clothCoverage)
@@ -1405,8 +1503,53 @@ export function evaluateLightReflectionStudy002(
   const theta0Rad = (CUP002_PEAK_GLARE_ANGLE_DEG * Math.PI) / 180;
   const deltaThetaRad = thetaRad - theta0Rad;
 
-  // Stylized luminance L, specular incidence G, available contrast B, spoon legibility Q, coffee legibility
-  const lampTerm = overheadLampOn ? 0.82 * (1 - clothCoverage) : 0;
+  // Sample relevant tabletop points in 1600x900 stage coordinates
+  const spoonStagePos = mapSpoon002ToStageCoords(world.tableObjects.colher);
+  const cosA = Math.cos(thetaRad);
+  const sinA = Math.sin(thetaRad);
+  // Bowl center sits at (-27, -3) in spoon local coords; smile region at (-23, +2); handle tip at (+46, 0)
+  const spoonBowlStage = {
+    x: spoonStagePos.x + -27 * cosA - -3 * sinA,
+    y: spoonStagePos.y + -27 * sinA + -3 * cosA,
+  };
+  const spoonSmileStage = {
+    x: spoonStagePos.x + -23 * cosA - 2 * sinA,
+    y: spoonStagePos.y + -23 * sinA + 2 * cosA,
+  };
+  const spoonHandleStage = {
+    x: spoonStagePos.x + 46 * cosA,
+    y: spoonStagePos.y + 46 * sinA,
+  };
+  const cupStagePos = mapCup002ToStageCoords(world.tableObjects.xicara);
+
+  // Single-authority local filtration f in [0, 1] via signed distance to projected cloth edge
+  const smileSpatial = evaluateSpatialLightAtPoint002(spoonSmileStage, clothCoverage);
+  const bowlSpatial = evaluateSpatialLightAtPoint002(spoonBowlStage, clothCoverage);
+  const handleSpatial = evaluateSpatialLightAtPoint002(spoonHandleStage, clothCoverage);
+  const cupSpatial = evaluateSpatialLightAtPoint002(cupStagePos, clothCoverage);
+
+  const localFiltrationSmile = smileSpatial.localFiltration;
+  const localFiltrationBowl = bowlSpatial.localFiltration;
+  const localFiltrationHandle = handleSpatial.localFiltration;
+  const localFiltrationCup = cupSpatial.localFiltration;
+  const spoonLightSplitDelta = Number(Math.abs(localFiltrationBowl - localFiltrationHandle).toFixed(3));
+  const lightBoundaryCrossesSpoon =
+    clothCoverage > 0.05 &&
+    ((localFiltrationBowl > 0.14 && localFiltrationBowl < 0.88) ||
+      (localFiltrationHandle > 0.14 && localFiltrationHandle < 0.88)) &&
+    spoonLightSplitDelta >= 0.06;
+
+  // Projected visual boundary center Y at stage X = 1256 (for painterly tabletop overlay)
+  const projectedBoundaryEdgeU = smileSpatial.edgeU;
+  const projectedBoundaryStageY = Number(
+    (CUP002_SPOON_DEFAULT_STAGE.y + projectedBoundaryEdgeU / CUP002_LIGHT_EDGE_NORMAL.y).toFixed(1)
+  );
+  const projectedBoundaryTiltDeg = Number(
+    ((-Math.atan2(CUP002_LIGHT_EDGE_NORMAL.x, CUP002_LIGHT_EDGE_NORMAL.y) * 180) / Math.PI).toFixed(1)
+  );
+
+  // Stylized luminance L, specular incidence G, available contrast B, spoon legibility Q (smile region)
+  const lampTerm = overheadLampOn ? 0.82 * (1 - localFiltrationSmile) : 0;
   const luminanceL = Number((0.08 + lampTerm + 0.10 * candleStateV).toFixed(4));
   const specularIncidenceG = Number(Math.abs(Math.cos(deltaThetaRad)).toFixed(4));
   const contrastB = Number(
@@ -1415,7 +1558,16 @@ export function evaluateLightReflectionStudy002(
   const spoonLegibilityQ = Number(
     (contrastB * (0.5 + 0.5 * (1 - specularIncidenceG))).toFixed(4)
   );
-  const coffeeLegibility = Number((contrastB * surfaceStillness).toFixed(4));
+
+  // Localized coffee-cup optics evaluated strictly at the cup's own tabletop coordinates
+  const cupLampTerm = overheadLampOn ? 0.82 * (1 - localFiltrationCup) : 0;
+  const coffeeLuminanceL = Number((0.08 + cupLampTerm + 0.10 * candleStateV).toFixed(4));
+  const coffeeContrastB = Number(
+    clampUnitOptical(
+      Math.min((coffeeLuminanceL - 0.12) / 0.23, (0.90 - coffeeLuminanceL) / 0.32)
+    ).toFixed(4)
+  );
+  const coffeeLegibility = Number((coffeeContrastB * surfaceStillness).toFixed(4));
 
   const lightRegime: OpticalLightRegime002 =
     luminanceL < 0.35 && contrastB < 0.72
@@ -1424,7 +1576,9 @@ export function evaluateLightReflectionStudy002(
         ? 'overexposed'
         : 'legible';
 
-  const clothParticipates = clothCoverage >= CUP002_CLOTH_PARTICIPATION_MIN;
+  // Cloth participation MUST hold physically (moving the spoon alone never bypasses the cloth!)
+  const clothParticipates =
+    clothCoverage >= CUP002_CLOTH_PARTICIPATION_MIN && localFiltrationSmile >= 0.18;
   const isSettled = enc.reflectionSmileState === 'settled_true';
   const isLegibleForDiscovery =
     !isSettled && clothParticipates && spoonLegibilityQ >= CUP002_RECOGNITION_Q_THRESHOLD;
@@ -1433,20 +1587,20 @@ export function evaluateLightReflectionStudy002(
   const shiftPx = Number((specularShiftNorm * 12).toFixed(1));
   const spoonDeflectsGlare = !isSettled && specularIncidenceG < 0.58 && luminanceL >= 0.28;
 
-  // Continuous glare responses driven directly by luminance L and specular incidence G
+  // Continuous glare responses driven directly by local luminance L and specular incidence G
   // (continues responding naturally even after settled_true discovery!)
   const glareLevel = Number(clampUnitOptical((luminanceL - 0.12) / 0.88).toFixed(2));
   const glareOnSpoon = Number(
     clampUnitOptical(0.06 + luminanceL * (0.28 + 0.64 * specularIncidenceG)).toFixed(2)
   );
   const glareOnCoffee = Number(
-    clampUnitOptical(0.04 + lampTerm * (isCoffeeRippling ? 0.96 : 0.82)).toFixed(2)
+    clampUnitOptical(0.04 + cupLampTerm * (isCoffeeRippling ? 0.96 : 0.82)).toFixed(2)
   );
 
-  // Common cast shadow physically follows spoon orientation, cloth diffusion, and light availability
+  // Common cast shadow physically follows spoon orientation, local filtration diffusion, and light availability
   const rad = thetaRad;
   const commonShadowAngleDeg = Number((angle + 4 + Math.sin(rad) * 9).toFixed(1));
-  const diffusionFactor = overheadLampOn ? clampUnitOptical(clothCoverage * 0.92) : 0.95;
+  const diffusionFactor = overheadLampOn ? clampUnitOptical(localFiltrationSmile * 0.92) : 0.95;
   const lightStrengthFactor = clampUnitOptical((luminanceL - 0.08) / 0.92);
   const commonShadowLengthPx = Number(
     ((26 - diffusionFactor * 10 + Math.abs(Math.cos(rad)) * 6) * (0.72 + lightStrengthFactor * 0.28)).toFixed(1)
@@ -1496,6 +1650,18 @@ export function evaluateLightReflectionStudy002(
       lightRegime,
       clothParticipates,
       isLegibleForDiscovery: false,
+      spoonStagePos,
+      projectedBoundaryEdgeU,
+      projectedBoundaryStageY,
+      projectedBoundaryTiltDeg,
+      localFiltrationSmile,
+      localFiltrationBowl,
+      localFiltrationHandle,
+      localFiltrationCup,
+      coffeeLuminanceL,
+      coffeeContrastB,
+      spoonLightSplitDelta,
+      lightBoundaryCrossesSpoon,
       commonShadowAngleDeg,
       commonShadowLengthPx,
       commonShadowBlurPx,
@@ -1541,10 +1707,10 @@ export function evaluateLightReflectionStudy002(
       : contourClarity === 'filtered_legible'
         ? isCoffeeRippling
           ? 'Na luz contida pelo pano bordô, a sombra comum suaviza enquanto a ondulação quebra a pose no café.'
-          : 'No contraste equilibrado sob o pano bordô, a sombra comum recua — mas o sorriso forçado dentro da prata fica nítido.'
+          : 'No contraste equilibrado sob a borda filtrada do pano bordô, a sombra comum recua — mas o sorriso forçado dentro da prata fica nítido.'
         : contourClarity === 'glare_deflected'
           ? clothParticipates
-            ? 'O pano bordô reduz o excesso de luz, mas o brilho direto na concha da prata ainda disputa o contorno.'
+            ? 'O pano bordô filtra a região da mesa, mas o brilho direto na concha da prata ainda disputa o contorno.'
             : 'Fora do eixo direto da lâmpada, o brilho corre pela curva da colher, embora a luz alta ainda achate o contraste.'
           : isCoffeeRippling
             ? 'O toque agita o café escuro, mas o clarão branco logo volta a achatar a superfície.'
@@ -1575,6 +1741,18 @@ export function evaluateLightReflectionStudy002(
     lightRegime,
     clothParticipates,
     isLegibleForDiscovery,
+    spoonStagePos,
+    projectedBoundaryEdgeU,
+    projectedBoundaryStageY,
+    projectedBoundaryTiltDeg,
+    localFiltrationSmile,
+    localFiltrationBowl,
+    localFiltrationHandle,
+    localFiltrationCup,
+    coffeeLuminanceL,
+    coffeeContrastB,
+    spoonLightSplitDelta,
+    lightBoundaryCrossesSpoon,
     commonShadowAngleDeg,
     commonShadowLengthPx,
     commonShadowBlurPx,

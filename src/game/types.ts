@@ -38,6 +38,14 @@ export type SceneAudioCue =
   | 'voice_nao'
   | 'voice_chega'
   | 'voice_eu_avisei'
+  | 'lock_key_engage'
+  | 'lock_key_friction'
+  | 'lock_cover_play'
+  | 'lock_interference_hit'
+  | 'lock_cover_slide'
+  | 'lock_linkage_move'
+  | 'lock_batente_stop'
+  | 'lock_key_withdraw'
   | 'door_knock'
   | 'animal_drink';
 
@@ -818,8 +826,9 @@ export interface Encounter012State {
   flameStabilized: boolean;
   matchesLitByBode: boolean;
   voiceSpokeCalmly: boolean;
-  /** Physical cup horizontal position relative to the salt line (0..100) & ripple nonce */
+  /** Physical cup 2D tabletop coordinates relative to the salt line (0..100) & ripple nonce */
   cupPositionX?: number;
+  cupPositionY?: number;
   cupOscillationNonce?: number;
   /** Optional free salt sprinkle count after manifestation (never mandatory) */
   optionalSaltSprinkles?: number;
@@ -1140,13 +1149,18 @@ export interface Encounter007State {
   spatialStage?: 'table' | 'hall_mid' | 'cellar_threshold';
   /** Target spatial zone when an autonomous 3-stage walk is in transit through hall_mid */
   spatialWalkTarget?: 'table' | 'cellar_threshold' | null;
-  /** Minimal material state for the fictional multi-piece containment lock on the cellar door (Part V) */
+  /** Current physical state of Cup 007's observation instrument (resets cleanly to rest when leaving door) */
   lockKeyEngaged?: boolean;
-  /** Key rotation inside the containment lock in [0, 65] degrees */
+  /** Key rotation inside the containment disk in [0, 65] degrees */
   lockKeyAngleDeg?: number;
-  /** Normalized external lever movement intent in [0, 1] */
+  /** Current effective horizontal slide of the sliding inspection cover in [0, 133] units (never blocked intent) */
+  lockCoverSlidePx?: number;
+  /** Legacy normalized slide alias kept synced in [0, 1] for backward save compatibility */
   lockLeverIntent?: number;
-  /** True once R = K * Aefetivo >= 0.85 opened the inspection cover enough to reveal the fixed stop */
+  /** Lived experience records (monotonic — preserved faithfully even if the player later steps back to the table) */
+  lockInstrumentUsed?: boolean;
+  lockResistanceFelt?: boolean;
+  lockInteriorObserved?: boolean;
   lockStopObserved?: boolean;
   contextualLeadLine?: string | null;
 }

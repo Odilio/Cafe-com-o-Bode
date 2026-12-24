@@ -1575,6 +1575,7 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
           hintHighlight={hintMirror006}
           paused={paused}
           stageScale={stageScale}
+          cupStagePos={{ x: 982 + 83, y: 528 + 83 }}
           onAdjustMirrorAxes006={(deltaYaw, deltaPitch) => {
             if (onAdjustMirrorAxes006) {
               onAdjustMirrorAxes006(deltaYaw, deltaPitch);

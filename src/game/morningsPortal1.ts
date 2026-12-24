@@ -11,7 +11,10 @@ import {
 } from './encounterEngine';
 import {
   evaluateContainmentLock007,
-  LOCK007_KEY_MAX_DEG,
+  LOCK007_COVER_GATE_START,
+  LOCK007_COVER_MAX_SLIDE,
+  stepCoverSlide007,
+  stepKeyRotation007,
 } from './lockMechanism007';
 import {
   applyUnifiedSugarToCup,
@@ -36,6 +39,7 @@ import {
   CUP004_MIN_OBSERVABLE_LIQUID_FILL,
   CUP004_MIN_SEPARATION_DIST,
   evaluateArticulatedMirror006,
+  evaluateMirror006PorcelainReflection,
   getNextUnobservedMirrorAngleDelta006,
   isCup006FullInspectionReady,
   MIRROR006_PITCH_INITIAL,
@@ -199,7 +203,11 @@ export function createInitialEncounter007State(): Encounter007State {
     keyUsed: false,
     lockKeyEngaged: false,
     lockKeyAngleDeg: 0,
+    lockCoverSlidePx: 0,
     lockLeverIntent: 0,
+    lockInstrumentUsed: false,
+    lockResistanceFelt: false,
+    lockInteriorObserved: false,
     lockStopObserved: false,
     outcome: 'none',
     sipsTaken: 0,
@@ -1454,28 +1462,38 @@ function getEncounter007Step(world: WorldState): EncounterBeatView<Encounter007S
         voiceKind: 'bode_speech',
         speaker: 'O Bode',
         sensoryProse: enc.lockStopObserved
-          ? 'Sob a tampa de inspeção deslizada, o ferrolho apoia-se em um batente fixo de ferro. A fechadura funciona por inteiro, mas foi construída para conter, não para abrir passagem hoje.'
-          : 'A chave fria, a alavanca e a placa da fechadura estão ao alcance da sua mão. Recuar também é um modo legítimo de saber que a porta existe — ninguém descerá hoje.',
+          ? 'Com a cobertura afastada, o ferrolho percorre a articulação até encostar no batente fixo de ferro. A porta não está emperrada: foi construída para conter, não para abrir hoje.'
+          : enc.lockInteriorObserved
+            ? 'A cobertura correu pelas guias e revelou o disco, a articulação rígida, o ferrolho e o batente fixo no interior da caixa. A chave continua livre para mostrar como as peças trabalham.'
+            : 'O ferro repousa sobre a madeira escura. Acima da cobertura deslizante há uma pequena abertura escura; a chave enferrujada e o puxador estão ao alcance da sua mão.',
         lines: withLead(
           enc.contextualLeadLine,
           enc.lockStopObserved
             ? [
-                '— A fechadura obedeceu até onde foi construída para ir, e o batente segurou o resto. Quando quiser, pode recolher a chave e voltar à mesa.',
+                '— A chave move o mecanismo inteiro, mas o batente impede a passagem. Você pode continuar experimentando o ferro ou recolher a chave e voltar à mesa quando quiser.',
               ]
-            : [
-                '— Você pode testar o trinco com a chave para sentir o ferro ceder um pouco, ou dar um passo atrás e voltar à mesa. Em ambos os casos, a porta já deixou de ser invisível.',
-              ]
+            : enc.lockInteriorObserved
+              ? [
+                  '— Agora você vê o que trabalha por dentro. Se girar a chave outra vez, pode acompanhar até onde o ferrolho realmente vai — ou voltar à mesa quando desejar.',
+                ]
+              : [
+                  '— Você pode experimentar a chave e o puxador da cobertura, ou dar um passo atrás e voltar à mesa. Em ambos os casos, a porta já deixou de ser invisível.',
+                ]
         ),
         bodePose: 'escuta',
         recommendedFraming: 'plano_amplo',
         choices: [
           {
             id: 'testar_trinco_007',
-            label: enc.lockStopObserved
-              ? 'Recolher a chave da fechadura e voltar à mesa'
-              : 'Aproximar a chave do trinco e sentir a fechadura ceder sem abrir',
+            label:
+              enc.lockStopObserved || enc.lockInteriorObserved || enc.lockInstrumentUsed
+                ? 'Recolher a chave da fechadura e voltar à mesa'
+                : 'Aproximar a chave do trinco e sentir a fechadura ceder sem abrir',
             kind: 'action',
-            presentation: enc.lockStopObserved ? 'dialogue' : 'world_action',
+            presentation:
+              enc.lockStopObserved || enc.lockInteriorObserved || enc.lockInstrumentUsed
+                ? 'dialogue'
+                : 'world_action',
           },
           {
             id: 'recuar_limiar_007',
@@ -3217,17 +3235,33 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
     case 'testar_trinco_007':
     case 'recuar_limiar_007': {
       const testedLatch = choiceId === 'testar_trinco_007';
+      const actuallyInvestigated = Boolean(
+        base.lockInstrumentUsed ||
+          base.lockInteriorObserved ||
+          base.lockStopObserved ||
+          base.keyUsed ||
+          base.latchTested
+      );
       const nextObjects = updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
         present: true,
-        status: testedLatch
-          ? 'Trinco testado com a chave enferrujada; fechadura cedeu um quarto de volta sem descer'
-          : 'Reconhecida no limiar e deixada fechada sem girar a chave',
-        addProperties: testedLatch ? ['trinco_testado'] : ['limiar_reconhecido_sem_chave'],
+        status: base.lockStopObserved
+          ? 'Fechadura investigada no limiar: a cobertura deslizante revelou a articulação rígida e o batente fixo impedindo a abertura'
+          : testedLatch || actuallyInvestigated
+            ? 'Instrumento da porta experimentado no limiar; a contenção permaneceu fechada sem descida'
+            : 'Reconhecida no limiar e deixada fechada sem girar a chave',
+        addProperties:
+          base.lockStopObserved
+            ? ['trinco_testado', 'contencao_revelada']
+            : testedLatch || actuallyInvestigated
+              ? ['trinco_testado']
+              : ['limiar_reconhecido_sem_chave'],
         event: {
           episodeId: '007',
-          text: testedLatch
-            ? 'Trinco testado com a chave enferrujada; a porta permaneceu sem descida.'
-            : 'O protagonista reconheceu o limiar da porta do porão e recuou sem girar a chave.',
+          text: base.lockStopObserved
+            ? 'O protagonista observou o interior da fechadura e reconheceu o batente fixo antes de retornar à mesa.'
+            : testedLatch
+              ? 'Trinco testado com a chave enferrujada; a porta permaneceu sem descida.'
+              : 'O protagonista reconheceu o limiar da porta do porão e recuou para a mesa.',
         },
       });
       const staged: WorldState = {
@@ -3241,8 +3275,8 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
         },
         portal1: {
           ...world.portal1,
-          // CRITICAL §10: stepping back MUST NEVER set cellarKeyTurned = true!
-          cellarKeyTurned: testedLatch ? true : false,
+          // Preserve genuine lived key-turn history; stepping back without turning the key keeps cellarKeyTurned = false
+          cellarKeyTurned: Boolean(testedLatch || world.portal1.cellarKeyTurned),
         },
         dramaturgia: {
           ...world.dramaturgia,
@@ -3257,13 +3291,19 @@ function advanceEncounter007(world: WorldState, choiceId: string): EncounterTran
           spatialZone: 'table',
           spatialStage: 'table',
           doorRecognized: true,
-          keyTouched: base.keyTouched || testedLatch,
-          latchTested: testedLatch,
-          keyUsed: testedLatch,
+          // Lived experience records remain strictly monotonic — never erased by stepping back!
+          keyTouched: Boolean(base.keyTouched || testedLatch),
+          latchTested: Boolean(base.latchTested || testedLatch),
+          keyUsed: Boolean(base.keyUsed || testedLatch),
+          lockInstrumentUsed: Boolean(base.lockInstrumentUsed || testedLatch),
+          lockResistanceFelt: Boolean(base.lockResistanceFelt),
+          lockInteriorObserved: Boolean(base.lockInteriorObserved),
+          lockStopObserved: Boolean(base.lockStopObserved),
+          // Current physical state returns cleanly to rest when leaving the door
           lockKeyEngaged: false,
           lockKeyAngleDeg: 0,
+          lockCoverSlidePx: 0,
           lockLeverIntent: 0,
-          lockStopObserved: base.lockStopObserved ?? false,
           outcome: testedLatch ? 'approached_latch' : 'stepped_back',
           conversationFinished: true,
           stepId: 'm007_silencio_livre',
@@ -4943,17 +4983,26 @@ export function adjustMirrorAxesIn006(
   };
   const mirrorReallyObserved = isCup006FullInspectionReady(candidateEnc).mirrorSeen;
 
+  const cupReflection = evaluateMirror006PorcelainReflection({
+    yawDeg: clamped.yawDeg,
+    pitchDeg: clamped.pitchDeg,
+  });
+
   const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
   const obs =
     study.perspective === 'softened_whole'
       ? 'No espelho de latão manchado, o rosto inteiro descansa sem a guarda rígida na mandíbula.'
       : study.bothRegionsObservable
         ? 'Com a base voltada para você e a moldura inclinada nos pivôs, a testa serena e a mandíbula tensa aparecem juntas no mesmo vidro manchado.'
-        : clamped.hitYawLimit || clamped.hitPitchLimit
-          ? 'O latão encontra o batente suave do suporte; tente girar a base ou inclinar a moldura no sentido oposto.'
-          : Math.abs(clamped.yawDeg) <= 14 && clamped.pitchDeg > 4
-            ? 'O rosto já está de frente sob a mancha do vidro, mas a moldura voltada para cima só alcança a testa — incline a borda para baixo.'
-            : 'Pelo canto do vidro manchado, a testa parece calma e composta enquanto a parte inferior do rosto escapa da moldura.';
+        : cupReflection.visible
+          ? 'Voltado para o tampo, o vidro manchado devolve o contorno da xícara de porcelana sobre o carvalho.'
+          : !study.foreheadVisible && study.jawVisible
+            ? 'Inclinada demais para baixo, a moldura alcança apenas a parte inferior do rosto — a testa escapa pela borda superior.'
+            : clamped.hitYawLimit || clamped.hitPitchLimit
+              ? 'O latão encontra o batente suave do suporte; tente girar a base ou inclinar a moldura no sentido oposto.'
+              : study.foreheadVisible && !study.jawVisible && Math.abs(clamped.yawDeg) <= 14
+                ? 'O rosto já está de frente sob a mancha do vidro, mas a moldura voltada para cima só alcança a testa — incline a borda para baixo.'
+                : 'Pelo canto do vidro manchado, a testa parece calma e composta enquanto a parte inferior do rosto escapa da moldura.';
 
   const movedEnough =
     Math.abs(clamped.yawDeg - curAxes.yawDeg) >= 0.2 ||
@@ -5222,14 +5271,6 @@ export function stepSpatialStageIn007(
         ? 'Você atravessa o salão silencioso da cafeteria entre a mesa e os fundos da casa.'
         : 'Você retorna à mesa onde repousam a xícara, a tampa preta e a chave enferrujada.';
   const leavingThreshold = stage !== 'cellar_threshold';
-  if (
-    stage === 'table' &&
-    enc.lockStopObserved &&
-    enc.stepId === 'm007_decisao_limiar' &&
-    !enc.conversationFinished
-  ) {
-    return advanceEncounter007(world, 'testar_trinco_007');
-  }
   const nextStepId =
     stage === 'cellar_threshold' && enc.stepId === 'm007_chave_enferrujada'
       ? 'm007_limiar_porta'
@@ -5245,10 +5286,13 @@ export function stepSpatialStageIn007(
         spatialZone: nextZone,
         spatialWalkTarget: null,
         framing: stage === 'table' ? 'plano_encontro' : 'plano_amplo',
+        // Current physical state returns cleanly to rest when leaving the door;
+        // lived experience records and narrative progression remain completely untouched (Item 17)
         ...(leavingThreshold
           ? {
               lockKeyEngaged: false,
               lockKeyAngleDeg: 0,
+              lockCoverSlidePx: 0,
               lockLeverIntent: 0,
             }
           : {}),
@@ -5277,15 +5321,16 @@ export function advanceSpatialWalkIn007(world: WorldState): EncounterTransitionR
 export type ContainmentLock007Action =
   | { type: 'engage_key' }
   | { type: 'turn_key'; angleDeg: number }
+  | { type: 'slide_cover'; slidePx: number }
   | { type: 'move_lever'; intent: number }
   | { type: 'withdraw_key' };
 
 /**
- * Direct physical interaction reducer for Cup 007's Containment Lock (Part V — Items 26–37).
- * - Supports any discovery order (key first, lever first, alternating, or retreating at any moment).
- * - Leaves the key held inside the keyhole when released so single-pointer manipulation stays fluid.
- * - Reveals the fixed iron `batente` blocking the `ferrolho` once `R = K * Aefetivo >= 0.85` without ever
- *   opening the cellar door on Morning 007.
+ * Direct physical interaction reducer for Cup 007's Observation & Containment Instrument (Part II — Items 4–18).
+ * - Enforces the two distinct circuits (containment crank-slider + observation witness/cover interference).
+ * - Never stores blocked cover intent; turning the key later never moves the cover autonomously.
+ * - Preserves mutual coherence between the sliding cover and key rotation.
+ * - Strictly separates current physical state, monotonic lived experience records, and narrative decisions.
  */
 export function updateContainmentLockIn007(
   world: WorldState,
@@ -5301,11 +5346,23 @@ export function updateContainmentLockIn007(
 
   const prevEngaged = Boolean(enc.lockKeyEngaged);
   const prevAngle = typeof enc.lockKeyAngleDeg === 'number' ? enc.lockKeyAngleDeg : 0;
-  const prevLever = typeof enc.lockLeverIntent === 'number' ? enc.lockLeverIntent : 0;
+  const prevSlide =
+    typeof enc.lockCoverSlidePx === 'number'
+      ? enc.lockCoverSlidePx
+      : typeof enc.lockLeverIntent === 'number'
+        ? Number((enc.lockLeverIntent * LOCK007_COVER_MAX_SLIDE).toFixed(2))
+        : 0;
+
+  const prevEval = evaluateContainmentLock007({
+    keyEngaged: prevEngaged,
+    keyAngleDeg: prevAngle,
+    coverSlidePx: prevSlide,
+  });
 
   let nextEngaged = prevEngaged;
   let nextAngle = prevAngle;
-  let nextLever = prevLever;
+  let nextSlide = prevSlide;
+  let blockedBy: 'none' | 'cover_interference_on_key' | 'gate_opening' | 'gate_closing' | 'batente_stop' = 'none';
 
   if (action.type === 'engage_key') {
     nextEngaged = true;
@@ -5314,43 +5371,68 @@ export function updateContainmentLockIn007(
     if (!prevEngaged) {
       return { world, audioCue: 'none', changed: false };
     }
+    const step = stepKeyRotation007(
+      { keyEngaged: true, keyAngleDeg: prevAngle, coverSlidePx: prevSlide },
+      action.angleDeg
+    );
     nextEngaged = true;
-    nextAngle = Number(Math.max(0, Math.min(LOCK007_KEY_MAX_DEG, action.angleDeg)).toFixed(1));
-  } else if (action.type === 'move_lever') {
-    nextLever = Number(Math.max(0, Math.min(1, action.intent)).toFixed(3));
+    nextAngle = step.nextKeyAngleDeg;
+    blockedBy = step.blockedBy;
+  } else if (action.type === 'slide_cover' || action.type === 'move_lever') {
+    const targetSlide =
+      action.type === 'slide_cover'
+        ? action.slidePx
+        : Math.max(0, Math.min(1, action.intent)) * LOCK007_COVER_MAX_SLIDE;
+    const step = stepCoverSlide007(
+      { keyEngaged: prevEngaged, keyAngleDeg: prevAngle, coverSlidePx: prevSlide },
+      targetSlide
+    );
+    nextSlide = step.nextCoverSlidePx;
+    blockedBy = step.blockedBy;
   } else if (action.type === 'withdraw_key') {
-    if (!prevEngaged && prevAngle === 0 && prevLever === 0) {
+    if (!prevEngaged && prevAngle === 0) {
       return { world, audioCue: 'none', changed: false };
     }
     nextEngaged = false;
     nextAngle = 0;
-    nextLever = 0;
   }
 
-  const prevEval = evaluateContainmentLock007({
-    keyEngaged: prevEngaged,
-    keyAngleDeg: prevAngle,
-    leverIntent: prevLever,
-  });
   const nextEval = evaluateContainmentLock007({
     keyEngaged: nextEngaged,
     keyAngleDeg: nextAngle,
-    leverIntent: nextLever,
+    coverSlidePx: nextSlide,
   });
 
+  const newlyExposedInterior = !enc.lockInteriorObserved && nextEval.interiorExposed;
   const newlyRevealedStop = !enc.lockStopObserved && nextEval.stopRevealed;
-  const lockStopObserved = Boolean(enc.lockStopObserved || nextEval.stopRevealed);
+  const newlyHitBatente = !prevEval.boltPressedAgainstStop && nextEval.boltPressedAgainstStop;
+  const hitResistanceNow =
+    blockedBy === 'gate_opening' ||
+    blockedBy === 'gate_closing' ||
+    blockedBy === 'cover_interference_on_key' ||
+    blockedBy === 'batente_stop' ||
+    newlyHitBatente;
+
+  // Monotonic lived experience records
   const keyTouched = Boolean(enc.keyTouched || nextEngaged || action.type === 'engage_key');
-  const handleMoved = Boolean(enc.handleMoved || nextLever >= 0.12);
-  const latchTested = Boolean(
-    enc.latchTested || nextEval.K >= 0.45 || nextEval.stopRevealed
+  const handleMoved = Boolean(enc.handleMoved || nextSlide >= 2);
+  const lockInstrumentUsed = Boolean(
+    enc.lockInstrumentUsed || nextEngaged || nextSlide >= 2 || action.type === 'engage_key'
   );
-  const keyUsed = Boolean(enc.keyUsed || nextEval.stopRevealed);
+  const lockResistanceFelt = Boolean(enc.lockResistanceFelt || hitResistanceNow);
+  const lockInteriorObserved = Boolean(enc.lockInteriorObserved || nextEval.interiorExposed);
+  const lockStopObserved = Boolean(enc.lockStopObserved || nextEval.stopRevealed);
+  const latchTested = Boolean(
+    enc.latchTested || nextEval.boltPressedAgainstStop || lockStopObserved || nextEval.keyAngleDeg >= 20
+  );
+  const keyUsed = Boolean(
+    enc.keyUsed || (nextEngaged && nextEval.keyAngleDeg >= 12) || lockStopObserved
+  );
 
   let nextStepId = enc.stepId;
   if (
     enc.stepId === 'm007_limiar_porta' &&
-    (nextEngaged || nextLever >= 0.15 || lockStopObserved)
+    (nextEngaged || nextSlide >= 4 || lockInteriorObserved || lockStopObserved)
   ) {
     nextStepId = 'm007_decisao_limiar';
   }
@@ -5358,46 +5440,76 @@ export function updateContainmentLockIn007(
   let obs = world.lastObservation;
   let audioCue: EncounterTransitionResult['audioCue'] = 'none';
 
+  const crossedAngleNotch = Math.floor(prevAngle / 6) !== Math.floor(nextAngle / 6);
+  const crossedSlideNotch = Math.floor(prevSlide / 12) !== Math.floor(nextSlide / 12);
+  const crossedPlayNotch = Math.floor(prevSlide / 4) !== Math.floor(nextSlide / 4);
+
   if (action.type === 'withdraw_key') {
     obs =
-      'Você recolhe a chave enferrujada da fechadura; a alavanca e a tampa de inspeção retornam ao repouso sobre a porta fechada.';
-    audioCue = 'silver';
-  } else if (newlyRevealedStop) {
-    obs =
-      'Sob a pequena tampa deslizada, o ferrolho encosta em um batente fixo de ferro. A fechadura não está quebrada: foi construída para conter, não para abrir.';
-    audioCue = 'wood_creak';
+      nextEval.interiorExposed
+        ? 'Você recolhe a chave enferrujada; o interior da fechadura permanece visível sob a cobertura afastada.'
+        : 'Você recolhe a chave enferrujada da fechadura sobre a porta fechada.';
+    audioCue = 'lock_key_withdraw';
   } else if (action.type === 'engage_key' && !prevEngaged) {
     obs =
-      'A ponta da chave enferrujada encontra o encaixe do disco interno e permanece firme na fechadura.';
-    audioCue = 'silver';
-  } else if (
-    action.type === 'turn_key' &&
-    !prevEval.keyAtResistanceLimit &&
-    nextEval.keyAtResistanceLimit
-  ) {
+      'A ponta da chave enferrujada encontra o encaixe do disco interno e permanece firme no eixo.';
+    audioCue = 'lock_key_engage';
+  } else if (newlyRevealedStop) {
     obs =
-      'O disco gira até encontrar resistência firme no ferro interno; a chave permanece sustentada nessa posição.';
-    audioCue = 'wood_creak';
-  } else if (
-    action.type === 'move_lever' &&
-    !prevEval.leverHittingLimit &&
-    nextEval.leverHittingLimit &&
-    nextEval.K < 0.85
-  ) {
+      'Com o interior exposto, o ferrolho avança pela articulação rígida até encostar no batente fixo. A porta não se abre — agora você vê onde a contenção existe.';
+    audioCue = 'lock_batente_stop';
+  } else if (newlyHitBatente || (blockedBy === 'batente_stop' && !prevEval.boltPressedAgainstStop)) {
+    obs = nextEval.interiorExposed
+      ? 'O ferrolho encontra o batente fixo de ferro. O movimento termina ali.'
+      : 'O movimento encontra um batente rígido no ferro. A porta não se abre.';
+    audioCue = 'lock_batente_stop';
+  } else if (blockedBy === 'cover_interference_on_key') {
+    obs = 'A cobertura ainda ocupa a passagem da peça de observação.';
+    audioCue = 'lock_interference_hit';
+  } else if (blockedBy === 'gate_opening') {
+    obs = 'O puxador percorre uma pequena folga e encontra resistência no ferro.';
+    if (prevSlide < LOCK007_COVER_GATE_START - 0.1) {
+      audioCue = 'lock_interference_hit';
+    }
+  } else if (blockedBy === 'gate_closing') {
+    obs = 'A cobertura encontra resistência ao retornar enquanto a chave está fora da faixa de alinhamento.';
+    if (prevSlide > 36.1) {
+      audioCue = 'lock_interference_hit';
+    }
+  } else if (newlyExposedInterior) {
     obs =
-      'A alavanca cede apenas um curso curto antes de encontrar o bloqueio interno do disco.';
-    audioCue = 'silver';
+      'A cobertura ultrapassa a resistência e corre pelas guias, expondo o disco, a articulação, o ferrolho e o batente. A chave continua livre para investigar o movimento.';
+    audioCue = 'lock_cover_slide';
+  } else if (action.type === 'turn_key') {
+    if (nextEval.correspondenceAligned && !prevEval.correspondenceAligned) {
+      obs = 'A pequena abertura superior deixa ver a faixa de latão alinhada.';
+    } else if (nextEval.interiorExposed) {
+      obs = 'Com o interior exposto, a chave continua movendo o disco, a articulação e o ferrolho.';
+    } else if (Math.abs(nextAngle - prevAngle) >= 2.5) {
+      obs = 'A pequena abertura superior muda enquanto a chave gira.';
+    }
+    if (crossedAngleNotch) {
+      audioCue = nextEval.interiorExposed ? 'lock_linkage_move' : 'lock_key_friction';
+    }
+  } else if (action.type === 'slide_cover' || action.type === 'move_lever') {
+    if (nextSlide <= LOCK007_COVER_GATE_START + 0.01) {
+      if (crossedPlayNotch) {
+        audioCue = 'lock_cover_play';
+      }
+    } else if (crossedSlideNotch) {
+      audioCue = 'lock_cover_slide';
+    }
   }
 
   const nextObjects = newlyRevealedStop
     ? updateNarrativeObject(world.narrativeObjects, 'porta_porao', {
         present: true,
         status:
-          'Fechadura investigada no limiar: a tampa de inspeção revelou o batente fixo impedindo o recuo do ferrolho',
+          'Fechadura investigada no limiar: a cobertura deslizante revelou a articulação rígida e o batente fixo impedindo o recuo do ferrolho',
         addProperties: ['trinco_testado', 'contencao_revelada'],
         event: {
           episodeId: '007',
-          text: 'A combinação da chave com a alavanca deslizou a tampa de inspeção e revelou o batente fixo que mantém a porta contida.',
+          text: 'Alinhando a abertura de observação, o protagonista abriu a cobertura e acompanhou o ferrolho encostar no batente fixo.',
         },
       })
     : world.narrativeObjects;
@@ -5407,12 +5519,13 @@ export function updateContainmentLockIn007(
       ...world,
       lastObservation: obs,
       narrativeObjects: nextObjects,
-      portal1: newlyRevealedStop
-        ? {
-            ...world.portal1,
-            cellarKeyTurned: true,
-          }
-        : world.portal1,
+      portal1:
+        newlyRevealedStop || (nextEngaged && nextEval.keyAngleDeg >= 18)
+          ? {
+              ...world.portal1,
+              cellarKeyTurned: true,
+            }
+          : world.portal1,
       encounter007: {
         ...enc,
         stepId: nextStepId,
@@ -5420,10 +5533,14 @@ export function updateContainmentLockIn007(
         handleMoved,
         latchTested,
         keyUsed,
+        lockInstrumentUsed,
+        lockResistanceFelt,
+        lockInteriorObserved,
+        lockStopObserved,
         lockKeyEngaged: nextEval.keyEngaged,
         lockKeyAngleDeg: nextEval.keyAngleDeg,
-        lockLeverIntent: nextEval.leverIntent,
-        lockStopObserved,
+        lockCoverSlidePx: nextEval.coverSlidePx,
+        lockLeverIntent: nextEval.coverSlideNormalized,
       },
     },
     audioCue,

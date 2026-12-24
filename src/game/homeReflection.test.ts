@@ -622,6 +622,7 @@ test('§11 Continuity: Notes written at home after Cup 001 remain preserved when
   w = advanceEncounter002(w, 'olhar_mesa_002').world;
   w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
   w = advanceEncounter002(w, 'erguer_pano_002').world;
+  w = advanceEncounter002(w, 'girar_colher_002').world;
   w = advanceEncounter002(w, 'retirar_pano_002').world;
   w = advanceEncounter002(w, 'observar_contraste_002').world;
   w = advanceEncounter002(w, 'permanecer_manha_002').world;

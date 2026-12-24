@@ -354,7 +354,150 @@ export function computeAnimal011StagePlacement(
 
 export const SALT_BOUNDARY_X_012 = 54;
 export const SALT_CONTACT_THRESHOLD_012 = SALT_BOUNDARY_X_012 - 8; // Leftmost visible scattered salt grains + saucer outer rim
-export const SALT_REST_CUP_X_012 = SALT_BOUNDARY_X_012 - 4.8; // Flush against the dense visible salt ridge
+export const SALT_CUP_RADIUS_X_012 = 4.8; // Physical porcelain saucer clearance + leading scattered salt grains
+export const SALT_REST_CUP_X_012 = SALT_BOUNDARY_X_012 - SALT_CUP_RADIUS_X_012; // Flush against the dense visible salt ridge
+export const CUP012_DEFAULT_X = 28;
+export const CUP012_DEFAULT_Y = 79;
+export const CUP012_TABLE_BOUNDS = {
+  minX: 16,
+  maxX: 84,
+  minY: 72,
+  maxY: 88,
+} as const;
+
+export interface SaltContourSample012 {
+  saltX: number;
+  maxCupX: number;
+  contactThresholdX: number;
+  /** Unit tangent in 16:9 aspect-balanced coordinates pointing down along the salt ridge */
+  tangent: { x: number; y: number };
+  /** Unit normal in 16:9 aspect-balanced coordinates pointing right across the salt ridge */
+  normal: { x: number; y: number };
+}
+
+/**
+ * Evaluates the exact rendered S-curved salt spine (`M56 12 Q62 58 53 104 Q48 148 59 188`
+ * inside the 108x196 salt layer centered at 54%, 80% on the oak tabletop of the 1600x900 stage)
+ * at any tabletop Y%. Guarantees the cup's physical porcelain rim never visually crosses the granular salt contour.
+ */
+export function evaluateSaltContourAtY012(yPct: number): SaltContourSample012 {
+  const y = Math.max(CUP012_TABLE_BOUNDS.minY, Math.min(CUP012_TABLE_BOUNDS.maxY, yPct));
+  const yTop = 70.42;
+  const yMid = 80.44;
+  const yBot = 89.59;
+  const widthScale = 6.75 / 112;
+
+  let sx = 56;
+  let dsxDy = 0;
+  if (y <= yMid) {
+    const span = yMid - yTop;
+    const u = Math.max(0, Math.min(1, (y - yTop) / span));
+    const oneMinus = 1 - u;
+    sx = oneMinus * oneMinus * 56 + 2 * oneMinus * u * 62 + u * u * 53;
+    const dsxDu = 2 * oneMinus * (62 - 56) + 2 * u * (53 - 62);
+    dsxDy = dsxDu / span;
+  } else {
+    const span = yBot - yMid;
+    const u = Math.max(0, Math.min(1, (y - yMid) / span));
+    const oneMinus = 1 - u;
+    sx = oneMinus * oneMinus * 53 + 2 * oneMinus * u * 48 + u * u * 59;
+    const dsxDu = 2 * oneMinus * (48 - 53) + 2 * u * (59 - 48);
+    dsxDy = dsxDu / span;
+  }
+
+  const saltX = Number((SALT_BOUNDARY_X_012 + (sx - 56) * widthScale).toFixed(2));
+  const dSaltXDy = dsxDy * widthScale;
+  // Aspect-balanced (16:9) tangent & outward crossing normal
+  const rawTx = 16 * dSaltXDy;
+  const rawTy = 9;
+  const tLen = Math.hypot(rawTx, rawTy) || 1;
+  const tx = rawTx / tLen;
+  const ty = rawTy / tLen;
+  // Normal pointing right (+X) across the salt ridge
+  const nx = ty;
+  const ny = -tx;
+
+  return {
+    saltX,
+    maxCupX: Number((saltX - SALT_CUP_RADIUS_X_012).toFixed(2)),
+    contactThresholdX: Number((saltX - 8).toFixed(2)),
+    tangent: { x: Number(tx.toFixed(4)), y: Number(ty.toFixed(4)) },
+    normal: { x: Number(nx.toFixed(4)), y: Number(ny.toFixed(4)) },
+  };
+}
+
+export interface Cup012BoundaryMoveResult {
+  x: number;
+  y: number;
+  hitBoundary: boolean;
+  contactReached: boolean;
+  slidingAlongBoundary: boolean;
+  parallelTravel: number;
+  perpendicularBlocked: number;
+}
+
+/**
+ * Resolves a 2D tabletop movement attempt for Cup 012 against the curved salt boundary (Part VI — Items 42–43).
+ * - Movement on the allowed left side of the salt line is completely free in 2D.
+ * - Pushing horizontally or diagonally into the salt line decomposes the displacement into
+ *   perpendicular (arrested flush against the contour + porcelain radius) and parallel
+ *   (preserved as smooth sliding along the salt ridge).
+ */
+export function resolveCup012BoundaryMove(
+  prev: { x: number; y: number },
+  target: { x: number; y: number }
+): Cup012BoundaryMoveResult {
+  const clampedTargetY = Math.max(
+    CUP012_TABLE_BOUNDS.minY,
+    Math.min(CUP012_TABLE_BOUNDS.maxY, target.y)
+  );
+  const clampedTargetX = Math.max(
+    CUP012_TABLE_BOUNDS.minX,
+    Math.min(CUP012_TABLE_BOUNDS.maxX, target.x)
+  );
+  const targetContour = evaluateSaltContourAtY012(clampedTargetY);
+
+  // Free 2D movement on the allowed side of the salt line (including retreating away from the ridge)
+  if (clampedTargetX <= targetContour.maxCupX) {
+    return {
+      x: Number(clampedTargetX.toFixed(1)),
+      y: Number(clampedTargetY.toFixed(1)),
+      hitBoundary: false,
+      contactReached: clampedTargetX >= targetContour.contactThresholdX,
+      slidingAlongBoundary: false,
+      parallelTravel: 0,
+      perpendicularBlocked: 0,
+    };
+  }
+
+  // Decompose displacement into perpendicular (blocked by salt) vs parallel (slides smoothly along contour)
+  const prevContour = evaluateSaltContourAtY012(prev.y);
+  const dx = clampedTargetX - prev.x;
+  const dy = clampedTargetY - prev.y;
+  const vPar = 16 * dx * prevContour.tangent.x + 9 * dy * prevContour.tangent.y;
+  const vPerp = 16 * dx * prevContour.normal.x + 9 * dy * prevContour.normal.y;
+
+  const projectedY = Math.max(
+    CUP012_TABLE_BOUNDS.minY,
+    Math.min(CUP012_TABLE_BOUNDS.maxY, prev.y + (vPar * prevContour.tangent.y) / 9)
+  );
+  const finalContour = evaluateSaltContourAtY012(projectedY);
+  const finalX = finalContour.maxCupX;
+  const parallelTravel = Number(Math.abs(projectedY - prev.y).toFixed(2));
+  const perpendicularBlocked = Number(
+    Math.max(0, clampedTargetX - finalX, vPerp > 0 ? vPerp / 16 : 0).toFixed(2)
+  );
+
+  return {
+    x: Number(finalX.toFixed(1)),
+    y: Number(projectedY.toFixed(1)),
+    hitBoundary: true,
+    contactReached: true,
+    slidingAlongBoundary: parallelTravel >= 0.4,
+    parallelTravel,
+    perpendicularBlocked,
+  };
+}
 
 export const KNIFE_SPRITE_GEOMETRY_015 = {
   /** Unified 1600x900 stage reference dimensions matching MorningEncounterView */
@@ -716,47 +859,151 @@ export const SHELF_ITEM_POSITIONS_016: Record<CellarShelfItemId016, { x: number;
   faca_limpa: { x: 74, y: 55 },
 };
 
+export type CellarPerceptionStage016 =
+  | 'silhouette'
+  | 'material_identity'
+  | 'detailed_recognition';
+
+export const CELLAR_BEAM_HALF_RADIUS_016 = 138;
+export const CELLAR_MATERIAL_IDENTITY_THRESHOLD_016 = 0.28;
+export const CELLAR_DETAIL_RECOGNITION_THRESHOLD_016 = 0.48;
+
+export interface LanternFlameOrigin016 {
+  /** Unified flame X% (0..100) on the 16:9 cellar painting */
+  x: number;
+  /** Unified flame Y% (0..100) on the 16:9 cellar painting */
+  y: number;
+  /** Rendered lantern rig top% */
+  lanternTopPct: number;
+  /** Gentle pendulum swing angle in degrees */
+  swingDeg: number;
+  /** Lantern pendulum swing in radians */
+  swingRad: number;
+}
+
+/**
+ * Single authoritative flame coordinate calculation for Cup 016 (Part VII — Item 45).
+ * Shared identically by the visual lantern beam/halo, cellar object reveal evaluation,
+ * and shelf inspection availability so visual light and gameplay logic never diverge.
+ */
+export function computeLanternFlameOrigin016(
+  lanternX: number,
+  lanternY: number
+): LanternFlameOrigin016 {
+  const lanternTopPct = Math.min(85, lanternY + 4.4);
+  const swingDeg = Math.max(-9, Math.min(9, (lanternX - 50) * 0.16));
+  const swingRad = (-swingDeg * 0.55 * Math.PI) / 180;
+  const x = Math.max(4, Math.min(96, lanternX - Math.sin(swingRad) * 3.8));
+  const y = Math.max(8, Math.min(92, lanternTopPct - 0.6 + (1 - Math.cos(swingRad)) * 2.2));
+  return {
+    x: Number(x.toFixed(2)),
+    y: Number(y.toFixed(2)),
+    lanternTopPct: Number(lanternTopPct.toFixed(2)),
+    swingDeg: Number(swingDeg.toFixed(2)),
+    swingRad,
+  };
+}
+
 export function isPointInRegion2D(x: number, y: number, region: RectRegion2D): boolean {
   return x >= region.xMin && x <= region.xMax && y >= region.yMin && y <= region.yMax;
 }
 
-export function isShelfItemIlluminated016(
-  enc: Pick<Encounter016State, 'lanternLit' | 'descentView' | 'lanternX' | 'lanternY' | 'shelfIlluminated'>,
-  itemId: CellarShelfItemId016
-): boolean {
-  if (!enc.lanternLit) return false;
-  if ((enc.descentView ?? 'table') !== 'cellar_steps') return false;
-  const pos = SHELF_ITEM_POSITIONS_016[itemId];
-  const dist = Math.hypot(enc.lanternX - pos.x, enc.lanternY - pos.y);
-  return dist <= 22 || (enc.shelfIlluminated && isPointInRegion2D(enc.lanternX, enc.lanternY, SHELF_REGION_016));
+export interface CellarObjectReveal016 {
+  /** Current local light intensity I(d) = 1 / (1 + (d / r)^2) in [0, 1] strictly from current lantern flame */
+  lightIntensity: number;
+  /** Alias for visual clarity driven strictly by current lighting (NEVER floored by historical recognition) */
+  revealClarity: number;
+  /** Aspect-correct 16:9 distance from the unified flame origin to the shelf object */
+  aspectDistance: number;
+  /** Three continuous perceptual conditions: silhouette -> material_identity -> detailed_recognition */
+  perceptionStage: CellarPerceptionStage016;
+  /** Continuous material-form reveal factor (glass/cork, cloth folds, blade glint, folded paper) */
+  materialIdentityFactor: number;
+  /** Continuous fine-detail reveal factor ("Medo" label, dark stain, clean blade/handle, "Não" writing) */
+  detailFactor: number;
+  /** True strictly when current local light reaches detailed recognition (no SHELF_REGION fallback!) */
+  inBeamRange: boolean;
+  /** Monotonic historical memory of whether this vestige was already recognized */
+  recognized: boolean;
 }
 
 /**
- * Progressive optical identity reveal for Cup 016 cellar objects (echoing Cup 002's light exploration).
- * Bringing the lantern close smoothly clarifies each familiar Portal I object from the cellar gloom.
+ * Progressive physical cellar lighting evaluator for Cup 016 (Part VII — Items 45–50).
+ * - Uses the unified visual flame origin (`computeLanternFlameOrigin016`).
+ * - Measures aspect-correct 16:9 distance `d = sqrt((16 * dx)^2 + (9 * dy)^2)` and smooth
+ *   inverse-square falloff `I(d) = 1 / (1 + (d / r)^2)`.
+ * - Separates historical memory (`recognized`) strictly from current lighting (`lightIntensity`,
+ *   `revealClarity`, `perceptionStage`), so moving the lantern away returns objects to shadow.
  */
 export function evaluateCellarObjectReveal016(
   enc: Pick<Encounter016State, 'lanternLit' | 'descentView' | 'lanternX' | 'lanternY' | 'inspectedShelfItems'>,
   itemId: CellarShelfItemId016
-): {
-  revealClarity: number;
-  inBeamRange: boolean;
-  recognized: boolean;
-} {
+): CellarObjectReveal016 {
   const recognized = enc.inspectedShelfItems.includes(itemId);
   if (!enc.lanternLit || (enc.descentView ?? 'table') !== 'cellar_steps') {
-    return { revealClarity: 0.08, inBeamRange: false, recognized };
+    return {
+      lightIntensity: 0,
+      revealClarity: 0.02,
+      aspectDistance: 9999,
+      perceptionStage: 'silhouette',
+      materialIdentityFactor: 0,
+      detailFactor: 0,
+      inBeamRange: false,
+      recognized,
+    };
   }
+  const flame = computeLanternFlameOrigin016(enc.lanternX, enc.lanternY);
   const pos = SHELF_ITEM_POSITIONS_016[itemId];
-  const dist = Math.hypot(enc.lanternX - pos.x, enc.lanternY - pos.y);
-  // Smooth falloff from distance 8 (100% clarity) to distance 34 (silhouette only)
-  const raw = 1 - Math.max(0, Math.min(1, (dist - 8) / 26));
-  const revealClarity = Number(Math.max(recognized ? 0.48 : 0.14, raw).toFixed(2));
+  const dx = pos.x - flame.x;
+  const dy = pos.y - flame.y;
+  const aspectDistance = Math.hypot(16 * dx, 9 * dy);
+  const r = CELLAR_BEAM_HALF_RADIUS_016;
+  const lightIntensity = Number((1 / (1 + (aspectDistance / r) ** 2)).toFixed(3));
+  const revealClarity = Number(Math.max(0.02, lightIntensity).toFixed(2));
+
+  const perceptionStage: CellarPerceptionStage016 =
+    lightIntensity >= CELLAR_DETAIL_RECOGNITION_THRESHOLD_016
+      ? 'detailed_recognition'
+      : lightIntensity >= CELLAR_MATERIAL_IDENTITY_THRESHOLD_016
+        ? 'material_identity'
+        : 'silhouette';
+
+  const materialIdentityFactor = Number(
+    Math.max(0, Math.min(1, (lightIntensity - 0.18) / 0.28)).toFixed(2)
+  );
+  const detailFactor = Number(
+    Math.max(0, Math.min(1, (lightIntensity - 0.42) / 0.28)).toFixed(2)
+  );
+
   return {
+    lightIntensity,
     revealClarity,
-    inBeamRange: dist <= 22,
+    aspectDistance: Number(aspectDistance.toFixed(1)),
+    perceptionStage,
+    materialIdentityFactor,
+    detailFactor,
+    inBeamRange: lightIntensity >= CELLAR_DETAIL_RECOGNITION_THRESHOLD_016,
     recognized,
   };
+}
+
+export function isShelfItemIlluminated016(
+  enc: Pick<Encounter016State, 'lanternLit' | 'descentView' | 'lanternX' | 'lanternY' | 'shelfIlluminated'> & {
+    inspectedShelfItems?: CellarShelfItemId016[];
+  },
+  itemId: CellarShelfItemId016
+): boolean {
+  const reveal = evaluateCellarObjectReveal016(
+    {
+      lanternLit: enc.lanternLit,
+      descentView: enc.descentView,
+      lanternX: enc.lanternX,
+      lanternY: enc.lanternY,
+      inspectedShelfItems: enc.inspectedShelfItems ?? [],
+    },
+    itemId
+  );
+  return reveal.inBeamRange;
 }
 
 // ============================================================================
@@ -806,7 +1053,8 @@ export function createInitialEncounter012State(): Encounter012State {
     flameStabilized: false,
     matchesLitByBode: false,
     voiceSpokeCalmly: false,
-    cupPositionX: 28,
+    cupPositionX: CUP012_DEFAULT_X,
+    cupPositionY: CUP012_DEFAULT_Y,
     cupOscillationNonce: 0,
     optionalSaltSprinkles: 0,
     sipsTaken: 0,
@@ -2500,27 +2748,35 @@ export function traceSaltSegmentIn012(world: WorldState): EncounterTransitionRes
 export function moveCupToSaltBoundaryIn012(
   world: WorldState,
   targetX?: number,
-  options?: { staged?: boolean }
+  options?: { staged?: boolean; targetY?: number }
 ): EncounterTransitionResult {
   if (world.dramaturgia.activeEpisodeId !== '012') {
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter012;
+  const prevX = enc.cupPositionX ?? CUP012_DEFAULT_X;
+  const prevY = enc.cupPositionY ?? CUP012_DEFAULT_Y;
   const alreadyStabilized =
     (enc.cupStoppedAtBoundary && enc.flameStabilized) || enc.boundaryStage === 'stabilized';
 
   if (typeof targetX === 'number') {
-    const clampedX = Math.max(16, Math.min(SALT_REST_CUP_X_012, Number(targetX.toFixed(1))));
+    const resolved = resolveCup012BoundaryMove(
+      { x: prevX, y: prevY },
+      { x: targetX, y: typeof options?.targetY === 'number' ? options.targetY : prevY }
+    );
+    const movedPos = Math.hypot(resolved.x - prevX, resolved.y - prevY) >= 0.4;
+
     if (alreadyStabilized) {
-      // Once flame & boundary are stabilized, allow gentle free positioning left of salt without re-triggering manifestation
-      const movedPos = Math.abs(clampedX - (enc.cupPositionX ?? 28)) >= 0.4;
+      // Part VI (Item 44): After stabilization, continue enforcing the 2D salt contour & allowing
+      // parallel sliding and free 2D return to the left without re-triggering the full narrative sequence.
       return {
         world: movedPos
           ? {
               ...world,
               encounter012: {
                 ...enc,
-                cupPositionX: clampedX,
+                cupPositionX: resolved.x,
+                cupPositionY: resolved.y,
               },
             }
           : world,
@@ -2532,20 +2788,21 @@ export function moveCupToSaltBoundaryIn012(
     if (enc.boundaryStage === 'resistance' || enc.boundaryStage === 'oscillation') {
       return { world, audioCue: 'none', changed: false };
     }
-    if (targetX < SALT_CONTACT_THRESHOLD_012) {
-      const movedPos = Math.abs(clampedX - (enc.cupPositionX ?? 28)) >= 0.4;
+    if (!resolved.contactReached) {
       return {
         world: {
           ...world,
           encounter012: {
             ...enc,
-            cupPositionX: clampedX,
+            cupPositionX: resolved.x,
+            cupPositionY: resolved.y,
           },
         },
         audioCue: 'none',
         changed: movedPos,
       };
     }
+    const restContour = evaluateSaltContourAtY012(resolved.y);
     if (options?.staged) {
       // Stage 1: cup encounters resistance at the visible salt line (coffee surface surges; flame remains unmodified until after oscillation)
       return {
@@ -2559,7 +2816,8 @@ export function moveCupToSaltBoundaryIn012(
             'A base da xícara encontra resistência rente ao fio branco de sal e o café inclina-se breve contra a borda.',
           encounter012: {
             ...enc,
-            cupPositionX: SALT_REST_CUP_X_012,
+            cupPositionX: Number(restContour.maxCupX.toFixed(1)),
+            cupPositionY: resolved.y,
             cupStoppedAtBoundary: true,
             flameStabilized: false,
             voiceSpokeCalmly: false,
@@ -2585,7 +2843,8 @@ export function moveCupToSaltBoundaryIn012(
           ...enc,
           stepId:
             enc.stepId === 'm012_silencio_livre' ? 'm012_silencio_livre' : 'm012_xicara_fronteira',
-          cupPositionX: SALT_REST_CUP_X_012,
+          cupPositionX: Number(restContour.maxCupX.toFixed(1)),
+          cupPositionY: resolved.y,
           cupOscillationNonce: (enc.cupOscillationNonce ?? 0) + 1,
           cupStoppedAtBoundary: true,
           flameStabilized: true,
@@ -2604,6 +2863,7 @@ export function moveCupToSaltBoundaryIn012(
     return { world, audioCue: 'none', changed: false };
   }
 
+  const defaultContour = evaluateSaltContourAtY012(prevY);
   if (options?.staged) {
     if (enc.boundaryStage === 'resistance' || enc.boundaryStage === 'oscillation') {
       return { world, audioCue: 'none', changed: false };
@@ -2619,7 +2879,8 @@ export function moveCupToSaltBoundaryIn012(
           'A base da xícara encontra resistência rente ao fio branco de sal e o café inclina-se breve contra a borda.',
         encounter012: {
           ...enc,
-          cupPositionX: SALT_REST_CUP_X_012,
+          cupPositionX: Number(defaultContour.maxCupX.toFixed(1)),
+          cupPositionY: prevY,
           cupStoppedAtBoundary: true,
           flameStabilized: false,
           voiceSpokeCalmly: false,
@@ -2646,7 +2907,8 @@ export function moveCupToSaltBoundaryIn012(
         ...enc,
         stepId:
           enc.stepId === 'm012_silencio_livre' ? 'm012_silencio_livre' : 'm012_xicara_fronteira',
-        cupPositionX: SALT_BOUNDARY_X_012 - 3,
+        cupPositionX: Number(defaultContour.maxCupX.toFixed(1)),
+        cupPositionY: prevY,
         cupOscillationNonce: (enc.cupOscillationNonce ?? 0) + 1,
         cupStoppedAtBoundary: true,
         flameStabilized: true,
@@ -3426,11 +3688,28 @@ export function moveLanternBeamIn016(
     };
   }
 
+  const flame = computeLanternFlameOrigin016(clampedX, clampedY);
   const activeStepsRegion = getStepsRegionForView016(currentView);
-  const hitSteps = isPointInRegion2D(clampedX, clampedY, activeStepsRegion);
-  // Shelf illumination is strictly gated to cellar_steps — NEVER while merely at table or door_threshold!
+  const hitSteps =
+    isPointInRegion2D(flame.x, flame.y, activeStepsRegion) ||
+    isPointInRegion2D(clampedX, clampedY, activeStepsRegion);
+  // Shelf illumination is strictly gated to cellar_steps and tied to the unified flame origin!
   const hitShelf =
-    currentView === 'cellar_steps' && isPointInRegion2D(clampedX, clampedY, SHELF_REGION_016);
+    currentView === 'cellar_steps' &&
+    (isPointInRegion2D(flame.x, flame.y, SHELF_REGION_016) ||
+      (['frasco_medo', 'pano_manchado', 'faca_limpa', 'guardanapo_nao'] as const).some(
+        (id) =>
+          evaluateCellarObjectReveal016(
+            {
+              lanternLit: true,
+              descentView: currentView,
+              lanternX: clampedX,
+              lanternY: clampedY,
+              inspectedShelfItems: enc.inspectedShelfItems,
+            },
+            id
+          ).inBeamRange
+      ));
 
   const nextSteps = enc.stepsIlluminated || hitSteps;
   const nextShelf = enc.shelfIlluminated || hitShelf;
@@ -3475,8 +3754,9 @@ export function inspectCellarShelfItemIn016(
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter016;
-  // Strictly refuse inspection if lantern is unlit, player is not in cellar_steps, or beam does not illuminate the item!
+  // Strictly refuse inspection if lantern is unlit, player is not in cellar_steps, or unified flame beam does not illuminate this specific item (Items 45, 49)!
   if (!isShelfItemIlluminated016(enc, itemId)) {
+    const reveal = evaluateCellarObjectReveal016(enc, itemId);
     return {
       world: {
         ...world,
@@ -3484,7 +3764,9 @@ export function inspectCellarShelfItemIn016(
           ? 'Sem acender o lampião, a prateleira do porão permanece no escuro.'
           : (enc.descentView ?? 'table') !== 'cellar_steps'
             ? 'Desça os degraus com o lampião aceso para enxergar a prateleira do porão.'
-            : 'Aproxime o facho do lampião até a prateleira de madeira para distinguir o objeto.',
+            : reveal.perceptionStage === 'material_identity'
+              ? 'Na penumbra, o vulto sugere o material sobre a madeira, mas falta aproximar a chama para distingui-lo por inteiro.'
+              : 'No escuro da prateleira mal se distingue a silhueta; aproxime a chama do lampião para reconhecer o objeto.',
       },
       audioCue: 'none',
       changed: false,

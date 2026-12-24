@@ -7,8 +7,11 @@ import {
   computeAnimal011StagePlacement,
   computeCordGeometry015,
   computeCup013SpoonBowlPos,
+  computeLanternFlameOrigin016,
   CORD_ANCHOR_015,
   CORD_MAX_LENGTH_015,
+  CUP012_DEFAULT_X,
+  CUP012_DEFAULT_Y,
   evaluateAnimalPresence011,
   evaluateCellarObjectReveal016,
   getStepsRegionForView016,
@@ -16,9 +19,9 @@ import {
   isKnifeOnCordZone015,
   KNIFE_SPRITE_GEOMETRY_015,
   Portal1LateMorningId,
+  resolveCup012BoundaryMove,
   resolveCup013PostBellDropDecision,
   SALT_BOUNDARY_X_012,
-  SALT_REST_CUP_X_012,
   SHELF_ITEM_POSITIONS_016,
 } from '../../game/morningsPortal1Late';
 import { ProgressiveHintTarget } from '../../game/progressiveHints';
@@ -44,7 +47,7 @@ interface Portal1LateStagePropsProps {
   onAbruptApproach011?: () => void;
   onAdvanceAnimalDrinking011?: () => void;
   onTraceSaltSegment012?: () => void;
-  onMoveCupToSaltBoundary012?: (targetX?: number) => void;
+  onMoveCupToSaltBoundary012?: (targetX?: number, targetY?: number) => void;
   onStartSugarAction013?: (spoonPos?: { x: number; y: number }) => void;
   onRingBrassBell013?: (liveSpoonPos?: { x: number; y: number }) => void;
   onChooseSugarAfterNo013?: (
@@ -193,9 +196,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   const [dragCup012, setDragCup012] = useState<{
     pointerId: number;
     startX: number;
+    startY: number;
     offsetX: number;
+    offsetY: number;
     rawX: number;
+    rawY: number;
     visualX: number;
+    visualY: number;
+    hitBoundary: boolean;
+    slidingAlongBoundary: boolean;
     moved: boolean;
   } | null>(null);
 
@@ -417,10 +426,11 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
     if (episodeId === '012' && dragCup012) {
       onHandTargetChange({
         x: (dragCup012.visualX / 100) * 1600,
-        y: 0.66 * 900,
+        y: (dragCup012.visualY / 100) * 900,
         cupWidthPx: 152,
         objectKind: 'cup',
         activeDrag: true,
+        strainDx: dragCup012.hitBoundary ? 3.5 : 0,
       });
       return;
     }
@@ -1548,11 +1558,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
   }
 
   // =========================================================================
-  // 012 — A RAIVA QUE GUARDAVA O LIMITE (Separate rawX vs visualX; no plain-click trigger)
+  // 012 — A RAIVA QUE GUARDAVA O LIMITE (2D movement + contour-aligned parallel sliding; no plain-click trigger)
   // =========================================================================
   if (episodeId === '012') {
     const enc = world.encounter012;
-    const cupX = dragCup012 ? dragCup012.visualX : (enc.cupPositionX ?? 28);
+    const cupX = dragCup012 ? dragCup012.visualX : (enc.cupPositionX ?? CUP012_DEFAULT_X);
+    const cupY = dragCup012 ? dragCup012.visualY : (enc.cupPositionY ?? CUP012_DEFAULT_Y);
     const extraGrains = Math.min(18, (enc.optionalSaltSprinkles ?? 0) * 6);
 
     const handle012Move = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1562,20 +1573,29 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       setDragCup012((prev) => {
         if (!prev) return null;
         const shiftedX = pos.x + prev.offsetX;
-        const boundedX = Math.max(16, Math.min(SALT_REST_CUP_X_012, shiftedX));
-        const moved = prev.moved || Math.abs(pos.x - prev.startX) > 1.2;
-        if (shiftedX >= SALT_REST_CUP_X_012 && !saltContactSound012Ref.current) {
+        const shiftedY = pos.y + prev.offsetY;
+        const resolved = resolveCup012BoundaryMove(
+          { x: prev.visualX, y: prev.visualY },
+          { x: shiftedX, y: shiftedY }
+        );
+        const moved =
+          prev.moved || Math.hypot(pos.x - prev.startX, pos.y - prev.startY) > 1.2;
+        if (resolved.hitBoundary && !saltContactSound012Ref.current) {
           saltContactSound012Ref.current = true;
           if (!world.muted) {
             cafeAudio.playMaterialTouch('ceramic');
           }
-        } else if (shiftedX < SALT_REST_CUP_X_012 - 2) {
+        } else if (!resolved.hitBoundary) {
           saltContactSound012Ref.current = false;
         }
         return {
           ...prev,
           rawX: shiftedX,
-          visualX: boundedX,
+          rawY: shiftedY,
+          visualX: resolved.x,
+          visualY: resolved.y,
+          hitBoundary: resolved.hitBoundary,
+          slidingAlongBoundary: resolved.slidingAlongBoundary,
           moved,
         };
       });
@@ -1589,7 +1609,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
       if (cancelled || paused) return;
       // Plain click without dragging does NOT trigger the salt boundary
       if (cur.moved) {
-        onMoveCupToSaltBoundary012?.(cur.rawX);
+        onMoveCupToSaltBoundary012?.(cur.rawX, cur.rawY);
       }
     };
 
@@ -1614,7 +1634,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             data-testid="cup012-flame-indicator"
             data-flame-stabilized={flameIsSteady012 ? 'true' : 'false'}
             data-boundary-stage={enc.boundaryStage ?? 'idle'}
-            className="pointer-events-none absolute left-[46%] top-[44%] h-[96px] w-[76px]"
+            className="pointer-events-none absolute left-[56%] top-[61%] h-[88px] w-[72px]"
           >
             <svg viewBox="0 0 76 96" className="h-full w-full">
               {/* Smoke ribbon settles cleanly ONLY after oscillation finishes (stabilized) */}
@@ -1672,7 +1692,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             if (paused) return;
             onTraceSaltSegment012?.();
           }}
-          style={{ left: `${SALT_BOUNDARY_X_012}%`, top: '67%', transform: 'translate(-50%, -50%)' }}
+          style={{ left: `${SALT_BOUNDARY_X_012}%`, top: '80%', transform: 'translate(-50%, -50%)' }}
           className="pointer-events-auto absolute h-[196px] w-[108px] cursor-pointer bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/45"
         >
           {/* Item 13: Matte granular mineral salt line on oak (zero luminous glow — crisp dry salt facets + fine dust) */}
@@ -1745,10 +1765,13 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
           data-testid="cup012-stop-cup-btn"
           data-boundary-stage={enc.boundaryStage ?? (enc.cupStoppedAtBoundary ? 'stabilized' : 'idle')}
           data-surface-state={coffeeSurfaceState012}
+          data-cup-x={cupX.toFixed(1)}
+          data-cup-y={cupY.toFixed(1)}
+          data-sliding-salt={dragCup012?.slidingAlongBoundary ? 'true' : 'false'}
           aria-label={
             enc.cupStoppedAtBoundary
-              ? 'Xícara detida rente à fronteira de sal'
-              : 'Arrastar a xícara até a linha de sal'
+              ? 'Xícara detida rente à fronteira de sal (arraste ao longo do contorno ou de volta sobre a madeira)'
+              : 'Arrastar a xícara sobre a mesa até a linha de sal'
           }
           onPointerDown={(e) => {
             onInterruptAssistedHint?.();
@@ -1757,12 +1780,19 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             e.currentTarget.setPointerCapture(e.pointerId);
             const pos = toContainerPercent(containerRef.current, e.clientX, e.clientY);
             const startX = pos?.x ?? cupX;
+            const startY = pos?.y ?? cupY;
             setDragCup012({
               pointerId: e.pointerId,
               startX,
+              startY,
               offsetX: cupX - startX,
+              offsetY: cupY - startY,
               rawX: cupX,
+              rawY: cupY,
               visualX: cupX,
+              visualY: cupY,
+              hitBoundary: false,
+              slidingAlongBoundary: false,
               moved: false,
             });
           }}
@@ -1771,16 +1801,28 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             if (paused) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              onMoveCupToSaltBoundary012?.(SALT_BOUNDARY_X_012);
+              onMoveCupToSaltBoundary012?.(SALT_BOUNDARY_X_012, cupY);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              onMoveCupToSaltBoundary012?.(cupX + 6, cupY);
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              onMoveCupToSaltBoundary012?.(cupX - 6, cupY);
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              onMoveCupToSaltBoundary012?.(cupX, cupY - 4);
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              onMoveCupToSaltBoundary012?.(cupX, cupY + 4);
             }
           }}
           style={{
             left: `${cupX}%`,
-            top: '68%',
+            top: `${cupY}%`,
             transform: `translate(-50%, -50%) scale(${dragCup012 ? 1.05 : 1})`,
           }}
           className={`pointer-events-auto absolute h-[106px] w-[106px] cursor-grab ${
-            dragCup012 ? 'transition-none' : 'transition-[left,transform] duration-200'
+            dragCup012 ? 'transition-none' : 'transition-[left,top,transform] duration-200'
           } active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 rounded-full ${
             activeHintTarget === 'cup_and_salt_012' ? 'ring-1 ring-[#D8B579]/75 shadow-[0_0_24px_rgba(216,181,121,0.34)]' : ''
           }`}
@@ -2944,234 +2986,259 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
             );
           })()}
 
-          {/* Cumulative light perception depth cues: passage glow on threshold, stone dampness on deep steps */}
-          <div
-            data-testid="cup016-passage-depth"
-            data-view={descentView}
-            data-steps-lit={enc.stepsIlluminated ? 'true' : 'false'}
-            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-            style={{
-              opacity: enc.stepsIlluminated ? 0.85 : 0.35,
-              background: inDeepCellar
-                ? `radial-gradient(ellipse 38% 30% at ${enc.lanternX}% ${Math.min(86, enc.lanternY + 12)}%, rgba(226,184,116,0.16) 0%, rgba(168,128,74,0.06) 52%, transparent 80%)`
-                : `radial-gradient(ellipse 24% 42% at 62% 66%, rgba(232,184,108,0.22) 0%, rgba(188,136,68,0.06) 55%, transparent 82%)`,
-            }}
-          />
-
-          {/* Right-wall wooden shelf items — grounded physically on the damp timber planks so the player recognizes real objects by form, glass, cloth, steel, and texture under lantern light (BLOCO III #18) */}
-          {inDeepCellar ? (
-            <div data-testid="cup016-cellar-shelf" className="pointer-events-none absolute inset-0">
-              {/* Localized warm lantern specular wash across the wooden shelf planks when beam nears right wall */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300 ${
-                  activeHintTarget === 'cellar_shelf_016'
-                    ? 'rounded-sm border border-[#D8B579]/34 shadow-[inset_0_0_28px_rgba(216,181,121,0.18)]'
-                    : ''
-                }`}
-                style={{
-                  opacity:
-                    activeHintTarget === 'cellar_shelf_016'
-                      ? 0.72
-                      : enc.shelfIlluminated
-                        ? 0.56
-                        : 0.14,
-                  background: `radial-gradient(ellipse 74% 64% at ${Math.max(10, Math.min(90, ((enc.lanternX - 52) / 36) * 100))}% ${Math.max(10, Math.min(90, ((enc.lanternY - 18) / 44) * 100))}%, rgba(242,190,108,0.26) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
-                }}
-              />
-              {/* Right-wall wooden shelf items — only the 4 canonical Portal I vestiges resting physically on the planks, progressively illuminated by the moving lantern cone (BLOCO VI #28) */}
-              {SHELF_016_META.map((item) => {
-                const pos = SHELF_ITEM_POSITIONS_016[item.id];
-                const reveal = evaluateCellarObjectReveal016(enc, item.id);
-                const seen = enc.inspectedShelfItems.includes(item.id);
-                const revealIdentifiable = reveal.inBeamRange || reveal.recognized;
-                const revealStage = reveal.recognized
-                  ? 'recognized'
-                  : reveal.inBeamRange
-                    ? 'clear'
-                    : reveal.revealClarity > 0.25
-                      ? 'glimpsed'
-                      : 'shadow';
-                // True chiaroscuro illumination: objects stay materially solid on the timber planks while darkness yields to the moving flame
-                const blurPx = Math.max(0, (1 - reveal.revealClarity) * 0.9);
-                const brightness = 0.14 + reveal.revealClarity * 0.92;
-                const contrast = 0.96 + reveal.revealClarity * 0.12;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`cup016-shelf-${item.id}`}
-                    data-canonical-vestige="true"
-                    data-reveal-stage={revealStage}
-                    data-reveal-clarity={reveal.revealClarity.toFixed(2)}
-                    data-recognized={seen ? 'true' : 'false'}
-                    aria-label={
-                      revealIdentifiable
-                        ? `${item.label} — ${item.memoryLink}`
-                        : 'Vestígio em sombra sobre a prateleira úmida de madeira'
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (paused) return;
-                      if (!reveal.inBeamRange) {
-                        sweepLanternBeamTo016(pos.x, pos.y, () => onInspectShelfItem016?.(item.id));
-                      } else {
-                        onInspectShelfItem016?.(item.id);
-                      }
-                    }}
-                    style={{
-                      left: `${pos.x}%`,
-                      top: `${pos.y}%`,
-                      transform: 'translate(-50%, -68%)',
-                      opacity: Number((0.92 + reveal.revealClarity * 0.08).toFixed(2)),
-                      filter: `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) blur(${blurPx.toFixed(2)}px)`,
-                    }}
-                    className="pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-none items-end justify-center pb-0.5 transition-[filter] duration-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
-                  >
-                    {/* Anchored wood-plank contact shadow & warm lantern rim catchlight */}
-                    <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]" />
-                    {reveal.revealClarity > 0.4 && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-2 bottom-1 h-5 rounded-full transition-opacity duration-300"
-                        style={{
-                          opacity: Math.min(0.48, (reveal.revealClarity - 0.35) * 0.78),
-                          background: 'radial-gradient(ellipse at 50% 60%, rgba(242,194,114,0.36), transparent 72%)',
-                        }}
-                      />
-                    )}
-                    {item.id === 'frasco_medo' && (
-                      <div className="relative flex h-[54px] w-[40px] items-end justify-center">
-                        <img
-                          src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
-                          alt={revealIdentifiable ? item.label : 'Frasco escuro em sombra'}
-                          className="relative h-[52px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
-                          draggable={false}
-                        />
-                        {/* Handwritten cream parchment label emerges ONLY when lantern flame actually illuminates it */}
-                        <span
-                          aria-hidden="true"
-                          style={{ opacity: reveal.revealClarity > 0.42 ? 1 : 0 }}
-                          className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/85 bg-[#e6d5b6] px-1 py-[0.5px] font-serif text-[7px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_1px_3px_rgba(0,0,0,0.7)] transition-opacity duration-300"
-                        >
-                          Medo
-                        </span>
-                      </div>
-                    )}
-                    {item.id === 'pano_manchado' && (
-                      <div
-                        className="relative flex h-[42px] w-[58px] items-end justify-center"
-                        style={{ transform: 'rotate(12deg) skewY(6deg) scaleY(0.76)' }}
-                      >
-                        <img
-                          src={ASSETS.panoSprite}
-                          alt={revealIdentifiable ? item.label : 'Tecido dobrado em sombra'}
-                          className="relative h-[40px] w-auto object-contain brightness-[0.82] sepia-[0.28] drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
-                          draggable={false}
-                        />
-                        {/* Persistent dark-amber coffee stain mark across cloth folds matching Cup 002 */}
-                        <svg
-                          viewBox="0 0 58 42"
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 h-full w-full"
-                        >
-                          <ellipse cx="31" cy="23" rx="11" ry="6.5" fill="rgba(78,42,18,0.68)" />
-                          <ellipse cx="28" cy="21" rx="6" ry="3.6" fill="rgba(48,24,10,0.58)" />
-                        </svg>
-                      </div>
-                    )}
-                    {item.id === 'faca_limpa' && (
-                      <div
-                        className="relative flex h-[34px] w-[66px] items-center justify-center"
-                        style={{ transform: 'rotate(11deg)' }}
-                      >
-                        <img
-                          src={ASSETS.facaLimpa015}
-                          alt={revealIdentifiable ? item.label : 'Objeto metálico em sombra'}
-                          className="relative h-[30px] w-[62px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
-                          draggable={false}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-[8px] top-[15px] h-[1.5px] w-[26px] rotate-[-4deg] bg-gradient-to-r from-[#f6efe2]/75 to-transparent"
-                        />
-                      </div>
-                    )}
-                    {item.id === 'guardanapo_nao' && (
-                      <div
-                        className="relative flex h-[34px] w-[52px] items-center justify-center rounded-[2px] border border-[#bcae97]/55 bg-gradient-to-br from-[#e6ddcc] to-[#c3b59d] shadow-[0_6px_12px_rgba(0,0,0,0.88)]"
-                        style={{ transform: 'rotate(10deg) skewY(5deg) scaleY(0.84)' }}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-1/2 w-[1px] bg-[#96866e]/40"
-                        />
-                        <span
-                          style={{ opacity: reveal.revealClarity > 0.42 ? 1 : 0 }}
-                          className="font-serif text-[10.5px] italic text-[#231b15] transition-opacity duration-300"
-                        >
-                          Não
-                        </span>
-                      </div>
-                    )}
-                    {/* Quiet non-intrusive memory resonance ONLY after recognition & under hover/focus — zero checklists */}
-                    {seen && revealIdentifiable && (
-                      <span className="pointer-events-none absolute -bottom-5 whitespace-nowrap rounded-sm bg-[#120d09]/88 px-2 py-0.5 font-serif-editorial italic text-[9px] text-amber-100/90 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
-                        {item.label}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              {/* Quiet memory-recognition line for the most recently recognized vestige (at least 1 suffices; never pressures all 4) */}
-              {enc.inspectedShelfItems.length > 0 && (() => {
-                const lastId = enc.inspectedShelfItems[enc.inspectedShelfItems.length - 1];
-                const lastMeta = SHELF_016_META.find((m) => m.id === lastId);
-                if (!lastMeta) return null;
-                return (
-                  <div
-                    data-testid="cup016-shelf-recognition-cue"
-                    className="pointer-events-none absolute bottom-[12%] left-1/2 -translate-x-1/2 rounded-sm border border-[#B17D43]/24 bg-[#0d0a07]/84 px-3.5 py-1.5 text-center shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
-                  >
-                    <p className="font-serif-editorial italic text-[11.5px] text-[#e6d6bc]">
-                      {lastMeta.memoryLink}
-                    </p>
-                  </div>
-                );
-              })()}
-            </div>
-          ) : null}
-
-          {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the real swung flame origin (Item 21) */}
+          {/* Cumulative light perception depth cues anchored to the unified flame origin (Part VII — Item 45) */}
           {(() => {
-            const lanternTopPct = Math.min(85, enc.lanternY + 8);
-            const swingDeg = Math.max(-9, Math.min(9, (enc.lanternX - 50) * 0.16));
-            const swingRad = (-swingDeg * 0.55 * Math.PI) / 180;
-            // Compute exact glass wick flame coordinates accounting for lantern pendulum rotation around the upper bail
-            const flameOriginX = Math.max(4, Math.min(96, enc.lanternX - Math.sin(swingRad) * 3.8));
-            const flameOriginY = Math.max(8, Math.min(92, lanternTopPct - 0.8 + (1 - Math.cos(swingRad)) * 2.2));
+            const unifiedFlame016 = computeLanternFlameOrigin016(enc.lanternX, enc.lanternY);
             return (
               <>
                 <div
+                  data-testid="cup016-passage-depth"
+                  data-view={descentView}
+                  data-steps-lit={enc.stepsIlluminated ? 'true' : 'false'}
+                  className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+                  style={{
+                    opacity: enc.stepsIlluminated ? 0.85 : 0.35,
+                    background: inDeepCellar
+                      ? `radial-gradient(ellipse 38% 30% at ${unifiedFlame016.x}% ${Math.min(88, unifiedFlame016.y + 6)}%, rgba(226,184,116,0.16) 0%, rgba(168,128,74,0.06) 52%, transparent 80%)`
+                      : `radial-gradient(ellipse 24% 42% at 62% 66%, rgba(232,184,108,0.22) 0%, rgba(188,136,68,0.06) 55%, transparent 82%)`,
+                  }}
+                />
+
+                {/* Right-wall wooden shelf items — 3 continuous perception conditions (silhouette -> material identity -> detailed recognition) driven strictly by CURRENT local light intensity (Part VII — Items 45–50) */}
+                {inDeepCellar ? (
+                  <div data-testid="cup016-cellar-shelf" className="pointer-events-none absolute inset-0">
+                    {/* Localized warm lantern specular wash across the wooden shelf planks anchored strictly to unified flame origin */}
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300 ${
+                        activeHintTarget === 'cellar_shelf_016'
+                          ? 'rounded-sm border border-[#D8B579]/34 shadow-[inset_0_0_28px_rgba(216,181,121,0.18)]'
+                          : ''
+                      }`}
+                      style={{
+                        opacity:
+                          activeHintTarget === 'cellar_shelf_016'
+                            ? 0.72
+                            : Math.min(
+                                0.62,
+                                Math.max(
+                                  0.04,
+                                  Math.max(
+                                    ...SHELF_016_META.map(
+                                      (m) => evaluateCellarObjectReveal016(enc, m.id).lightIntensity
+                                    )
+                                  ) * 0.72
+                                )
+                              ),
+                        background: `radial-gradient(ellipse 74% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 52) / 36) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 18) / 44) * 100))}%, rgba(242,190,108,0.28) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
+                      }}
+                    />
+                    {SHELF_016_META.map((item) => {
+                      const pos = SHELF_ITEM_POSITIONS_016[item.id];
+                      const reveal = evaluateCellarObjectReveal016(enc, item.id);
+                      const seen = enc.inspectedShelfItems.includes(item.id);
+                      // Strictly CURRENT lighting drives visual perception & detail visibility (Item 50 — moving lantern away returns discovered item to darkness!)
+                      const light = reveal.lightIntensity;
+                      const matFactor = reveal.materialIdentityFactor;
+                      const detailFactor = reveal.detailFactor;
+                      const revealStage =
+                        reveal.perceptionStage === 'detailed_recognition'
+                          ? seen
+                            ? 'recognized'
+                            : 'clear'
+                          : reveal.perceptionStage === 'material_identity'
+                            ? 'glimpsed'
+                            : 'shadow';
+                      // True chiaroscuro: silhouette in darkness -> material character -> fine detail
+                      const blurPx = Number(Math.max(0, (1 - light) * 1.15).toFixed(2));
+                      const brightness = Number((0.06 + light * 1.24).toFixed(2));
+                      const contrast = Number((0.92 + light * 0.22).toFixed(2));
+                      const saturate = Number((0.25 + matFactor * 0.85).toFixed(2));
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`cup016-shelf-${item.id}`}
+                          data-canonical-vestige="true"
+                          data-reveal-stage={revealStage}
+                          data-perception-stage={reveal.perceptionStage}
+                          data-light-intensity={light.toFixed(3)}
+                          data-reveal-clarity={reveal.revealClarity.toFixed(2)}
+                          data-recognized={seen ? 'true' : 'false'}
+                          aria-label={
+                            reveal.inBeamRange
+                              ? `${item.label} — ${item.memoryLink}`
+                              : reveal.perceptionStage === 'material_identity'
+                                ? 'Objeto em penumbra sobre a prateleira de madeira'
+                                : 'Silhueta escura sobre a prateleira do porão'
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (paused) return;
+                            // Item 49: Clicking an item in the dark NEVER auto-moves the lantern or registers identity!
+                            onInspectShelfItem016?.(item.id);
+                          }}
+                          style={{
+                            left: `${pos.x}%`,
+                            top: `${pos.y}%`,
+                            transform: 'translate(-50%, -68%)',
+                            opacity: Number((0.88 + light * 0.12).toFixed(2)),
+                            filter: `brightness(${brightness}) contrast(${contrast}) saturate(${saturate}) blur(${blurPx}px)`,
+                          }}
+                          className="pointer-events-auto group absolute flex h-[64px] w-[74px] cursor-none items-end justify-center pb-0.5 transition-[filter] duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/70"
+                        >
+                          {/* Anchored wood-plank contact shadow & warm lantern rim catchlight */}
+                          <span className="pointer-events-none absolute inset-x-1 bottom-0 h-2.5 rounded-full bg-black/92 blur-[3px]" />
+                          {matFactor > 0.08 && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-2 bottom-1 h-5 rounded-full transition-opacity duration-200"
+                              style={{
+                                opacity: Number((matFactor * 0.44).toFixed(2)),
+                                background:
+                                  'radial-gradient(ellipse at 50% 60%, rgba(242,194,114,0.38), transparent 72%)',
+                              }}
+                            />
+                          )}
+                          {item.id === 'frasco_medo' && (
+                            <div className="relative flex h-[54px] w-[40px] items-end justify-center">
+                              <img
+                                src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
+                                alt={reveal.inBeamRange ? item.label : 'Silhueta de frasco escuro'}
+                                className="relative h-[52px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                                draggable={false}
+                              />
+                              {/* Stage 2 (material_identity): subtle amber glass shoulder & cork rim glint */}
+                              <span
+                                aria-hidden="true"
+                                style={{ opacity: Number((matFactor * 0.65).toFixed(2)) }}
+                                className="pointer-events-none absolute left-[11px] top-[14px] h-[18px] w-[3px] rounded-full bg-gradient-to-b from-[#f7d89c]/75 via-[#d4964c]/35 to-transparent"
+                              />
+                              {/* Stage 3 (detailed_recognition): handwritten "Medo" parchment label emerges strictly under close current light */}
+                              <span
+                                aria-hidden="true"
+                                data-testid="cup016-detail-frasco_medo"
+                                style={{ opacity: detailFactor }}
+                                className="pointer-events-none absolute bottom-[14px] left-1/2 -translate-x-1/2 rounded-[1px] border border-[#7c6244]/85 bg-[#e6d5b6] px-1 py-[0.5px] font-serif text-[7px] font-semibold leading-none tracking-[0.04em] text-[#221a14] shadow-[0_1px_3px_rgba(0,0,0,0.7)] transition-opacity duration-200"
+                              >
+                                Medo
+                              </span>
+                            </div>
+                          )}
+                          {item.id === 'pano_manchado' && (
+                            <div
+                              className="relative flex h-[42px] w-[58px] items-end justify-center"
+                              style={{ transform: 'rotate(12deg) skewY(6deg) scaleY(0.76)' }}
+                            >
+                              <img
+                                src={ASSETS.panoSprite}
+                                alt={reveal.inBeamRange ? item.label : 'Tecido dobrado em sombra'}
+                                className="relative h-[40px] w-auto object-contain brightness-[0.82] sepia-[0.28] drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                                draggable={false}
+                              />
+                              {/* Stage 3 (detailed_recognition): dark-amber coffee stain across folds emerges strictly in close light */}
+                              <svg
+                                viewBox="0 0 58 42"
+                                aria-hidden="true"
+                                data-testid="cup016-detail-pano_manchado"
+                                style={{ opacity: detailFactor }}
+                                className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200"
+                              >
+                                <ellipse cx="31" cy="23" rx="11" ry="6.5" fill="rgba(78,42,18,0.74)" />
+                                <ellipse cx="28" cy="21" rx="6" ry="3.6" fill="rgba(48,24,10,0.66)" />
+                              </svg>
+                            </div>
+                          )}
+                          {item.id === 'faca_limpa' && (
+                            <div
+                              className="relative flex h-[34px] w-[66px] items-center justify-center"
+                              style={{ transform: 'rotate(11deg)' }}
+                            >
+                              <img
+                                src={ASSETS.facaLimpa015}
+                                alt={reveal.inBeamRange ? item.label : 'Objeto metálico em sombra'}
+                                className="relative h-[30px] w-[62px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]"
+                                draggable={false}
+                              />
+                              {/* Stage 2 (material_identity): fine metallic blade catchlight before full blade & handle clarify */}
+                              <span
+                                aria-hidden="true"
+                                data-testid="cup016-detail-faca_limpa"
+                                style={{ opacity: Number((matFactor * 0.88).toFixed(2)) }}
+                                className="pointer-events-none absolute left-[8px] top-[15px] h-[1.5px] w-[28px] rotate-[-4deg] bg-gradient-to-r from-[#f8f1e4]/90 to-transparent transition-opacity duration-200"
+                              />
+                            </div>
+                          )}
+                          {item.id === 'guardanapo_nao' && (
+                            <div
+                              className="relative flex h-[34px] w-[52px] items-center justify-center rounded-[2px] border border-[#bcae97]/55 bg-gradient-to-br from-[#e6ddcc] to-[#c3b59d] shadow-[0_6px_12px_rgba(0,0,0,0.88)]"
+                              style={{ transform: 'rotate(10deg) skewY(5deg) scaleY(0.84)' }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{ opacity: Number((0.2 + matFactor * 0.8).toFixed(2)) }}
+                                className="pointer-events-none absolute inset-y-0 left-1/2 w-[1px] bg-[#96866e]/55"
+                              />
+                              {/* Stage 3 (detailed_recognition): handwritten "Não" emerges strictly in close current light */}
+                              <span
+                                data-testid="cup016-detail-guardanapo_nao"
+                                style={{ opacity: detailFactor }}
+                                className="font-serif text-[10.5px] italic text-[#231b15] transition-opacity duration-200"
+                              >
+                                Não
+                              </span>
+                            </div>
+                          )}
+                          {/* Quiet non-intrusive memory resonance ONLY when currently illuminated & recognized */}
+                          {seen && reveal.inBeamRange && (
+                            <span className="pointer-events-none absolute -bottom-5 whitespace-nowrap rounded-sm bg-[#120d09]/88 px-2 py-0.5 font-serif-editorial italic text-[9px] text-amber-100/90 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                              {item.label}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {/* Short-range honest lantern chiaroscuro darkness veil anchored directly to the unified flame origin (Part VII — Item 45) */}
+                <div
                   data-testid="cup016-lantern-beam"
-                  data-flame-x={flameOriginX.toFixed(1)}
-                  data-flame-y={flameOriginY.toFixed(1)}
+                  data-flame-x={unifiedFlame016.x.toFixed(1)}
+                  data-flame-y={unifiedFlame016.y.toFixed(1)}
                   className="pointer-events-none absolute inset-0 transition-opacity duration-300"
                   style={{
                     background: [
-                      `radial-gradient(circle ${inDeepCellar ? 128 : 108}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(248,200,114,0.20) 0%, rgba(232,166,76,0.08) 52%, transparent 100%)`,
-                      `radial-gradient(ellipse ${inDeepCellar ? 300 : 250}px ${inDeepCellar ? 264 : 220}px at ${flameOriginX.toFixed(1)}% ${flameOriginY.toFixed(1)}%, rgba(244,188,100,0.14) 0%, rgba(20,13,8,0.34) 48%, rgba(5,4,3,0.95) 100%)`,
+                      `radial-gradient(circle ${inDeepCellar ? 148 : 118}px at ${unifiedFlame016.x.toFixed(1)}% ${unifiedFlame016.y.toFixed(1)}%, rgba(252,212,134,0.16) 0%, rgba(232,168,78,0.06) 54%, transparent 100%)`,
+                      `radial-gradient(ellipse ${inDeepCellar ? 310 : 252}px ${inDeepCellar ? 270 : 220}px at ${unifiedFlame016.x.toFixed(1)}% ${unifiedFlame016.y.toFixed(1)}%, rgba(250,206,126,0.04) 0%, rgba(16,11,7,0.12) 34%, rgba(6,4,3,0.72) 64%, rgba(4,3,2,0.96) 100%)`,
                     ].join(', '),
                   }}
                 />
 
-                {/* Physically held painted oil lantern + protagonist's lantern-holding hand & wool sleeve continuously linked to the bail (Item 21) */}
+                {/* Quiet memory-recognition line rendered ABOVE the darkness veil so it stays clearly legible */}
+                {inDeepCellar && enc.inspectedShelfItems.length > 0 && (() => {
+                  const lastId = enc.inspectedShelfItems[enc.inspectedShelfItems.length - 1];
+                  const lastMeta = SHELF_016_META.find((m) => m.id === lastId);
+                  if (!lastMeta) return null;
+                  return (
+                    <div
+                      data-testid="cup016-shelf-recognition-cue"
+                      className="pointer-events-none absolute bottom-[8%] left-1/2 z-[12] -translate-x-1/2 rounded-sm border border-[#B17D43]/35 bg-[#0d0a07]/90 px-4 py-1.5 text-center shadow-[0_10px_28px_rgba(0,0,0,0.85)]"
+                    >
+                      <p className="font-serif-editorial italic text-[12px] text-[#eedec4]">
+                        {lastMeta.memoryLink}
+                      </p>
+                    </div>
+                  );
+                })()}
+
+                {/* Physically held painted oil lantern + protagonist's lantern-holding hand & wool sleeve continuously linked to the bail */}
                 <div
                   data-testid="cup016-held-lantern-rig"
                   className="pointer-events-none absolute"
                   style={{
                     left: `${enc.lanternX}%`,
-                    top: `${lanternTopPct}%`,
+                    top: `${unifiedFlame016.lanternTopPct}%`,
                     transform: 'translate(-50%, -50%)',
                   }}
                 >
@@ -3180,7 +3247,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     aria-hidden="true"
                     className="pointer-events-none absolute left-1/2 top-[48%] h-[164px] w-[164px] -translate-x-1/2 -translate-y-1/2 rounded-full"
                     style={{
-                      transform: `translate(calc(-50% - ${(Math.sin(swingRad) * 44).toFixed(1)}px), -50%)`,
+                      transform: `translate(calc(-50% - ${(Math.sin(unifiedFlame016.swingRad) * 44).toFixed(1)}px), -50%)`,
                       background:
                         'radial-gradient(circle, rgba(246,192,102,0.36) 0%, rgba(214,140,56,0.14) 48%, transparent 74%)',
                     }}
@@ -3192,12 +3259,12 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     data-testid="cup016-lantern"
                     style={{
                       transformOrigin: '50% 8%',
-                      transform: `rotate(${(-swingDeg * 0.55).toFixed(2)}deg)`,
+                      transform: `rotate(${(-unifiedFlame016.swingDeg * 0.55).toFixed(2)}deg)`,
                     }}
                     className="pointer-events-none relative z-[2] h-[142px] w-auto max-w-none object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.48)]"
                     draggable={false}
                   />
-                  {/* Pictorial dark wool coat sleeve extending seamlessly from the hand's wrist cuff into the cellar shadows (Items 2 & 21) */}
+                  {/* Pictorial dark wool coat sleeve extending seamlessly from the hand's wrist cuff into the cellar shadows */}
                   <img
                     src={ASSETS.mangaTecidoJogador}
                     alt=""
@@ -3212,7 +3279,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       width: '440px',
                       height: '104px',
                       transformOrigin: '0% 50%',
-                      transform: `translate3d(0, -50%, 0) rotate(${(36 + swingDeg * 0.25).toFixed(2)}deg)`,
+                      transform: `translate3d(0, -50%, 0) rotate(${(36 + unifiedFlame016.swingDeg * 0.25).toFixed(2)}deg)`,
                       WebkitMaskImage:
                         'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 10%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
                       maskImage:
@@ -3234,7 +3301,7 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       top: '-4px',
                       width: '256px',
                       height: '256px',
-                      transform: `translate(-34%, -42%) rotate(${(swingDeg * 0.35).toFixed(2)}deg)`,
+                      transform: `translate(-34%, -42%) rotate(${(unifiedFlame016.swingDeg * 0.35).toFixed(2)}deg)`,
                       WebkitMaskImage:
                         'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 93%, rgba(0,0,0,0) 100%)',
                       maskImage:

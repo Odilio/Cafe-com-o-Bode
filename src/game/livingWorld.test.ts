@@ -1372,7 +1372,8 @@ test('Continuidade Part VII Items 20–21: Cup 016 lantern stays continuously re
   // Initially beam is near steps (34, 72) — far-wall vestiges remain dimly veiled in shadow
   const shadowedBefore = evaluateCellarObjectReveal016(w.encounter016, 'frasco_medo');
   assert.equal(shadowedBefore.inBeamRange, false);
-  assert.equal(shadowedBefore.revealClarity, 0.14);
+  assert.equal(shadowedBefore.perceptionStage, 'silhouette');
+  assert.ok(shadowedBefore.revealClarity < 0.2);
 
   // Sweep lantern onto frasco_medo (62, 20)
   const frascoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
@@ -1444,10 +1445,10 @@ test('Mecanismos Part II (Cup 002): exact L/G/B/Q perceptual model, 3 light regi
   assert.equal(sOver.lightRegime, 'overexposed');
   assert.equal(sOver.isLegibleForDiscovery, false);
 
-  // 2. Intermediate cloth alone (c=0.65, v=1) at peak glare theta0: L=0.467, B=1.0, G=1.0 -> Q=0.50 (< 0.78)
+  // 2. Intermediate cloth alone (c=0.65, v=1) at peak glare theta0: spatially filtered into [0.35, 0.65], B=1.0, G=1.0 -> Q=0.50 (< 0.78)
   const clothOnly = setClothCoverageIn002(w, 0.65).world;
   const sClothOnly = evaluateLightReflectionStudy002(clothOnly, false);
-  assert.ok(Math.abs(sClothOnly.luminanceL - 0.467) < 0.002);
+  assert.ok(sClothOnly.luminanceL >= 0.35 && sClothOnly.luminanceL <= 0.65);
   assert.equal(sClothOnly.contrastB, 1);
   assert.ok(Math.abs(sClothOnly.spoonLegibilityQ - 0.5) < 0.002);
   assert.equal(sClothOnly.lightRegime, 'legible');
@@ -1617,7 +1618,7 @@ test('Mecanismos Part III (Cup 004): depth-aware spatial correspondence, stillne
   assert.equal(separatedAfter.world.encounter004.stepId, 'm004_comparacao');
 });
 
-test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces independent yaw/pitch soft stops, fixed glass smudge parallax, and generous dual-region recognition', async () => {
+test('Part III (Items 19–26): Cup 006 articulated brass mirror uses constant composite face, real oval-aperture point inclusion (>=70%), fixed smudge parallax, and ray-based optional porcelain reflection', async () => {
   const { enterEpisode } = await import('./dramaturgia');
   const {
     adjustMirrorAxesIn006,
@@ -1626,10 +1627,12 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
   const {
     clampMirror006Axes,
     evaluateArticulatedMirror006,
+    evaluateMirror006PorcelainReflection,
     isCup006FullInspectionReady,
     MIRROR006_PITCH_INITIAL,
     MIRROR006_PITCH_MAX,
     MIRROR006_PITCH_MIN,
+    MIRROR006_REGION_VISIBILITY_THRESHOLD,
     MIRROR006_YAW_INITIAL,
     MIRROR006_YAW_MAX,
     MIRROR006_YAW_MIN,
@@ -1648,8 +1651,8 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
   assert.equal(underMin.hitYawLimit, 'min');
   assert.equal(underMin.hitPitchLimit, 'min');
 
-  // 2. Initial state (-24°, +16°): forehead partially visible, jaw clipped out, smudge fixed on glass
-  let w = enterEpisode(createInitialWorldState(), '006');
+  // 2. Initial state (-24°, +16°): forehead >=70% inside oval, jaw clipped out, constant jawTensionOpacity=1 before release
+  const w = enterEpisode(createInitialWorldState(), '006');
   assert.equal(w.encounter006.mirrorYawDeg, MIRROR006_YAW_INITIAL);
   assert.equal(w.encounter006.mirrorPitchDeg, MIRROR006_PITCH_INITIAL);
   const initialEval = evaluateArticulatedMirror006({
@@ -1657,13 +1660,16 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
     pitchDeg: MIRROR006_PITCH_INITIAL,
     expression: w.encounter006.mirrorExpression,
   });
+  assert.equal(initialEval.jawTensionOpacity, 1, 'Before release, jaw tension is constant (never faded by angle)');
+  assert.ok(initialEval.foreheadVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD);
   assert.equal(initialEval.foreheadVisible, true);
+  assert.equal(initialEval.jawVisibleRatio, 0);
   assert.equal(initialEval.jawVisible, false);
   assert.equal(initialEval.bothRegionsObservable, false);
   assert.equal(initialEval.perspective, 'serene_forehead');
 
   // 3. Swiveling base alone (yaw -> 0°, pitch still +16°) shifts reflection laterally relative to FIXED smudge,
-  //    but jaw remains clipped below rim until frame is also tilted down
+  //    keeps jawTensionOpacity=1, and still clips jaw below oval rim
   const swiveledOnly = adjustMirrorAxesIn006(w, { deltaYawDeg: 24, deltaPitchDeg: 0 });
   assert.equal(swiveledOnly.world.encounter006.mirrorYawDeg, 0);
   assert.equal(swiveledOnly.world.encounter006.mirrorPitchDeg, MIRROR006_PITCH_INITIAL);
@@ -1673,6 +1679,7 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
     pitchDeg: MIRROR006_PITCH_INITIAL,
     expression: swiveledOnly.world.encounter006.mirrorExpression,
   });
+  assert.equal(swivelEval.jawTensionOpacity, 1);
   assert.equal(swivelEval.smudgeFixedX, initialEval.smudgeFixedX, 'Tarnish smudge stays fixed on the glass');
   assert.equal(swivelEval.smudgeFixedY, initialEval.smudgeFixedY, 'Tarnish smudge stays fixed on the glass');
   assert.notEqual(
@@ -1680,10 +1687,12 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
     initialEval.smudgeRelativeOffsetX,
     'Reflected face moves laterally relative to the fixed smudge'
   );
+  assert.equal(swivelEval.foreheadVisible, true);
+  assert.equal(swivelEval.jawVisible, false);
   assert.equal(swivelEval.bothRegionsObservable, false);
 
-  // 4. Tilting frame down into the generous recognition region (yaw = +8°, pitch = -4° -> within |yaw|<=12 & |pitch-(-6)|<=10)
-  //    reveals BOTH serene forehead and clenched jaw simultaneously and records mirrorJawObserved
+  // 4. Tilting frame down into frontal oval framing (yaw = +8°, pitch = -4°) places >=70% of BOTH forehead & jaw
+  //    points inside the rendered oval aperture and records mirrorJawObserved
   const aligned = adjustMirrorAxesIn006(swiveledOnly.world, { deltaYawDeg: 8, deltaPitchDeg: -20 });
   assert.equal(aligned.world.encounter006.mirrorYawDeg, 8);
   assert.equal(aligned.world.encounter006.mirrorPitchDeg, -4);
@@ -1693,10 +1702,65 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
     pitchDeg: -4,
     expression: aligned.world.encounter006.mirrorExpression,
   });
+  assert.equal(alignedEval.jawTensionOpacity, 1);
+  assert.ok(alignedEval.foreheadVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD);
+  assert.ok(alignedEval.jawVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD);
   assert.equal(alignedEval.bothRegionsObservable, true);
   assert.equal(alignedEval.perspective, 'tense_jaw');
 
-  // 5. Inspecting contrast cup independently satisfies isCup006FullInspectionReady even if mirror is later turned away
+  // 5. Extreme downward tilt (0°, -25°) clips forehead out above upper rim (<70%), reversing bothRegionsObservable
+  const tiltedTooFarDown = evaluateArticulatedMirror006({
+    yawDeg: 0,
+    pitchDeg: -25,
+    expression: 'serene_tense_jaw',
+  });
+  assert.equal(tiltedTooFarDown.jawTensionOpacity, 1);
+  assert.equal(tiltedTooFarDown.foreheadVisible, false, 'Extreme downward pitch must clip forehead above upper bezel');
+  assert.equal(tiltedTooFarDown.jawVisible, true);
+  assert.equal(tiltedTooFarDown.bothRegionsObservable, false);
+
+  // 6. Only authorial emotional release softens jawTensionOpacity to 0
+  const softenedEval = evaluateArticulatedMirror006({
+    yawDeg: 0,
+    pitchDeg: -6,
+    expression: 'softened_honest',
+    visualSoftened: true,
+  });
+  assert.equal(softenedEval.jawTensionOpacity, 0);
+  assert.equal(softenedEval.perspective, 'softened_whole');
+
+  // 7. Optional ray-based porcelain reflection depends on real relative teacup position (Item 24)
+  const cupReflectInitial = evaluateMirror006PorcelainReflection({
+    yawDeg: MIRROR006_YAW_INITIAL,
+    pitchDeg: MIRROR006_PITCH_INITIAL,
+  });
+  assert.equal(cupReflectInitial.visible, false, 'Initial upward pose does not falsely reflect the teacup');
+  const cupReflectFrontal = evaluateMirror006PorcelainReflection({
+    yawDeg: 0,
+    pitchDeg: -6,
+  });
+  assert.equal(cupReflectFrontal.visible, false, 'Frontal face observation stays uncluttered by teacup reflection');
+  const cupReflectTowardCup = evaluateMirror006PorcelainReflection({
+    yawDeg: -26,
+    pitchDeg: -10,
+  });
+  assert.equal(cupReflectTowardCup.visible, true, 'Orienting mirror left-down toward teacup reflects the porcelain');
+  assert.ok(cupReflectTowardCup.visibility > 0.8);
+  // Moving teacup to the right side of the mirror flips which yaw reflects it
+  const cupOnRightLeftYaw = evaluateMirror006PorcelainReflection({
+    yawDeg: -26,
+    pitchDeg: -10,
+    cupStagePos: { x: 1390, y: 611 },
+  });
+  const cupOnRightRightYaw = evaluateMirror006PorcelainReflection({
+    yawDeg: 26,
+    pitchDeg: -10,
+    cupStagePos: { x: 1390, y: 611 },
+  });
+  assert.equal(cupOnRightLeftYaw.visible, false);
+  assert.equal(cupOnRightRightYaw.visible, true);
+
+  // 8. Inspecting contrast cup independently satisfies isCup006FullInspectionReady even if mirror is later turned away
   let withCup = rotateContrastCupIn006(aligned.world, 95).world;
   withCup = rotateContrastCupIn006(withCup, 90).world;
   assert.equal(isCup006FullInspectionReady(withCup.encounter006).allComplementarySurfacesSeen, true);
@@ -1708,14 +1772,27 @@ test('Part IV (Items 19–25): Cup 006 articulated brass mirror enforces indepen
   );
 });
 
-test('Part V (Items 26–37): Cup 007 containment lock obeys real key-tip engagement, coupled K/Limite/Aefetivo/R formulas, both discovery orders, immovable batente, and coherent retreat', async () => {
+test('Part II (Items 4–18): Cup 007 two-circuit observation lock obeys real key-tip engagement, witness correspondence C, interference gate without stored intent, constant 70px rod, real batente contact, and 3-layer state separation', async () => {
   const { enterEpisode } = await import('./dramaturgia');
   const {
+    computeCrankSliderGeometry007,
+    computeWitnessCorrespondence007,
     evaluateContainmentLock007,
     evaluateKeyTipEngagement007,
+    LOCK007_BATENTE_CONTACT_X,
+    LOCK007_COMPATIBLE_ANGLE_MAX,
+    LOCK007_COMPATIBLE_ANGLE_MIN,
+    LOCK007_CONTACT_GAP_TOLERANCE_PX,
+    LOCK007_COVER_GATE_END,
+    LOCK007_COVER_GATE_START,
+    LOCK007_COVER_MAX_SLIDE,
     LOCK007_KEY_MAX_DEG,
-    LOCK007_KEYHOLE_POS,
     LOCK007_KEY_TIP_OFFSET_FROM_BOW,
+    LOCK007_KEYHOLE_POS,
+    LOCK007_ROD_LENGTH,
+    LOCK007_WITNESS_CENTER_DEG,
+    stepCoverSlide007,
+    stepKeyRotation007,
   } = await import('./lockMechanism007');
   const {
     advancePortal1Morning,
@@ -1732,7 +1809,7 @@ test('Part V (Items 26–37): Cup 007 containment lock obeys real key-tip engage
   assert.equal(
     bowOverKeyhole.withinEngageRadius,
     false,
-    'Hovering the key bow over the keyhole must NOT falsely engage while the real tip is 76px away'
+    'Hovering the key bow over the keyhole must NOT falsely engage while the real tip is away'
   );
   const tipOverKeyhole = evaluateKeyTipEngagement007({
     x: LOCK007_KEYHOLE_POS.x - LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx,
@@ -1741,35 +1818,79 @@ test('Part V (Items 26–37): Cup 007 containment lock obeys real key-tip engage
   assert.equal(tipOverKeyhole.withinEngageRadius, true);
   assert.equal(tipOverKeyhole.distancePx, 0);
 
-  // 2. Exact mathematical kinematics: K = angle/65, Limite = 0.20 + 0.80*K, Aefetivo = min(A, Limite), R = K*Aefetivo
-  const beforeKey = evaluateContainmentLock007({ keyEngaged: false, keyAngleDeg: 65, leverIntent: 1 });
-  assert.equal(beforeKey.K, 0);
-  assert.equal(beforeKey.leverLimit, 0.2);
-  assert.equal(beforeKey.Aefetivo, 0.2);
-  assert.equal(beforeKey.leverHittingLimit, true);
-  assert.equal(beforeKey.R, 0);
-  assert.equal(beforeKey.stopRevealed, false);
-  assert.equal(beforeKey.doorRemainsClosed, true);
+  // 2. Witness correspondence C: 1.0 at 32.5°, >=0.85 precisely within [25.375°, 39.625°], <0.85 outside
+  const witnessCenter = computeWitnessCorrespondence007(LOCK007_WITNESS_CENTER_DEG);
+  assert.equal(witnessCenter.correspondenceC, 1);
+  assert.equal(witnessCenter.aligned, true);
+  assert.equal(computeWitnessCorrespondence007(0).aligned, false);
+  assert.equal(computeWitnessCorrespondence007(25).aligned, false);
+  assert.equal(computeWitnessCorrespondence007(26).aligned, true);
+  assert.equal(computeWitnessCorrespondence007(39).aligned, true);
+  assert.equal(computeWitnessCorrespondence007(40).aligned, false);
+  assert.equal(computeWitnessCorrespondence007(LOCK007_KEY_MAX_DEG).aligned, false);
 
-  const halfKey = evaluateContainmentLock007({ keyEngaged: true, keyAngleDeg: 32.5, leverIntent: 1 });
-  assert.equal(halfKey.K, 0.5);
-  assert.equal(halfKey.leverLimit, 0.6);
-  assert.equal(halfKey.Aefetivo, 0.6);
-  assert.equal(halfKey.R, 0.3);
-  assert.equal(halfKey.stopRevealed, false);
+  // 3. Constant rigid linkage rod length ℓ = 70px across entire [0°, 65°] travel & real surface gap contact with batente
+  for (const deg of [0, 18, 32.5, 48, 60, LOCK007_KEY_MAX_DEG]) {
+    const geo = computeCrankSliderGeometry007(deg);
+    const gapPx = Math.max(0, geo.boltNoseX - LOCK007_BATENTE_CONTACT_X);
+    assert.ok(
+      Math.abs(geo.rodLength - LOCK007_ROD_LENGTH) < 0.01,
+      `Linkage rod length must stay constant at ${LOCK007_ROD_LENGTH}px at ${deg}° (got ${geo.rodLength})`
+    );
+    if (deg < LOCK007_KEY_MAX_DEG) {
+      assert.ok(gapPx > LOCK007_CONTACT_GAP_TOLERANCE_PX, `Bolt must not prematurely touch batente at ${deg}°`);
+    } else {
+      assert.ok(gapPx <= LOCK007_CONTACT_GAP_TOLERANCE_PX, `Bolt must physically touch batente at 65° (gap=${gapPx})`);
+    }
+  }
 
-  const fullReveal = evaluateContainmentLock007({
+  // 4. Sliding cover interference gate & mutual key-cover constraint (Items 8–10)
+  // Initial play [0, 12] works at 0°, trying to pass 12 hits interference at 12
+  const blockedOpen = stepCoverSlide007({ keyEngaged: true, keyAngleDeg: 0, coverSlidePx: 0 }, 90);
+  assert.equal(blockedOpen.nextCoverSlidePx, LOCK007_COVER_GATE_START);
+  assert.equal(blockedOpen.blockedBy, 'gate_opening');
+
+  // When witness aligns (32.5°), cover passes through (12, 36) freely up to 133
+  const openInGate = stepCoverSlide007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 12 }, 24);
+  assert.equal(openInGate.nextCoverSlidePx, 24);
+  assert.equal(openInGate.blockedBy, 'none');
+
+  // While cover sits inside interference band (12, 36), key rotation is clamped to [25.375°, 39.625°]
+  const keyClampedHigh = stepKeyRotation007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }, 65);
+  assert.equal(keyClampedHigh.nextKeyAngleDeg, Number(LOCK007_COMPATIBLE_ANGLE_MAX.toFixed(2)));
+  assert.equal(keyClampedHigh.blockedBy, 'cover_interference_on_key');
+  const keyClampedLow = stepKeyRotation007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }, 0);
+  assert.equal(keyClampedLow.nextKeyAngleDeg, Number(LOCK007_COMPATIBLE_ANGLE_MIN.toFixed(2)));
+  assert.equal(keyClampedLow.blockedBy, 'cover_interference_on_key');
+
+  // Once cover reaches >= 36 (e.g. 133), key recovers full [0°, 65°] range
+  const openFull = stepCoverSlide007({ keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: 24 }, LOCK007_COVER_MAX_SLIDE);
+  assert.equal(openFull.nextCoverSlidePx, LOCK007_COVER_MAX_SLIDE);
+  const keyFreeFull = stepKeyRotation007(
+    { keyEngaged: true, keyAngleDeg: 32.5, coverSlidePx: openFull.nextCoverSlidePx },
+    LOCK007_KEY_MAX_DEG
+  );
+  assert.equal(keyFreeFull.nextKeyAngleDeg, LOCK007_KEY_MAX_DEG);
+  assert.equal(keyFreeFull.blockedBy, 'batente_stop');
+
+  // Attempting to close cover below 36 while key is at 65° (C < 0.85) stops cleanly at 36
+  const blockedClose = stepCoverSlide007(
+    { keyEngaged: true, keyAngleDeg: LOCK007_KEY_MAX_DEG, coverSlidePx: LOCK007_COVER_MAX_SLIDE },
+    0
+  );
+  assert.equal(blockedClose.nextCoverSlidePx, LOCK007_COVER_GATE_END);
+  assert.equal(blockedClose.blockedBy, 'gate_closing');
+
+  // Full evaluation check: stopRevealed only when cavity exposed AND bolt physically contacts batente; door NEVER opens
+  const evalRevealed = evaluateContainmentLock007({
     keyEngaged: true,
     keyAngleDeg: LOCK007_KEY_MAX_DEG,
-    leverIntent: 0.9,
+    coverSlidePx: LOCK007_COVER_MAX_SLIDE,
   });
-  assert.equal(fullReveal.K, 1);
-  assert.equal(fullReveal.leverLimit, 1);
-  assert.equal(fullReveal.Aefetivo, 0.9);
-  assert.equal(fullReveal.R, 0.9);
-  assert.equal(fullReveal.stopRevealed, true);
-  assert.equal(fullReveal.boltPressedAgainstStop, true);
-  assert.equal(fullReveal.doorRemainsClosed, true);
+  assert.equal(evalRevealed.interiorExposed, true);
+  assert.equal(evalRevealed.boltPressedAgainstStop, true);
+  assert.equal(evalRevealed.stopRevealed, true);
+  assert.equal(evalRevealed.doorRemainsClosed, true);
 
   // Prepare Cup 007 authentically through lid removal -> dark steam -> rusty key -> cellar_threshold
   let base007 = enterEpisode(createInitialWorldState(), '007');
@@ -1779,40 +1900,58 @@ test('Part V (Items 26–37): Cup 007 containment lock obeys real key-tip engage
   base007 = stepSpatialStageIn007(base007, 'cellar_threshold').world;
   base007 = advancePortal1Morning(base007, '007', 'reconhecer_limiar_007').world;
 
-  // 3. Discovery Order A: Lever FIRST -> hits 20% limit -> engage & turn key -> lever range opens -> stop revealed
-  let orderA = updateContainmentLockIn007(base007, { type: 'move_lever', intent: 0.95 }).world;
-  assert.equal(orderA.encounter007.lockStopObserved, false);
-  orderA = updateContainmentLockIn007(orderA, { type: 'engage_key' }).world;
-  orderA = updateContainmentLockIn007(orderA, { type: 'turn_key', angleDeg: 65 }).world;
+  // 5. Blocked cover drag MUST NEVER store intent: pushing cover at 0° hits 12, then turning key to 32.5° leaves cover at 12
+  let seq = updateContainmentLockIn007(base007, { type: 'slide_cover', slidePx: 120 }).world;
+  assert.equal(seq.encounter007.lockCoverSlidePx, LOCK007_COVER_GATE_START);
+  assert.equal(seq.encounter007.lockResistanceFelt, true);
+  assert.equal(seq.encounter007.lockInteriorObserved, false);
+  seq = updateContainmentLockIn007(seq, { type: 'engage_key' }).world;
+  seq = updateContainmentLockIn007(seq, { type: 'turn_key', angleDeg: 32.5 }).world;
   assert.equal(
-    orderA.encounter007.lockStopObserved,
-    true,
-    'Lever-first followed by turning key to 65° must slide inspection cover open and reveal the immovable stop'
+    seq.encounter007.lockCoverSlidePx,
+    LOCK007_COVER_GATE_START,
+    'Turning key into witness alignment must NEVER auto-open cover from an earlier blocked drag'
   );
-  assert.equal(orderA.encounter007.spatialStage, 'cellar_threshold', 'Player remains at door to see the revealed batente');
+  assert.equal(seq.encounter007.lockInteriorObserved, false);
 
-  // 4. Discovery Order B: Key FIRST -> stays seated when released -> pull lever -> stop revealed
-  let orderB = updateContainmentLockIn007(base007, { type: 'engage_key' }).world;
-  orderB = updateContainmentLockIn007(orderB, { type: 'turn_key', angleDeg: 65 }).world;
-  assert.equal(orderB.encounter007.lockKeyEngaged, true);
-  assert.equal(orderB.encounter007.lockKeyAngleDeg, 65);
-  assert.equal(orderB.encounter007.lockStopObserved, false);
-  orderB = updateContainmentLockIn007(orderB, { type: 'move_lever', intent: 0.9 }).world;
-  assert.equal(orderB.encounter007.lockStopObserved, true);
+  // 6. Now manually sliding cover past 36 opens interior; then turning key to 65° shows bolt hitting batente
+  seq = updateContainmentLockIn007(seq, { type: 'slide_cover', slidePx: LOCK007_COVER_MAX_SLIDE }).world;
+  assert.equal(seq.encounter007.lockCoverSlidePx, LOCK007_COVER_MAX_SLIDE);
+  assert.equal(seq.encounter007.lockInteriorObserved, true);
+  assert.equal(seq.encounter007.lockStopObserved, false);
+  seq = updateContainmentLockIn007(seq, { type: 'turn_key', angleDeg: LOCK007_KEY_MAX_DEG }).world;
+  assert.equal(seq.encounter007.lockStopObserved, true);
+  assert.equal(seq.encounter007.spatialStage, 'cellar_threshold');
+  assert.equal(seq.encounter007.outcome, 'none', 'Operating the lock never forces a narrative outcome automatically');
 
-  // 5. Retreating cleanly withdraws key, resets lever/cover, and keeps recuar_limiar_007 100% legitimate without lock investigation
-  const retreatedMid = stepSpatialStageIn007(
-    updateContainmentLockIn007(base007, { type: 'engage_key' }).world,
-    'table'
-  ).world;
-  assert.equal(retreatedMid.encounter007.lockKeyEngaged, false);
-  assert.equal(retreatedMid.encounter007.lockKeyAngleDeg, 0);
-  assert.equal(retreatedMid.encounter007.lockLeverIntent, 0);
+  // 7. Three-layer state separation (Items 17–18):
+  // Leaving door to table resets ONLY physical lock state, preserves monotonic lived experience, and NEVER auto-concludes
+  const backAtTable = stepSpatialStageIn007(seq, 'table').world;
+  assert.equal(backAtTable.encounter007.lockKeyEngaged, false);
+  assert.equal(backAtTable.encounter007.lockKeyAngleDeg, 0);
+  assert.equal(backAtTable.encounter007.lockCoverSlidePx, 0);
+  assert.equal(backAtTable.encounter007.lockInstrumentUsed, true, 'Lived experience stays monotonic');
+  assert.equal(backAtTable.encounter007.lockInteriorObserved, true, 'Lived experience stays monotonic');
+  assert.equal(backAtTable.encounter007.lockStopObserved, true, 'Lived experience stays monotonic');
+  assert.equal(
+    backAtTable.encounter007.outcome,
+    'none',
+    'Walking back to the table must NOT auto-conclude the morning as testar_trinco_007'
+  );
 
-  const steppedBack = advancePortal1Morning(base007, '007', 'recuar_limiar_007').world;
-  assert.equal(steppedBack.encounter007.outcome, 'stepped_back');
-  assert.equal(steppedBack.portal1.cellarKeyTurned, false);
-  assert.equal(steppedBack.encounter007.lockKeyEngaged, false);
+  // Choosing recuar_limiar_007 after observing interior/stop records stepped_back WITHOUT erasing lived experience
+  const steppedBackAfterExplore = advancePortal1Morning(seq, '007', 'recuar_limiar_007').world;
+  assert.equal(steppedBackAfterExplore.encounter007.outcome, 'stepped_back');
+  assert.equal(steppedBackAfterExplore.portal1.cellarKeyTurned, false);
+  assert.equal(steppedBackAfterExplore.encounter007.lockKeyEngaged, false);
+  assert.equal(steppedBackAfterExplore.encounter007.lockCoverSlidePx, 0);
+  assert.equal(steppedBackAfterExplore.encounter007.lockInteriorObserved, true);
+  assert.equal(steppedBackAfterExplore.encounter007.lockStopObserved, true);
+
+  // Choosing recuar_limiar_007 without ever touching the lock remains 100% legitimate
+  const steppedBackClean = advancePortal1Morning(base007, '007', 'recuar_limiar_007').world;
+  assert.equal(steppedBackClean.encounter007.outcome, 'stepped_back');
+  assert.equal(steppedBackClean.encounter007.lockInstrumentUsed, false);
 });
 
 test('Part VII (Item 42): Cup 013 spoon drop decision evaluates effective spoon bowl point over cup/sugar opening and rejects handle-only proximity', async () => {
@@ -1836,6 +1975,204 @@ test('Part VII (Item 42): Cup 013 spoon drop decision evaluates effective spoon 
 
   // Returning spoon bowl over sugar bowl opening cleanly sets it down and preserves sugar
   assert.equal(resolveCup013PostBellDropDecision({ x: 52.5, y: 64 }, { x: 60, y: 72.2 }, -18), 'set_down');
+});
+
+test('Part IV (Items 27–35): Cup 002 spatial light boundary, spoon repositioning, and separation of cloth manipulation from Bode demonstration', async () => {
+  const {
+    advanceEncounter002,
+    moveSpoonIn002,
+    rotateSpoonIn002,
+    setClothCoverageIn002,
+    toggleClothFilterIn002,
+  } = await import('./mornings');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  let w = enterEpisode(createInitialWorldState(), '002');
+  w = advanceEncounter002(w, 'olhar_mesa_002').world;
+  w = advanceEncounter002(w, 'perguntar_mascara_luz_002').world;
+
+  // 1. At mid cloth coverage (c=0.50), the projected light boundary splits across spoon bowl vs handle
+  const midCloth = setClothCoverageIn002(rotateSpoonIn002(w, 72).world, 0.5).world;
+  const midStudy = evaluateLightReflectionStudy002(midCloth, false);
+  assert.ok(midStudy.lightBoundaryCrossesSpoon, 'Projected boundary crosses spoon at mid coverage');
+  assert.ok(
+    midStudy.spoonLightSplitDelta > 0.08,
+    `Expected visible bowl/handle light split delta, got ${midStudy.spoonLightSplitDelta}`
+  );
+  assert.notEqual(midStudy.localFiltrationBowl, midStudy.localFiltrationHandle);
+
+  // 2. Moving the spoon along the tabletop shifts it into the filtered light band at partial cloth coverage (c=0.38)
+  const partialCloth = setClothCoverageIn002(rotateSpoonIn002(w, 72).world, 0.38).world;
+  const beforeSlide = evaluateLightReflectionStudy002(partialCloth, false);
+  const movedIntoFiltered = moveSpoonIn002(partialCloth, 410, 395).world;
+  const afterSlide = evaluateLightReflectionStudy002(movedIntoFiltered, false);
+  assert.ok(
+    afterSlide.localFiltrationSmile > beforeSlide.localFiltrationSmile + 0.15,
+    'Sliding spoon toward filtered band increases local filtration'
+  );
+  assert.ok(afterSlide.contrastB > beforeSlide.contrastB, 'Repositioning improves contrast in filtered band');
+
+  // 3. Moving spoon WITHOUT cloth participation NEVER bypasses clothParticipates
+  const noClothSlide = moveSpoonIn002(rotateSpoonIn002(w, 72).world, 410, 395).world;
+  const sNoCloth = evaluateLightReflectionStudy002(noClothSlide, false);
+  assert.equal(sNoCloth.clothParticipates, false);
+  assert.equal(sNoCloth.isLegibleForDiscovery, false);
+
+  // 4. Item 34: Normal cloth toggle NEVER silently mutates spoon angle; explicit Bode demo adjusts both transparently
+  const initialAngle = w.tableObjects.colher.angle;
+  const normalToggle = toggleClothFilterIn002(w, false, true);
+  assert.equal(normalToggle.world.tableObjects.colher.angle, initialAngle);
+  assert.equal(normalToggle.world.encounter002.stepId, 'm002_explorar_colher');
+
+  const bodeDemo = toggleClothFilterIn002(w, true, true);
+  assert.notEqual(bodeDemo.world.tableObjects.colher.angle, initialAngle);
+  assert.equal(bodeDemo.world.encounter002.stepId, 'm002_filtrar_luz');
+  assert.equal(bodeDemo.world.encounter002.bodeAdjustedCloth, true);
+});
+
+test('Part V (Items 38–40): Cup 004 clarity plateau matches confirmation boundary exactly at (ratio=1.38, depth=18, stillness=0.75)', async () => {
+  const { evaluateCup004Correspondence } = await import('./progressiveHintsHelpers');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  let w = enterEpisode(createInitialWorldState(), '004');
+  w = {
+    ...w,
+    tableObjects: {
+      ...w.tableObjects,
+      xicara: { ...w.tableObjects.xicara, x: 420, y: 455, fill: 0.72 },
+    },
+    encounter004: {
+      ...w.encounter004,
+      stepId: 'm004_reflexo_traco',
+      reflectionPhase: 3,
+      secondCupPos: { x: 678, y: 572 },
+      cupsCompared: false,
+    },
+  };
+  const edgeEval = evaluateCup004Correspondence(w, { surfaceStillness: 0.75 });
+  assert.ok(edgeEval.stageSeparationRatio >= 1.25 && edgeEval.stageSeparationRatio <= 1.38);
+  assert.ok(edgeEval.depthDiffStagePx >= 17 && edgeEval.depthDiffStagePx <= 18);
+  assert.equal(edgeEval.depthClarity, 1);
+  assert.equal(edgeEval.proximityClarity, 1);
+  assert.equal(edgeEval.comparisonClarity, 0.75);
+  assert.equal(edgeEval.canConfirmComparison, true);
+});
+
+test('Part VI (Items 42–44): Cup 012 2D salt contour allows diagonal sliding along ridge, blocks crossing, and permits free return left', async () => {
+  const {
+    evaluateSaltContourAtY012,
+    moveCupToSaltBoundaryIn012,
+    resolveCup012BoundaryMove,
+  } = await import('./morningsPortal1Late');
+  const { enterEpisode } = await import('./dramaturgia');
+
+  const start = { x: 40, y: 79 };
+  const diag = resolveCup012BoundaryMove(start, { x: 56, y: 73 });
+  const contourAtResult = evaluateSaltContourAtY012(diag.y);
+  assert.equal(diag.hitBoundary, true);
+  assert.ok(diag.y < start.y, `Expected upward parallel slide along salt ridge, got y=${diag.y}`);
+  assert.ok(diag.x <= contourAtResult.maxCupX + 0.05, 'Porcelain edge must never cross the salt contour');
+
+  const retreat = resolveCup012BoundaryMove({ x: diag.x, y: diag.y }, { x: 30, y: 84 });
+  assert.equal(retreat.hitBoundary, false);
+  assert.equal(retreat.x, 30);
+  assert.equal(retreat.y, 84);
+
+  let w = enterEpisode(createInitialWorldState(), '012');
+  const firstTouch = moveCupToSaltBoundaryIn012(w, 55, { targetY: 74 });
+  assert.equal(firstTouch.world.encounter012.flameStabilized, true);
+  assert.ok((firstTouch.world.encounter012.cupPositionY ?? 79) < 79);
+  const postSlide = moveCupToSaltBoundaryIn012(firstTouch.world, 56, { targetY: 85 });
+  assert.equal(postSlide.world.encounter012.boundaryStage, 'stabilized');
+  assert.ok((postSlide.world.encounter012.cupPositionY ?? 74) > (firstTouch.world.encounter012.cupPositionY ?? 74));
+  assert.equal(postSlide.audioCue, 'none');
+});
+
+test('Part VII (Items 45–51): Cup 016 unified flame origin, 16:9 inverse-square lighting, 3 perception stages, and zero dark light floor after discovery', async () => {
+  const {
+    computeLanternFlameOrigin016,
+    DOOR_THRESHOLD_STEP_TARGET_016,
+    evaluateCellarObjectReveal016,
+    inspectCellarShelfItemIn016,
+    lightLanternIn016,
+    moveLanternBeamIn016,
+    setCellarDescentViewIn016,
+    SHELF_ITEM_POSITIONS_016,
+  } = await import('./morningsPortal1Late');
+
+  let w = createInitialWorldState();
+  w = {
+    ...w,
+    visit: { ...w.visit, episodeId: '016', phase: 'active' },
+    dramaturgia: { ...w.dramaturgia, activeEpisodeId: '016' },
+  };
+  w = lightLanternIn016(w).world;
+  w = setCellarDescentViewIn016(w, 'door_threshold').world;
+  w = moveLanternBeamIn016(
+    w,
+    DOOR_THRESHOLD_STEP_TARGET_016.x,
+    DOOR_THRESHOLD_STEP_TARGET_016.y
+  ).world;
+  w = setCellarDescentViewIn016(w, 'cellar_steps').world;
+
+  const origin = computeLanternFlameOrigin016(62, 20);
+  assert.ok(origin.y > 20 && origin.y < 30);
+
+  const prevLX = w.encounter016.lanternX;
+  const prevLY = w.encounter016.lanternY;
+  const darkInspect = inspectCellarShelfItemIn016(w, 'faca_limpa');
+  assert.equal(darkInspect.changed, false);
+  assert.equal(darkInspect.world.encounter016.lanternX, prevLX);
+  assert.equal(darkInspect.world.encounter016.lanternY, prevLY);
+
+  const frascoPos = SHELF_ITEM_POSITIONS_016.frasco_medo;
+  w = moveLanternBeamIn016(w, frascoPos.x, frascoPos.y).world;
+  const litFrasco = evaluateCellarObjectReveal016(w.encounter016, 'frasco_medo');
+  assert.equal(litFrasco.perceptionStage, 'detailed_recognition');
+  assert.equal(litFrasco.inBeamRange, true);
+  assert.ok(litFrasco.detailFactor > 0.5);
+
+  const farKnife = evaluateCellarObjectReveal016(w.encounter016, 'faca_limpa');
+  assert.equal(farKnife.perceptionStage, 'silhouette');
+  assert.equal(farKnife.inBeamRange, false);
+  assert.equal(inspectCellarShelfItemIn016(w, 'faca_limpa').changed, false);
+
+  w = inspectCellarShelfItemIn016(w, 'frasco_medo').world;
+  assert.deepEqual(w.encounter016.inspectedShelfItems, ['frasco_medo']);
+
+  w = moveLanternBeamIn016(w, 28, 76).world;
+  const darkAgain = evaluateCellarObjectReveal016(w.encounter016, 'frasco_medo');
+  assert.equal(darkAgain.recognized, true, 'Historical discovery memory stays true');
+  assert.equal(darkAgain.perceptionStage, 'silhouette', 'Current lighting returns honestly to silhouette in shadow');
+  assert.ok(darkAgain.lightIntensity < 0.2, `Expected dark lightIntensity < 0.2, got ${darkAgain.lightIntensity}`);
+  assert.ok(darkAgain.revealClarity < 0.2, `Expected NO 0.48 artificial floor, got ${darkAgain.revealClarity}`);
+});
+
+test('Part X (Item 60): Legacy Cup 007 save migration never fabricates lockInteriorObserved/lockStopObserved while preserving completed conclusion', async () => {
+  const { hydrateWorldState } = await import('./storage');
+
+  const legacyBase = createInitialWorldState();
+  const legacyRaw = JSON.parse(JSON.stringify(legacyBase));
+  legacyRaw.dramaturgia.activeEpisodeId = '007';
+  legacyRaw.dramaturgia.completedEpisodes = ['001', '002', '003', '004', '005', '006', '007'];
+  legacyRaw.encounter007 = {
+    ...legacyRaw.encounter007,
+    stepId: 'm007_silencio_livre',
+    conversationFinished: true,
+    outcome: 'latch_tested',
+    lockKeyAngleDeg: 999,
+    lockCoverSlidePx: -20,
+  };
+  delete legacyRaw.encounter007.lockInteriorObserved;
+  delete legacyRaw.encounter007.lockStopObserved;
+
+  const hydrated = hydrateWorldState(legacyRaw);
+  assert.equal(hydrated.encounter007.lockInteriorObserved, false);
+  assert.equal(hydrated.encounter007.lockStopObserved, false);
+  assert.equal(hydrated.encounter007.lockKeyAngleDeg, 65);
+  assert.equal(hydrated.encounter007.lockCoverSlidePx, 0);
+  assert.equal(hydrated.encounter007.stepId, 'm007_silencio_livre');
+  assert.equal(hydrated.encounter007.conversationFinished, true);
 });
 
 

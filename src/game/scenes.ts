@@ -2477,7 +2477,7 @@ export function getObservantChoiceForUnifiedEncounter(
     const preferredByStep: Partial<Record<string, string[]>> = {
       m002_chegada: ['olhar_mesa_002', 'olhar_cafe_002'],
       m002_luz_excessiva: ['perguntar_mascara_luz_002', 'girar_colher_002'],
-      m002_explorar_colher: ['observar_luz_filtrada_002', 'pedir_bode_pano_002', 'erguer_pano_002'],
+      m002_explorar_colher: ['observar_luz_filtrada_002', 'girar_colher_002', 'pedir_bode_pano_002', 'erguer_pano_002'],
       m002_filtrar_luz: ['comentar_desapareceu_002', 'retirar_pano_002'],
       m002_pano_retirado: ['perguntar_inteiro_002', 'observar_contraste_002'],
       m002_comparacao: ['permanecer_manha_002', 'devolver_pano_mesa_002'],

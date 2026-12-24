@@ -165,12 +165,15 @@ export function evaluateCup004Correspondence(
   const rawStillness = clampUnit004(options?.surfaceStillness ?? 1);
   const surfaceStillness = hasObservableLiquid ? Number(rawStillness.toFixed(3)) : 0;
 
+  // Part V (Items 38 & 40): Plateau clarity = 1.0 throughout the comfortable confirmation band
+  // (depthDiffStagePx <= 18px and stageSeparationRatio <= 1.38) with gradual smooth falloff outside,
+  // ensuring visual legibility never contradicts confirmation readiness.
+  const depthExcessPx = Math.max(0, depthDiffStagePx - CUP004_MAX_DEPTH_DIFF_STAGE_PX);
   const depthClarity = Number(
-    clampUnit004(1 - depthDiffStagePx / CUP004_DEPTH_CLARITY_RANGE_PX).toFixed(3)
+    clampUnit004(1 - depthExcessPx / CUP004_DEPTH_CLARITY_RANGE_PX).toFixed(3)
   );
-  const proximityClarity = Number(
-    clampUnit004((2.25 - stageSeparationRatio) / 1.2).toFixed(3)
-  );
+  const proximityExcess = Math.max(0, stageSeparationRatio - CUP004_COMPARISON_MAX_STAGE_RATIO);
+  const proximityClarity = Number(clampUnit004(1 - proximityExcess / 0.68).toFixed(3));
   const comparisonClarity = Number(
     (depthClarity * proximityClarity * surfaceStillness).toFixed(3)
   );
@@ -391,11 +394,37 @@ export const MIRROR006_PITCH_MIN = -25;
 export const MIRROR006_PITCH_MAX = 25;
 export const MIRROR006_PITCH_INITIAL = 16;
 
-/** Frontal direction & generous angular recognition region where BOTH forehead and clenched jaw are simultaneously visible */
+/** Reference frontal orientation used by assistive guidance and pan zero-point */
 export const MIRROR006_TARGET_YAW_DEG = 0;
 export const MIRROR006_YAW_TOLERANCE_DEG = 12;
 export const MIRROR006_TARGET_PITCH_DEG = -6;
 export const MIRROR006_PITCH_TOLERANCE_DEG = 10;
+
+/** Rendered SVG aperture & unified composite portrait geometry shared by evaluator and renderer */
+export const MIRROR006_GLASS_CX = 90;
+export const MIRROR006_GLASS_CY = 74;
+export const MIRROR006_GLASS_BASE_RX = 30;
+export const MIRROR006_GLASS_BASE_RY = 41.5;
+export const MIRROR006_PORTRAIT_SIZE = 104;
+/** Minimum fraction of representative anatomical points inside the oval aperture to confirm visibility */
+export const MIRROR006_REGION_VISIBILITY_THRESHOLD = 0.7;
+
+/** Representative normalized (u, v) sampling grids on the unified composite face */
+export const MIRROR006_FOREHEAD_GRID: ReadonlyArray<readonly [number, number]> = [
+  [0.34, 0.18], [0.44, 0.18], [0.56, 0.18], [0.66, 0.18],
+  [0.34, 0.24], [0.44, 0.24], [0.56, 0.24], [0.66, 0.24],
+  [0.34, 0.30], [0.44, 0.30], [0.56, 0.30], [0.66, 0.30],
+];
+
+export const MIRROR006_JAW_GRID: ReadonlyArray<readonly [number, number]> = [
+  [0.33, 0.68], [0.44, 0.68], [0.56, 0.68], [0.67, 0.68],
+  [0.33, 0.75], [0.44, 0.75], [0.56, 0.75], [0.67, 0.75],
+  [0.33, 0.82], [0.44, 0.82], [0.56, 0.82], [0.67, 0.82],
+];
+
+/** Default 1920×1080 logical stage centers of the mirror oval glass and contrast teacup */
+export const MIRROR006_DEFAULT_STAGE_POS = { x: 1228, y: 576 } as const;
+export const CUP006_DEFAULT_STAGE_POS = { x: 1065, y: 611 } as const;
 
 export interface ArticulatedMirrorAxes006 {
   yawDeg: number;
@@ -454,19 +483,32 @@ export interface ArticulatedMirrorStudy006 {
   reflectPanX: number;
   /** Vertical shift (SVG units inside oval glass) driven by vertical frame tilt around side pivots */
   reflectPanY: number;
+  /** Exact SVG square size & top-left origin of the unified composite portrait */
+  portraitSize: number;
+  portraitX: number;
+  portraitY: number;
+  /** Effective foreshortened oval aperture semi-axes in SVG units */
+  glassRx: number;
+  glassRy: number;
   /** Fixed tarnish smudge coordinates anchored to the antique glass itself (NEVER moving with face) */
   smudgeFixedX: number;
   smudgeFixedY: number;
   /** Relative offset between reflected face center and fixed glass smudge (communicating genuine reflection depth) */
   smudgeRelativeOffsetX: number;
   smudgeRelativeOffsetY: number;
-  /** Localized 0..1 tension intensity on lower jaw/mouth while upper forehead remains continuous */
+  /**
+   * Constant composite jaw tension state (1 before authorial release, 0 after release).
+   * NEVER modulated by mirror angle — moving the mirror only frames/clips existing facial anatomy.
+   */
   jawTensionOpacity: number;
   /** Subtle 3D horizontal foreshortening of the oval frame as the brass base swivels */
   frameScaleX: number;
   /** Subtle 3D vertical foreshortening of the oval frame as it tilts around side pivots */
   frameScaleY: number;
-  /** Calibrated visibility booleans derived strictly from the rendered aperture geometry */
+  /** Fraction (0..1) of representative anatomical points inside the rendered oval aperture */
+  foreheadVisibleRatio: number;
+  jawVisibleRatio: number;
+  /** Calibrated visibility booleans derived strictly from oval-aperture point inclusion (>= 0.70) */
   foreheadVisible: boolean;
   jawVisible: boolean;
   bothRegionsObservable: boolean;
@@ -474,13 +516,38 @@ export interface ArticulatedMirrorStudy006 {
   releaseWarmth: number;
 }
 
+function measureRegionOvalInclusion(
+  points: ReadonlyArray<readonly [number, number]>,
+  portraitX: number,
+  portraitY: number,
+  portraitSize: number,
+  xc: number,
+  yc: number,
+  rx: number,
+  ry: number
+): number {
+  let inside = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [u, v] = points[i];
+    const x = portraitX + u * portraitSize;
+    const y = portraitY + v * portraitSize;
+    const dx = (x - xc) / rx;
+    const dy = (y - yc) / ry;
+    if (dx * dx + dy * dy <= 1) {
+      inside += 1;
+    }
+  }
+  return Number((inside / points.length).toFixed(4));
+}
+
 /**
- * Calibrated physical reflection evaluator for Cup 006's articulated brass tabletop mirror (Items 19–24).
- * - Horizontal base swivel `yawDeg ∈ [-45, +45]` shifts the reflection laterally across the oval glass.
- * - Vertical frame tilt `pitchDeg ∈ [-25, +25]` shifts the reflection vertically around the side pivots:
- *   at initial `+16°` upward tilt, `reflectPanY` pushes the portrait downward so only the serene forehead
- *   appears partially while the jaw sits clipped below the brass bezel; tilting down toward `-6°` brings
- *   both forehead AND clenched jaw simultaneously inside the oval aperture.
+ * Real oval-aperture reflection evaluator for Cup 006's articulated brass tabletop mirror (Part III — Items 19–23).
+ * - Before emotional release (`!visualSoftened`), the face is a single continuous composite portrait whose
+ *   serene upper face and contracted lower jaw are ALWAYS present at constant strength (`jawTensionOpacity = 1`).
+ * - Horizontal base swivel `yawDeg ∈ [-45, +45]` and vertical tilt `pitchDeg ∈ [-25, +25]` only pan the
+ *   reflection inside the oval opening; they never fade facial tension in or out.
+ * - Forehead & jaw observability are computed strictly by testing representative anatomical point grids
+ *   against the rendered oval equation `((x - xc)/rx)² + ((y - yc)/ry)² <= 1` (`>= 70%` inside).
  * - Glass smudge stays fixed on the silvered glass plane while the reflection glides behind it.
  */
 export function evaluateArticulatedMirror006(input: {
@@ -492,8 +559,8 @@ export function evaluateArticulatedMirror006(input: {
   const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
   const visualSoftened = input.visualSoftened ?? input.expression === 'softened_honest';
 
-  // Calibrated reflection shifts inside the oval aperture (oval rx=30, ry=42 centered at 90, 74)
-  // yawDeg = -24 -> reflectPanX = +15.8 (face shifted off to the side); yawDeg = 0 -> reflectPanX = 0 (centered)
+  // Calibrated reflection shifts inside the oval aperture (centered at 90, 74)
+  // yawDeg = -24 -> reflectPanX = +15.84 (face shifted off to the side); yawDeg = 0 -> reflectPanX = 0
   const reflectPanX = Number((-yawDeg * 0.66).toFixed(2));
   // pitchDeg = +16 -> reflectPanY = +25.3 (face pushed low, forehead visible, jaw clipped below bottom rim)
   // pitchDeg = -6  -> reflectPanY = 0     (both forehead & clenched jaw framed cleanly inside oval)
@@ -502,8 +569,8 @@ export function evaluateArticulatedMirror006(input: {
   // Fixed tarnish smudge anchored directly to the glass plane
   const smudgeFixedX = 83;
   const smudgeFixedY = 82;
-  const smudgeRelativeOffsetX = Number((reflectPanX - (smudgeFixedX - 90)).toFixed(2));
-  const smudgeRelativeOffsetY = Number((reflectPanY - (smudgeFixedY - 74)).toFixed(2));
+  const smudgeRelativeOffsetX = Number((reflectPanX - (smudgeFixedX - MIRROR006_GLASS_CX)).toFixed(2));
+  const smudgeRelativeOffsetY = Number((reflectPanY - (smudgeFixedY - MIRROR006_GLASS_CY)).toFixed(2));
 
   // Physical perspective foreshortening of the swiveling arch/oval frame
   const yawRad = (yawDeg * Math.PI) / 180;
@@ -511,14 +578,36 @@ export function evaluateArticulatedMirror006(input: {
   const frameScaleX = Number((0.86 + 0.14 * Math.cos(yawRad)).toFixed(3));
   const frameScaleY = Number((0.91 + 0.09 * Math.cos(pitchRad)).toFixed(3));
 
-  // Recognition region strictly calibrated with the rendered oval clip geometry:
-  // Forehead sits inside aperture while face isn't panned completely out of the oval
-  const foreheadVisible = Math.abs(yawDeg) <= 34 && pitchDeg >= -22 && pitchDeg <= 24;
-  // Both forehead AND lower jaw are simultaneously observable within generous tolerance around (0°, -6°):
-  // |yaw| <= 12° AND |pitch - (-6°)| <= 10° (i.e. pitch ∈ [-16°, +4°])
-  const yawAligned = Math.abs(yawDeg - MIRROR006_TARGET_YAW_DEG) <= MIRROR006_YAW_TOLERANCE_DEG;
-  const pitchAligned = Math.abs(pitchDeg - MIRROR006_TARGET_PITCH_DEG) <= MIRROR006_PITCH_TOLERANCE_DEG;
-  const jawVisible = yawAligned && pitchAligned;
+  const glassRx = Number((MIRROR006_GLASS_BASE_RX * frameScaleX).toFixed(2));
+  const glassRy = Number((MIRROR006_GLASS_BASE_RY * frameScaleY).toFixed(2));
+  const portraitSize = MIRROR006_PORTRAIT_SIZE;
+  const portraitX = Number((MIRROR006_GLASS_CX - portraitSize / 2 + reflectPanX).toFixed(2));
+  const portraitY = Number((MIRROR006_GLASS_CY - portraitSize / 2 + reflectPanY).toFixed(2));
+
+  // Real oval-aperture point-inclusion testing on the exact rendered portrait coordinates
+  const foreheadVisibleRatio = measureRegionOvalInclusion(
+    MIRROR006_FOREHEAD_GRID,
+    portraitX,
+    portraitY,
+    portraitSize,
+    MIRROR006_GLASS_CX,
+    MIRROR006_GLASS_CY,
+    glassRx,
+    glassRy
+  );
+  const jawVisibleRatio = measureRegionOvalInclusion(
+    MIRROR006_JAW_GRID,
+    portraitX,
+    portraitY,
+    portraitSize,
+    MIRROR006_GLASS_CX,
+    MIRROR006_GLASS_CY,
+    glassRx,
+    glassRy
+  );
+
+  const foreheadVisible = foreheadVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
+  const jawVisible = jawVisibleRatio >= MIRROR006_REGION_VISIBILITY_THRESHOLD;
   const bothRegionsObservable = foreheadVisible && jawVisible;
 
   if (visualSoftened) {
@@ -528,6 +617,11 @@ export function evaluateArticulatedMirror006(input: {
       perspective: 'softened_whole',
       reflectPanX,
       reflectPanY,
+      portraitSize,
+      portraitX,
+      portraitY,
+      glassRx,
+      glassRy,
       smudgeFixedX,
       smudgeFixedY,
       smudgeRelativeOffsetX,
@@ -535,6 +629,8 @@ export function evaluateArticulatedMirror006(input: {
       jawTensionOpacity: 0,
       frameScaleX,
       frameScaleY,
+      foreheadVisibleRatio,
+      jawVisibleRatio,
       foreheadVisible,
       jawVisible,
       bothRegionsObservable,
@@ -542,11 +638,8 @@ export function evaluateArticulatedMirror006(input: {
     };
   }
 
-  // Smooth continuous anatomical tension reveal as the lower face enters the oval aperture
-  const yawClarity = 1 - smoothstep01(8, 28, Math.abs(yawDeg - MIRROR006_TARGET_YAW_DEG));
-  const pitchClarity = 1 - smoothstep01(7, 22, Math.abs(pitchDeg - MIRROR006_TARGET_PITCH_DEG));
-  const jawRevealFactor = Math.max(0, Math.min(1, yawClarity * pitchClarity));
-  const jawTensionOpacity = Number((0.18 + jawRevealFactor * 0.80).toFixed(3));
+  // Constant composite jaw tension prior to authorial release: angle NEVER fades tension
+  const jawTensionOpacity = 1;
   const perspective: MirrorPerspective006 = bothRegionsObservable ? 'tense_jaw' : 'serene_forehead';
 
   return {
@@ -555,6 +648,11 @@ export function evaluateArticulatedMirror006(input: {
     perspective,
     reflectPanX,
     reflectPanY,
+    portraitSize,
+    portraitX,
+    portraitY,
+    glassRx,
+    glassRy,
     smudgeFixedX,
     smudgeFixedY,
     smudgeRelativeOffsetX,
@@ -562,10 +660,104 @@ export function evaluateArticulatedMirror006(input: {
     jawTensionOpacity,
     frameScaleX,
     frameScaleY,
+    foreheadVisibleRatio,
+    jawVisibleRatio,
     foreheadVisible,
     jawVisible,
     bothRegionsObservable,
     releaseWarmth: 0,
+  };
+}
+
+export interface Mirror006PorcelainReflection {
+  /** True when the simplified reflection ray R = 2(V·N)N - V intercepts the teacup's angular cone */
+  visible: boolean;
+  /** 0..1 smooth reflection visibility inside the silvered oval glass */
+  visibility: number;
+  /** Angular deviation in degrees between reflected ray R and mirror->cup direction D_cup */
+  angularErrorDeg: number;
+  /** Reflected ray unit vector R = 2(V·N)N - V */
+  reflectedRay: { x: number; y: number; z: number };
+  /** Unit direction vector from mirror glass center to teacup */
+  cupDirection: { x: number; y: number; z: number };
+  /** Projected teacup center offset inside the oval glass (SVG units relative to glass center) */
+  cupReflectOffsetX: number;
+  cupReflectOffsetY: number;
+}
+
+/**
+ * Evaluates optional complementary reflection of Cup 006's porcelain teacup inside the articulated brass mirror
+ * using simplified 3D reflection geometry `R = 2(V·N)N - V` evaluated against the teacup's actual relative
+ * tabletop position (Part III — Item 24). Strictly optional; never required for narrative completion.
+ */
+export function evaluateMirror006PorcelainReflection(input: {
+  yawDeg: number;
+  pitchDeg: number;
+  mirrorStagePos?: { x: number; y: number };
+  cupStagePos?: { x: number; y: number };
+}): Mirror006PorcelainReflection {
+  const { yawDeg, pitchDeg } = clampMirror006Axes(input.yawDeg, input.pitchDeg);
+  const mirrorPos = input.mirrorStagePos ?? MIRROR006_DEFAULT_STAGE_POS;
+  const cupPos = input.cupStagePos ?? CUP006_DEFAULT_STAGE_POS;
+
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+
+  // Mirror surface normal N oriented by horizontal base yaw and vertical pivot pitch
+  const nx = Math.sin(yawRad) * Math.cos(pitchRad);
+  const ny = Math.sin(pitchRad);
+  const nz = Math.cos(yawRad) * Math.cos(pitchRad);
+
+  // Observer direction V = (0, 0, 1) -> reflected viewing ray R = 2(V·N)N - V
+  const dotVN = nz;
+  const rx = 2 * dotVN * nx;
+  const ry = 2 * dotVN * ny;
+  const rz = 2 * dotVN * nz - 1;
+
+  // Actual 3D vector from mirror glass center to teacup resting on the oak tabletop (+X right, +Y up, +Z toward viewer)
+  const rawDx = cupPos.x - mirrorPos.x;
+  const rawDy = -(cupPos.y - mirrorPos.y) - 34;
+  const rawDz = 135;
+  const dist = Math.hypot(rawDx, rawDy, rawDz) || 1;
+  const cx = rawDx / dist;
+  const cy = rawDy / dist;
+  const cz = rawDz / dist;
+
+  const cosErr = Math.max(-1, Math.min(1, rx * cx + ry * cy + rz * cz));
+  const angularErrorDeg = Number(((Math.acos(cosErr) * 180) / Math.PI).toFixed(2));
+
+  // Natural smooth reflection visibility inside a 24° cone around exact reflection alignment
+  const visibility = Number((1 - smoothstep01(11, 24, angularErrorDeg)).toFixed(3));
+  const visible = visibility >= 0.18;
+
+  // Project horizontal & vertical angular delta into oval glass space so the reflected cup glides with mirror rotation
+  const rayAzimuth = Math.atan2(rx, Math.max(0.01, rz));
+  const cupAzimuth = Math.atan2(cx, Math.max(0.01, cz));
+  const rayElevation = Math.asin(Math.max(-1, Math.min(1, ry)));
+  const cupElevation = Math.asin(Math.max(-1, Math.min(1, cy)));
+
+  const dAzDeg = ((cupAzimuth - rayAzimuth) * 180) / Math.PI;
+  const dElDeg = ((cupElevation - rayElevation) * 180) / Math.PI;
+
+  const cupReflectOffsetX = Number(Math.max(-36, Math.min(36, dAzDeg * 1.15)).toFixed(2));
+  const cupReflectOffsetY = Number(Math.max(-44, Math.min(44, -dElDeg * 1.35 + 4)).toFixed(2));
+
+  return {
+    visible,
+    visibility,
+    angularErrorDeg,
+    reflectedRay: {
+      x: Number(rx.toFixed(4)),
+      y: Number(ry.toFixed(4)),
+      z: Number(rz.toFixed(4)),
+    },
+    cupDirection: {
+      x: Number(cx.toFixed(4)),
+      y: Number(cy.toFixed(4)),
+      z: Number(cz.toFixed(4)),
+    },
+    cupReflectOffsetX,
+    cupReflectOffsetY,
   };
 }
 
@@ -591,9 +783,9 @@ export function resolveMirrorPerspective006(
 }
 
 /**
- * Resolves the localized lower-jaw tension transition inside the SAME portrait face for Cup 006's
- * smudged brass mirror. Forehead, eyes, and identity remain continuous while tilting exposes
- * clenched jaw/masseter tension and emotional release smoothly relaxes it.
+ * Resolves the localized lower-jaw tension state inside the SAME portrait face for Cup 006's
+ * smudged brass mirror. Before authorial release, jaw tension is constantly present (`1`)
+ * while mirror axes pan which anatomical region sits inside the oval glass aperture.
  */
 export function resolveMirror006JawReveal(
   angleDeg: number,
@@ -604,9 +796,9 @@ export function resolveMirror006JawReveal(
   perspective: MirrorPerspective006;
   /** 0..1 localized opacity of the clenched lower-jaw/mouth layer over the serene base face */
   jawTensionOpacity: number;
-  /** Subtle vertical pan inside the oval glass (+px favors serene upper brow, -px favors lower jaw) */
+  /** Vertical pan inside the oval glass */
   verticalPanPx: number;
-  /** Vertical center of the subtle glass mist veil inside the oval (normalized 0..1 of oval height) */
+  /** Fixed vertical center ratio of the antique glass tarnish smudge */
   smudgeVerticalRatio: number;
   /** 0..1 warm softness after emotional release */
   releaseWarmth: number;
@@ -632,30 +824,25 @@ export function resolveMirror006JawReveal(
       perspective: 'softened_whole',
       jawTensionOpacity: 0,
       verticalPanPx: 0,
-      smudgeVerticalRatio: 0.72,
+      smudgeVerticalRatio: 0.62,
       releaseWarmth: 1,
     };
   }
 
   const norm = ((angleDeg % 360) + 360) % 360;
   const perspective = resolveMirrorPerspective006(norm, expression);
-
-  // Smooth continuous angular reveal peaking in the two candid tilt arcs (55..175° and 210..320°)
   const arcA =
     smoothstep01(38, 66, norm) * (1 - smoothstep01(164, 192, norm));
   const arcB =
     smoothstep01(194, 222, norm) * (1 - smoothstep01(308, 336, norm));
   const revealFactor = Math.max(arcA, arcB);
-
-  const jawTensionOpacity = Number((0.08 + revealFactor * 0.9).toFixed(3));
-  const verticalPanPx = Number((3.6 - revealFactor * 8.4).toFixed(2));
-  const smudgeVerticalRatio = Number((0.76 - revealFactor * 0.44).toFixed(2));
+  const verticalPanPx = Number((12 - revealFactor * 12).toFixed(2));
 
   return {
     perspective,
-    jawTensionOpacity,
+    jawTensionOpacity: 1,
     verticalPanPx,
-    smudgeVerticalRatio,
+    smudgeVerticalRatio: 0.62,
     releaseWarmth: 0,
   };
 }
