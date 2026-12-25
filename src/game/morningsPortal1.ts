@@ -42,15 +42,14 @@ import {
   CUP004_MIN_SEPARATION_DIST,
   CUP006_DEFAULT_STAGE_POS,
   CUP006_DEFAULT_YAW_DEG,
-  evaluateArticulatedMirror006,
-  evaluateMirror006PorcelainReflection,
+  evaluateCup006Recognition,
+  evaluateCup006UnifiedMaterialState,
   getNextUnobservedMirrorAngleDelta006,
   isCup006FullInspectionReady,
   MIRROR006_PITCH_INITIAL,
   MIRROR006_TARGET_PITCH_DEG,
   MIRROR006_TARGET_YAW_DEG,
   MIRROR006_YAW_INITIAL,
-  resolveContrastCupPerspective006,
   resolveCup006StagePosFromState,
   resolveMirror006AxesFromState,
   resolveMirrorPerspective006,
@@ -4891,27 +4890,24 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
     return { world, audioCue: 'none', changed: false };
   }
   const enc = world.encounter006;
-  const prevPerspective = resolveContrastCupPerspective006(enc.cupAngle);
+  const prevDirectPerspective = evaluateCup006UnifiedMaterialState(enc).directRender.perspective;
   const nextAngle = normalizeAngle(enc.cupAngle + deltaDeg);
-  const nextPerspective = resolveContrastCupPerspective006(nextAngle);
-  const seenBase =
-    enc.observedCupPerspectives && enc.observedCupPerspectives.length > 0
-      ? enc.observedCupPerspectives
-      : [prevPerspective];
-  const nextObserved = seenBase.includes(nextPerspective)
-    ? seenBase
-    : [...seenBase, nextPerspective];
   const candidateEnc: Encounter006State = {
     ...enc,
     cupAngle: nextAngle,
-    observedCupPerspectives: nextObserved,
   };
-  // Unified authority (§2): only mark full porcelain contrast inspection when BOTH exterior and dark interior are observed
-  const insp = isCup006FullInspectionReady(candidateEnc);
-  const contrastReallyObserved = insp.exteriorAndInteriorSeen;
+  // Unified authority (Portal I Consolidation — Items 1 & 2): derive porcelain recognition from directRender
+  // AND update anatomical mirror recognition whenever the reflected field changes.
+  const rec = evaluateCup006Recognition(candidateEnc, {
+    recordDirectCupPerspective: true,
+    previousDirectPerspective: prevDirectPerspective,
+  });
+  const nextPerspective = rec.unified.directRender.perspective;
+  const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
 
-  const obs =
-    nextPerspective === 'interior_dark'
+  const obs = rec.jawNewlyObserved
+    ? 'Com a porcelana girada, o vidro manchado do espelho libera o rosto inteiro — testa serena e mandíbula tensa juntas.'
+    : nextPerspective === 'interior_dark'
       ? 'Inclinada sob o olhar, a boca da xícara abre o interior escuro e antigo contrastando com o esmalte branco.'
       : nextPerspective === 'rim_contrast'
         ? 'Na meia-volta, o contorno branco por fora e a parede escura por dentro aparecem lado a lado; continue girando para abrir o interior.'
@@ -4920,22 +4916,31 @@ export function rotateContrastCupIn006(world: WorldState, deltaDeg = 36): Encoun
   return {
     world: {
       ...world,
-      lastObservation: obs,
+      lastObservation: isPostDiscovery ? world.lastObservation : obs,
       tableObjects: {
         ...world.tableObjects,
         xicara: { ...world.tableObjects.xicara, angle: nextAngle },
+        espelho: rec.jawNewlyObserved
+          ? { ...world.tableObjects.espelho, angle: rec.nextMirrorAngle }
+          : world.tableObjects.espelho,
       },
       dramaturgia: {
         ...world.dramaturgia,
         sceneRuntime: {
           ...world.dramaturgia.sceneRuntime,
           scene006ContrastCupRotated:
-            world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || contrastReallyObserved,
+            world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || rec.contrastReallyObserved,
+          scene006MirrorSmudgeAligned:
+            world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || rec.mirrorReallyObserved,
         },
       },
       encounter006: {
         ...candidateEnc,
-        cupInspected: contrastReallyObserved,
+        observedCupPerspectives: rec.nextObservedCupPerspectives,
+        cupInspected: rec.contrastReallyObserved,
+        mirrorAngle: rec.jawNewlyObserved ? rec.nextMirrorAngle : enc.mirrorAngle,
+        mirrorJawObserved: rec.nextMirrorJawObserved,
+        mirrorInspected: rec.mirrorReallyObserved,
       },
     },
     audioCue: 'ceramic',
@@ -4953,35 +4958,61 @@ export function moveContrastCupIn006(
   }
   const enc = world.encounter006;
   const prevPos = resolveCup006StagePosFromState(enc);
+  const prevDirectPerspective = evaluateCup006UnifiedMaterialState(enc).directRender.perspective;
   const nextPos = clampCup006StagePos(stageX, stageY);
   const movedDist = Math.hypot(nextPos.x - prevPos.x, nextPos.y - prevPos.y);
   if (movedDist < 0.4) {
     return { world, audioCue: 'none', changed: false };
   }
 
-  const axes = resolveMirror006AxesFromState(enc);
-  const cupReflection = evaluateMirror006PorcelainReflection({
-    yawDeg: axes.yawDeg,
-    pitchDeg: axes.pitchDeg,
-    cupStagePos: nextPos,
-    cupAngleDeg: enc.cupAngle,
-    cupYawDeg: enc.cupYawDeg,
+  const candidateEnc: Encounter006State = {
+    ...enc,
+    cupPos: nextPos,
+  };
+  // Unified authority (Portal I Consolidation — Items 1 & 2): moving the porcelain updates BOTH
+  // direct perspective recognition AND unobstructed mirror jaw recognition (e.g. clearing occlusion).
+  const rec = evaluateCup006Recognition(candidateEnc, {
+    recordDirectCupPerspective: true,
+    previousDirectPerspective: prevDirectPerspective,
   });
+  const { cupReflection } = rec.unified;
 
   const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
-  const obs = cupReflection.complementaryInteriorInMirror
-    ? 'Deslocada sobre o carvalho, a porcelana branca devolve no espelho inclinado o escuro que escondia por dentro.'
-    : cupReflection.visible
-      ? 'Aproximada do latão sobre a madeira, a xícara entra no reflexo do espelho manchado.'
-      : world.lastObservation;
+  const obs = rec.jawNewlyObserved
+    ? 'Ao afastar a porcelana sobre o carvalho, a mandíbula tensa enfim aparece desimpedida junto à testa serena no espelho manchado.'
+    : cupReflection.complementaryInteriorInMirror
+      ? 'Deslocada sobre o carvalho, a porcelana branca devolve no espelho inclinado o escuro que escondia por dentro.'
+      : cupReflection.visible
+        ? 'Aproximada do latão sobre a madeira, a xícara entra no reflexo do espelho manchado.'
+        : world.lastObservation;
 
   return {
     world: {
       ...world,
       lastObservation: isPostDiscovery ? world.lastObservation : obs,
+      tableObjects: rec.jawNewlyObserved
+        ? {
+            ...world.tableObjects,
+            espelho: { ...world.tableObjects.espelho, angle: rec.nextMirrorAngle },
+          }
+        : world.tableObjects,
+      dramaturgia: {
+        ...world.dramaturgia,
+        sceneRuntime: {
+          ...world.dramaturgia.sceneRuntime,
+          scene006ContrastCupRotated:
+            world.dramaturgia.sceneRuntime.scene006ContrastCupRotated || rec.contrastReallyObserved,
+          scene006MirrorSmudgeAligned:
+            world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || rec.mirrorReallyObserved,
+        },
+      },
       encounter006: {
-        ...enc,
-        cupPos: nextPos,
+        ...candidateEnc,
+        observedCupPerspectives: rec.nextObservedCupPerspectives,
+        cupInspected: rec.contrastReallyObserved,
+        mirrorAngle: rec.jawNewlyObserved ? rec.nextMirrorAngle : enc.mirrorAngle,
+        mirrorJawObserved: rec.nextMirrorJawObserved,
+        mirrorInspected: rec.mirrorReallyObserved,
       },
     },
     audioCue: movedDist >= 10 ? 'ceramic' : 'none',
@@ -5003,7 +5034,6 @@ export function adjustMirrorAxesIn006(
   }
   const enc = world.encounter006;
   const curAxes = resolveMirror006AxesFromState(enc);
-  const liveCupPos = resolveCup006StagePosFromState(enc);
   const rawYaw =
     typeof input.targetYawDeg === 'number'
       ? input.targetYawDeg
@@ -5014,38 +5044,13 @@ export function adjustMirrorAxesIn006(
       : curAxes.pitchDeg + (input.deltaPitchDeg ?? 0);
   const clamped = clampMirror006Axes(rawYaw, rawPitch);
 
-  const cupReflection = evaluateMirror006PorcelainReflection({
-    yawDeg: clamped.yawDeg,
-    pitchDeg: clamped.pitchDeg,
-    cupStagePos: liveCupPos,
-    cupAngleDeg: enc.cupAngle,
-    cupYawDeg: enc.cupYawDeg,
-  });
-
-  const study = evaluateArticulatedMirror006({
-    yawDeg: clamped.yawDeg,
-    pitchDeg: clamped.pitchDeg,
-    expression: enc.mirrorExpression,
-    cupStagePos: liveCupPos,
-    cupReflection,
-  });
-
-  // Synchronize scalar mirrorAngle for legacy compatibility & table object orientation
-  // (stays in serene arc < 55 while jaw is out of frame; enters candid arc 108 once both forehead & jaw align)
-  const nextMirrorAngle = study.bothRegionsObservable
-    ? Math.round(108 + clamped.yawDeg * 0.5)
-    : normalizeAngle(Math.round(32 + clamped.yawDeg * 0.35 - (clamped.pitchDeg - MIRROR006_PITCH_INITIAL) * 0.4));
-
-  const nextJawObserved =
-    Boolean(enc.mirrorJawObserved) || study.bothRegionsObservable || study.perspective === 'softened_whole';
   const candidateEnc: Encounter006State = {
     ...enc,
-    mirrorAngle: nextMirrorAngle,
     mirrorYawDeg: clamped.yawDeg,
     mirrorPitchDeg: clamped.pitchDeg,
-    mirrorJawObserved: nextJawObserved,
   };
-  const mirrorReallyObserved = isCup006FullInspectionReady(candidateEnc).mirrorSeen;
+  const rec = evaluateCup006Recognition(candidateEnc);
+  const { cupReflection, mirrorStudy: study } = rec.unified;
 
   const isPostDiscovery = enc.mirrorExpression === 'softened_honest' || enc.hairlineCrackHeard;
   const obs =
@@ -5075,19 +5080,21 @@ export function adjustMirrorAxesIn006(
       lastObservation: isPostDiscovery ? world.lastObservation : obs,
       tableObjects: {
         ...world.tableObjects,
-        espelho: { ...world.tableObjects.espelho, angle: nextMirrorAngle },
+        espelho: { ...world.tableObjects.espelho, angle: rec.nextMirrorAngle },
       },
       dramaturgia: {
         ...world.dramaturgia,
         sceneRuntime: {
           ...world.dramaturgia.sceneRuntime,
           scene006MirrorSmudgeAligned:
-            world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || mirrorReallyObserved,
+            world.dramaturgia.sceneRuntime.scene006MirrorSmudgeAligned || rec.mirrorReallyObserved,
         },
       },
       encounter006: {
         ...candidateEnc,
-        mirrorInspected: mirrorReallyObserved,
+        mirrorAngle: rec.nextMirrorAngle,
+        mirrorJawObserved: rec.nextMirrorJawObserved,
+        mirrorInspected: rec.mirrorReallyObserved,
       },
     },
     audioCue: movedEnough ? 'glass' : clamped.hitYawLimit || clamped.hitPitchLimit ? 'wood_creak' : 'none',

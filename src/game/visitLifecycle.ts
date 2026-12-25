@@ -10,9 +10,12 @@ import { resetEncounter001ForSandbox } from './encounter001';
 import { createInitialNarrativeObjects, updateNarrativeObject } from './narrativeObjects';
 import { cancelBodeCoffeeService } from './coffeeWorkshop';
 import { prepareMorningVisitState, canEnterRuptura1Chamber } from './scenes';
+import { getPersistedChair009Position } from './materialObjects';
 import { createInitialWorldState } from './storage';
 import {
+  BodePose,
   CameraFraming,
+  ChairPlacementKind009,
   EpisodeId,
   EpisodeOutcomeMode,
   HomeReflectionMoment,
@@ -764,11 +767,25 @@ export interface CompanionAdvanceRouteResult {
   reason?: string;
 }
 
+export interface AuthoredOpeningFocusCue {
+  /** Target stage coordinate X in 1600×900 coordinates */
+  stageX: number;
+  /** Target stage coordinate Y in 1600×900 coordinates */
+  stageY: number;
+  /** Gentle arrival camera zoom (subtle, never jarring) */
+  scale: number;
+  /** Brief non-blocking duration in ms (1–3s) before smoothly settling to open observation */
+  durationMs: number;
+  /** Optional subtle environmental sound cue on fresh arrival */
+  audioCue?: 'knife_sharpen' | 'vinyl_tick' | 'none';
+}
+
 export interface AuthoredReturnOpening {
   episodeId: EpisodeId;
   initialFraming: CameraFraming;
   startsInWideHall: boolean;
   focalMotivation: string;
+  openingFocus?: AuthoredOpeningFocusCue;
 }
 
 export interface VisitDepartureScript {
@@ -803,6 +820,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'A familiaridade da cafeteria transformada pela luminária excessivamente branca enquanto o Bode pole a colher de prata.',
+        openingFocus: {
+          stageX: 830,
+          stageY: 360,
+          scale: 1.075,
+          durationMs: 2100,
+          audioCue: 'none',
+        },
       };
     case '003':
       return {
@@ -811,6 +835,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'A sala discretamente mais próxima, com o quadro negro fosco e os frascos escuros sem rótulo na prateleira.',
+        openingFocus: {
+          stageX: 905,
+          stageY: 350,
+          scale: 1.08,
+          durationMs: 2100,
+          audioCue: 'none',
+        },
       };
     case '004':
       return {
@@ -819,6 +850,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'Duas xícaras sobre a mesa compartilhada e uma cadeira adulta vazia junto ao carvalho.',
+        openingFocus: {
+          stageX: 775,
+          stageY: 635,
+          scale: 1.085,
+          durationMs: 2050,
+          audioCue: 'none',
+        },
       };
     case '005':
       return {
@@ -835,6 +873,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'Xícara branca por fora e escura por dentro, espelho de latão manchado e o som repetido de um vinil riscado.',
+        openingFocus: {
+          stageX: 650,
+          stageY: 495,
+          scale: 1.08,
+          durationMs: 2150,
+          audioCue: 'vinyl_tick',
+        },
       };
     case '007':
       return {
@@ -843,6 +888,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'O Bode afiando uma faca pequena atrás do balcão diante da xícara coberta por tampa preta.',
+        openingFocus: {
+          stageX: 855,
+          stageY: 380,
+          scale: 1.07,
+          durationMs: 2250,
+          audioCue: 'knife_sharpen',
+        },
       };
     case '008':
       return {
@@ -859,6 +911,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         startsInWideHall: false,
         focalMotivation:
           'A cadeira adulta vazia agora puxada ao lado do protagonista diante do bule de ferro.',
+        openingFocus: {
+          stageX: 525,
+          stageY: 515,
+          scale: 1.085,
+          durationMs: 2150,
+          audioCue: 'none',
+        },
       };
     case '010':
       return {
@@ -874,6 +933,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         initialFraming: 'plano_encontro',
         startsInWideHall: false,
         focalMotivation: 'As três marcas secas perto da fresta, a tigela de água e o pano limpo.',
+        openingFocus: {
+          stageX: 1110,
+          stageY: 520,
+          scale: 1.08,
+          durationMs: 2100,
+          audioCue: 'none',
+        },
       };
     case '012':
       return {
@@ -909,6 +975,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         initialFraming: 'plano_encontro',
         startsInWideHall: false,
         focalMotivation: 'O lampião de latão apagado e o primeiro degrau de pedra atrás da fresta.',
+        openingFocus: {
+          stageX: 985,
+          stageY: 475,
+          scale: 1.085,
+          durationMs: 2200,
+          audioCue: 'none',
+        },
       };
     case '017':
       return {
@@ -916,6 +989,13 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         initialFraming: 'plano_encontro',
         startsInWideHall: false,
         focalMotivation: 'A fileira rígida de vestígios do Portal I e a Cadeira Pequena voltada à parede.',
+        openingFocus: {
+          stageX: 810,
+          stageY: 615,
+          scale: 1.08,
+          durationMs: 2250,
+          audioCue: 'none',
+        },
       };
     default:
       return {
@@ -925,6 +1005,26 @@ export function getAuthoredReturnOpening(episodeId: EpisodeId): AuthoredReturnOp
         focalMotivation: 'Retorno à mesa conhecida na continuidade da Nigredo.',
       };
   }
+}
+
+/**
+ * Determines whether the brief authored arrival focus glance should run upon entering
+ * a morning encounter. Never replays when resuming a save already past arrival, when
+ * the episode is completed, or when reduced motion is active.
+ */
+export function shouldPlayAuthoredOpeningGlance(params: {
+  episodeId: EpisodeId;
+  stepId: string;
+  reducedMotion: boolean;
+  isCompleted: boolean;
+  hasPlayerActedInMorning?: boolean;
+}): boolean {
+  if (params.reducedMotion || params.isCompleted || params.hasPlayerActedInMorning) {
+    return false;
+  }
+  const opening = getAuthoredReturnOpening(params.episodeId);
+  if (!opening.openingFocus) return false;
+  return params.stepId.includes('_chegada');
 }
 
 /**
@@ -1693,3 +1793,203 @@ export function getVisitDepartureScript(world: WorldState): VisitDepartureScript
     }
   }
 }
+
+export type MorningDepartureSettingKind =
+  | 'table_room'
+  | 'shelf_counter'
+  | 'cellar_threshold'
+  | 'doorway_crack'
+  | 'cellar_surface';
+
+export type MorningDepartureBackdropKey =
+  | 'encontroFundo'
+  | 'cenarioManha003'
+  | 'porao'
+  | 'portaBaixaAnimal011'
+  | 'poraoDegraus016';
+
+export interface MorningDepartureStaging {
+  episodeId: EpisodeId;
+  settingKind: MorningDepartureSettingKind;
+  backdropKey: MorningDepartureBackdropKey;
+  /** Quiet, concrete closing pose for Bode inside the café (never generic bodePorta) */
+  bodePose: BodePose;
+  bodeVariant: 'seated' | 'standing';
+  bodeVisible: boolean;
+  /** Understated concrete gesture Bode performs as the player prepares to leave */
+  bodeGestureLabel: string;
+  /** Morning-specific physical props visibly resting inside the café room during departure */
+  materialElements: string[];
+  /** Preserves Cup 006's post-vinyl silence strictly — never starts music to fill the room */
+  preserveVinylSilence: boolean;
+  /** Preserves Cup 007's closed cellar door & investigated lock architecture briefly before returning */
+  doorClosedArchitecturePreserved: boolean;
+  /** Persisted adult chair placement carried directly into 009 / 015 departures */
+  persistedChairPosition: ChairPlacementKind009;
+  /** Label for crossing the café exit door directly into the rain */
+  exitDoorLabel: string;
+}
+
+/**
+ * Resolves morning-specific in-café material departure staging (Portal I Consolidation — Items 11–14).
+ * Keeps every farewell anchored inside the lived café space where the morning took place,
+ * honoring Bode's quiet concrete actions and allowing exit directly through the café door.
+ */
+export function resolveMorningDepartureStaging(world: WorldState): MorningDepartureStaging {
+  const episodeId = world.dramaturgia.activeEpisodeId;
+  const persistedChairPosition = getPersistedChair009Position(world);
+
+  switch (episodeId) {
+    case '002':
+      return {
+        episodeId: '002',
+        settingKind: 'table_room',
+        backdropKey: 'encontroFundo',
+        bodePose: 'repouso',
+        bodeVariant: 'seated',
+        bodeVisible: true,
+        bodeGestureLabel: 'O Bode dobra o pano bordô manchado junto ao pires.',
+        materialElements: ['folded_stained_cloth_002', 'resting_silver_spoon_002', 'resting_saucer'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '003':
+      return {
+        episodeId: '003',
+        settingKind: 'shelf_counter',
+        backdropKey: 'cenarioManha003',
+        bodePose: 'repouso',
+        bodeVariant: 'standing',
+        bodeVisible: true,
+        bodeGestureLabel: 'O Bode firma a rolha do frasco “Medo” e o devolve à estante.',
+        materialElements: ['corked_medo_jar_shelf_003', 'cracked_cup_resting'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '006':
+      return {
+        episodeId: '006',
+        settingKind: 'table_room',
+        backdropKey: 'encontroFundo',
+        bodePose: 'escuta',
+        bodeVariant: 'standing',
+        bodeVisible: true,
+        bodeGestureLabel: 'Na sala em silêncio sem o disco, o Bode apoia as mãos no balcão.',
+        materialElements: ['silent_gramophone_006', 'cracked_contrast_cup_006', 'brass_mirror_resting_006'],
+        preserveVinylSilence: true,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '007':
+      return {
+        episodeId: '007',
+        settingKind: 'cellar_threshold',
+        backdropKey: 'porao',
+        bodePose: 'repouso',
+        bodeVariant: 'standing',
+        bodeVisible: false,
+        bodeGestureLabel: 'A porta do porão permanece fechada no limiar enquanto você retorna ao salão.',
+        materialElements: ['closed_cellar_door_007', 'black_lid_and_key_resting_007'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: true,
+        persistedChairPosition,
+        exitDoorLabel: 'Voltar pelo salão e sair',
+      };
+    case '009':
+      return {
+        episodeId: '009',
+        settingKind: 'table_room',
+        backdropKey: 'encontroFundo',
+        bodePose: 'repouso',
+        bodeVariant: 'seated',
+        bodeVisible: true,
+        bodeGestureLabel: 'A segunda xícara e a cadeira adulta seguem postas em silêncio.',
+        materialElements: ['second_untouched_cup_009', 'persisted_adult_chair_009'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '011':
+      return {
+        episodeId: '011',
+        settingKind: 'doorway_crack',
+        backdropKey: 'portaBaixaAnimal011',
+        bodePose: 'escuta',
+        bodeVariant: 'standing',
+        bodeVisible: false,
+        bodeGestureLabel: 'A tigela de água permanece intacta perto da fresta, sem pressa.',
+        materialElements: ['water_bowl_doorway_011', 'clean_cloth_doorway_011'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta devagar',
+      };
+    case '015':
+      return {
+        episodeId: '015',
+        settingKind: 'table_room',
+        backdropKey: 'encontroFundo',
+        bodePose: 'repouso',
+        bodeVariant: 'standing',
+        bodeVisible: true,
+        bodeGestureLabel: 'O Bode guarda a faca limpa; a xícara repousa livre da corda.',
+        materialElements: ['knife_put_away_015', 'cord_free_cup_015', 'persisted_adult_chair_009'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '016':
+      return {
+        episodeId: '016',
+        settingKind: 'cellar_surface',
+        backdropKey: 'poraoDegraus016',
+        bodePose: 'repouso',
+        bodeVariant: 'standing',
+        bodeVisible: true,
+        bodeGestureLabel: 'O lampião arde baixo junto ao balcão e à passagem do porão.',
+        materialElements: ['low_flame_lantern_016', 'cellar_passage_arch_016'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    case '017':
+      return {
+        episodeId: '017',
+        settingKind: 'cellar_surface',
+        backdropKey: 'poraoDegraus016',
+        bodePose: 'direcionar_porta',
+        bodeVariant: 'standing',
+        bodeVisible: true,
+        bodeGestureLabel: 'A porta do porão permanece entreaberta junto ao limiar.',
+        materialElements: ['cellar_passage_arch_016', 'persisted_adult_chair_009'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+    default:
+      return {
+        episodeId,
+        settingKind: 'table_room',
+        backdropKey: 'encontroFundo',
+        bodePose: 'repouso',
+        bodeVariant: 'seated',
+        bodeVisible: true,
+        bodeGestureLabel: 'O Bode recolhe o pires devagar e acena em silêncio.',
+        materialElements: ['resting_saucer'],
+        preserveVinylSilence: false,
+        doorClosedArchitecturePreserved: false,
+        persistedChairPosition,
+        exitDoorLabel: 'Atravessar a porta',
+      };
+  }
+}
+

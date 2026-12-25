@@ -11,6 +11,7 @@ import {
 } from './textSound';
 import {
   AcousticEnvironment,
+  EpisodeId,
   MusicalMood,
   ObjectMaterial,
   SceneAudioCue,
@@ -717,7 +718,7 @@ class CafeAudioEngine {
       this.currentEnv === 'street' ||
       this.currentEnv === 'desert' ||
       this.currentEnv === 'home' ||
-      (this.morningVariation === '006' && this.vinylLoopActive)
+      this.morningVariation === '006'
     ) {
       return { contemplative: 0, cellar: 0 };
     }
@@ -1156,8 +1157,8 @@ class CafeAudioEngine {
     ) {
       return;
     }
-    // In 006 while the diegetic cracked vinyl gramophone plays, yield the ambient score completely
-    if (this.morningVariation === '006' && this.vinylLoopActive) return;
+    // In 006, yield ambient score completely both during the stuck vinyl and throughout the silence after it stops (Item 12)
+    if (this.morningVariation === '006') return;
     // While spoken narration or Cup 010 door voice speaks, defer new phrases to protect headroom
     if (this.voiceDuckingActive) return;
 
@@ -2060,8 +2061,12 @@ class CafeAudioEngine {
     return this.currentEnv;
   }
 
-  public setMorningVariation(variation: MorningAudioVariation): void {
-    this.morningVariation = variation;
+  public setMorningVariation(variation: MorningAudioVariation | EpisodeId): void {
+    const valid =
+      variation >= '001' && variation <= '017'
+        ? (variation as MorningAudioVariation)
+        : '001';
+    this.morningVariation = valid;
     this.updateRecordedMusicMix();
   }
 

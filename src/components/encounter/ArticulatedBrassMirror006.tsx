@@ -4,13 +4,11 @@ import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 import {
   CUP006_CRACK_GEOMETRY,
   CUP006_DEFAULT_STAGE_POS,
-  evaluateArticulatedMirror006,
-  evaluateMirror006PorcelainReflection,
+  evaluateCup006UnifiedMaterialState,
   MIRROR006_GLASS_CX,
   MIRROR006_GLASS_CY,
   MIRROR006_PITCH_MAX,
   MIRROR006_YAW_MAX,
-  resolveMirror006AxesFromState,
   stepMirrorPointerDrag006,
 } from '../../game/progressiveHintsHelpers';
 import { Encounter006State } from '../../game/types';
@@ -50,33 +48,17 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
   onFocusDetailTarget,
   onHandTargetChange,
 }) => {
-  const axes = resolveMirror006AxesFromState(enc006);
   const mirrorGlassStagePos = {
     x: MIRROR_STAGE_LEFT + MIRROR006_GLASS_CX,
     y: MIRROR_STAGE_TOP + MIRROR006_GLASS_CY,
   };
 
-  const cupReflection = evaluateMirror006PorcelainReflection({
-    yawDeg: axes.yawDeg,
-    pitchDeg: axes.pitchDeg,
-    mirrorStagePos: mirrorGlassStagePos,
-    cupStagePos,
-    cupAngleDeg: enc006.cupAngle,
-    cupYawDeg: enc006.cupYawDeg,
-  });
-
-  const evaluation = evaluateArticulatedMirror006({
-    yawDeg: axes.yawDeg,
-    pitchDeg: axes.pitchDeg,
-    expression: enc006.mirrorExpression,
+  const unified = evaluateCup006UnifiedMaterialState(enc006, {
     visualSoftened,
     mirrorStagePos: mirrorGlassStagePos,
     cupStagePos,
-    cupReflection,
   });
-
-  // Independent reflected porcelain surface weights derived from Dr = max(0, dot(nCup, vr)) (Items 17–18)
-  const reflectedCupRender = cupReflection.reflectedRender;
+  const { axes, cupReflection, mirrorStudy: evaluation, reflectedRender: reflectedCupRender } = unified;
 
   const [activeGrab, setActiveGrab] = useState<ActiveMirrorGrabPart>(null);
   const [limitResistance, setLimitResistance] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });

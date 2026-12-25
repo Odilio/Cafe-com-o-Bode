@@ -1,8 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { cafeAudio } from '../game/audio';
 import { experienceClock } from '../game/experienceClock';
+import { NormalizedPaintingRect, projectCoverRect } from '../utils/coverFrame';
+
+/**
+ * Normalized coordinates of the unmarked wooden café door on `ASSETS.ruaChuvosa`
+ * (relative to the full uncropped painting before `object-cover` cropping).
+ */
+export const ARRIVAL_DOOR_PAINTING_RECT: NormalizedPaintingRect = {
+  x: 0.12,
+  y: 0.18,
+  width: 0.24,
+  height: 0.66,
+};
 
 interface ArrivalViewProps {
   reducedMotion?: boolean;
@@ -25,10 +37,46 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
   onAdvanceContemplative,
   onCancelContemplative,
 }) => {
+  const mainRef = useRef<HTMLElement | null>(null);
   const rainRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
   const [isCrossingDoor, setIsCrossingDoor] = useState(false);
   const crossCancelRef = useRef<(() => void) | null>(null);
+  const [imageAspect, setImageAspect] = useState<number>(16 / 9);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1600,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  const projectedDoor = useMemo(
+    () =>
+      projectCoverRect(
+        ARRIVAL_DOOR_PAINTING_RECT,
+        viewportSize.width,
+        viewportSize.height,
+        imageAspect
+      ),
+    [viewportSize.width, viewportSize.height, imageAspect]
+  );
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -125,7 +173,7 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
   }, [reducedMotion]);
 
   const handleEnter = () => {
-    if (isCrossingDoor) return;
+    if (paused || isCrossingDoor) return;
     cafeAudio.playThresholdEntry();
     cafeAudio.setAcousticEnvironment('interior');
     if (reducedMotion) {
@@ -142,8 +190,10 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
 
   return (
     <main
+      ref={mainRef}
       aria-label="Chegada pela rua chuvosa"
       data-crossing-door={isCrossingDoor ? 'true' : 'false'}
+      data-stage-paused={paused ? 'true' : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#17191E] flex flex-col justify-end select-none"
     >
       {/* Layer 1: Backdrop — Dark rainy early morning street outside the unmarked café */}
@@ -151,9 +201,15 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
         src={ASSETS.ruaChuvosa}
         alt="Rua sob chuva numa manhã escura diante de uma cafeteria antiga sem placa, com porta de madeira entreaberta e luz âmbar baixa"
         referrerPolicy="no-referrer"
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            setImageAspect(img.naturalWidth / img.naturalHeight);
+          }
+        }}
         className="absolute inset-0 h-full w-full object-cover object-center transition-all duration-500 ease-out"
         style={{
-          transformOrigin: '24% 52%',
+          transformOrigin: `${projectedDoor.centerXPercent.toFixed(2)}% ${projectedDoor.centerYPercent.toFixed(2)}%`,
           transform: isCrossingDoor ? 'scale(1.12)' : 'scale(1)',
           filter: isCrossingDoor ? 'brightness(0.72) contrast(1.06)' : undefined,
         }}
@@ -163,8 +219,7 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background:
-            'radial-gradient(ellipse at 25% 52%, rgba(216, 181, 121, 0.16) 0%, rgba(37, 61, 72, 0.28) 42%, rgba(23, 25, 30, 0.84) 100%)',
+          background: `radial-gradient(ellipse at ${projectedDoor.centerXPercent.toFixed(2)}% ${projectedDoor.centerYPercent.toFixed(2)}%, rgba(216, 181, 121, 0.16) 0%, rgba(37, 61, 72, 0.28) 42%, rgba(23, 25, 30, 0.84) 100%)`,
         }}
       />
       <div
@@ -180,12 +235,22 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
         aria-hidden="true"
       />
 
-      {/* Direct diegetic click target over the unmarked wooden door */}
+      {/* Direct diegetic click target projected through effective object-cover transform onto the visible wooden door */}
       <button
         type="button"
+        data-testid="arrival-door-hotspot"
+        disabled={paused}
         onClick={handleEnter}
         aria-label="Empurrar a porta de madeira sem placa e entrar na cafeteria"
-        className="group absolute left-[12%] top-[18%] w-[24%] h-[66%] z-10 cursor-pointer bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/45"
+        className={`group absolute z-10 bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/45 ${
+          paused ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+        }`}
+        style={{
+          left: `${projectedDoor.left.toFixed(1)}px`,
+          top: `${projectedDoor.top.toFixed(1)}px`,
+          width: `${projectedDoor.width.toFixed(1)}px`,
+          height: `${projectedDoor.height.toFixed(1)}px`,
+        }}
       >
         <span className="sr-only">Entrar pela porta sem placa</span>
         <span
@@ -229,8 +294,9 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
           <button
             type="button"
             data-testid="enter-unmarked-door"
+            disabled={paused}
             onClick={handleEnter}
-            className="px-7 py-2.5 text-sm sm:text-base font-medium tracking-wide text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] active:bg-[#B17D43] rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.82)] transition-colors duration-200 cursor-pointer"
+            className="px-7 py-2.5 text-sm sm:text-base font-medium tracking-wide text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] active:bg-[#B17D43] rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.82)] transition-colors duration-200 cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
           >
             Empurrar a porta sem placa
           </button>
@@ -246,11 +312,13 @@ export const ArrivalView: React.FC<ArrivalViewProps> = ({
               <button
                 type="button"
                 data-testid="unified-contemplative-step-btn"
+                disabled={paused}
                 onClick={() => {
+                  if (paused) return;
                   cafeAudio.playThresholdEntry();
                   onAdvanceContemplative();
                 }}
-                className="px-3 py-1 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer"
+                className="px-3 py-1 text-xs font-medium text-[#17191E] bg-[#D8B579] hover:bg-[#e5c68f] rounded-sm cursor-pointer disabled:opacity-55"
               >
                 Seguir observando
               </button>

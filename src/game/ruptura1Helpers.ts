@@ -309,11 +309,14 @@ export interface Ruptura1ClothTimelineState {
 export const RUPTURA1_ASSISTED_CLOTH_DURATION_MS = 740;
 
 /**
- * BLOCO IV (Item 19): Continuous pause-safe cloth peel timeline replacing discrete timeout steps.
+ * BLOCO IV (Item 19) & Part VIII (Item 26): Continuous pause-safe cloth peel timeline.
+ * Accepts an optional `startPullRatio` captured from manual drag so assisted release
+ * continues smoothly from the exact point already reached — never snapping back to 0.
  */
 export function evaluateRuptura1ClothTimeline(
   rawElapsedMs: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  startPullRatio = 0
 ): Ruptura1ClothTimelineState {
   if (reducedMotion) {
     return {
@@ -324,12 +327,19 @@ export function evaluateRuptura1ClothTimeline(
       clothState: resolveRuptura1ClothState(1, true),
     };
   }
-  const totalMs = RUPTURA1_ASSISTED_CLOTH_DURATION_MS;
+  const clampedStart = clamp01(Number.isFinite(startPullRatio) ? startPullRatio : 0);
+  const remainingFraction = Math.max(0.12, 1 - clampedStart);
+  const totalMs =
+    clampedStart > 0.001
+      ? Math.max(220, Math.round(RUPTURA1_ASSISTED_CLOTH_DURATION_MS * remainingFraction))
+      : RUPTURA1_ASSISTED_CLOTH_DURATION_MS;
   const elapsedMs = Math.max(0, Math.min(totalMs, Number.isFinite(rawElapsedMs) ? rawElapsedMs : 0));
   const t = clamp01(elapsedMs / totalMs);
-  // Heavy linen inertia curve: starts with slight weight, slides smoothly down off the frame
+  // Heavy linen inertia curve: resumes smoothly from the exact manual pull ratio
   const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-  const pullRatio = Number(Math.max(0.16, eased).toFixed(4));
+  const baselineStart = clampedStart > 0.001 ? clampedStart : 0.16;
+  const rawPull = baselineStart + (1 - baselineStart) * eased;
+  const pullRatio = Number(Math.max(baselineStart, rawPull).toFixed(4));
   const isUncovered = elapsedMs >= totalMs;
   return {
     elapsedMs,
@@ -338,6 +348,181 @@ export function evaluateRuptura1ClothTimeline(
     isUncovered,
     clothState: resolveRuptura1ClothState(isUncovered ? 1 : pullRatio, isUncovered),
   };
+}
+
+export type Ruptura1VestigeManipulationMode =
+  | 'handheld_lift'
+  | 'floor_slide'
+  | 'lantern_illuminate'
+  | 'surface_observe';
+
+export interface Ruptura1VestigeProfile {
+  id: string;
+  mode: Ruptura1VestigeManipulationMode;
+  /** Natural chamber resting spot when approached to the mirror */
+  approachTarget: { x: number; y: number };
+  /** Subtle scale while actively held (1.0 for floor furniture & stone traces that never float) */
+  dragScale: number;
+  /** Whether the vestige can be freely moved/repositioned on the stone chamber */
+  allowsFreeReposition: boolean;
+  /** Material acoustic family */
+  audioKind: 'porcelain' | 'glass' | 'cloth' | 'metal' | 'paper' | 'brass' | 'wood_slide' | 'stone_grain' | 'stone_stain';
+  /** Short diegetic action cue */
+  actionVerb: string;
+  /** Optional movement bounds in 0..100 cover-frame percentages */
+  bounds?: { minX: number; maxX: number; minY: number; maxY: number };
+}
+
+export const RUPTURA1_VESTIGE_PROFILES: Record<string, Ruptura1VestigeProfile> = {
+  xicara_rachada: {
+    id: 'xicara_rachada',
+    mode: 'handheld_lift',
+    approachTarget: { x: 51.8, y: 74.5 },
+    dragScale: 1.07,
+    allowsFreeReposition: true,
+    audioKind: 'porcelain',
+    actionVerb: 'Segurar e aproximar do espelho',
+    bounds: { minX: 10, maxX: 90, minY: 26, maxY: 88 },
+  },
+  frasco_medo: {
+    id: 'frasco_medo',
+    mode: 'handheld_lift',
+    approachTarget: { x: 51.4, y: 74.2 },
+    dragScale: 1.06,
+    allowsFreeReposition: true,
+    audioKind: 'glass',
+    actionVerb: 'Segurar pelo corpo e aproximar',
+    bounds: { minX: 10, maxX: 90, minY: 26, maxY: 88 },
+  },
+  pano_escuro: {
+    id: 'pano_escuro',
+    mode: 'handheld_lift',
+    approachTarget: { x: 50.8, y: 75.2 },
+    dragScale: 1.04,
+    allowsFreeReposition: true,
+    audioKind: 'cloth',
+    actionVerb: 'Recolher e aproximar do espelho',
+    bounds: { minX: 10, maxX: 90, minY: 28, maxY: 88 },
+  },
+  faca_limpa: {
+    id: 'faca_limpa',
+    mode: 'handheld_lift',
+    approachTarget: { x: 52.2, y: 74.8 },
+    dragScale: 1.06,
+    allowsFreeReposition: true,
+    audioKind: 'metal',
+    actionVerb: 'Segurar pelo cabo e aproximar',
+    bounds: { minX: 10, maxX: 90, minY: 26, maxY: 88 },
+  },
+  guardanapo_rasgado: {
+    id: 'guardanapo_rasgado',
+    mode: 'handheld_lift',
+    approachTarget: { x: 51.2, y: 74.6 },
+    dragScale: 1.05,
+    allowsFreeReposition: true,
+    audioKind: 'paper',
+    actionVerb: 'Trazer próximo ao vidro',
+    bounds: { minX: 10, maxX: 90, minY: 26, maxY: 88 },
+  },
+  lamparina: {
+    id: 'lamparina',
+    mode: 'lantern_illuminate',
+    approachTarget: { x: 47.4, y: 67.8 },
+    dragScale: 1.06,
+    allowsFreeReposition: true,
+    audioKind: 'brass',
+    actionVerb: 'Erguer e iluminar o vidro do espelho',
+    bounds: { minX: 12, maxX: 88, minY: 22, maxY: 86 },
+  },
+  cadeira_vazia: {
+    id: 'cadeira_vazia',
+    mode: 'floor_slide',
+    approachTarget: { x: 35.5, y: 78.2 },
+    dragScale: 1.0,
+    allowsFreeReposition: true,
+    audioKind: 'wood_slide',
+    actionVerb: 'Arrastar sobre o chão de pedra diante do espelho',
+    bounds: { minX: 13, maxX: 66, minY: 71, maxY: 84 },
+  },
+  sal: {
+    id: 'sal',
+    mode: 'surface_observe',
+    approachTarget: { x: 75.0, y: 79.5 },
+    dragScale: 1.0,
+    allowsFreeReposition: false,
+    audioKind: 'stone_grain',
+    actionVerb: 'Tocar a linha de sal sobre a pedra',
+  },
+  gota_cafe: {
+    id: 'gota_cafe',
+    mode: 'surface_observe',
+    approachTarget: { x: 87.5, y: 80.5 },
+    dragScale: 1.0,
+    allowsFreeReposition: false,
+    audioKind: 'stone_stain',
+    actionVerb: 'Inclinar-se sobre a mancha seca na pedra',
+  },
+};
+
+export function resolveRuptura1VestigeProfile(objectId: string): Ruptura1VestigeProfile {
+  return (
+    RUPTURA1_VESTIGE_PROFILES[objectId] ?? {
+      id: objectId,
+      mode: 'handheld_lift',
+      approachTarget: { x: 51.8, y: 74.5 },
+      dragScale: 1.06,
+      allowsFreeReposition: true,
+      audioKind: 'porcelain',
+      actionVerb: 'Aproximar do espelho',
+      bounds: { minX: 10, maxX: 90, minY: 26, maxY: 88 },
+    }
+  );
+}
+
+/**
+ * Pure position constraint solver for Ruptura I vestiges (Items 27–30):
+ * - `surface_observe` (sal, gota_cafe) remains physically grounded on the stone — never lifts or floats.
+ * - `floor_slide` (cadeira_vazia) glides strictly along the stone floor plane (`y ∈ [71..84]%`).
+ * - `handheld_lift` and `lantern_illuminate` move freely within chamber bounds while starting from exact visual position.
+ */
+export function resolveVestigeDragPosition(
+  objectId: string,
+  pointerPos: { x: number; y: number },
+  grabOffset: { dx: number; dy: number },
+  originPos: { x: number; y: number }
+): { x: number; y: number } {
+  const profile = resolveRuptura1VestigeProfile(objectId);
+  if (profile.mode === 'surface_observe' || !profile.allowsFreeReposition) {
+    return { x: originPos.x, y: originPos.y };
+  }
+  const b = profile.bounds ?? { minX: 8, maxX: 92, minY: 26, maxY: 90 };
+  const rawX = pointerPos.x + grabOffset.dx;
+  const rawY = pointerPos.y + grabOffset.dy;
+  return {
+    x: Number(Math.max(b.minX, Math.min(b.maxX, rawX)).toFixed(2)),
+    y: Number(Math.max(b.minY, Math.min(b.maxY, rawY)).toFixed(2)),
+  };
+}
+
+/**
+ * Evaluates whether a vestige's effective chamber coordinates lie inside its natural
+ * mirror-observation zone (chair in front of glass along floor, lantern illuminating glass,
+ * or handheld object held near the mirror aperture).
+ */
+export function isVestigeInMirrorObservationZone(
+  objectId: string,
+  pos: { x: number; y: number }
+): boolean {
+  const profile = resolveRuptura1VestigeProfile(objectId);
+  if (profile.mode === 'floor_slide') {
+    // Empty adult chair positioned across the stone floor in front of the mirror
+    return pos.x >= 26 && pos.x <= 64 && pos.y >= 70 && pos.y <= 85;
+  }
+  if (profile.mode === 'lantern_illuminate') {
+    // Lantern raised or directed near the mirror glass illuminates the dark reflection
+    return pos.x >= 24 && pos.x <= 76 && pos.y >= 16 && pos.y <= 78;
+  }
+  return pos.x >= 28 && pos.x <= 72 && pos.y >= 16 && pos.y <= 78;
 }
 
 export type SilenceFragmentId =
@@ -580,29 +765,30 @@ export interface Ruptura1TraversalStageSpec {
 }
 
 /**
- * BLOCO IV (Item 20): Brief, non-blocking 4-stage architectural passage from Cup 017 to Ruptura I.
- * Preserves spatial continuity without creating a new puzzle or reopening Cup 016.
+ * BLOCO IV (Item 20) & Part VIII (Item 25): Architectural 4-stage passage (~6.8s total)
+ * from Cup 017 down to Ruptura I. Preserves genuine spatial & acoustic displacement
+ * (wood -> stone, receding rain & hall, rising subterranean stillness) without adding a puzzle.
  */
 export const RUPTURA1_TRAVERSAL_STAGES: readonly Ruptura1TraversalStageSpec[] = [
   {
     id: 'approach_door',
-    durationMs: 760,
-    caption: 'A mesa fica para trás enquanto a porta ao fundo do salão se aproxima.',
+    durationMs: 1650,
+    caption: 'A mesa fica para trás enquanto a porta entreaberta aos fundos do salão se aproxima.',
   },
   {
     id: 'cellar_threshold',
-    durationMs: 760,
-    caption: 'O rumor da cafeteria cede ao ar frio da soleira.',
+    durationMs: 1650,
+    caption: 'O assoalho de madeira cede à pedra úmida da soleira; a chuva e o salão recuam atrás de você.',
   },
   {
     id: 'stair_descent',
-    durationMs: 820,
-    caption: 'Os degraus de pedra descem devagar até o silêncio mais fundo.',
+    durationMs: 1850,
+    caption: 'Os degraus de pedra descem devagar até o silêncio mais fundo do porão.',
   },
   {
     id: 'chamber_entry',
-    durationMs: 760,
-    caption: 'No centro da câmara, o espelho antigo aguarda sob o pano escuro.',
+    durationMs: 1650,
+    caption: 'No centro da câmara, o espelho antigo aguarda coberto pelo pano escuro.',
   },
 ];
 

@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
 import {
+  advanceAssistedCoverSlide007,
+  AssistedCoverSlideState007,
   canWithdrawKey007,
+  createAssistedCoverSlide007,
   evaluateContainmentLock007,
   evaluateKeyTipEngagement007,
+  LOCK007_ASSISTED_COVER_SLIDE_MS,
   LOCK007_COVER_GATE_END,
   LOCK007_COVER_GATE_START,
   LOCK007_COVER_MAX_SLIDE,
@@ -21,6 +25,7 @@ import {
 import { ContainmentLock007Action } from '../../game/morningsPortal1';
 import { Encounter007State } from '../../game/types';
 import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
+import { cafeAudio } from '../../game/audio';
 
 interface CellarContainmentLock007Props {
   enc007: Encounter007State;
@@ -41,7 +46,7 @@ const LOCK_STAGE_WIDTH = Math.round(LOCK007_SVG_WIDTH * LOCK_STAGE_SCALE);
 const LOCK_STAGE_HEIGHT = Math.round(LOCK007_SVG_HEIGHT * LOCK_STAGE_SCALE);
 
 const KEY_SHAFT_LEN = LOCK007_KEY_TIP_OFFSET_FROM_BOW.dx; // 71 SVG units (identical before & after seating)
-const ASSISTED_COVER_SLIDE_MS = 540;
+const ASSISTED_COVER_SLIDE_MS = LOCK007_ASSISTED_COVER_SLIDE_MS;
 
 type ActiveLockDrag =
   | {
@@ -73,10 +78,6 @@ function angleDegFromCenter(p: Point2D): number {
 
 function normalizeAngleDelta(a: number, b: number): number {
   return ((a - b + 540) % 360) - 180;
-}
-
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 /**
@@ -246,27 +247,58 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<ActiveLockDrag | null>(null);
   const coverAnimRef = useRef<number | null>(null);
+  const assistedAnimRef = useRef<AssistedCoverSlideState007 | null>(null);
+  const lastFrameTimeRef = useRef<number | null>(null);
   const nudgeTimerRef = useRef<number | null>(null);
+  const lastRailAudioSlideRef = useRef<number>(lockState.coverSlidePx);
+  const lastAudioAtRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
   const liveLockRef = useRef(lockState);
   liveLockRef.current = lockState;
 
-  const cancelCoverAnimation = useCallback(() => {
+  const playRailAudioCue = useCallback((kind: 'slide' | 'stop') => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const minInterval = kind === 'stop' ? 180 : 210;
+    if (now - lastAudioAtRef.current < minInterval) return;
+    lastAudioAtRef.current = now;
+    if (kind === 'stop') {
+      cafeAudio.playWoodCreak();
+    } else {
+      cafeAudio.playMaterialTouch('brass_glass');
+    }
+  }, []);
+
+  const stopCoverAnimFrame = useCallback(() => {
     if (coverAnimRef.current !== null) {
       cancelAnimationFrame(coverAnimRef.current);
       coverAnimRef.current = null;
     }
+    lastFrameTimeRef.current = null;
   }, []);
 
-  const triggerResistanceNudge = useCallback((coverDx: number, keyDeg: number) => {
-    setResistanceNudge({ coverDx, keyDeg });
-    if (nudgeTimerRef.current !== null) {
-      window.clearTimeout(nudgeTimerRef.current);
-    }
-    nudgeTimerRef.current = window.setTimeout(() => {
-      nudgeTimerRef.current = null;
-      setResistanceNudge({ coverDx: 0, keyDeg: 0 });
-    }, 180);
-  }, []);
+  const cancelCoverAnimation = useCallback(() => {
+    stopCoverAnimFrame();
+    assistedAnimRef.current = null;
+  }, [stopCoverAnimFrame]);
+
+  const triggerResistanceNudge = useCallback(
+    (coverDx: number, keyDeg: number) => {
+      if (!mountedRef.current) return;
+      setResistanceNudge({ coverDx, keyDeg });
+      playRailAudioCue('stop');
+      if (nudgeTimerRef.current !== null) {
+        window.clearTimeout(nudgeTimerRef.current);
+      }
+      nudgeTimerRef.current = window.setTimeout(() => {
+        nudgeTimerRef.current = null;
+        if (!mountedRef.current) return;
+        setResistanceNudge({ coverDx: 0, keyDeg: 0 });
+      }, 180);
+    },
+    [playRailAudioCue]
+  );
 
   // Reset free key rest position whenever key is disengaged
   useEffect(() => {
@@ -276,10 +308,13 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
   }, [lockState.keyEngaged, activeDragKind]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       cancelCoverAnimation();
       if (nudgeTimerRef.current !== null) {
         window.clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = null;
       }
       onHandTargetChange?.(null);
     };
@@ -349,12 +384,12 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
     if (activeDragKind === 'cover') {
       onHandTargetChange({
         x: LOCK_STAGE_LEFT + handleCenterX * LOCK_STAGE_SCALE,
-        y: LOCK_STAGE_TOP + (handleCenterY + 5) * LOCK_STAGE_SCALE,
+        y: LOCK_STAGE_TOP + (handleCenterY + 2) * LOCK_STAGE_SCALE,
         cupWidthPx: 154,
         objectKind: 'key',
         contactRegion: 'object_pinch',
         activeDrag: true,
-        objectRotateDeg: -6,
+        objectRotateDeg: -5,
         strainDx: Number((resistanceNudge.coverDx * 1.6).toFixed(1)),
         strainDy: 0,
       });
@@ -377,13 +412,97 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
   ]);
 
   /**
-   * Smooth assisted cover glide on single click (Item 8):
-   * Animates progressively over ~540ms via requestAnimationFrame, stepping through `stepCoverSlide007`
+   * Pause-aware rAF loop driving the ~540ms assisted cover slide (Portal I Consolidation — Item 3).
+   * Freezes cleanly when `paused === true`, resumes from exact reached physical position on unpause,
+   * and aborts immediately on unmount or scene exit without emitting late updates.
+   */
+  const scheduleAssistedCoverFrame = useCallback(() => {
+    if (!mountedRef.current || pausedRef.current || !assistedAnimRef.current?.active) return;
+    if (coverAnimRef.current !== null) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+
+    const tick = (now: number) => {
+      coverAnimRef.current = null;
+      if (!mountedRef.current) {
+        assistedAnimRef.current = null;
+        return;
+      }
+      const anim = assistedAnimRef.current;
+      if (!anim || !anim.active) return;
+      if (pausedRef.current) {
+        lastFrameTimeRef.current = null;
+        return;
+      }
+
+      const prevNow = lastFrameTimeRef.current ?? now;
+      lastFrameTimeRef.current = now;
+      const deltaMs = Math.max(0, now - prevNow);
+      const cur = liveLockRef.current;
+
+      const result = advanceAssistedCoverSlide007(
+        anim,
+        {
+          keyEngaged: cur.keyEngaged,
+          keyAngleDeg: cur.keyAngleDeg,
+          coverSlidePx: cur.coverSlidePx,
+        },
+        deltaMs,
+        false
+      );
+
+      assistedAnimRef.current = result.nextAnim;
+
+      if (result.shouldEmitUpdate) {
+        onUpdateLock({ type: 'slide_cover', slidePx: result.desiredSlidePx });
+        if (Math.abs(result.desiredSlidePx - lastRailAudioSlideRef.current) >= 18) {
+          lastRailAudioSlideRef.current = result.desiredSlidePx;
+          playRailAudioCue('slide');
+        }
+      }
+
+      if (result.blockedBy !== 'none') {
+        assistedAnimRef.current = null;
+        lastFrameTimeRef.current = null;
+        triggerResistanceNudge(result.blockedBy === 'gate_opening' ? 2.8 : -2.8, 0);
+        return;
+      }
+
+      if (!result.finished && result.nextAnim.active && !pausedRef.current && mountedRef.current) {
+        coverAnimRef.current = window.requestAnimationFrame(tick);
+      } else {
+        assistedAnimRef.current = null;
+        lastFrameTimeRef.current = null;
+      }
+    };
+
+    coverAnimRef.current = window.requestAnimationFrame(tick);
+  }, [onUpdateLock, playRailAudioCue, triggerResistanceNudge]);
+
+  // Freeze assisted slide & active drag cleanly on pause; resume from exact reached progress on unpause
+  useEffect(() => {
+    if (paused) {
+      stopCoverAnimFrame();
+      if (dragRef.current) {
+        dragRef.current = null;
+        setActiveDragKind('none');
+        setResistanceNudge({ coverDx: 0, keyDeg: 0 });
+      }
+      return;
+    }
+    if (assistedAnimRef.current?.active) {
+      scheduleAssistedCoverFrame();
+    }
+  }, [paused, scheduleAssistedCoverFrame, stopCoverAnimFrame]);
+
+  /**
+   * Smooth assisted cover glide on legitimate click (Item 8 & Portal I Item 3):
+   * Animates progressively over ~540ms via pause-aware rAF, stepping through `stepCoverSlide007`
    * on each frame so it slides naturally along the rails, never teleports, and stops with real
    * tactile resistance if it reaches an incompatible interference zone.
    */
   const startAssistedCoverSlide = useCallback(
     (targetSlide: number) => {
+      if (pausedRef.current || !mountedRef.current) return;
       cancelCoverAnimation();
       const startState = liveLockRef.current;
       const startSlide = startState.coverSlidePx;
@@ -404,40 +523,17 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
         return;
       }
 
-      const startTime = performance.now();
-      const tick = (now: number) => {
-        const cur = liveLockRef.current;
-        const progress = Math.min(1, (now - startTime) / ASSISTED_COVER_SLIDE_MS);
-        const eased = easeInOutCubic(progress);
-        const desiredSlide = startSlide + (targetSlide - startSlide) * eased;
-
-        const step = stepCoverSlide007(
-          {
-            keyEngaged: cur.keyEngaged,
-            keyAngleDeg: cur.keyAngleDeg,
-            coverSlidePx: cur.coverSlidePx,
-          },
-          desiredSlide
-        );
-
-        onUpdateLock({ type: 'slide_cover', slidePx: desiredSlide });
-
-        if (step.blockedBy !== 'none') {
-          coverAnimRef.current = null;
-          triggerResistanceNudge(step.blockedBy === 'gate_opening' ? 2.8 : -2.8, 0);
-          return;
-        }
-
-        if (progress < 1) {
-          coverAnimRef.current = window.requestAnimationFrame(tick);
-        } else {
-          coverAnimRef.current = null;
-        }
-      };
-
-      coverAnimRef.current = window.requestAnimationFrame(tick);
+      lastRailAudioSlideRef.current = startSlide;
+      assistedAnimRef.current = createAssistedCoverSlide007(
+        startSlide,
+        targetSlide,
+        ASSISTED_COVER_SLIDE_MS
+      );
+      lastFrameTimeRef.current = null;
+      playRailAudioCue('slide');
+      scheduleAssistedCoverFrame();
     },
-    [cancelCoverAnimation, onUpdateLock, reducedMotion, triggerResistanceNudge]
+    [cancelCoverAnimation, onUpdateLock, playRailAudioCue, reducedMotion, scheduleAssistedCoverFrame, triggerResistanceNudge]
   );
 
   const attemptWithdrawKey = useCallback(() => {
@@ -584,6 +680,26 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
     }
   };
 
+  /**
+   * Pointer cancel / lost-capture handler for the key (Portal I Consolidation — Item 3):
+   * preserves the exact reached physical state and releases capture without interpreting
+   * cancellation as a click or triggering unintended engagement/rotation.
+   */
+  const handleKeyPointerCancel = (e: React.PointerEvent<SVGGElement>) => {
+    const drag = dragRef.current;
+    if (!drag || (drag.kind !== 'key_free' && drag.kind !== 'key_turn') || drag.pointerId !== e.pointerId) {
+      return;
+    }
+    dragRef.current = null;
+    setActiveDragKind('none');
+    setResistanceNudge({ coverDx: 0, keyDeg: 0 });
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Safe fallback
+    }
+  };
+
   const handleCoverPointerDown = (e: React.PointerEvent<SVGGElement>) => {
     if (paused) return;
     e.stopPropagation();
@@ -598,6 +714,7 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
       startSlidePx: lockState.coverSlidePx,
       moved: false,
     };
+    lastRailAudioSlideRef.current = lockState.coverSlidePx;
     setActiveDragKind('cover');
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -625,13 +742,19 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
 
     if (step.blockedBy === 'gate_opening') {
       setResistanceNudge({ coverDx: 2.5, keyDeg: 0 });
+      playRailAudioCue('stop');
     } else if (step.blockedBy === 'gate_closing') {
       setResistanceNudge({ coverDx: -2.5, keyDeg: 0 });
+      playRailAudioCue('stop');
     } else if (resistanceNudge.coverDx !== 0) {
       setResistanceNudge({ coverDx: 0, keyDeg: 0 });
     }
 
     if (step.changed) {
+      if (Math.abs(step.nextCoverSlidePx - lastRailAudioSlideRef.current) >= 16) {
+        lastRailAudioSlideRef.current = step.nextCoverSlidePx;
+        playRailAudioCue('slide');
+      }
       onUpdateLock({ type: 'slide_cover', slidePx: requestedSlide });
     }
   };
@@ -650,11 +773,29 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
     if (paused) return;
 
     if (!drag.moved) {
-      // Item 8: Smooth assisted glide along the rails via rAF (never teleports, respects interference!)
+      // Legitimate click: smooth assisted glide along the rails via pause-aware rAF
       const live = liveLockRef.current;
       const targetSlide =
         live.coverSlidePx < LOCK007_COVER_MAX_SLIDE * 0.5 ? LOCK007_COVER_MAX_SLIDE : 0;
       startAssistedCoverSlide(targetSlide);
+    }
+  };
+
+  /**
+   * Dedicated pointer cancel / lost-capture handler for the sliding cover (Portal I Consolidation — Item 3):
+   * preserves the exact reached physical slide position, releases capture cleanly, and NEVER
+   * launches the ~540ms assisted slide animation.
+   */
+  const handleCoverPointerCancel = (e: React.PointerEvent<SVGGElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== 'cover' || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setActiveDragKind('none');
+    setResistanceNudge({ coverDx: 0, keyDeg: 0 });
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Safe fallback
     }
   };
 
@@ -922,6 +1063,22 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
           </clipPath>
         </defs>
 
+        {/* Recessed oak door mortise & wood-grain shadow seating the wrought-iron lock plate into the planks (Item 4) */}
+        <g pointerEvents="none" aria-hidden="true">
+          <rect
+            x="48"
+            y="43"
+            width="374"
+            height="178"
+            rx="11"
+            fill="rgba(11,7,5,0.44)"
+            stroke="rgba(54,36,22,0.34)"
+            strokeWidth="1.2"
+          />
+          <line x1="52" y1="45" x2="418" y2="45" stroke="rgba(128,92,58,0.16)" strokeWidth="1" />
+          <line x1="52" y1="220" x2="418" y2="220" stroke="rgba(0,0,0,0.72)" strokeWidth="1.8" />
+        </g>
+
         {/* Grounded ambient occlusion shadow seating the iron lock plate into the oak door planks */}
         <rect
           x="55"
@@ -929,7 +1086,7 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
           width="366"
           height="168"
           rx="10"
-          fill="rgba(4,4,6,0.62)"
+          fill="rgba(4,4,6,0.72)"
           filter="url(#plateDoorAo007)"
         />
 
@@ -1392,18 +1549,41 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
           />
         </g>
 
-        {/* Crisp beveled dark recessed cavity frame edge */}
-        <rect
-          x="135"
-          y="106"
-          width="133"
-          height="60"
-          rx="3"
-          fill="none"
-          stroke="rgba(182,168,148,0.22)"
-          strokeWidth="1.1"
-          pointerEvents="none"
-        />
+        {/* Crisp beveled dark recessed cavity frame edge with top inner shadow & burnished lower sill (Item 4) */}
+        <g pointerEvents="none">
+          <rect
+            x="135"
+            y="106"
+            width="133"
+            height="7"
+            fill="rgba(0,0,0,0.68)"
+          />
+          <rect
+            x="135"
+            y="106"
+            width="7"
+            height="60"
+            fill="rgba(0,0,0,0.52)"
+          />
+          <line
+            x1="136"
+            y1="165.4"
+            x2="267"
+            y2="165.4"
+            stroke="rgba(196,178,150,0.28)"
+            strokeWidth="1"
+          />
+          <rect
+            x="135"
+            y="106"
+            width="133"
+            height="60"
+            rx="3"
+            fill="none"
+            stroke="rgba(182,168,148,0.26)"
+            strokeWidth="1.2"
+          />
+        </g>
 
         {/* =================================================================== */}
         {/* 4. SLIDING WROUGHT-IRON INSPECTION COVER & CAST BRASS HANDLE        */}
@@ -1420,12 +1600,23 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
           onPointerDown={handleCoverPointerDown}
           onPointerMove={handleCoverPointerMove}
           onPointerUp={handleCoverPointerUp}
-          onPointerCancel={handleCoverPointerUp}
+          onPointerCancel={handleCoverPointerCancel}
+          onLostPointerCapture={handleCoverPointerCancel}
           onKeyDown={handleCoverKeyDown}
           transform={`translate(${visualCoverSlide.toFixed(2)}, 0)`}
           className="cursor-grab active:cursor-grabbing focus:outline-none"
           filter="url(#coverShadow007)"
         >
+          {/* Physical forged thickness chamfer beneath & along left leading edge of sliding cover (Item 4) */}
+          <rect
+            x="133"
+            y="105"
+            width="137"
+            height="68"
+            rx="4"
+            fill="#0A0908"
+            opacity="0.88"
+          />
           {/* Forged iron sliding plate covering x = 135..268 at slide = 0 */}
           <rect
             x="134"
@@ -1445,7 +1636,16 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
             rx="3.5"
             fill="url(#coverGlaze007)"
             stroke="url(#ironRimHighlight007)"
-            strokeWidth="1.1"
+            strokeWidth="1.15"
+          />
+          {/* Worn metallic top-left catch-light along forged cover chamfer */}
+          <line
+            x1="136"
+            y1="103.2"
+            x2="266"
+            y2="103.2"
+            stroke="rgba(220,206,184,0.3)"
+            strokeWidth="1"
           />
           {/* Forged recessed decorative panel grooves on cover face */}
           <rect
@@ -1585,7 +1785,8 @@ export const CellarContainmentLock007: React.FC<CellarContainmentLock007Props> =
           onPointerDown={handleKeyPointerDown}
           onPointerMove={handleKeyPointerMove}
           onPointerUp={handleKeyPointerUp}
-          onPointerCancel={handleKeyPointerUp}
+          onPointerCancel={handleKeyPointerCancel}
+          onLostPointerCapture={handleKeyPointerCancel}
           onDoubleClick={(e) => {
             e.stopPropagation();
             if (!paused && lockState.keyEngaged) {

@@ -432,3 +432,101 @@ export function evaluateContainmentLock007(
     doorRemainsClosed: true,
   };
 }
+
+/** Duration in ms of the assisted cover rail glide triggered on a legitimate click (not pointer cancel) */
+export const LOCK007_ASSISTED_COVER_SLIDE_MS = 540;
+
+export interface AssistedCoverSlideState007 {
+  active: boolean;
+  startSlidePx: number;
+  targetSlidePx: number;
+  elapsedMs: number;
+  durationMs: number;
+}
+
+function easeInOutCubicLock007(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function createAssistedCoverSlide007(
+  startSlidePx: number,
+  targetSlidePx: number,
+  durationMs = LOCK007_ASSISTED_COVER_SLIDE_MS
+): AssistedCoverSlideState007 {
+  const clampedStart = clamp(startSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+  const clampedTarget = clamp(targetSlidePx, 0, LOCK007_COVER_MAX_SLIDE);
+  return {
+    active: Math.abs(clampedTarget - clampedStart) >= 0.5,
+    startSlidePx: clampedStart,
+    targetSlidePx: clampedTarget,
+    elapsedMs: 0,
+    durationMs: Math.max(1, durationMs),
+  };
+}
+
+/**
+ * Pure pause-aware stepper for Cup 007's ~540ms assisted cover slide (Portal I Consolidation — Item 3).
+ * - While `paused === true`, freezes `elapsedMs` and emits zero updates.
+ * - On unpause, resumes smoothly from the exact reached physical position without jumping.
+ * - Stops immediately with mechanical resistance when `stepCoverSlide007` encounters an interference gate.
+ */
+export function advanceAssistedCoverSlide007(
+  anim: AssistedCoverSlideState007,
+  input: ContainmentLock007Input,
+  deltaMs: number,
+  paused: boolean
+): {
+  nextAnim: AssistedCoverSlideState007;
+  desiredSlidePx: number;
+  step: LockStepResult007 | null;
+  shouldEmitUpdate: boolean;
+  finished: boolean;
+  blockedBy: LockStepResult007['blockedBy'];
+} {
+  if (!anim.active) {
+    return {
+      nextAnim: anim,
+      desiredSlidePx: input.coverSlidePx,
+      step: null,
+      shouldEmitUpdate: false,
+      finished: true,
+      blockedBy: 'none',
+    };
+  }
+
+  if (paused) {
+    return {
+      nextAnim: anim,
+      desiredSlidePx: input.coverSlidePx,
+      step: null,
+      shouldEmitUpdate: false,
+      finished: false,
+      blockedBy: 'none',
+    };
+  }
+
+  const safeDelta = Number.isFinite(deltaMs) ? Math.max(0, Math.min(120, deltaMs)) : 0;
+  const nextElapsed = Math.min(anim.durationMs, anim.elapsedMs + safeDelta);
+  const progress = Math.min(1, nextElapsed / anim.durationMs);
+  const eased = easeInOutCubicLock007(progress);
+  const desiredSlidePx = anim.startSlidePx + (anim.targetSlidePx - anim.startSlidePx) * eased;
+
+  const step = stepCoverSlide007(input, desiredSlidePx);
+  const hitGate = step.blockedBy !== 'none';
+  const finished = hitGate || progress >= 1;
+
+  return {
+    nextAnim: {
+      ...anim,
+      elapsedMs: nextElapsed,
+      active: !finished,
+    },
+    desiredSlidePx,
+    step,
+    shouldEmitUpdate: true,
+    finished,
+    blockedBy: step.blockedBy,
+  };
+}
+

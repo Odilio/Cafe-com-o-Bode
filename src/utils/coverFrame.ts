@@ -43,6 +43,60 @@ export function computeCoverFrame(
   };
 }
 
+export interface NormalizedPaintingRect {
+  /** Normalized left edge in [0..1] relative to the uncropped painting */
+  x: number;
+  /** Normalized top edge in [0..1] relative to the uncropped painting */
+  y: number;
+  /** Normalized width in [0..1] relative to the uncropped painting */
+  width: number;
+  /** Normalized height in [0..1] relative to the uncropped painting */
+  height: number;
+}
+
+export interface ProjectedCoverRect extends CoverFrameRect {
+  /** Projected center X in container pixels */
+  centerX: number;
+  /** Projected center Y in container pixels */
+  centerY: number;
+  /** Projected center X as container percentage (0..100) for CSS transform-origin / radial gradients */
+  centerXPercent: number;
+  /** Projected center Y as container percentage (0..100) for CSS transform-origin / radial gradients */
+  centerYPercent: number;
+}
+
+/**
+ * Projects a normalized painting region `(x, y, width, height)` in `[0..1]` through the
+ * effective `object-cover object-center` transform (natural aspect ratio, cover scale,
+ * crop offset, and available container size) into exact container pixels.
+ */
+export function projectCoverRect(
+  norm: NormalizedPaintingRect,
+  containerWidth: number,
+  containerHeight: number,
+  imageAspect = 16 / 9
+): ProjectedCoverRect {
+  const frame = computeCoverFrame(containerWidth, containerHeight, imageAspect);
+  const left = frame.left + norm.x * frame.width;
+  const top = frame.top + norm.y * frame.height;
+  const width = norm.width * frame.width;
+  const height = norm.height * frame.height;
+  const centerX = left + width / 2;
+  const centerY = top + height / 2;
+  const centerXPercent = containerWidth > 0 ? (centerX / containerWidth) * 100 : (norm.x + norm.width / 2) * 100;
+  const centerYPercent = containerHeight > 0 ? (centerY / containerHeight) * 100 : (norm.y + norm.height / 2) * 100;
+  return {
+    left,
+    top,
+    width,
+    height,
+    centerX,
+    centerY,
+    centerXPercent,
+    centerYPercent,
+  };
+}
+
 /**
  * Converts viewport pointer coordinates `(clientX, clientY)` into normalized painting
  * percentages `(0..100, 0..100)` relative to the rendered `object-cover` image rectangle.

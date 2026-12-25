@@ -1,4 +1,5 @@
 import {
+  ChairPlacementKind009,
   Encounter006State,
   Encounter010VoiceEventId,
   EpisodeId,
@@ -6,6 +7,7 @@ import {
   VisitPhase,
   WorldState,
 } from './types';
+import { getPersistedChair009Position } from './materialObjects';
 
 /**
  * Stage transform ratios matching `mapCupToStageCoords` (1000x750 logical -> 1600x900 stage):
@@ -357,8 +359,8 @@ export function resolveContrastCup006RenderStateFromDepth(rawDepth: number): {
   tiltScaleY: number;
 } {
   const depthTilt = Number(Math.max(0, Math.min(1, rawDepth)).toFixed(3));
-  const extToRim = smoothstep01(0.21, 0.29, depthTilt);
-  const rimToInt = smoothstep01(0.71, 0.79, depthTilt);
+  const extToRim = smoothstep01(0.18, 0.32, depthTilt);
+  const rimToInt = smoothstep01(0.68, 0.82, depthTilt);
 
   const wExterior = Number((1 - extToRim).toFixed(3));
   const wInterior = Number(rimToInt.toFixed(3));
@@ -368,7 +370,7 @@ export function resolveContrastCup006RenderStateFromDepth(rawDepth: number): {
     depthTilt >= 0.75 ? 'interior_dark' : depthTilt >= 0.25 ? 'rim_contrast' : 'exterior_white';
 
   const midBump =
-    Math.sin(extToRim * Math.PI) * 0.025 + Math.sin(rimToInt * Math.PI) * 0.025;
+    Math.sin(extToRim * Math.PI) * 0.024 + Math.sin(rimToInt * Math.PI) * 0.024;
   const tiltScaleY = Number((1 - midBump).toFixed(4));
 
   return {
@@ -732,14 +734,14 @@ export function evaluateMirror006PorcelainReflection(input: {
   const cupOccludeRx = Number((25 * apparentScale).toFixed(2));
   const cupOccludeRy = Number((24 * apparentScale).toFixed(2));
 
-  // 4. Independent direct vs reflected surface perspectives via cup opening normal nCup (Items 17–18)
+  // 4. Independent direct vs reflected surface perspectives via cup opening normal nCup (Items 17–18 & Portal I Item 1)
   const normAngle = ((cupAngleDeg % 360) + 360) % 360;
   const depthTilt = (1 - Math.cos((normAngle * Math.PI) / 180)) / 2;
   const cupYawRad = (cupYawDeg * Math.PI) / 180;
   const nCup = normalize3(
-    Math.sin(cupYawRad) * (1 - 0.55 * depthTilt) * 0.72,
-    0.52 + 0.25 * (1 - Math.abs(depthTilt - 0.5) * 2),
-    -0.68 + 1.58 * depthTilt
+    Math.sin(cupYawRad) * (1 - 0.52 * depthTilt) * 0.8,
+    0.56 + 0.26 * (1 - Math.abs(depthTilt - 0.5) * 2),
+    -0.36 + 1.24 * depthTilt
   );
 
   // Direct view direction vd = normalize(E - P) and reflected view direction vr = normalize(M - P)
@@ -1034,6 +1036,128 @@ export function evaluateArticulatedMirror006(input: {
   };
 }
 
+export interface Cup006UnifiedMaterialState {
+  axes: ArticulatedMirrorAxes006;
+  cupStagePos: { x: number; y: number };
+  cupReflection: Mirror006PorcelainReflection;
+  mirrorStudy: ArticulatedMirrorStudy006;
+  directRender: ReturnType<typeof resolveContrastCup006RenderStateFromDepth>;
+  reflectedRender: ReturnType<typeof resolveContrastCup006RenderStateFromDepth>;
+}
+
+/**
+ * Single authoritative material evaluation for Cup 006 (Portal I Consolidation — Item 1):
+ * unifies direct porcelain presentation (`directRender`), reflected porcelain presentation
+ * (`reflectedRender`), and articulated mirror anatomical visibility (`mirrorStudy`) from
+ * effective tabletop position, cup orientation/inclination, observer direction, and mirror axes.
+ */
+export function evaluateCup006UnifiedMaterialState(
+  enc: Encounter006State,
+  options?: {
+    visualSoftened?: boolean;
+    mirrorStagePos?: { x: number; y: number };
+    cupStagePos?: { x: number; y: number };
+  }
+): Cup006UnifiedMaterialState {
+  const axes = resolveMirror006AxesFromState(enc);
+  const cupStagePos = options?.cupStagePos ?? resolveCup006StagePosFromState(enc);
+  const mirrorStagePos = options?.mirrorStagePos ?? MIRROR006_DEFAULT_STAGE_POS;
+  const cupReflection = evaluateMirror006PorcelainReflection({
+    yawDeg: axes.yawDeg,
+    pitchDeg: axes.pitchDeg,
+    mirrorStagePos,
+    cupStagePos,
+    cupAngleDeg: enc.cupAngle,
+    cupYawDeg: enc.cupYawDeg,
+  });
+  const mirrorStudy = evaluateArticulatedMirror006({
+    yawDeg: axes.yawDeg,
+    pitchDeg: axes.pitchDeg,
+    expression: enc.mirrorExpression,
+    visualSoftened: options?.visualSoftened,
+    mirrorStagePos,
+    cupStagePos,
+    cupReflection,
+  });
+
+  return {
+    axes,
+    cupStagePos,
+    cupReflection,
+    mirrorStudy,
+    directRender: cupReflection.directRender,
+    reflectedRender: cupReflection.reflectedRender,
+  };
+}
+
+/**
+ * Shared recognition evaluator for Cup 006 (Portal I Consolidation — Items 1 & 2).
+ * Invoked identically by `adjustMirrorAxesIn006`, `moveContrastCupIn006`, and `rotateContrastCupIn006`
+ * so removing porcelain occlusion or updating the direct porcelain surface immediately updates
+ * `mirrorJawObserved` and `observedCupPerspectives` without requiring redundant follow-up gestures.
+ */
+export function evaluateCup006Recognition(
+  candidateEnc: Encounter006State,
+  options?: {
+    recordDirectCupPerspective?: boolean;
+    previousDirectPerspective?: ContrastCupPerspective006;
+  }
+): {
+  unified: Cup006UnifiedMaterialState;
+  nextObservedCupPerspectives: ContrastCupPerspective006[] | undefined;
+  contrastReallyObserved: boolean;
+  nextMirrorJawObserved: boolean;
+  mirrorReallyObserved: boolean;
+  jawNewlyObserved: boolean;
+  nextMirrorAngle: number;
+} {
+  const unified = evaluateCup006UnifiedMaterialState(candidateEnc);
+  const { axes, mirrorStudy, directRender } = unified;
+
+  let nextObservedCupPerspectives = candidateEnc.observedCupPerspectives;
+  if (options?.recordDirectCupPerspective) {
+    const seedPerspective = options.previousDirectPerspective ?? directRender.perspective;
+    const seenBase =
+      candidateEnc.observedCupPerspectives && candidateEnc.observedCupPerspectives.length > 0
+        ? candidateEnc.observedCupPerspectives
+        : [seedPerspective];
+    nextObservedCupPerspectives = seenBase.includes(directRender.perspective)
+      ? seenBase
+      : [...seenBase, directRender.perspective];
+  }
+
+  const nextMirrorJawObserved =
+    Boolean(candidateEnc.mirrorJawObserved) ||
+    mirrorStudy.bothRegionsObservable ||
+    mirrorStudy.perspective === 'softened_whole';
+  const jawNewlyObserved = !Boolean(candidateEnc.mirrorJawObserved) && nextMirrorJawObserved;
+
+  const normalizedSereneAngle =
+    (((Math.round(32 + axes.yawDeg * 0.35 - (axes.pitchDeg - MIRROR006_PITCH_INITIAL) * 0.4) % 360) + 360) %
+      360);
+  const nextMirrorAngle = mirrorStudy.bothRegionsObservable
+    ? Math.round(108 + axes.yawDeg * 0.5)
+    : normalizedSereneAngle;
+
+  const evaluatedEnc: Encounter006State = {
+    ...candidateEnc,
+    observedCupPerspectives: nextObservedCupPerspectives,
+    mirrorJawObserved: nextMirrorJawObserved,
+    mirrorAngle: nextMirrorAngle,
+  };
+  const insp = isCup006FullInspectionReady(evaluatedEnc);
+
+  return {
+    unified,
+    nextObservedCupPerspectives,
+    contrastReallyObserved: insp.exteriorAndInteriorSeen,
+    nextMirrorJawObserved,
+    mirrorReallyObserved: insp.mirrorSeen,
+    jawNewlyObserved,
+    nextMirrorAngle,
+  };
+}
+
 export function resolveMirrorPerspective006(
   angleDeg: number,
   expression: Encounter006State['mirrorExpression'],
@@ -1170,7 +1294,7 @@ export function isCup006FullInspectionReady(enc: Encounter006State): {
 export function getNextUnobservedCupAngleDelta006(enc: Encounter006State): number {
   const seen = enc.observedCupPerspectives ?? [];
   const currentNorm = ((enc.cupAngle % 360) + 360) % 360;
-  const currentPerspective = resolveContrastCupPerspective006(currentNorm);
+  const currentPerspective = evaluateCup006UnifiedMaterialState(enc).directRender.perspective;
 
   let targetAngle: number;
   if (!seen.includes('rim_contrast') && currentPerspective !== 'rim_contrast') {
@@ -1670,9 +1794,129 @@ export interface PersistentCafePOIState {
 }
 
 /**
- * Resolves optional, non-blocking persistent environmental Points of Interest (BLOCO III #17)
+ * Single shared stage anchor for the recurring authorial Medo jar on the café shelf
+ * (Portal I Consolidation — Item 7), uniting visible sprite, hit region, and camera focus
+ * while eliminating any duplicate decorative shelf jar.
+ */
+export const RECURRING_MEDO_JAR_STAGE_LAYOUT = {
+  leftPx: 534,
+  topPx: 312,
+  widthPx: 54,
+  heightPx: 74,
+  focalX: 561,
+  focalY: 349,
+  cameraScale: 1.48,
+} as const;
+
+export interface RecurringAdultChairStageLayout {
+  position: ChairPlacementKind009;
+  leftPx: number;
+  topPx: number;
+  widthPx: number;
+  heightPx: number;
+  scale: number;
+  rotateDeg: number;
+  shadowWidthPx: number;
+  focalX: number;
+  focalY: number;
+  cameraScale: number;
+  subtitle: string;
+  observationNote: string;
+  continuityNote: string;
+  ariaLabel: string;
+  whisper: string;
+}
+
+/**
+ * Single shared stage layout for the recurring adult empty chair across mornings
+ * (Portal I Consolidation — Item 8), driven directly by `getPersistedChair009Position(world)`
+ * so position, orientation, scale, shadow, hit region, and camera focus stay unified.
+ */
+export function resolveRecurringAdultChairStageLayout(
+  world: WorldState
+): RecurringAdultChairStageLayout {
+  const position = getPersistedChair009Position(world);
+  const completed009 = world.dramaturgia.completedEpisodes.includes('009');
+
+  if (position === 'inclinada_janela') {
+    return {
+      position,
+      leftPx: 118,
+      topPx: 440,
+      widthPx: 142,
+      heightPx: 220,
+      scale: 0.99,
+      rotateDeg: -6,
+      shadowWidthPx: 112,
+      focalX: 189,
+      focalY: 544,
+      cameraScale: 1.38,
+      subtitle: 'Inclinada para a janela chuvosa',
+      observationNote:
+        'Encosto alto de madeira escura, ligeiramente voltado para a luz fria da janela, com o assento livre.',
+      continuityNote: completed009
+        ? 'Permanece inclinada para a janela exatamente como ficou na nona manhã.'
+        : 'Permanece voltada de lado para a janela chuvosa do salão.',
+      ariaLabel: 'Aproximar e observar a cadeira adulta vazia inclinada para a janela',
+      whisper:
+        'A cadeira adulta continua levemente inclinada para a janela chuvosa, guardando a posição escolhida.',
+    };
+  }
+
+  if (position === 'afastada') {
+    return {
+      position,
+      leftPx: 226,
+      topPx: 454,
+      widthPx: 142,
+      heightPx: 220,
+      scale: 0.94,
+      rotateDeg: 4,
+      shadowWidthPx: 102,
+      focalX: 297,
+      focalY: 556,
+      cameraScale: 1.38,
+      subtitle: 'Afastada a um passo da mesa',
+      observationNote:
+        'Encosto alto de madeira escura recuado a um passo discreto do carvalho, deixando a passagem livre.',
+      continuityNote: completed009
+        ? 'Continua recuada ao lado da mesa na mesma distância escolhida na nona manhã.'
+        : 'Continua posta a um passo discreto da mesa.',
+      ariaLabel: 'Aproximar e observar a cadeira adulta vazia afastada ao lado da mesa',
+      whisper:
+        'A cadeira adulta segue afastada a um passo discreto da mesa, respeitando o espaço deixado.',
+    };
+  }
+
+  return {
+    position: 'junto_mesa',
+    leftPx: 168,
+    topPx: 448,
+    widthPx: 142,
+    heightPx: 220,
+    scale: 1,
+    rotateDeg: 0,
+    shadowWidthPx: 110,
+    focalX: 239,
+    focalY: 550,
+    cameraScale: 1.38,
+    subtitle: 'Junto à mesa de carvalho',
+    observationNote:
+      'Encosto alto de madeira escura, assento vazio e os pés apoiados nas tábuas do salão.',
+    continuityNote: completed009
+      ? 'O lugar segue posto ao lado da mesa, sem pressa de ser ocupado.'
+      : 'Conserva o mesmo entalhe e a mesma posição junto à mesa.',
+    ariaLabel: 'Aproximar e observar a cadeira adulta vazia junto à mesa',
+    whisper: completed009
+      ? 'A cadeira adulta permanece posta junto à mesa, com o lugar aberto e sem pressa de ser ocupado.'
+      : 'A cadeira adulta vazia continua encostada junto à mesa, intacta desde a manhã das duas xícaras.',
+  };
+}
+
+/**
+ * Resolves optional, non-blocking persistent environmental Points of Interest (BLOCO III #17 & Portal I Items 7–10)
  * so previously encountered objects and regions remain quietly observable inside the café
- * without mutating progression or creating secondary quests.
+ * without mutating progression, duplicating objects, or creating secondary quests.
  */
 export function resolvePersistentCafePOIs(
   world: WorldState,
@@ -1680,30 +1924,34 @@ export function resolvePersistentCafePOIs(
 ): PersistentCafePOIState {
   const completed = new Set(world.dramaturgia.completedEpisodes);
 
+  // Suppress recurring shelf Medo jar when the active morning has its own authorial staging (Cup 003 tabletop, Cup 014 close-up)
   const showMedoShelfJar =
-    episodeId !== '003' && Boolean(world.dramaturgia.medoLabeled);
+    episodeId !== '003' &&
+    episodeId !== '014' &&
+    Boolean(world.dramaturgia.medoLabeled || world.encounter003.jarPlacedOnShelf);
 
   const medoShelfWhisper =
     completed.has('016')
-      ? 'Na estante ao fundo, o frasco escuro conserva o rótulo manuscrito “Medo” — o mesmo gesto guardado também lá embaixo.'
-      : 'Na estante ao fundo, o frasco escuro conserva o rótulo manuscrito “Medo” em seu lugar.';
+      ? 'Na estante ao fundo, o frasco escuro fechado conserva o rótulo manuscrito “Medo” — o mesmo gesto guardado também lá embaixo.'
+      : 'Na estante ao fundo, o frasco escuro fechado com rolha conserva o rótulo manuscrito “Medo” em seu lugar.';
 
   // Adult chair is narratively authorized once Cup 004 or Cup 009 has established it;
   // omitted on mornings where a scripted interactive adult chair already occupies the scene (004, 009, 010, 015, 017)
   const scriptedChairEpisodes = new Set<EpisodeId>(['004', '009', '010', '015', '017']);
   const showAdultChair =
     !scriptedChairEpisodes.has(episodeId) &&
-    (completed.has('004') || completed.has('009'));
+    episodeId !== '014' &&
+    (completed.has('004') || completed.has('009') || Boolean(world.dramaturgia.adultChairPlaced));
 
-  const adultChairWhisper = completed.has('009')
-    ? 'A cadeira adulta permanece posta junto à mesa, com o lugar aberto e sem pressa de ser ocupado.'
-    : 'A cadeira adulta vazia continua encostada junto à mesa, intacta desde a manhã das duas xícaras.';
+  const chairLayout = resolveRecurringAdultChairStageLayout(world);
+  const adultChairWhisper = chairLayout.whisper;
 
   // Cellar door region becomes quietly observable once noticed (after 001/003 or medoLabeled);
   // omitted on mornings whose own interactive door stage controls occupy DOOR_STAGE_RECT (007, 016, 017)
   const scriptedDoorEpisodes = new Set<EpisodeId>(['007', '016', '017']);
   const showCellarDoorRegion =
     !scriptedDoorEpisodes.has(episodeId) &&
+    episodeId !== '014' &&
     (completed.has('001') || completed.has('003') || Boolean(world.dramaturgia.medoLabeled));
 
   const cellarDoorWhisper = completed.has('016')
@@ -1741,10 +1989,11 @@ export interface PersistentCafePOIInspection {
 }
 
 /**
- * BLOCO VI (Item 27): Resolves a camera-focused, non-blocking environmental inspection
- * for persistent café POIs (Medo jar, empty adult chair, arched cellar door) so the player
- * can genuinely approach and observe each object's lived identity without altering progression
- * or introducing secondary quests.
+ * BLOCO VI (Item 27) & Portal I Consolidation (Items 7, 8, 10):
+ * Resolves a camera-focused, non-blocking environmental inspection for persistent café POIs
+ * (single shelf Medo jar, persisted adult chair placement, arched cellar door) so the player
+ * can observe each object's lived identity and placement without mutating progression or
+ * reactivating its original morning's mechanics.
  */
 export function resolvePersistentCafePOIInspection(
   world: WorldState,
@@ -1764,28 +2013,26 @@ export function resolvePersistentCafePOIInspection(
         'Vidro âmbar escuro fechado com rolha de cortiça e o rótulo de papel claro escrito à mão: “Medo”.',
       continuityNote: completed.has('016')
         ? 'O mesmo rótulo manuscrito permanece legível na prateleira e lá embaixo, no porão.'
-        : 'Permanece no mesmo ponto da estante, com o rótulo firme e seco.',
-      focalX: 561,
-      focalY: 349,
-      cameraScale: 1.48,
+        : 'Permanece fechado no mesmo ponto da estante, com o rótulo firme e seco.',
+      focalX: RECURRING_MEDO_JAR_STAGE_LAYOUT.focalX,
+      focalY: RECURRING_MEDO_JAR_STAGE_LAYOUT.focalY,
+      cameraScale: RECURRING_MEDO_JAR_STAGE_LAYOUT.cameraScale,
       preservedLabel: 'Medo',
     };
   }
 
   if (poiId === 'adult_chair') {
     if (!pois.showAdultChair) return null;
+    const chairLayout = resolveRecurringAdultChairStageLayout(world);
     return {
       id: 'adult_chair',
       title: 'Cadeira adulta vazia',
-      subtitle: 'Junto à mesa de carvalho',
-      observationNote:
-        'Encosto alto de madeira escura, assento vazio e os pés apoiados nas tábuas do salão.',
-      continuityNote: completed.has('009')
-        ? 'O lugar segue posto ao lado da mesa, sem pressa de ser ocupado.'
-        : 'Conserva o mesmo entalhe e a mesma posição junto à mesa.',
-      focalX: 239,
-      focalY: 550,
-      cameraScale: 1.38,
+      subtitle: chairLayout.subtitle,
+      observationNote: chairLayout.observationNote,
+      continuityNote: chairLayout.continuityNote,
+      focalX: chairLayout.focalX,
+      focalY: chairLayout.focalY,
+      cameraScale: chairLayout.cameraScale,
     };
   }
 

@@ -24,10 +24,8 @@ import {
   clampCup006StagePos,
   CUP006_CRACK_GEOMETRY,
   evaluateCup004Correspondence,
-  resolveContrastCup006RenderState,
-  resolveContrastCupPerspective006,
+  evaluateCup006UnifiedMaterialState,
   resolveCup005NapkinWearStage,
-  resolveCup006StagePosFromState,
 } from '../../game/progressiveHintsHelpers';
 import { WorldState } from '../../game/types';
 import {
@@ -1487,9 +1485,10 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
     const enc006 = world.encounter006;
     const study006 = evaluatePerspectiveStudy006(world);
     const warmthRatio = Math.max(0, Math.min(1, cup.heat));
-    const cupRender006 = resolveContrastCup006RenderState(enc006.cupAngle);
+    const unifiedCup006 = evaluateCup006UnifiedMaterialState(enc006);
+    const cupRender006 = unifiedCup006.directRender;
     const cupPerspective006 = cupRender006.perspective;
-    const cupPos006 = resolveCup006StagePosFromState(enc006);
+    const cupPos006 = unifiedCup006.cupStagePos;
     const cupLeft006 = Math.round(cupPos006.x - 83);
     const cupTop006 = Math.round(cupPos006.y - 83);
     const hintCup006 =

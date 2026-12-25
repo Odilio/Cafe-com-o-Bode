@@ -1148,6 +1148,10 @@ export default function App() {
 
       if (synced.visit.phase === 'departed') {
         const intervalStage = resolveVisitIntervalStage(synced.visit);
+        cafeAudio.setMorningVariation(synced.dramaturgia.activeEpisodeId);
+        if (synced.dramaturgia.activeEpisodeId === '006') {
+          cafeAudio.setVinylScratchLoop(false);
+        }
         cafeAudio.startAmbience(
           intervalStage === 'home' ? 'home' : intervalStage === 'street' ? 'street' : 'interior'
         );
@@ -1402,6 +1406,11 @@ export default function App() {
       persistWorldToSlot(departed, activeSlotId);
       return departed;
     });
+    const departingEpisodeId = world.dramaturgia.activeEpisodeId;
+    cafeAudio.setMorningVariation(departingEpisodeId);
+    if (departingEpisodeId === '006') {
+      cafeAudio.setVinylScratchLoop(false);
+    }
     cafeAudio.playWoodCreak();
     cafeAudio.setAcousticEnvironment('interior');
     setScreen('interval');

@@ -685,6 +685,30 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
                   );
                 })}
               </div>
+
+              {/* Part IX — Item 37: Discreet natural reading closure at the end of the integral manuscript */}
+              {onMarkRead && !isAlreadyRead && (
+                <div
+                  data-testid="anatomia-end-of-text-closure"
+                  className="mt-14 pt-8 border-t border-[#B17D43]/18 text-center space-y-3"
+                >
+                  <p className="font-serif-editorial italic text-xs sm:text-sm text-[#B7A68C]">
+                    Você pode permanecer no texto, retornar a qualquer trecho ou guardar esta leitura no Caderno.
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="anatomia-mark-read-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperFold();
+                      onMarkRead(unveiling.id);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs text-[#EFE0C5] hover:text-[#FAF2E2] bg-[#1A1C24] hover:bg-[#242733] border border-[#D8B579]/38 rounded-sm transition-colors cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#D8B579]" aria-hidden="true" />
+                    Concluir leitura
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div
@@ -707,47 +731,60 @@ export const AnatomiaInvisivelReader: React.FC<AnatomiaInvisivelReaderProps> = (
           )}
         </div>
 
-        {/* Quiet footer */}
-        <footer className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-[#B17D43]/18 bg-[#0E0E12]">
-          <span className="text-[11px] text-[#9E907C]">
-            {isAlreadyRead
-              ? 'Leitura conservada no Caderno · você pode reler quando quiser'
-              : 'Leitura contínua · sua posição é guardada automaticamente'}
-          </span>
-          <div className="flex items-center gap-2">
-            {(scrollRatio > 0.15 || activeBlockIndex > 3) && hasManuscript && (
-              <button
-                type="button"
-                onClick={handleScrollToTop}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs text-[#C7B497] hover:text-[#F4E7CF] bg-[#191A20] hover:bg-[#23252E] border border-[#B17D43]/22 rounded-sm cursor-pointer"
-              >
-                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                Início
-              </button>
-            )}
-            {onMarkRead && !isAlreadyRead && (
-              <button
-                type="button"
-                data-testid="anatomia-mark-read-btn"
-                onClick={() => {
-                  cafeAudio.playPaperFold();
-                  onMarkRead(unveiling.id);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                Concluir leitura
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleCloseReader}
-              className="px-4 py-1.5 text-xs text-[#E0CCAC] bg-[#21232B] hover:bg-[#2A2D37] border border-[#B17D43]/30 rounded-sm cursor-pointer"
+        {/* Quiet footer — keeps reading free from task pressure from the very first paragraph */}
+        {(() => {
+          const blockCount = blocks?.length ?? 0;
+          const reachedFinalPassage =
+            !hasManuscript ||
+            blockCount <= 4 ||
+            scrollRatio >= 0.88 ||
+            activeBlockIndex >= Math.max(0, blockCount - 3);
+          return (
+            <footer
+              data-reached-final-passage={reachedFinalPassage ? 'true' : 'false'}
+              className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-t border-[#B17D43]/18 bg-[#0E0E12]"
             >
-              {returnLabel}
-            </button>
-          </div>
-        </footer>
+              <span className="text-[11px] text-[#9E907C]">
+                {isAlreadyRead
+                  ? 'Leitura conservada no Caderno · você pode reler quando quiser'
+                  : 'Leitura contínua · sua posição é guardada automaticamente'}
+              </span>
+              <div className="flex items-center gap-2">
+                {(scrollRatio > 0.15 || activeBlockIndex > 3) && hasManuscript && (
+                  <button
+                    type="button"
+                    onClick={handleScrollToTop}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs text-[#C7B497] hover:text-[#F4E7CF] bg-[#191A20] hover:bg-[#23252E] border border-[#B17D43]/22 rounded-sm cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    Início
+                  </button>
+                )}
+                {onMarkRead && !isAlreadyRead && !hasManuscript && (
+                  <button
+                    type="button"
+                    data-testid="anatomia-footer-mark-read-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperFold();
+                      onMarkRead(unveiling.id);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#E7D6B8] hover:text-[#FAF1E0] bg-[#1C1E26] hover:bg-[#262934] border border-[#D8B579]/34 rounded-sm transition-colors cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#D8B579]" aria-hidden="true" />
+                    Concluir leitura
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCloseReader}
+                  className="px-4 py-1.5 text-xs text-[#E0CCAC] bg-[#21232B] hover:bg-[#2A2D37] border border-[#B17D43]/30 rounded-sm cursor-pointer"
+                >
+                  {returnLabel}
+                </button>
+              </div>
+            </footer>
+          );
+        })()}
       </article>
     </div>
   );

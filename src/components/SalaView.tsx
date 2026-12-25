@@ -329,7 +329,7 @@ export const SalaView: React.FC<SalaViewProps> = ({
               >
                 <div className="relative w-12 h-14 flex items-end justify-center">
                   <img
-                    src={ASSETS.frascoEscuroAberto003}
+                    src={ASSETS.frascoMedoRotulado003 ?? ASSETS.frascoEscuroAberto003}
                     alt={trace.label}
                     draggable={false}
                     className="w-11 h-13 object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.86)]"
