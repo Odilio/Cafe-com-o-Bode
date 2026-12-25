@@ -34,7 +34,9 @@ import {
   evaluateRuptura1ClothTimeline,
   evaluateRuptura1ManifestTimeline,
   isVestigeInMirrorObservationZone,
+  preserveVestigePositionsOnPauseRelease,
   resolveRuptura1ClothState,
+  resolveRuptura1LingerOnConclude,
   resolveRuptura1ManifestRhythm,
   resolveRuptura1VestigeProfile,
   resolveVestigeDragPosition,
@@ -271,8 +273,12 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const ruptura1Traces = getRecognizableRuptura1Traces(world);
   const useRuptura1ChamberArt = canEnterRuptura1 && !isScene007;
 
-  // Part VII — Item 23: Preserve active drag & hand contact while paused (only clear when stage changes or pointer released while paused)
+  // Part VII (Item 23) & Part IX (Item 35): Preserve active drag & reached vestige positions across pause/resume
   const releasedDuringPauseRef = useRef<boolean>(false);
+  const vestigeDragRef = useRef(vestigeDrag);
+  vestigeDragRef.current = vestigeDrag;
+  const pendingLingerAfterConcludeRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (paused) {
       releasedDuringPauseRef.current = false;
@@ -288,12 +294,20 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     }
     if (releasedDuringPauseRef.current) {
       releasedDuringPauseRef.current = false;
+      const activeDrag = vestigeDragRef.current;
+      if (activeDrag) {
+        setVestigePositions((prev) => preserveVestigePositionsOnPauseRelease(prev, activeDrag));
+      }
       setClothDrag(null);
       setVestigeDrag(null);
     }
   }, [paused]);
 
   useEffect(() => {
+    const activeDrag = vestigeDragRef.current;
+    if (activeDrag) {
+      setVestigePositions((prev) => preserveVestigePositionsOnPauseRelease(prev, activeDrag));
+    }
     setClothDrag(null);
     setVestigeDrag(null);
   }, [ruptura1Stage]);
@@ -328,7 +342,10 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
       setClothPeelElapsedMs(0);
       setChamberArrivalVeil(false);
     }
-    if (ruptura1Stage !== 'concluded') {
+    if (ruptura1Stage === 'concluded' && pendingLingerAfterConcludeRef.current) {
+      pendingLingerAfterConcludeRef.current = false;
+      setLingeringInChamber(true);
+    } else if (ruptura1Stage !== 'concluded' && !pendingLingerAfterConcludeRef.current) {
       setLingeringInChamber(false);
     }
   }, [ruptura1Stage, world.reducedMotion]);
@@ -1694,6 +1711,14 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   onClick={() => {
                     if (paused) return;
                     cafeAudio.playManifestationChime();
+                    const decision = resolveRuptura1LingerOnConclude({
+                      isSandbox,
+                      hasDesvelamentoHandler: Boolean(onOpenDesvelamento1),
+                    });
+                    if (decision.enterLingeringImmediately) {
+                      pendingLingerAfterConcludeRef.current = true;
+                      setLingeringInChamber(true);
+                    }
                     onConcludeRuptura1?.();
                   }}
                   className={

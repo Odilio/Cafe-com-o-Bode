@@ -39,6 +39,7 @@ export function createInitialEncounter001State(): Encounter001State {
     cupTouched: false,
     sipsTaken: 0,
     cupMovedInEncounter: false,
+    cupGestureOrigin: null,
     bodeRefillCount: 0,
     pourEventCount: 0,
     sipAnimationNonce: 0,
@@ -392,6 +393,7 @@ export function triggerSteamStaircaseManifestationInEncounter001(
         isDwellingInSilence: false,
         bodeIdleBehavior: null,
         activeEverydayReply: null,
+        cupGestureOrigin: null,
         steamManifestationReady: true,
         steamManifestationPhase: 'hesitating',
         steamStaircaseActive: true,
@@ -418,17 +420,66 @@ export function completeSteamStaircaseFormationInEncounter001(world: WorldState)
   };
 }
 
+function describeCupWarmth001(cup: WorldState['tableObjects']['xicara']): string {
+  if (cup.fill <= 0.05) {
+    return 'A cerâmica está vazia e fria sob os dedos, aguardando sobre o pires.';
+  }
+  if (cup.heat > 0.55) {
+    return 'A cerâmica está quente sob os dedos. O calor atravessa a palma devagar.';
+  }
+  return 'A cerâmica guarda um calor calmo, quase morno, sob a ponta dos dedos.';
+}
+
+/**
+ * Shared single-authority warm porcelain contact transition (Part I — Item 1).
+ * Unifies direct physical touch (`touchCupInEncounter001`) and its textual equivalent
+ * (`advanceEncounter001` at `mov6_cao_trancado` / `mov6_resistencia_sombra`) so both record
+ * contact, produce ceramic audio & warmth observation, frame `plano_detalhe`, and progress cleanly.
+ */
+function applyWarmCupContactInEncounter001(
+  world: WorldState,
+  baseEncOverride?: Encounter001State
+): EncounterTransitionResult {
+  const enc = baseEncOverride ?? world.encounter001;
+  const warmthDesc = describeCupWarmth001(world.tableObjects.xicara);
+  return {
+    world: {
+      ...world,
+      lastObservation: warmthDesc,
+      encounter001: {
+        ...enc,
+        isDwellingInSilence: false,
+        bodeIdleBehavior: null,
+        activeEverydayReply: null,
+        cupGestureOrigin: null,
+        cupTouched: true,
+        stepId: 'mov6_toque_xicara',
+        framing: 'plano_detalhe',
+        bodePose: 'olhar_xicara',
+      },
+    },
+    audioCue: 'ceramic',
+    changed: true,
+  };
+}
+
 /** Player touches the ceramic cup directly on the table during the encounter */
 export function touchCupInEncounter001(world: WorldState): EncounterTransitionResult {
   const enc = world.encounter001;
   const cup = world.tableObjects.xicara;
+  const warmthDesc = describeCupWarmth001(cup);
 
-  const warmthDesc =
-    cup.fill <= 0.05
-      ? 'A cerâmica está vazia e fria sob os dedos, aguardando sobre o pires.'
-      : cup.heat > 0.55
-        ? 'A cerâmica está quente sob os dedos. O calor atravessa a palma devagar.'
-        : 'A cerâmica guarda um calor calmo, quase morno, sob a ponta dos dedos.';
+  // Part I — Item 1: When the narrative beat legitimately invites resting fingers on the warm cup,
+  // direct physical contact performs the exact same unified transition as the textual choice —
+  // never hijacking dialogue decisions on any other beat.
+  if (
+    world.dramaturgia.activeEpisodeId === '001' &&
+    !enc.isDwellingInSilence &&
+    enc.coffeeServedInEncounter &&
+    (enc.stepId === 'mov6_cao_trancado' || enc.stepId === 'mov6_resistencia_sombra')
+  ) {
+    return applyWarmCupContactInEncounter001(world);
+  }
 
   const updated: WorldState = {
     ...world,
@@ -436,6 +487,7 @@ export function touchCupInEncounter001(world: WorldState): EncounterTransitionRe
     encounter001: {
       ...enc,
       cupTouched: true,
+      cupGestureOrigin: null,
     },
   };
 
@@ -500,6 +552,7 @@ export function sipCupInEncounter001(world: WorldState): EncounterTransitionResu
     encounter001: {
       ...enc,
       cupTouched: true,
+      cupGestureOrigin: null,
       sipsTaken: enc.sipsTaken + 1,
       sipAnimationNonce: enc.sipAnimationNonce + 1,
     },
@@ -508,22 +561,32 @@ export function sipCupInEncounter001(world: WorldState): EncounterTransitionResu
   return { world: updated, audioCue: 'sip', changed: true };
 }
 
+/** Reference net displacement (logical table units) for meaningful cup gesture recognition */
+export const ENCOUNTER001_STEAM_GESTURE_THRESHOLD = 18;
+
 /** Player drags/slides the cup directly on the oak surface, mutating shared tableObjects.xicara */
 export function moveCupInEncounter001(
   world: WorldState,
   logicalX: number,
-  logicalY: number
+  logicalY: number,
+  options?: { gestureOrigin?: { x: number; y: number } }
 ): EncounterTransitionResult {
   const prevCup = world.tableObjects.xicara;
+  const origin = options?.gestureOrigin ??
+    world.encounter001.cupGestureOrigin ?? { x: prevCup.x, y: prevCup.y };
   const movedObjs = moveTableObject(world.tableObjects, 'xicara', logicalX, logicalY);
   const nextCup = movedObjs.xicara;
-  const dist = Math.hypot(nextCup.x - prevCup.x, nextCup.y - prevCup.y);
+  const stepDist = Math.hypot(nextCup.x - prevCup.x, nextCup.y - prevCup.y);
+  // Part I — Item 2: Measure effective net displacement from the porcelain's material position at
+  // gesture start (respecting table limits/collisions), never depending on pointer sampling rate,
+  // never summing back-and-forth micro-oscillations, and never accumulating across separate gestures.
+  const netGestureDist = Math.hypot(nextCup.x - origin.x, nextCup.y - origin.y);
 
   const wasResting = !prevCup.liftedInDrag;
-  const liftedNow = dist > 6;
+  const liftedNow = netGestureDist > 6 || stepDist > 6;
   const nextRings =
-    wasResting && prevCup.fill > 0.25 && dist > 14
-      ? [...world.coffeeRings.slice(-5), { x: prevCup.x, y: prevCup.y, opacity: 0.16 }]
+    wasResting && prevCup.fill > 0.25 && (netGestureDist > 14 || stepDist > 14)
+      ? [...world.coffeeRings.slice(-5), { x: origin.x, y: origin.y, opacity: 0.16 }]
       : world.coffeeRings;
 
   const prevMoved = world.dramaturgia.sceneRuntime.movedObjectsInScene;
@@ -553,25 +616,73 @@ export function moveCupInEncounter001(
       ...world.encounter001,
       cupTouched: true,
       cupMovedInEncounter: true,
+      cupGestureOrigin: origin,
     },
   };
 
-  // Etapa 2: Meaningful cup movement (>= 18 logical units, ignoring tiny accidental jitter)
-  // triggers the steam staircase manifestation organically in-scene during mov6_escutar_trono.
+  // Part I — Item 2: Meaningful net cup displacement (>= 18 logical units from gesture origin)
+  // triggers the steam staircase manifestation organically in-scene during mov6_escutar_trono,
+  // regardless of whether the player slides delicately (20x2) or briskly (1x40).
   if (
     world.dramaturgia.activeEpisodeId === '001' &&
     world.encounter001.stepId === 'mov6_escutar_trono' &&
     !world.encounter001.steamStaircaseActive &&
     !world.encounter001.isDwellingInSilence &&
-    dist >= 18
+    netGestureDist >= ENCOUNTER001_STEAM_GESTURE_THRESHOLD
   ) {
     return triggerSteamStaircaseManifestationInEncounter001(movedWorld, 'cup_gesture');
   }
 
   return {
     world: movedWorld,
-    audioCue: wasResting && dist > 8 ? 'cup_slide' : 'none',
-    changed: dist > 1,
+    audioCue: wasResting && (netGestureDist > 8 || stepDist > 8) ? 'cup_slide' : 'none',
+    changed: stepDist > 0.5,
+  };
+}
+
+export const BODE_PUSH_PROXIMITY_Y_001 = 620;
+export const BODE_PUSH_NUDGE_DELTA_Y_001 = 36;
+
+/**
+ * Pure material evaluator for Bode's closing cup-push gesture in Morning 001 (Part I — Item 4).
+ * - Never pushes the porcelain AWAY from the player when already at or beyond Y = 620.
+ * - Respects table boundaries and vessel collisions; if forward advance is blocked, preserves position.
+ * - Reports exact effective displacement so slide audio & `cupPushedCloser` reflect genuine motion only.
+ */
+export function computeBodePushCloserCup001(
+  objects: WorldState['tableObjects']
+): {
+  objects: WorldState['tableObjects'];
+  moved: boolean;
+  deltaY: number;
+  alreadyWithinProximity: boolean;
+} {
+  const curCup = objects.xicara;
+  if (curCup.y >= BODE_PUSH_PROXIMITY_Y_001) {
+    return {
+      objects,
+      moved: false,
+      deltaY: 0,
+      alreadyWithinProximity: true,
+    };
+  }
+  const desiredY = Math.min(BODE_PUSH_PROXIMITY_Y_001, curCup.y + BODE_PUSH_NUDGE_DELTA_Y_001);
+  const candidate = moveTableObject(objects, 'xicara', curCup.x, desiredY);
+  const deltaY = candidate.xicara.y - curCup.y;
+  // Never accept a collision resolution that retreats the cup away from the player
+  if (deltaY <= 0.5) {
+    return {
+      objects,
+      moved: false,
+      deltaY: 0,
+      alreadyWithinProximity: false,
+    };
+  }
+  return {
+    objects: candidate,
+    moved: true,
+    deltaY: Number(deltaY.toFixed(2)),
+    alreadyWithinProximity: false,
   };
 }
 
@@ -742,6 +853,7 @@ export function advanceEncounter001(
     isDwellingInSilence: false,
     bodeIdleBehavior: null,
     activeEverydayReply: null,
+    cupGestureOrigin: null,
   };
 
   switch (enc.stepId) {
@@ -1097,19 +1209,7 @@ export function advanceEncounter001(
         };
       }
       if (enc.coffeeServedInEncounter) {
-        return {
-          world: {
-            ...world,
-            encounter001: {
-              ...baseEnc,
-              stepId: 'mov6_toque_xicara',
-              framing: 'plano_detalhe',
-              bodePose: 'olhar_xicara',
-            },
-          },
-          audioCue: 'none',
-          changed: true,
-        };
+        return applyWarmCupContactInEncounter001(world, baseEnc);
       }
       return {
         world: {
@@ -1128,19 +1228,7 @@ export function advanceEncounter001(
 
     case 'mov6_resistencia_sombra': {
       if (enc.coffeeServedInEncounter && choiceId === 'pousar_dedos_xicara') {
-        return {
-          world: {
-            ...world,
-            encounter001: {
-              ...baseEnc,
-              stepId: 'mov6_toque_xicara',
-              framing: 'plano_detalhe',
-              bodePose: 'olhar_xicara',
-            },
-          },
-          audioCue: 'none',
-          changed: true,
-        };
+        return applyWarmCupContactInEncounter001(world, baseEnc);
       }
       return {
         world: {
@@ -1250,30 +1338,28 @@ export function advanceEncounter001(
     }
 
     case 'mov7_luz_desce': {
-      // Movimento VIII: if the player's cup was served, Bode gently nudges it closer across the oak
+      // Movimento VIII (Part I — Item 4): if the player's cup was served, Bode gently nudges it closer
+      // across the oak ONLY when legitimate forward space exists — never pulling it away or playing slide audio without motion.
       if (enc.coffeeServedInEncounter) {
-        const curCup = world.tableObjects.xicara;
-        const nudgedObjs = moveTableObject(
-          world.tableObjects,
-          'xicara',
-          curCup.x,
-          Math.min(620, curCup.y + 36)
-        );
+        const push = computeBodePushCloserCup001(world.tableObjects);
         return {
           world: {
             ...world,
-            tableObjects: nudgedObjs,
-            lastObservation:
-              'A xícara desliza alguns centímetros em sua direção sobre o carvalho.',
+            tableObjects: push.objects,
+            lastObservation: push.moved
+              ? 'A xícara desliza alguns centímetros em sua direção sobre o carvalho.'
+              : push.alreadyWithinProximity
+                ? 'A xícara já repousa perto das suas mãos sobre o carvalho; o Bode apenas pousa o olhar sobre ela.'
+                : 'A xícara encosta no limite da madeira; o Bode deixa a porcelana exatamente onde encontrou repouso.',
             encounter001: {
               ...baseEnc,
-              cupPushedCloser: true,
+              cupPushedCloser: push.moved,
               stepId: 'mov8_empurra_xicara',
               framing: 'plano_encontro',
-              bodePose: 'empurrar_xicara',
+              bodePose: push.moved ? 'empurrar_xicara' : 'repouso',
             },
           },
-          audioCue: 'cup_slide',
+          audioCue: push.moved ? 'cup_slide' : 'none',
           changed: true,
         };
       }
@@ -1284,6 +1370,7 @@ export function advanceEncounter001(
           lastObservation: 'A manhã segue chuvosa lá fora. A mesa permanece quieta entre vocês.',
           encounter001: {
             ...baseEnc,
+            cupPushedCloser: false,
             stepId: 'mov8_empurra_xicara',
             framing: 'plano_encontro',
             bodePose: 'repouso',
@@ -2017,7 +2104,7 @@ export function getEncounter001Step(world: WorldState): Encounter001StepView {
         speaker: 'O Bode',
         actingCue: 'empurra_xicara_fechamento_sereno',
         lines: ['— Sem plateia. Sem nojo. Sem pressa de lavar o que viu.'],
-        bodePose: enc.coffeeServedInEncounter ? 'empurrar_xicara' : 'repouso',
+        bodePose: enc.coffeeServedInEncounter && enc.cupPushedCloser ? 'empurrar_xicara' : 'repouso',
         recommendedFraming: 'plano_encontro',
         choices: [{ id: 'ficar_a_mesa', label: 'Ficar à mesa', kind: 'action' }],
         allowDwellingSilence: true,

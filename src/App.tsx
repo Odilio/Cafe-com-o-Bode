@@ -105,11 +105,14 @@ import {
 } from './game/morningsPortal1';
 import {
   canLegitimatelySipInActiveScene,
+  CUP002_LEGIBLE_HOLD_MS,
   loadSugarOntoSpoon,
   moveHeldKettle,
   moveTabletopCupFreely,
   nudgeCupOnOakTable,
   pickUpKettle,
+  planOpticalAssist002,
+  planSpoonDeflectAngle002,
   setDownKettle,
   settleTabletopCup,
   stirFreeCoffeeOnTable,
@@ -252,7 +255,7 @@ import type { ProgressiveAssistedActionId } from './game/progressiveHints';
 import {
   AssistedSequenceOrigin,
   CUP004_MIN_SEPARATION_DIST,
-  getNextUnobservedCupAngleDelta006,
+  planCup006PorcelainAssist,
   shouldApplyAssistedStep,
 } from './game/progressiveHintsHelpers';
 import type { UltimoGoleDraftMap } from './components/ultimoGole/UltimoGoleModal';
@@ -1548,17 +1551,24 @@ export default function App() {
     });
   }, []);
 
-  const handleEncounterMoveCup = useCallback((logicalX: number, logicalY: number) => {
-    clearAssistedHintSequence();
-    setWorld((prev) => {
-      if (prev.bodeCoffeeService?.active) return prev;
-      const res = moveCupInEncounter001(prev, logicalX, logicalY);
-      if (res.changed && res.audioCue !== 'none') {
-        playEncounterAudioCue(res.audioCue);
-      }
-      return res.world;
-    });
-  }, [clearAssistedHintSequence]);
+  const handleEncounterMoveCup = useCallback(
+    (
+      logicalX: number,
+      logicalY: number,
+      options?: { gestureOrigin?: { x: number; y: number } }
+    ) => {
+      clearAssistedHintSequence();
+      setWorld((prev) => {
+        if (prev.bodeCoffeeService?.active) return prev;
+        const res = moveCupInEncounter001(prev, logicalX, logicalY, options);
+        if (res.changed && res.audioCue !== 'none') {
+          playEncounterAudioCue(res.audioCue);
+        }
+        return res.world;
+      });
+    },
+    [clearAssistedHintSequence]
+  );
 
   const handleEncounterRefillCup = useCallback(() => {
     setWorld((prev) => {
@@ -2332,6 +2342,7 @@ export default function App() {
       const scheduleSteps = (
         steps: Array<{
           delayMs: number;
+          reducedDelayMs?: number;
           allowPerspectiveChange?: boolean;
           run: (
             prev: WorldState
@@ -2350,7 +2361,9 @@ export default function App() {
             applyStep(step.run, opts);
             return;
           }
-          elapsed += reduced ? Math.min(80, step.delayMs) : step.delayMs;
+          elapsed += reduced
+            ? step.reducedDelayMs ?? Math.min(80, step.delayMs)
+            : step.delayMs;
           const cancel = experienceClock.setTimeout(() => {
             if (origin.runId !== assistedRunIdRef.current) return;
             applyStep(step.run, opts);
@@ -2360,65 +2373,144 @@ export default function App() {
       };
 
       switch (actionId) {
-        case 'assist_002_rotate_spoon':
+        case 'assist_002_rotate_spoon': {
+          const deflectPlan = planSpoonDeflectAngle002(world);
+          const half1 = Number((deflectPlan.deltaDeg * 0.5).toFixed(2));
+          const half2 = Number((deflectPlan.deltaDeg - half1).toFixed(2));
           scheduleSteps([
-            { delayMs: 0, run: (prev) => rotateSpoonIn002(prev, 34) },
-            { delayMs: 280, run: (prev) => rotateSpoonIn002(prev, 34) },
+            { delayMs: 0, run: (prev) => rotateSpoonIn002(prev, half1) },
+            { delayMs: 280, run: (prev) => rotateSpoonIn002(prev, half2) },
           ]);
           break;
+        }
         case 'assist_002_filter_lamp': {
-          const needsCandle = !world.tableObjects.vela.active;
-          const currentG = Math.abs(
-            Math.cos(((world.tableObjects.colher.angle + 24) * Math.PI) / 180)
-          );
-          const needsSpoonDeflect = currentG > 0.43;
+          // Configuration-sensitive planner (Part II — Items 6–9): uses evaluateLightReflectionStudy002
+          // as sole authority and prefers minimal intervention before confirming after the real hold interval.
+          const plan = planOpticalAssist002(world);
+          if (plan.tier === 'already_settled') {
+            break;
+          }
           const steps002: Array<{
             delayMs: number;
+            reducedDelayMs?: number;
             run: (
               prev: WorldState
             ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
           }> = [];
-          if (needsCandle) {
-            steps002.push({
-              delayMs: 0,
-              run: (prev) => {
-                cafeAudio.playMaterialTouch('wax');
-                return {
+
+          if (plan.tier !== 'already_sufficient') {
+            if (plan.needsOverheadOn) {
+              steps002.push({
+                delayMs: 0,
+                run: (prev) => ({
                   world: {
                     ...prev,
-                    tableObjects: {
-                      ...prev.tableObjects,
-                      vela: { ...prev.tableObjects.vela, active: true },
+                    opticalControls: {
+                      ...(prev.opticalControls ?? { overheadOn: true, clothOcclusion: 0 }),
+                      overheadOn: true,
                     },
                     lastObservation:
-                      'A chama baixa da vela acende sobre o carvalho antes de o pano encostar na luminária.',
+                      'A luminária de teto volta a iluminar a mesa antes de o pano conter o excesso de luz.',
                   },
                   audioCue: 'none',
                   changed: true,
-                };
-              },
-            });
-          }
-          if (needsSpoonDeflect) {
-            steps002.push({
-              delayMs: needsCandle ? 280 : 0,
-              run: (prev) => rotateSpoonIn002(prev, 72),
-            });
-          }
-          steps002.push(
-            {
-              delayMs: needsCandle || needsSpoonDeflect ? 320 : 0,
-              run: (prev) => setClothCoverageIn002(prev, 0.36),
-            },
-            {
-              delayMs: 340,
-              run: (prev) => setClothCoverageIn002(prev, 0.65),
-            },
-            {
-              delayMs: 420,
-              run: (prev) => confirmOpticalDiscoveryIn002(prev),
+                }),
+              });
             }
-          );
+
+            if (plan.needsCandle) {
+              steps002.push({
+                delayMs: steps002.length > 0 ? 260 : 0,
+                run: (prev) => {
+                  cafeAudio.playMaterialTouch('wax');
+                  return {
+                    world: {
+                      ...prev,
+                      tableObjects: {
+                        ...prev.tableObjects,
+                        vela: { ...prev.tableObjects.vela, active: true },
+                      },
+                      lastObservation:
+                        'A chama baixa da vela devolve calor rasante ao metal sobre o carvalho.',
+                    },
+                    audioCue: 'none',
+                    changed: true,
+                  };
+                },
+              });
+            }
+
+            if (plan.targetSpoonPos) {
+              const startX = world.tableObjects.colher.x;
+              const startY = world.tableObjects.colher.y;
+              const midX = Math.round(startX + (plan.targetSpoonPos.x - startX) * 0.5);
+              const midY = Math.round(startY + (plan.targetSpoonPos.y - startY) * 0.5);
+              const finalPos = plan.targetSpoonPos;
+              steps002.push(
+                {
+                  delayMs: steps002.length > 0 ? 280 : 0,
+                  run: (prev) => moveSpoonIn002(prev, midX, midY),
+                },
+                {
+                  delayMs: 260,
+                  run: (prev) => moveSpoonIn002(prev, finalPos.x, finalPos.y),
+                }
+              );
+            }
+
+            if (
+              plan.targetSpoonAngle !== null &&
+              Math.abs(plan.targetSpoonDeltaDeg) >= 0.5
+            ) {
+              const half1 = Number((plan.targetSpoonDeltaDeg * 0.5).toFixed(2));
+              const half2 = Number((plan.targetSpoonDeltaDeg - half1).toFixed(2));
+              steps002.push(
+                {
+                  delayMs: steps002.length > 0 ? 280 : 0,
+                  run: (prev) => rotateSpoonIn002(prev, half1),
+                },
+                {
+                  delayMs: 260,
+                  run: (prev) => rotateSpoonIn002(prev, half2),
+                }
+              );
+            }
+
+            if (plan.targetClothCoverage !== null) {
+              const curCov =
+                typeof world.encounter002.clothCoverage === 'number'
+                  ? world.encounter002.clothCoverage
+                  : world.encounter002.clothOnLamp
+                    ? 0.65
+                    : 0;
+              const targetCov = plan.targetClothCoverage;
+              if (Math.abs(targetCov - curCov) >= 0.14) {
+                const midCov = Number((curCov + (targetCov - curCov) * 0.52).toFixed(3));
+                steps002.push(
+                  {
+                    delayMs: steps002.length > 0 ? 300 : 0,
+                    run: (prev) => setClothCoverageIn002(prev, midCov),
+                  },
+                  {
+                    delayMs: 300,
+                    run: (prev) => setClothCoverageIn002(prev, targetCov),
+                  }
+                );
+              } else {
+                steps002.push({
+                  delayMs: steps002.length > 0 ? 280 : 0,
+                  run: (prev) => setClothCoverageIn002(prev, targetCov),
+                });
+              }
+            }
+          }
+
+          // Respect real optical stability interval before confirming discovery (680ms / 260ms reduced)
+          steps002.push({
+            delayMs: CUP002_LEGIBLE_HOLD_MS,
+            reducedDelayMs: 260,
+            run: (prev) => confirmOpticalDiscoveryIn002(prev),
+          });
           scheduleSteps(steps002);
           break;
         }
@@ -2502,13 +2594,54 @@ export default function App() {
           break;
         }
         case 'assist_006_rotate_cup': {
-          const totalDelta = getNextUnobservedCupAngleDelta006(world.encounter006);
-          const half1 = Math.round(totalDelta * 0.5);
-          const half2 = totalDelta - half1;
-          scheduleSteps([
-            { delayMs: 0, run: (prev) => rotateContrastCupIn006(prev, half1) },
-            { delayMs: 280, run: (prev) => rotateContrastCupIn006(prev, half2) },
-          ]);
+          // Perspective-aware porcelain assist (Part III — Items 12–16):
+          // prefers rotation at current tabletop spot; only repositions to nearest valid oak spot
+          // in a distinct Act 1 before rotating in Act 2 when current position cannot comfortably reveal the surface.
+          const plan006 = planCup006PorcelainAssist(world.encounter006);
+          const steps006: Array<{
+            delayMs: number;
+            run: (
+              prev: WorldState
+            ) => { world: WorldState; audioCue: EncounterAudioCue; changed?: boolean } | null;
+          }> = [];
+
+          if (plan006.needsReposition) {
+            const midX = Number(
+              (plan006.startPos.x + (plan006.targetPos.x - plan006.startPos.x) * 0.5).toFixed(1)
+            );
+            const midY = Number(
+              (plan006.startPos.y + (plan006.targetPos.y - plan006.startPos.y) * 0.5).toFixed(1)
+            );
+            steps006.push(
+              {
+                delayMs: 0,
+                run: (prev) => moveContrastCupIn006(prev, midX, midY),
+              },
+              {
+                delayMs: 280,
+                run: (prev) =>
+                  moveContrastCupIn006(prev, plan006.targetPos.x, plan006.targetPos.y),
+              }
+            );
+          }
+
+          const hasRotation = Math.abs(plan006.angleDeltaDeg) >= 1;
+          if (hasRotation || steps006.length === 0) {
+            const half1 = Number((plan006.angleDeltaDeg * 0.5).toFixed(2));
+            const half2 = Number((plan006.angleDeltaDeg - half1).toFixed(2));
+            steps006.push(
+              {
+                delayMs: steps006.length > 0 ? 340 : 0,
+                run: (prev) => rotateContrastCupIn006(prev, half1),
+              },
+              {
+                delayMs: 280,
+                run: (prev) => rotateContrastCupIn006(prev, half2),
+              }
+            );
+          }
+
+          scheduleSteps(steps006);
           break;
         }
         case 'assist_006_orient_mirror': {

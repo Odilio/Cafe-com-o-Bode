@@ -102,9 +102,9 @@ export function resolveProgressiveHintForWorld(
       return {
         contextKey: `002:${enc.stepId}:cloth`,
         level1Target: 'lamp_cloth_002',
-        level1FocusLabel: 'O pano bordô e a luminária acima',
-        level2Cue: 'Observe o que muda quando a luz branca passa pelo pano — e o que permanece imóvel.',
-        level3Label: 'Realizar gesto assistido: filtrar a luminária com o pano bordô',
+        level1FocusLabel: 'O pano bordô, a luminária e a posição da colher',
+        level2Cue: 'Observe como a borda da luz filtrada pelo pano alcança a colher onde ela está — e como o ângulo da prata responde a isso.',
+        level3Label: 'Realizar gesto assistido: ajustar luz e prata na configuração atual',
         level3ActionId: 'assist_002_filter_lamp',
       };
     }
@@ -113,8 +113,8 @@ export function resolveProgressiveHintForWorld(
         contextKey: `002:${enc.stepId}:filter`,
         level1Target: 'lamp_cloth_002',
         level1FocusLabel: 'A luminária branca e o pano bordô',
-        level2Cue: 'Aproxime o pano da fonte luminosa e compare o reflexo antes e durante o filtro.',
-        level3Label: 'Realizar gesto assistido: pousar o pano sobre a luminária',
+        level2Cue: 'Compare o reflexo na prata quando a região filtrada pelo pano alcança a colher.',
+        level3Label: 'Realizar gesto assistido: ajustar luz e prata na configuração atual',
         level3ActionId: 'assist_002_filter_lamp',
       };
     }
@@ -197,8 +197,8 @@ export function resolveProgressiveHintForWorld(
           contextKey: `006:${enc.stepId}:cup:${inspection.cupPerspectivesSeen}`,
           level1Target: 'contrast_cup_006',
           level1FocusLabel: 'A porcelana branca por fora e escura por dentro',
-          level2Cue: 'Gire a xícara devagar para observar tanto o esmalte externo quanto o fundo escuro.',
-          level3Label: 'Realizar gesto assistido: girar a porcelana para ver o contraste',
+          level2Cue: 'Tanto o giro da xícara quanto o lugar onde ela repousa na madeira mudam o que o olhar alcança por fora e por dentro.',
+          level3Label: 'Realizar gesto assistido: ajustar a porcelana para observar o contraste',
           level3ActionId: 'assist_006_rotate_cup',
         };
       }

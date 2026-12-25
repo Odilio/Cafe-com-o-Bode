@@ -1027,6 +1027,143 @@ export function shouldPlayAuthoredOpeningGlance(params: {
   return params.stepId.includes('_chegada');
 }
 
+export type MorningOpeningLifecyclePhase =
+  | 'unstarted'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'interrupted';
+
+export interface MorningOpeningLifecycleState {
+  visitKey: string;
+  phase: MorningOpeningLifecyclePhase;
+  totalDurationMs: number;
+  remainingMs: number;
+  audioPlayed: boolean;
+}
+
+/**
+ * Part VIII (Item 31): Explicit 5-phase state machine governing the brief contextual
+ * morning opening glance (`unstarted | running | paused | completed | interrupted`).
+ * - Pausing preserves exact remaining duration (`running -> paused`).
+ * - Resuming continues smoothly from remaining duration (`paused -> running`).
+ * - Voluntary player camera/interaction transitions permanently to `interrupted` and NEVER reactivates.
+ * - Resumed mid-morning saves, completed mornings, or `reducedMotion` initialize directly to `completed`.
+ */
+export function createMorningOpeningLifecycle(params: {
+  visitKey: string;
+  durationMs: number;
+  shouldPlay: boolean;
+  paused: boolean;
+}): MorningOpeningLifecycleState {
+  const safeDuration = Math.max(0, Math.round(params.durationMs));
+  if (!params.shouldPlay || safeDuration <= 0) {
+    return {
+      visitKey: params.visitKey,
+      phase: 'completed',
+      totalDurationMs: safeDuration,
+      remainingMs: 0,
+      audioPlayed: false,
+    };
+  }
+  if (params.paused) {
+    return {
+      visitKey: params.visitKey,
+      phase: 'paused',
+      totalDurationMs: safeDuration,
+      remainingMs: safeDuration,
+      audioPlayed: false,
+    };
+  }
+  return {
+    visitKey: params.visitKey,
+    phase: 'running',
+    totalDurationMs: safeDuration,
+    remainingMs: safeDuration,
+    audioPlayed: false,
+  };
+}
+
+export function pauseMorningOpening(
+  state: MorningOpeningLifecycleState,
+  elapsedSinceRunStartMs: number
+): MorningOpeningLifecycleState {
+  if (state.phase !== 'running') return state;
+  const elapsed = Math.max(0, Math.round(elapsedSinceRunStartMs));
+  const nextRemaining = Math.max(0, state.remainingMs - elapsed);
+  if (nextRemaining <= 0) {
+    return {
+      ...state,
+      phase: 'completed',
+      remainingMs: 0,
+    };
+  }
+  return {
+    ...state,
+    phase: 'paused',
+    remainingMs: nextRemaining,
+  };
+}
+
+export function resumeMorningOpening(
+  state: MorningOpeningLifecycleState
+): MorningOpeningLifecycleState {
+  if (state.phase !== 'paused') return state;
+  if (state.remainingMs <= 0) {
+    return {
+      ...state,
+      phase: 'completed',
+      remainingMs: 0,
+    };
+  }
+  return {
+    ...state,
+    phase: 'running',
+  };
+}
+
+export function markMorningOpeningAudioPlayed(
+  state: MorningOpeningLifecycleState
+): MorningOpeningLifecycleState {
+  if (state.audioPlayed) return state;
+  return {
+    ...state,
+    audioPlayed: true,
+  };
+}
+
+export function interruptMorningOpening(
+  state: MorningOpeningLifecycleState
+): MorningOpeningLifecycleState {
+  if (state.phase === 'completed' || state.phase === 'interrupted') {
+    return state;
+  }
+  return {
+    ...state,
+    phase: 'interrupted',
+    remainingMs: 0,
+  };
+}
+
+export function completeMorningOpening(
+  state: MorningOpeningLifecycleState
+): MorningOpeningLifecycleState {
+  if (state.phase === 'completed' || state.phase === 'interrupted') {
+    return state;
+  }
+  return {
+    ...state,
+    phase: 'completed',
+    remainingMs: 0,
+  };
+}
+
+export function isMorningOpeningVisuallyActive(
+  state: MorningOpeningLifecycleState
+): boolean {
+  return state.phase === 'running' || state.phase === 'paused';
+}
+
 /**
  * True ONLY after the active morning's legitimate narrative closure has occurred.
  * Delegates directly to the shared narrative authority (`hasEpisodeLegitimateClosure`) —

@@ -17,6 +17,8 @@ import {
   getRejectedSipObservation,
   resolveBodeBehavioralRegime,
   resolveMusicalMoodForEncounter,
+  mapCupToStageCoordsFloat,
+  mapStageCoordsToCupLogical,
   resolveSynchronizedBodePose,
   resolveUnifiedBodeEffectivePose,
 } from '../game/livingWorld';
@@ -89,7 +91,11 @@ interface Encounter001ViewProps {
   onChangeFraming: (framing: CameraFraming) => void;
   onTouchCup: () => void;
   onSipCup: () => void;
-  onMoveCup: (logicalX: number, logicalY: number) => void;
+  onMoveCup: (
+    logicalX: number,
+    logicalY: number,
+    options?: { gestureOrigin?: { x: number; y: number } }
+  ) => void;
   onSettleCup?: () => void;
   onRefillCup: () => void;
   onSweetenCup?: () => void;
@@ -945,11 +951,12 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     setDragSipIntent(null);
     dragSipIntentRef.current = null;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const exactStartStage = mapCupToStageCoordsFloat(cup.x, cup.y);
     dragStartRef.current = {
       pointerX: e.clientX,
       pointerY: e.clientY,
-      startStageX: cupStagePos.x,
-      startStageY: cupStagePos.y,
+      startStageX: exactStartStage.x,
+      startStageY: exactStartStage.y,
       origLogicalX: cup.x,
       origLogicalY: cup.y,
       moved: false,
@@ -1014,14 +1021,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     dragSipIntentRef.current = intent.intentRatio > 0 ? intent : null;
     setDragSipIntent(intent.intentRatio > 0 ? intent : null);
 
-    // When sliding laterally across oak, move cup 1:1; when clearly pulling toward viewer to drink,
-    // softly dampen table sliding while the cup lifts/tilts off the saucer as a cancelable sip preview.
+    // Part I — Item 3: Convert pointer displacement through the exact inverse of mapCupToStageCoords
+    // so the touched local contact point stays locked 1:1 to hand and pointer during normal oak sliding,
+    // while pull-toward-self lift/tilt dampening and table boundaries remain untouched.
     const damp = intent.intentRatio > 0.25 ? 1 - intent.intentRatio * 0.65 : 1;
-    const dxLogical = ((dxStage * damp) / 520) * 1000;
-    const dyLogical = ((dyStage * damp) / 195) * 750;
-    const nextX = Math.max(200, Math.min(820, Math.round(start.origLogicalX + dxLogical)));
-    const nextY = Math.max(220, Math.min(660, Math.round(start.origLogicalY + dyLogical)));
-    onMoveCup(nextX, nextY);
+    const nextLogical = mapStageCoordsToCupLogical(
+      start.startStageX + dxStage * damp,
+      start.startStageY + dyStage * damp
+    );
+    onMoveCup(nextLogical.x, nextLogical.y, {
+      gestureOrigin: { x: start.origLogicalX, y: start.origLogicalY },
+    });
   };
 
   const handleCupPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1061,9 +1071,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
     } else if (start && start.moved) {
       onSettleCup?.();
     } else if (start && !start.moved) {
+      const curEnc = latestWorldRef.current.encounter001;
+      const isNarrativeWarmContact =
+        !curEnc.isDwellingInSilence &&
+        curEnc.coffeeServedInEncounter &&
+        (curEnc.stepId === 'mov6_cao_trancado' || curEnc.stepId === 'mov6_resistencia_sombra');
       onTouchCup();
       triggerPlayerHand('cup_embrace', 2150);
-      setCupMenuOpen((prev) => !prev);
+      if (isNarrativeWarmContact) {
+        setCupMenuOpen(false);
+      } else {
+        setCupMenuOpen((prev) => !prev);
+      }
     }
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
@@ -1726,9 +1745,18 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
+                const curEnc = latestWorldRef.current.encounter001;
+                const isNarrativeWarmContact =
+                  !curEnc.isDwellingInSilence &&
+                  curEnc.coffeeServedInEncounter &&
+                  (curEnc.stepId === 'mov6_cao_trancado' || curEnc.stepId === 'mov6_resistencia_sombra');
                 onTouchCup();
                 triggerPlayerHand('cup_embrace', 2150);
-                setCupMenuOpen((prev) => !prev);
+                if (isNarrativeWarmContact) {
+                  setCupMenuOpen(false);
+                } else {
+                  setCupMenuOpen((prev) => !prev);
+                }
               }
             }}
             className={`group absolute z-[21] touch-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D8B579]/55 rounded-full ${
@@ -2256,9 +2284,8 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         </div>
       )}
 
-      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1 & §11) */}
-      {!hudHidden && (
-        <DialogueBand
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1, §11 & Part V Item 20) */}
+      <DialogueBand
         world={world}
         episodeId="001"
         stepId={step.stepId}
@@ -2290,6 +2317,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         }
         currentFraming={enc.framing}
         paused={paused}
+        suspended={hudHidden}
         isManipulatingObject={isManipulatingTableObject}
         onActiveUnitChange={setActiveReadingUnit}
         cardTestId="encounter-dialogue-area"
@@ -2314,7 +2342,6 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
         onAdvanceContemplative={onAdvanceContemplative}
         onCancelContemplative={onCancelContemplative}
       />
-      )}
     </section>
   );
 };

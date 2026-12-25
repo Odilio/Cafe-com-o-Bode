@@ -326,6 +326,35 @@ export function resolveBeatConduction(beat: {
   };
 }
 
+export interface DialogueSuspensionState {
+  /** Component remains mounted to preserve reading unit, queue, history, and reveal progress */
+  keepMounted: boolean;
+  /** Visually hidden and removed from focus/pointer/keyboard flow */
+  visuallySuspended: boolean;
+  /** Typewriter reveal, auto-retract, autonomous advance, and auto-advance timers must not execute */
+  blockTimersAndInput: boolean;
+}
+
+/**
+ * Part V (Item 20): Authoritative suspension contract for `DialogueBand`.
+ * Temporary UI hiding (`hudHidden`) or spatial inspection of a persistent café POI
+ * suspends visual presentation, pointer/focus interception, and progression timers
+ * WITHOUT unmounting the dialogue instance or discarding reading progress/history.
+ */
+export function resolveDialogueSuspensionState(params: {
+  hudHidden: boolean;
+  hasActivePersistentPoi: boolean;
+  isHallContemplation?: boolean;
+}): DialogueSuspensionState {
+  const visuallySuspended =
+    params.hudHidden || params.hasActivePersistentPoi || Boolean(params.isHallContemplation);
+  return {
+    keepMounted: true,
+    visuallySuspended,
+    blockTimersAndInput: visuallySuspended,
+  };
+}
+
 /**
  * Pure guard for the retracted dialogue bar (Item 4):
  * The retracted bar MUST NEVER execute a narrative choice while unread literary units remain.

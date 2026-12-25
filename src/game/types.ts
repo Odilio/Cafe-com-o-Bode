@@ -598,6 +598,8 @@ export interface Encounter001State {
   cupTouched: boolean;
   sipsTaken: number;
   cupMovedInEncounter: boolean;
+  /** Material porcelain coordinates at the start of the active drag gesture (cleared on settle/release) */
+  cupGestureOrigin?: { x: number; y: number } | null;
   bodeRefillCount: number;
   pourEventCount: number;
   sipAnimationNonce: number;

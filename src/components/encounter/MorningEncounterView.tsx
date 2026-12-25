@@ -65,6 +65,7 @@ import {
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
   mapStageCoordsToSpoon002,
+  stepSpoonPointerRotate002,
   transformSpoon002LocalToStage,
   getAutonomousCafeIntervalMs,
   getBodeActingPhaseTransform,
@@ -106,7 +107,15 @@ import {
   UnifiedSipEntryOrigin,
 } from '../../game/playerHandsChoreography';
 import {
+  completeMorningOpening,
+  createMorningOpeningLifecycle,
   getAuthoredReturnOpening,
+  interruptMorningOpening,
+  isMorningOpeningVisuallyActive,
+  markMorningOpeningAudioPlayed,
+  MorningOpeningLifecycleState,
+  pauseMorningOpening,
+  resumeMorningOpening,
   shouldPlayAuthoredOpeningGlance,
 } from '../../game/visitLifecycle';
 import { PlayerHandsOverlay } from './PlayerHandsOverlay';
@@ -689,6 +698,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     localGrabPoint: { x: number; y: number };
     lastAngleDeg: number;
     lastClientX: number;
+    lastClientY: number;
+    accumulatedDeltaDeg: number;
+    totalAppliedRotDeg: number;
     startClientX: number;
     startClientY: number;
     origStageX: number;
@@ -2086,73 +2098,131 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       ? resolvePersistentCafePOIInspection(world, episodeId, activePersistentPoiId)
       : null;
 
-  // Part IV — Item 16: Brief, non-blocking authored arrival opening glance per morning
-  // (never replays on resumed mid-morning saves, yields immediately to player interaction or pause).
-  const [authoredOpeningActive, setAuthoredOpeningActive] = useState(false);
-  const glancedEpisodeVisitKeyRef = useRef<string | null>(null);
+  // Part IV (Item 16) & Part VIII (Item 31): Explicit 5-phase contextual morning opening lifecycle
+  // (`unstarted | running | paused | completed | interrupted`).
+  // Pausing preserves remaining duration; resuming continues smoothly; voluntary interaction permanently
+  // interrupts without ever reactivating; resumed mid-morning saves never replay the opening.
   const authoredOpening = useMemo(() => getAuthoredReturnOpening(episodeId), [episodeId]);
   const openingVisitKey = `${episodeId}:${world.visit?.visitNumber ?? 1}`;
+  const [openingLifecycle, setOpeningLifecycle] = useState<MorningOpeningLifecycleState>(() => ({
+    visitKey: '',
+    phase: 'unstarted',
+    totalDurationMs: 0,
+    remainingMs: 0,
+    audioPlayed: false,
+  }));
+  const openingRunStartClockRef = useRef<number | null>(null);
 
+  // Initialize opening lifecycle strictly ONCE per visitKey (never re-runs on pause toggle or step change)
   useEffect(() => {
-    if (glancedEpisodeVisitKeyRef.current === openingVisitKey) return;
-    const shouldGlance = shouldPlayAuthoredOpeningGlance({
+    if (openingLifecycle.visitKey === openingVisitKey) return;
+    const durationMs = authoredOpening.openingFocus?.durationMs ?? 0;
+    const shouldPlay = shouldPlayAuthoredOpeningGlance({
       episodeId,
       stepId: encState.stepId,
       reducedMotion: world.reducedMotion,
       isCompleted,
       hasPlayerActedInMorning: encState.framing !== 'plano_encontro' || Boolean(activePersistentPoiId),
     });
-    glancedEpisodeVisitKeyRef.current = openingVisitKey;
-    if (!shouldGlance || !authoredOpening.openingFocus) {
-      setAuthoredOpeningActive(false);
-      return;
-    }
-
-    setAuthoredOpeningActive(true);
-    if (!paused) {
-      if (authoredOpening.openingFocus.audioCue === 'knife_sharpen') {
-        cafeAudio.playKnifeSharpen();
-      } else if (authoredOpening.openingFocus.audioCue === 'vinyl_tick') {
-        cafeAudio.playVinylScratchTick();
-      }
-    }
-
-    const cancelGlance = experienceClock.setTimeout(() => {
-      setAuthoredOpeningActive(false);
-    }, authoredOpening.openingFocus.durationMs);
-    return () => cancelGlance();
+    openingRunStartClockRef.current = null;
+    setOpeningLifecycle(
+      createMorningOpeningLifecycle({
+        visitKey: openingVisitKey,
+        durationMs,
+        shouldPlay,
+        paused,
+      })
+    );
   }, [
     openingVisitKey,
+    openingLifecycle.visitKey,
+    authoredOpening,
     episodeId,
     encState.stepId,
     encState.framing,
     world.reducedMotion,
     isCompleted,
     activePersistentPoiId,
+    paused,
+  ]);
+
+  // Pause/resume transition preserving exact remaining time via experienceClock
+  useEffect(() => {
+    if (openingLifecycle.visitKey !== openingVisitKey) return;
+    if (paused && openingLifecycle.phase === 'running') {
+      const elapsed =
+        openingRunStartClockRef.current !== null
+          ? Math.max(0, experienceClock.nowMs() - openingRunStartClockRef.current)
+          : 0;
+      openingRunStartClockRef.current = null;
+      setOpeningLifecycle((prev) => pauseMorningOpening(prev, elapsed));
+      return;
+    }
+    if (!paused && openingLifecycle.phase === 'paused') {
+      setOpeningLifecycle((prev) => resumeMorningOpening(prev));
+    }
+  }, [paused, openingVisitKey, openingLifecycle.visitKey, openingLifecycle.phase]);
+
+  // Active running timer governed by experienceClock + idempotent one-shot opening audio cue
+  useEffect(() => {
+    if (openingLifecycle.visitKey !== openingVisitKey || openingLifecycle.phase !== 'running') {
+      return;
+    }
+    if (paused) return;
+
+    if (!openingLifecycle.audioPlayed && authoredOpening.openingFocus) {
+      if (authoredOpening.openingFocus.audioCue === 'knife_sharpen') {
+        cafeAudio.playKnifeSharpen();
+      } else if (authoredOpening.openingFocus.audioCue === 'vinyl_tick') {
+        cafeAudio.playVinylScratchTick();
+      }
+      setOpeningLifecycle((prev) => markMorningOpeningAudioPlayed(prev));
+    }
+
+    openingRunStartClockRef.current = experienceClock.nowMs();
+    const cancelGlance = experienceClock.setTimeout(() => {
+      openingRunStartClockRef.current = null;
+      setOpeningLifecycle((prev) => completeMorningOpening(prev));
+    }, openingLifecycle.remainingMs);
+
+    return () => {
+      cancelGlance();
+    };
+  }, [
+    openingVisitKey,
+    openingLifecycle.visitKey,
+    openingLifecycle.phase,
+    openingLifecycle.remainingMs,
+    openingLifecycle.audioPlayed,
     authoredOpening,
     paused,
   ]);
 
-  // Cancel authored opening glance immediately if the player changes framing, interacts, or enters wide hall
+  // Voluntary camera/interaction/framing changes permanently transition opening to 'interrupted'
   useEffect(() => {
-    if (!authoredOpeningActive) return;
+    if (!isMorningOpeningVisuallyActive(openingLifecycle)) return;
     if (
+      world.reducedMotion ||
       isHallContemplation ||
       isAwayFromTable007 ||
       encState.framing !== 'plano_encontro' ||
       Boolean(activePersistentPoiId) ||
       !encState.stepId.includes('_chegada')
     ) {
-      setAuthoredOpeningActive(false);
+      openingRunStartClockRef.current = null;
+      setOpeningLifecycle((prev) => interruptMorningOpening(prev));
     }
   }, [
-    authoredOpeningActive,
+    openingLifecycle,
+    world.reducedMotion,
     isHallContemplation,
     isAwayFromTable007,
     encState.framing,
     activePersistentPoiId,
     encState.stepId,
   ]);
+
+  const authoredOpeningActive = isMorningOpeningVisuallyActive(openingLifecycle);
 
   const authoredOpeningCameraTransform =
     authoredOpeningActive && authoredOpening.openingFocus && !isHallContemplation && !isAwayFromTable007
@@ -2524,11 +2594,16 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       data-cafe-breathed={episodeId === '003' ? (enc003.cafeBreathed ? 'true' : 'false') : undefined}
       data-chalk-stage={episodeId === '003' ? enc003.chalkBoardStage : undefined}
       data-authored-opening={authoredOpeningActive ? episodeId : undefined}
+      data-opening-phase={openingLifecycle.phase}
       data-stage-paused={paused ? 'true' : undefined}
       className="relative h-screen w-screen overflow-hidden bg-[#121317] select-none"
-      onPointerDownCapture={() => {
-        if (authoredOpeningActive) {
-          setAuthoredOpeningActive(false);
+      onPointerDownCapture={(e) => {
+        const target = e.target as HTMLElement | null;
+        // Clicking the pause button pauses the opening (preserving remaining time) rather than permanently interrupting it
+        if (target?.closest('[data-testid="open-pause-btn"]')) return;
+        if (!paused && isMorningOpeningVisuallyActive(openingLifecycle)) {
+          openingRunStartClockRef.current = null;
+          setOpeningLifecycle((prev) => interruptMorningOpening(prev));
         }
       }}
       onClick={(e) => {
@@ -3735,6 +3810,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     localGrabPoint: contact.localPoint,
                     lastAngleDeg: startAngleDeg,
                     lastClientX: e.clientX,
+                    lastClientY: e.clientY,
+                    accumulatedDeltaDeg: 0,
+                    totalAppliedRotDeg: 0,
                     startClientX: e.clientX,
                     startClientY: e.clientY,
                     origStageX: lightStudy002.spoonStagePos.x,
@@ -3755,8 +3833,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   if (paused) return;
                   const drag = spoonDragRef.current;
                   if (!drag || drag.pointerId !== e.pointerId) return;
-                  const stepPx = Math.abs(e.clientX - drag.lastClientX);
-                  drag.totalMovedPx += stepPx + Math.abs(e.movementY || 0);
+                  const stepPx = Math.hypot(
+                    e.clientX - drag.lastClientX,
+                    e.clientY - drag.lastClientY
+                  );
+                  drag.totalMovedPx += stepPx;
                   if (drag.mode === 'move' && onMoveSpoon002) {
                     const dxStage = (e.clientX - drag.startClientX) / Math.max(0.25, effectiveStageScale);
                     const dyStage = (e.clientY - drag.startClientY) / Math.max(0.25, effectiveStageScale);
@@ -3769,26 +3850,29 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       onMoveSpoon002(nextLogical.x, nextLogical.y);
                     }
                     drag.lastClientX = e.clientX;
+                    drag.lastClientY = e.clientY;
                     return;
                   }
-                  const dxFromCenter = e.clientX - drag.centerX;
-                  const dyFromCenter = e.clientY - drag.centerY;
-                  const dist = Math.hypot(dxFromCenter, dyFromCenter);
-                  let deltaDeg = 0;
-                  if (dist > 14) {
-                    const nextAngleDeg = (Math.atan2(dyFromCenter, dxFromCenter) * 180) / Math.PI;
-                    let rawDelta = nextAngleDeg - drag.lastAngleDeg;
-                    if (rawDelta > 180) rawDelta -= 360;
-                    if (rawDelta < -180) rawDelta += 360;
-                    drag.lastAngleDeg = nextAngleDeg;
-                    deltaDeg = rawDelta;
-                  } else {
-                    deltaDeg = (e.clientX - drag.lastClientX) * 1.15;
-                  }
-                  drag.lastClientX = e.clientX;
-                  if (Math.abs(deltaDeg) >= 0.4) {
-                    drag.justDragged = true;
-                    onRotateSpoon002(Number(deltaDeg.toFixed(1)));
+                  // Part II — Item 10: Zero-loss accumulated angular drag preserving delicate trajectories
+                  const rotStep = stepSpoonPointerRotate002({
+                    pointerClientX: e.clientX,
+                    pointerClientY: e.clientY,
+                    centerClientX: drag.centerX,
+                    centerClientY: drag.centerY,
+                    lastPointerAngleDeg: drag.lastAngleDeg,
+                    lastClientX: drag.lastClientX,
+                    accumulatedDeltaDeg: drag.accumulatedDeltaDeg,
+                  });
+                  drag.lastAngleDeg = rotStep.nextPointerAngleDeg;
+                  drag.lastClientX = rotStep.nextClientX;
+                  drag.lastClientY = e.clientY;
+                  drag.accumulatedDeltaDeg = rotStep.nextAccumulatedDeltaDeg;
+                  if (rotStep.shouldApply) {
+                    drag.totalAppliedRotDeg += Math.abs(rotStep.appliedDeltaDeg);
+                    if (drag.totalAppliedRotDeg >= 1.2 || drag.totalMovedPx > 5) {
+                      drag.justDragged = true;
+                    }
+                    onRotateSpoon002(rotStep.appliedDeltaDeg);
                   }
                 }}
                 onPointerUp={(e) => {
@@ -3804,7 +3888,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                       setIsDraggingSpoon002(false);
                       return;
                     }
-                    const dragged = drag.justDragged && drag.totalMovedPx > 5;
+                    const dragged =
+                      drag.justDragged && (drag.totalMovedPx > 5 || drag.totalAppliedRotDeg >= 1.2);
                     if (dragged) {
                       const nextWhisper =
                         enc002.reflectionSmileState === 'settled_true'
@@ -6040,9 +6125,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         </div>
       )}
 
-      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1 & §11) */}
-      {!hudHidden && !activePersistentPoi && (
-        <DialogueBand
+      {/* REDESIGNED SEQUENTIAL BOTTOM-BAND DIALOGUE, DWELLING SILENCE & FREE LINGERING (§1, §11 & Part V Item 20) */}
+      <DialogueBand
         world={world}
         episodeId={episodeId}
         stepId={step.stepId}
@@ -6074,6 +6158,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         canContemplateHall={canContemplateHallNow}
         currentFraming={encState.framing}
         paused={paused}
+        suspended={hudHidden || Boolean(activePersistentPoi)}
         isManipulatingObject={isManipulatingAnyProp}
         onActiveUnitChange={setActiveReadingUnit}
         cardTestId="morning-dialogue-card"
@@ -6114,7 +6199,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
           setHintLevel(0);
         }}
       />
-      )}
 
       {/* Accessible objective description of live visual/optical/reflection changes (§12) */}
       <div

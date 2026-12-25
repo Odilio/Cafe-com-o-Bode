@@ -1364,15 +1364,66 @@ function smoothstep01(t: number): number {
 }
 
 /**
+ * Single shared logical-table (1000x750) <-> seated stage (1600x900) porcelain transform authority
+ * (Part I — Item 3 & Cup 002 spatial optics).
+ */
+export const CUP_STAGE_TRANSFORM = {
+  logicalWidth: 1000,
+  logicalHeight: 750,
+  normXMin: 0.18,
+  normXMax: 0.84,
+  normYMin: 0.24,
+  normYMax: 0.88,
+  originStageX: 775,
+  originStageY: 644,
+  spanStageX: 510,
+  spanStageY: 114,
+} as const;
+
+export function mapCupToStageCoordsFloat(logicalX: number, logicalY: number): { x: number; y: number } {
+  const normX = Math.max(
+    CUP_STAGE_TRANSFORM.normXMin,
+    Math.min(CUP_STAGE_TRANSFORM.normXMax, logicalX / CUP_STAGE_TRANSFORM.logicalWidth)
+  );
+  const normY = Math.max(
+    CUP_STAGE_TRANSFORM.normYMin,
+    Math.min(CUP_STAGE_TRANSFORM.normYMax, logicalY / CUP_STAGE_TRANSFORM.logicalHeight)
+  );
+  return {
+    x: CUP_STAGE_TRANSFORM.originStageX + (normX - CUP_STAGE_TRANSFORM.normXMin) * CUP_STAGE_TRANSFORM.spanStageX,
+    y: CUP_STAGE_TRANSFORM.originStageY + (normY - CUP_STAGE_TRANSFORM.normYMin) * CUP_STAGE_TRANSFORM.spanStageY,
+  };
+}
+
+/**
  * Single canonical logical-table (1000x750) -> seated stage (1600x900) porcelain mapping.
  * Shared across visual rendering (encounterStageAssets) and Cup 002 spatial optics (Item 26).
  */
 export function mapCupToStageCoords(logicalX: number, logicalY: number): { x: number; y: number } {
-  const normX = Math.max(0.18, Math.min(0.84, logicalX / 1000));
-  const normY = Math.max(0.24, Math.min(0.88, logicalY / 750));
+  const exact = mapCupToStageCoordsFloat(logicalX, logicalY);
   return {
-    x: Math.round(775 + (normX - 0.18) * 510),
-    y: Math.round(644 + (normY - 0.24) * 114),
+    x: Math.round(exact.x),
+    y: Math.round(exact.y),
+  };
+}
+
+/**
+ * Exact inverse of `mapCupToStageCoords` (Part I — Item 3): converts desired 1600x900 stage coordinates
+ * back into 1000x750 logical table coordinates so horizontal and vertical pointer travel stay 1:1
+ * with the visible porcelain contact point (within legitimate table bounds & collisions).
+ */
+export function mapStageCoordsToCupLogical(stageX: number, stageY: number): { x: number; y: number } {
+  const rawNormX =
+    CUP_STAGE_TRANSFORM.normXMin +
+    (stageX - CUP_STAGE_TRANSFORM.originStageX) / CUP_STAGE_TRANSFORM.spanStageX;
+  const rawNormY =
+    CUP_STAGE_TRANSFORM.normYMin +
+    (stageY - CUP_STAGE_TRANSFORM.originStageY) / CUP_STAGE_TRANSFORM.spanStageY;
+  const normX = Math.max(CUP_STAGE_TRANSFORM.normXMin, Math.min(CUP_STAGE_TRANSFORM.normXMax, rawNormX));
+  const normY = Math.max(CUP_STAGE_TRANSFORM.normYMin, Math.min(CUP_STAGE_TRANSFORM.normYMax, rawNormY));
+  return {
+    x: Math.round(normX * CUP_STAGE_TRANSFORM.logicalWidth),
+    y: Math.round(normY * CUP_STAGE_TRANSFORM.logicalHeight),
   };
 }
 
@@ -1974,6 +2025,471 @@ export function evaluateLightReflectionStudy002(
   };
 }
 
+export type OpticalAssistTier002 =
+  | 'already_sufficient'
+  | 'cloth_only'
+  | 'spoon_angle_only'
+  | 'spoon_and_cloth'
+  | 'fallback_extended'
+  | 'already_settled';
+
+export interface OpticalAssistPlan002 {
+  tier: OpticalAssistTier002;
+  needsOverheadOn: boolean;
+  needsCandle: boolean;
+  targetSpoonPos: { x: number; y: number } | null;
+  targetSpoonAngle: number | null;
+  targetSpoonDeltaDeg: number;
+  targetClothCoverage: number | null;
+  expectedStudy: LightReflectionStudy002;
+}
+
+function normalizeDeg360(deg: number): number {
+  const m = deg % 360;
+  return m < 0 ? m + 360 : m;
+}
+
+function shortestSignedAngleDelta(fromDeg: number, toDeg: number): number {
+  return ((normalizeDeg360(toDeg) - normalizeDeg360(fromDeg) + 540) % 360) - 180;
+}
+
+function buildOpticalCandidateWorld002(
+  world: WorldState,
+  overrides: {
+    clothCoverage?: number;
+    spoonAngle?: number;
+    spoonPos?: { x: number; y: number };
+    candleActive?: boolean;
+    overheadOn?: boolean;
+  }
+): WorldState {
+  const clothCoverage =
+    typeof overrides.clothCoverage === 'number'
+      ? Number(clampUnitOptical(overrides.clothCoverage).toFixed(3))
+      : typeof world.encounter002.clothCoverage === 'number'
+        ? world.encounter002.clothCoverage
+        : world.encounter002.clothOnLamp
+          ? CUP002_OPTIMAL_CLOTH_COVERAGE
+          : 0;
+  const spoonAngle =
+    typeof overrides.spoonAngle === 'number'
+      ? normalizeDeg360(overrides.spoonAngle)
+      : world.tableObjects.colher.angle;
+  const spoonPos = overrides.spoonPos ?? {
+    x: world.tableObjects.colher.x,
+    y: world.tableObjects.colher.y,
+  };
+  const candleActive =
+    typeof overrides.candleActive === 'boolean'
+      ? overrides.candleActive
+      : world.tableObjects.vela.active;
+  const overheadOn =
+    typeof overrides.overheadOn === 'boolean'
+      ? overrides.overheadOn
+      : world.opticalControls?.overheadOn !== false;
+
+  return {
+    ...world,
+    opticalControls: {
+      ...(world.opticalControls ?? { overheadOn: true, clothOcclusion: clothCoverage }),
+      overheadOn,
+      clothOcclusion: clothCoverage,
+    },
+    tableObjects: {
+      ...world.tableObjects,
+      vela: { ...world.tableObjects.vela, active: candleActive },
+      colher: {
+        ...world.tableObjects.colher,
+        x: spoonPos.x,
+        y: spoonPos.y,
+        angle: spoonAngle,
+      },
+    },
+    encounter002: {
+      ...world.encounter002,
+      clothCoverage,
+      clothOnLamp: clothCoverage >= CUP002_CLOTH_DRAPE_THRESHOLD,
+    },
+  };
+}
+
+function scoreOpticalCandidate002(
+  study: LightReflectionStudy002,
+  clothDelta: number,
+  angleDeltaAbsDeg: number,
+  posDist = 0
+): number {
+  if (!study.isLegibleForDiscovery) return -Infinity;
+  // Prefer comfortable legibility margin over right-at-threshold configs (Part II — Item 8)
+  const comfortable =
+    study.spoonLegibilityQ >= 0.85 &&
+    study.clothCoverage >= 0.34 &&
+    study.localFiltrationSmile >= 0.24;
+  const comfortBonus = comfortable ? 10 : 0;
+  const cappedQ = Math.min(study.spoonLegibilityQ, 0.94);
+  const clothMargin = Math.min(study.localFiltrationSmile - 0.18, 0.42);
+  const movePenalty = clothDelta * 0.45 + (angleDeltaAbsDeg / 180) * 0.55 + (posDist / 260) * 1.2;
+  return comfortBonus + cappedQ * 4.2 + clothMargin * 0.55 - movePenalty;
+}
+
+/**
+ * Configuration-sensitive optical assist planner for Cup 002 (Part II — Items 6–9).
+ * Uses `evaluateLightReflectionStudy002` as sole authority and obeys the strict minimal-intervention order:
+ * 0. Current config already sufficient -> touch nothing (observe stability interval only).
+ * 1. Cloth coverage only (preserving spoon position & orientation).
+ * 2. Spoon orientation only (preserving spoon position & cloth coverage).
+ * 3. Spoon orientation + cloth coverage (preserving spoon position).
+ * 4. Extended fallback (lamp/candle, and only if strictly impossible at current spot, nearest spoon position).
+ */
+export function planOpticalAssist002(world: WorldState): OpticalAssistPlan002 {
+  const currentStudy = evaluateLightReflectionStudy002(world, false);
+  const curAngle = normalizeDeg360(world.tableObjects.colher.angle);
+  const curCoverage = currentStudy.clothCoverage;
+  const curPos = { x: world.tableObjects.colher.x, y: world.tableObjects.colher.y };
+
+  if (world.encounter002.reflectionSmileState === 'settled_true') {
+    return {
+      tier: 'already_settled',
+      needsOverheadOn: false,
+      needsCandle: false,
+      targetSpoonPos: null,
+      targetSpoonAngle: null,
+      targetSpoonDeltaDeg: 0,
+      targetClothCoverage: null,
+      expectedStudy: currentStudy,
+    };
+  }
+
+  // Tier 0: Situação inicial — current configuration already satisfies discovery rules
+  if (currentStudy.isLegibleForDiscovery) {
+    return {
+      tier: 'already_sufficient',
+      needsOverheadOn: false,
+      needsCandle: false,
+      targetSpoonPos: null,
+      targetSpoonAngle: null,
+      targetSpoonDeltaDeg: 0,
+      targetClothCoverage: null,
+      expectedStudy: currentStudy,
+    };
+  }
+
+  // Tier 1: Primeira possibilidade — keep spoon position & angle; adjust cloth coverage only
+  {
+    let bestC: number | null = null;
+    let bestScore = -Infinity;
+    let bestStudy: LightReflectionStudy002 | null = null;
+
+    const evalCloth = (cRaw: number) => {
+      const c = Number(clampUnitOptical(cRaw).toFixed(3));
+      const study = evaluateLightReflectionStudy002(
+        buildOpticalCandidateWorld002(world, { clothCoverage: c }),
+        false
+      );
+      const score = scoreOpticalCandidate002(study, Math.abs(c - curCoverage), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestC = c;
+        bestStudy = study;
+      }
+    };
+
+    for (let i = 0; i <= 35; i += 1) {
+      evalCloth(CUP002_CLOTH_PARTICIPATION_MIN + i * 0.02);
+    }
+    if (bestC !== null) {
+      const anchor = bestC;
+      for (let d = -0.03; d <= 0.031; d += 0.005) {
+        evalCloth(anchor + d);
+      }
+      return {
+        tier: 'cloth_only',
+        needsOverheadOn: false,
+        needsCandle: false,
+        targetSpoonPos: null,
+        targetSpoonAngle: null,
+        targetSpoonDeltaDeg: 0,
+        targetClothCoverage: bestC,
+        expectedStudy: bestStudy!,
+      };
+    }
+  }
+
+  // Tier 2: Segunda possibilidade — keep spoon position & cloth coverage; adjust spoon angle only
+  if (curCoverage >= CUP002_CLOTH_PARTICIPATION_MIN) {
+    let bestAngle: number | null = null;
+    let bestScore = -Infinity;
+    let bestStudy: LightReflectionStudy002 | null = null;
+
+    const evalAngle = (degRaw: number) => {
+      const deg = normalizeDeg360(degRaw);
+      const study = evaluateLightReflectionStudy002(
+        buildOpticalCandidateWorld002(world, { spoonAngle: deg }),
+        false
+      );
+      const deltaAbs = Math.abs(shortestSignedAngleDelta(curAngle, deg));
+      const score = scoreOpticalCandidate002(study, 0, deltaAbs);
+      if (score > bestScore) {
+        bestScore = score;
+        bestAngle = deg;
+        bestStudy = study;
+      }
+    };
+
+    for (let deg = 0; deg < 360; deg += 5) {
+      evalAngle(deg);
+    }
+    if (bestAngle !== null) {
+      const anchor = bestAngle;
+      for (let d = -6; d <= 6; d += 1) {
+        evalAngle(anchor + d);
+      }
+      return {
+        tier: 'spoon_angle_only',
+        needsOverheadOn: false,
+        needsCandle: false,
+        targetSpoonPos: null,
+        targetSpoonAngle: bestAngle,
+        targetSpoonDeltaDeg: Number(shortestSignedAngleDelta(curAngle, bestAngle).toFixed(1)),
+        targetClothCoverage: null,
+        expectedStudy: bestStudy!,
+      };
+    }
+  }
+
+  // Helper to search joint (spoonAngle, clothCoverage) at a fixed spoonPos & lighting state
+  const searchJointAngleAndCloth = (
+    spoonPos: { x: number; y: number },
+    overheadOn: boolean,
+    candleActive: boolean
+  ): {
+    angle: number;
+    coverage: number;
+    study: LightReflectionStudy002;
+    score: number;
+  } | null => {
+    let best: { angle: number; coverage: number; study: LightReflectionStudy002; score: number } | null = null;
+    const posDist = Math.hypot(spoonPos.x - curPos.x, spoonPos.y - curPos.y);
+
+    const evalPair = (degRaw: number, cRaw: number) => {
+      const deg = normalizeDeg360(degRaw);
+      const c = Number(clampUnitOptical(cRaw).toFixed(3));
+      const study = evaluateLightReflectionStudy002(
+        buildOpticalCandidateWorld002(world, {
+          spoonPos,
+          spoonAngle: deg,
+          clothCoverage: c,
+          overheadOn,
+          candleActive,
+        }),
+        false
+      );
+      const deltaAbs = Math.abs(shortestSignedAngleDelta(curAngle, deg));
+      const score = scoreOpticalCandidate002(study, Math.abs(c - curCoverage), deltaAbs, posDist);
+      if (score > (best?.score ?? -Infinity)) {
+        best = { angle: deg, coverage: c, study, score };
+      }
+    };
+
+    for (let deg = 0; deg < 360; deg += 12) {
+      for (let c = CUP002_CLOTH_PARTICIPATION_MIN; c <= 1.001; c += 0.04) {
+        evalPair(deg, c);
+      }
+    }
+    if (best) {
+      const anchorAngle = (best as { angle: number; coverage: number }).angle;
+      const anchorC = (best as { angle: number; coverage: number }).coverage;
+      for (let dA = -12; dA <= 12; dA += 2) {
+        for (let dC = -0.04; dC <= 0.041; dC += 0.01) {
+          evalPair(anchorAngle + dA, anchorC + dC);
+        }
+      }
+    }
+    return best;
+  };
+
+  // Tier 3: Terceira possibilidade — preserve spoon position, find joint (angle, clothCoverage)
+  const curOverheadOn = world.opticalControls?.overheadOn !== false;
+  const curCandleActive = Boolean(world.tableObjects.vela.active);
+  const tier3 = searchJointAngleAndCloth(curPos, curOverheadOn, curCandleActive);
+  if (tier3) {
+    return {
+      tier: 'spoon_and_cloth',
+      needsOverheadOn: false,
+      needsCandle: false,
+      targetSpoonPos: null,
+      targetSpoonAngle: tier3.angle,
+      targetSpoonDeltaDeg: Number(shortestSignedAngleDelta(curAngle, tier3.angle).toFixed(1)),
+      targetClothCoverage: tier3.coverage,
+      expectedStudy: tier3.study,
+    };
+  }
+
+  // Tier 4a: Quarta possibilidade — try enabling overhead lamp / candle FIRST while preserving spoon position
+  const lampTry = searchJointAngleAndCloth(curPos, true, curCandleActive);
+  if (lampTry) {
+    return {
+      tier: 'fallback_extended',
+      needsOverheadOn: !curOverheadOn,
+      needsCandle: false,
+      targetSpoonPos: null,
+      targetSpoonAngle: lampTry.angle,
+      targetSpoonDeltaDeg: Number(shortestSignedAngleDelta(curAngle, lampTry.angle).toFixed(1)),
+      targetClothCoverage: lampTry.coverage,
+      expectedStudy: lampTry.study,
+    };
+  }
+  const candleTry = searchJointAngleAndCloth(curPos, true, true);
+  if (candleTry) {
+    return {
+      tier: 'fallback_extended',
+      needsOverheadOn: !curOverheadOn,
+      needsCandle: !curCandleActive,
+      targetSpoonPos: null,
+      targetSpoonAngle: candleTry.angle,
+      targetSpoonDeltaDeg: Number(shortestSignedAngleDelta(curAngle, candleTry.angle).toFixed(1)),
+      targetClothCoverage: candleTry.coverage,
+      expectedStudy: candleTry.study,
+    };
+  }
+
+  // Tier 4b: Only if current spoon spot has zero valid configuration, pick closest valid tabletop spot
+  let bestFallback: {
+    pos: { x: number; y: number };
+    angle: number;
+    coverage: number;
+    study: LightReflectionStudy002;
+    dist: number;
+  } | null = null;
+  for (let x = CUP002_SPOON_LOGICAL_BOUNDS.minX; x <= CUP002_SPOON_LOGICAL_BOUNDS.maxX; x += 35) {
+    for (let y = CUP002_SPOON_LOGICAL_BOUNDS.minY; y <= CUP002_SPOON_LOGICAL_BOUNDS.maxY; y += 30) {
+      const dist = Math.hypot(x - curPos.x, y - curPos.y);
+      if (bestFallback && dist >= bestFallback.dist) continue;
+      const found = searchJointAngleAndCloth({ x, y }, true, true);
+      if (found) {
+        bestFallback = {
+          pos: { x, y },
+          angle: found.angle,
+          coverage: found.coverage,
+          study: found.study,
+          dist,
+        };
+      }
+    }
+  }
+
+  if (bestFallback) {
+    return {
+      tier: 'fallback_extended',
+      needsOverheadOn: !curOverheadOn,
+      needsCandle: !curCandleActive,
+      targetSpoonPos: bestFallback.pos,
+      targetSpoonAngle: bestFallback.angle,
+      targetSpoonDeltaDeg: Number(shortestSignedAngleDelta(curAngle, bestFallback.angle).toFixed(1)),
+      targetClothCoverage: bestFallback.coverage,
+      expectedStudy: bestFallback.study,
+    };
+  }
+
+  return {
+    tier: 'fallback_extended',
+    needsOverheadOn: !curOverheadOn,
+    needsCandle: !curCandleActive,
+    targetSpoonPos: null,
+    targetSpoonAngle: normalizeDeg360(CUP002_PEAK_GLARE_ANGLE_DEG + 72),
+    targetSpoonDeltaDeg: Number(
+      shortestSignedAngleDelta(curAngle, CUP002_PEAK_GLARE_ANGLE_DEG + 72).toFixed(1)
+    ),
+    targetClothCoverage: CUP002_OPTIMAL_CLOTH_COVERAGE,
+    expectedStudy: currentStudy,
+  };
+}
+
+/**
+ * Computes the shortest comfortable spoon rotation delta to deflect overhead glare in Cup 002.
+ */
+export function planSpoonDeflectAngle002(world: WorldState): {
+  targetAngleDeg: number;
+  deltaDeg: number;
+} {
+  const curAngle = normalizeDeg360(world.tableObjects.colher.angle);
+  // Two symmetric non-glare axes perpendicular to peak glare (-24°): 66° and 246°
+  const optA = normalizeDeg360(CUP002_PEAK_GLARE_ANGLE_DEG + 90);
+  const optB = normalizeDeg360(CUP002_PEAK_GLARE_ANGLE_DEG - 90);
+  const dA = shortestSignedAngleDelta(curAngle, optA);
+  const dB = shortestSignedAngleDelta(curAngle, optB);
+  const chosenDelta = Math.abs(dA) <= Math.abs(dB) ? dA : dB;
+  // If already right on a non-glare angle, still turn gently by 36° to demonstrate the reflection shift
+  if (Math.abs(chosenDelta) < 16) {
+    return { targetAngleDeg: normalizeDeg360(curAngle + 36), deltaDeg: 36 };
+  }
+  return {
+    targetAngleDeg: normalizeDeg360(curAngle + chosenDelta),
+    deltaDeg: Number(chosenDelta.toFixed(1)),
+  };
+}
+
+/**
+ * Zero-loss angular drag step accumulator for Cup 002's silver spoon (Part II — Item 10).
+ * Preserves angular continuity across ±180° wrap and preserves sub-threshold tiny movements
+ * (e.g. 40 x 0.3° = 12.0°) while keeping the central pivot safety radius and overall sensitivity intact.
+ */
+export function stepSpoonPointerRotate002(input: {
+  pointerClientX: number;
+  pointerClientY: number;
+  centerClientX: number;
+  centerClientY: number;
+  lastPointerAngleDeg: number;
+  lastClientX: number;
+  accumulatedDeltaDeg: number;
+  pivotSafeRadiusPx?: number;
+}): {
+  appliedDeltaDeg: number;
+  shouldApply: boolean;
+  nextPointerAngleDeg: number;
+  nextClientX: number;
+  nextAccumulatedDeltaDeg: number;
+} {
+  const safeRadius = input.pivotSafeRadiusPx ?? 14;
+  const dxFromCenter = input.pointerClientX - input.centerClientX;
+  const dyFromCenter = input.pointerClientY - input.centerClientY;
+  const dist = Math.hypot(dxFromCenter, dyFromCenter);
+
+  let rawDelta = 0;
+  let nextPointerAngleDeg = input.lastPointerAngleDeg;
+
+  if (dist > safeRadius) {
+    const curAngleDeg = (Math.atan2(dyFromCenter, dxFromCenter) * 180) / Math.PI;
+    rawDelta = curAngleDeg - input.lastPointerAngleDeg;
+    if (rawDelta > 180) rawDelta -= 360;
+    if (rawDelta < -180) rawDelta += 360;
+    nextPointerAngleDeg = curAngleDeg;
+  } else {
+    rawDelta = (input.pointerClientX - input.lastClientX) * 1.15;
+  }
+
+  const totalPending = input.accumulatedDeltaDeg + rawDelta;
+  if (Math.abs(totalPending) >= 0.1) {
+    const appliedDeltaDeg = Number(totalPending.toFixed(2));
+    const remainder = Number((totalPending - appliedDeltaDeg).toFixed(4));
+    return {
+      appliedDeltaDeg,
+      shouldApply: appliedDeltaDeg !== 0,
+      nextPointerAngleDeg,
+      nextClientX: input.pointerClientX,
+      nextAccumulatedDeltaDeg: remainder,
+    };
+  }
+
+  return {
+    appliedDeltaDeg: 0,
+    shouldApply: false,
+    nextPointerAngleDeg,
+    nextClientX: input.pointerClientX,
+    nextAccumulatedDeltaDeg: totalPending,
+  };
+}
+
 /**
  * Playable perspective-study evaluator for Cup 006 (§3).
  * Strictly distinguishes presenting the objects from actually observing them:
@@ -2134,9 +2650,12 @@ export function buildDialogueUnits(beat: DialogueStepInput): DialogueReadingUnit
     });
   }
 
-  // Group consecutive lines from the same speaker into coherent reading blocks (<= 195 chars)
-  // while always starting a new unit on speaker transitions or long passages (§2).
-  const MAX_GROUPED_UNIT_CHARS = 195;
+  // Group consecutive lines from the same speaker into coherent reading blocks (<= 280 chars),
+  // and coalesce narrator sensoryProse + narrator continuation describing the same material event
+  // (<= 440 chars) so a single material event reads smoothly without artificial micro-clicks,
+  // while preserving 100% of the authorial manuscript verbatim and splitting on speaker changes.
+  const MAX_GROUPED_UNIT_CHARS = 280;
+  const MAX_COALESCED_NARRATOR_CHARS = 440;
   beat.lines.forEach((rawLine, idx) => {
     const trimmed = rawLine.trim();
     if (!trimmed) return;
@@ -2144,6 +2663,17 @@ export function buildDialogueUnits(beat: DialogueStepInput): DialogueReadingUnit
     const cleaned = stripRedundantSpeakerPrefix(trimmed) || trimmed;
     const speakerLabel = labelForSpeakerRole(role, beat.speaker);
     const prev = units[units.length - 1];
+
+    if (
+      prev &&
+      prev.isSensoryContext &&
+      role === 'narrator' &&
+      prev.speakerRole === 'narrator' &&
+      prev.text.length + 1 + cleaned.length <= MAX_COALESCED_NARRATOR_CHARS
+    ) {
+      prev.text = `${prev.text}\n${cleaned}`;
+      return;
+    }
 
     if (
       prev &&
@@ -2329,7 +2859,8 @@ export function moveTabletopCupFreely(
  * allowing a future lift from the new resting position to record a fresh coffee ring.
  */
 export function settleTabletopCup(world: WorldState): WorldState {
-  if (!world.tableObjects.xicara.liftedInDrag) return world;
+  const hasOrigin = Boolean(world.encounter001.cupGestureOrigin);
+  if (!world.tableObjects.xicara.liftedInDrag && !hasOrigin) return world;
   return {
     ...world,
     tableObjects: {
@@ -2339,6 +2870,12 @@ export function settleTabletopCup(world: WorldState): WorldState {
         liftedInDrag: false,
       },
     },
+    encounter001: hasOrigin
+      ? {
+          ...world.encounter001,
+          cupGestureOrigin: null,
+        }
+      : world.encounter001,
   };
 }
 

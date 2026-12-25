@@ -1103,3 +1103,38 @@ export function resolveRuptura1MirrorMemorySpec(objectId: string): Ruptura1Mirro
   };
 }
 
+/**
+ * Part IX (Item 34): Clicking "Permanecer na câmara" from the `sealed` stage must conclude
+ * Ruptura I AND immediately enter chamber lingering in a single click — zero redundant confirmation.
+ */
+export function resolveRuptura1LingerOnConclude(params: {
+  isSandbox: boolean;
+  hasDesvelamentoHandler: boolean;
+}): { shouldConclude: true; enterLingeringImmediately: boolean } {
+  return {
+    shouldConclude: true,
+    enterLingeringImmediately: !params.isSandbox && params.hasDesvelamentoHandler,
+  };
+}
+
+/**
+ * Part IX (Item 35): Preserves reached vestige coordinates across pause/resume even if
+ * the pointer was released while the pause menu was open, preventing any silent snap-back.
+ */
+export function preserveVestigePositionsOnPauseRelease(
+  currentPositions: Record<string, { x: number; y: number }>,
+  activeDrag: { objectId: string; x: number; y: number } | null
+): Record<string, { x: number; y: number }> {
+  if (!activeDrag) return currentPositions;
+  const profile = resolveRuptura1VestigeProfile(activeDrag.objectId);
+  if (!profile.allowsFreeReposition) return currentPositions;
+  return {
+    ...currentPositions,
+    [activeDrag.objectId]: {
+      x: activeDrag.x,
+      y: activeDrag.y,
+    },
+  };
+}
+
+

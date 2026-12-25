@@ -1288,33 +1288,239 @@ export function isCup006FullInspectionReady(enc: Encounter006State): {
 }
 
 /**
- * Computes a positive rotation delta guiding Cup 006 smoothly to the next UNOBSERVED porcelain perspective
- * (`rim_contrast` -> `interior_dark` -> `exterior_white`) instead of applying a blind fixed increment.
+ * Planning comfort margins for Cup 006 porcelain assistance (Part III — Item 15).
+ * Recognition thresholds remain untouched at 0.25 (exterior) and 0.75 (interior).
  */
-export function getNextUnobservedCupAngleDelta006(enc: Encounter006State): number {
-  const seen = enc.observedCupPerspectives ?? [];
-  const currentNorm = ((enc.cupAngle % 360) + 360) % 360;
-  const currentPerspective = evaluateCup006UnifiedMaterialState(enc).directRender.perspective;
+export const CUP006_ASSIST_EXTERIOR_MAX_DD = 0.2;
+export const CUP006_ASSIST_INTERIOR_MIN_DD = 0.8;
 
-  let targetAngle: number;
-  if (!seen.includes('rim_contrast') && currentPerspective !== 'rim_contrast') {
-    targetAngle = 92;
-  } else if (!seen.includes('interior_dark') && currentPerspective !== 'interior_dark') {
-    targetAngle = 180;
-  } else if (!seen.includes('exterior_white') && currentPerspective !== 'exterior_white') {
-    targetAngle = 16;
-  } else {
-    // All perspectives observed: gently rotate into the next distinct perspective for inspection
-    targetAngle =
-      currentPerspective === 'exterior_white'
-        ? 92
-        : currentPerspective === 'rim_contrast'
-          ? 180
-          : 16;
+export interface Cup006PorcelainAssistPlan {
+  targetPerspective: 'exterior_white' | 'interior_dark';
+  needsReposition: boolean;
+  startPos: { x: number; y: number };
+  targetPos: { x: number; y: number };
+  repositionDistancePx: number;
+  targetAngleDeg: number;
+  angleDeltaDeg: number;
+  expectedDirectDotDd: number;
+}
+
+function normalizeAngle006(deg: number): number {
+  const m = deg % 360;
+  return m < 0 ? m + 360 : m;
+}
+
+function shortestSignedDelta006(fromDeg: number, toDeg: number): number {
+  return ((normalizeAngle006(toDeg) - normalizeAngle006(fromDeg) + 540) % 360) - 180;
+}
+
+function satisfiesCup006AssistComfort(
+  target: 'exterior_white' | 'interior_dark',
+  unified: Cup006UnifiedMaterialState
+): boolean {
+  if (target === 'interior_dark') {
+    return (
+      unified.directRender.perspective === 'interior_dark' &&
+      unified.cupReflection.directDotDd >= CUP006_ASSIST_INTERIOR_MIN_DD
+    );
+  }
+  return (
+    unified.directRender.perspective === 'exterior_white' &&
+    unified.cupReflection.directDotDd <= CUP006_ASSIST_EXTERIOR_MAX_DD
+  );
+}
+
+function findBestComfortableAngleAtPos006(
+  enc: Encounter006State,
+  pos: { x: number; y: number },
+  target: 'exterior_white' | 'interior_dark',
+  stepDeg = 2
+): { angleDeg: number; deltaDeg: number; directDotDd: number } | null {
+  const curNorm = normalizeAngle006(enc.cupAngle);
+  let best: { angleDeg: number; deltaDeg: number; directDotDd: number; score: number } | null = null;
+
+  for (let deg = 0; deg < 360; deg += stepDeg) {
+    const unified = evaluateCup006UnifiedMaterialState(
+      { ...enc, cupAngle: deg, cupPos: pos },
+      { cupStagePos: pos }
+    );
+    if (!satisfiesCup006AssistComfort(target, unified)) continue;
+
+    const dd = unified.cupReflection.directDotDd;
+    const signedDelta = shortestSignedDelta006(curNorm, deg);
+    const absDelta = Math.abs(signedDelta);
+    // Margin past comfort boundary (capped so small travel wins once comfortably visible)
+    const margin =
+      target === 'interior_dark'
+        ? Math.min(0.12, dd - CUP006_ASSIST_INTERIOR_MIN_DD)
+        : Math.min(0.12, CUP006_ASSIST_EXTERIOR_MAX_DD - dd);
+    // Prefer comfortable visibility margin combined with minimal comfortable angular travel
+    const score = margin * 8.0 - (absDelta / 180) * 1.4;
+    if (!best || score > best.score) {
+      best = {
+        angleDeg: deg,
+        deltaDeg: Number(signedDelta.toFixed(1)),
+        directDotDd: dd,
+        score,
+      };
+    }
   }
 
-  const rawDelta = (targetAngle - currentNorm + 360) % 360;
-  return rawDelta < 18 ? rawDelta + 90 : rawDelta;
+  return best
+    ? { angleDeg: best.angleDeg, deltaDeg: best.deltaDeg, directDotDd: best.directDotDd }
+    : null;
+}
+
+/**
+ * Perspective-aware porcelain assist planner for Cup 006 (Part III — Items 12–16).
+ * - Evaluates actual direct exposure via `evaluateCup006UnifiedMaterialState` rather than fixed angles.
+ * - Prefers rotating at the player's current porcelain position whenever a comfortable orientation exists.
+ * - Only plans a minimal nearby tabletop slide within `CUP006_TABLE_BOUNDS` (respecting mirror clearance)
+ *   when the desired surface cannot be comfortably observed from the current position.
+ */
+export function planCup006PorcelainAssist(enc: Encounter006State): Cup006PorcelainAssistPlan {
+  const seen = enc.observedCupPerspectives ?? [];
+  const startPos = resolveCup006StagePosFromState(enc);
+  const currentUnified = evaluateCup006UnifiedMaterialState(enc, { cupStagePos: startPos });
+  const currentPerspective = currentUnified.directRender.perspective;
+  const inspection = isCup006FullInspectionReady(enc);
+
+  let targetPerspective: 'exterior_white' | 'interior_dark';
+  if (!inspection.interiorSeen && currentPerspective !== 'interior_dark') {
+    targetPerspective = 'interior_dark';
+  } else if (!inspection.exteriorSeen && currentPerspective !== 'exterior_white') {
+    targetPerspective = 'exterior_white';
+  } else if (!seen.includes('interior_dark') && currentPerspective !== 'interior_dark') {
+    targetPerspective = 'interior_dark';
+  } else if (!seen.includes('exterior_white') && currentPerspective !== 'exterior_white') {
+    targetPerspective = 'exterior_white';
+  } else {
+    targetPerspective = currentPerspective === 'interior_dark' ? 'exterior_white' : 'interior_dark';
+  }
+
+  // 1. Try current porcelain position first — zero unnecessary repositioning (Item 14)
+  const atCurrent = findBestComfortableAngleAtPos006(enc, startPos, targetPerspective, 2);
+  if (atCurrent) {
+    return {
+      targetPerspective,
+      needsReposition: false,
+      startPos,
+      targetPos: startPos,
+      repositionDistancePx: 0,
+      targetAngleDeg: atCurrent.angleDeg,
+      angleDeltaDeg: atCurrent.deltaDeg,
+      expectedDirectDotDd: atCurrent.directDotDd,
+    };
+  }
+
+  // 2. Reposition ONLY when current location cannot comfortably reveal the unobserved surface (Item 15).
+  // Search nearest valid tabletop position within legitimate bounds & mirror clearance (never reset to default).
+  const probeAngle = targetPerspective === 'interior_dark' ? 180 : 0;
+  type Candidate006 = {
+    pos: { x: number; y: number };
+    dist: number;
+    angleDeg: number;
+    deltaDeg: number;
+    directDotDd: number;
+  };
+  const bestBox: { current: Candidate006 | null } = { current: null };
+
+  const evaluateCandidatePos = (rawX: number, rawY: number, angleStep: number) => {
+    const pos = clampCup006StagePos(rawX, rawY);
+    const dist = Math.hypot(pos.x - startPos.x, pos.y - startPos.y);
+    const cur = bestBox.current;
+    if (cur && dist > cur.dist + 18) return;
+    // Fast pre-check at extrema orientation before scanning full angles
+    const quick = evaluateCup006UnifiedMaterialState(
+      { ...enc, cupAngle: probeAngle, cupPos: pos },
+      { cupStagePos: pos }
+    );
+    const quickLikely =
+      targetPerspective === 'interior_dark'
+        ? quick.cupReflection.directDotDd >= CUP006_ASSIST_INTERIOR_MIN_DD - 0.04
+        : quick.cupReflection.directDotDd <= CUP006_ASSIST_EXTERIOR_MAX_DD + 0.04;
+    if (!quickLikely) return;
+
+    const angleMatch = findBestComfortableAngleAtPos006(enc, pos, targetPerspective, angleStep);
+    if (!angleMatch) return;
+
+    const latest = bestBox.current;
+    if (
+      !latest ||
+      dist < latest.dist - 0.5 ||
+      (Math.abs(dist - latest.dist) <= 0.5 && Math.abs(angleMatch.deltaDeg) < Math.abs(latest.deltaDeg))
+    ) {
+      bestBox.current = {
+        pos,
+        dist,
+        angleDeg: angleMatch.angleDeg,
+        deltaDeg: angleMatch.deltaDeg,
+        directDotDd: angleMatch.directDotDd,
+      };
+    }
+  };
+
+  for (let x = CUP006_TABLE_BOUNDS.minX; x <= CUP006_TABLE_BOUNDS.maxX; x += 15) {
+    for (let y = CUP006_TABLE_BOUNDS.minY; y <= CUP006_TABLE_BOUNDS.maxY; y += 12) {
+      evaluateCandidatePos(x, y, 6);
+    }
+  }
+
+  if (bestBox.current) {
+    const anchor = bestBox.current.pos;
+    for (let dx = -15; dx <= 15; dx += 3) {
+      for (let dy = -12; dy <= 12; dy += 3) {
+        evaluateCandidatePos(anchor.x + dx, anchor.y + dy, 2);
+      }
+    }
+    const finalPick = bestBox.current;
+    return {
+      targetPerspective,
+      needsReposition: true,
+      startPos,
+      targetPos: finalPick.pos,
+      repositionDistancePx: Number(finalPick.dist.toFixed(1)),
+      targetAngleDeg: finalPick.angleDeg,
+      angleDeltaDeg: finalPick.deltaDeg,
+      expectedDirectDotDd: finalPick.directDotDd,
+    };
+  }
+
+  // Ultimate fallback (should never be reached within CUP006_TABLE_BOUNDS)
+  const fallbackPos = { ...CUP006_DEFAULT_STAGE_POS };
+  const fallbackAngle =
+    findBestComfortableAngleAtPos006(enc, fallbackPos, targetPerspective, 2) ?? {
+      angleDeg: probeAngle,
+      deltaDeg: Number(shortestSignedDelta006(enc.cupAngle, probeAngle).toFixed(1)),
+      directDotDd: evaluateCup006UnifiedMaterialState(
+        { ...enc, cupAngle: probeAngle, cupPos: fallbackPos },
+        { cupStagePos: fallbackPos }
+      ).cupReflection.directDotDd,
+    };
+  return {
+    targetPerspective,
+    needsReposition: Math.hypot(fallbackPos.x - startPos.x, fallbackPos.y - startPos.y) > 1,
+    startPos,
+    targetPos: fallbackPos,
+    repositionDistancePx: Number(Math.hypot(fallbackPos.x - startPos.x, fallbackPos.y - startPos.y).toFixed(1)),
+    targetAngleDeg: fallbackAngle.angleDeg,
+    angleDeltaDeg: fallbackAngle.deltaDeg,
+    expectedDirectDotDd: fallbackAngle.directDotDd,
+  };
+}
+
+/**
+ * Computes a geometry-aware rotation delta guiding Cup 006 smoothly to the next UNOBSERVED porcelain perspective
+ * using `planCup006PorcelainAssist` (evaluated via `evaluateCup006UnifiedMaterialState`).
+ */
+export function getNextUnobservedCupAngleDelta006(enc: Encounter006State): number {
+  const plan = planCup006PorcelainAssist(enc);
+  if (Math.abs(plan.angleDeltaDeg) >= 8) {
+    return plan.angleDeltaDeg;
+  }
+  const curNorm = normalizeAngle006(enc.cupAngle);
+  const positiveDelta = (plan.targetAngleDeg - curNorm + 360) % 360;
+  return positiveDelta < 12 ? positiveDelta + 90 : positiveDelta;
 }
 
 /**

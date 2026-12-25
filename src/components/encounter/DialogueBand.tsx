@@ -75,6 +75,8 @@ export interface DialogueBandProps {
   canContemplateHall?: boolean;
   currentFraming: CameraFraming;
   paused: boolean;
+  /** Part V (Item 20): Temporarily suspends visibility, focus, pointers, and timers while keeping reading state mounted */
+  suspended?: boolean;
   cardTestId?: string;
   choiceTestIdPrefix?: string;
   onAdvanceChoice: (choiceId: string) => void;
@@ -185,6 +187,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   canContemplateHall = false,
   currentFraming,
   paused,
+  suspended = false,
   cardTestId = 'morning-dialogue-card',
   choiceTestIdPrefix = 'choice-',
   onAdvanceChoice,
@@ -389,7 +392,14 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   // Progressive typewriter reveal (opt-in only; instant full text is the default in Etapa 1.1)
   useEffect(() => {
-    if (paused || textCadence.immediate || isDwellingInSilence || isFreeLingering || isHallContemplation) {
+    if (
+      suspended ||
+      paused ||
+      textCadence.immediate ||
+      isDwellingInSilence ||
+      isFreeLingering ||
+      isHallContemplation
+    ) {
       return;
     }
     if (!currentUnit || revealedChars >= currentText.length) return;
@@ -405,6 +415,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setRevealedChars(nextCount);
     }, delayMs);
   }, [
+    suspended,
     paused,
     textCadence,
     isDwellingInSilence,
@@ -451,6 +462,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
 
   useEffect(() => {
     if (
+      suspended ||
       paused ||
       isDwellingInSilence ||
       isFreeLingering ||
@@ -473,6 +485,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       setInvestigationCollapsed(true);
     }, readGraceMs);
   }, [
+    suspended,
     paused,
     isDwellingInSilence,
     isFreeLingering,
@@ -496,6 +509,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   // Intentionally omits `paused` from deps so `experienceClock` freezes and preserves remaining time on pause/resume.
   useEffect(() => {
     if (
+      suspended ||
       !conduction.dialogueOwnsAutonomousTimer ||
       !conduction.autonomousAdvanceChoiceId ||
       !allUnitsRevealed ||
@@ -518,6 +532,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       onAdvanceChoice(targetChoiceId);
     }, effectiveDelayMs);
   }, [
+    suspended,
     conduction.dialogueOwnsAutonomousTimer,
     conduction.autonomousAdvanceChoiceId,
     conduction.autonomousDelayMs,
@@ -537,6 +552,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   // Retracted dialogue explicitly blocks silent auto-advance & backdrop advance!
   const overlayOpen = historyOpen || auxControlsOpen || investigationCollapsed;
   useEffect(() => {
+    if (suspended) return;
     const allowed = canAutoAdvanceDialogueBeat({
       autoAdvanceEnabled: Boolean(world.autoAdvanceDialogue),
       paused,
@@ -556,6 +572,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       handleAdvanceReading();
     }, delayMs);
   }, [
+    suspended,
     world.autoAdvanceDialogue,
     paused,
     isDwellingInSilence,
@@ -577,6 +594,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   useEffect(() => {
     if (backdropAdvanceNonce <= prevBackdropNonceRef.current) return;
     prevBackdropNonceRef.current = backdropAdvanceNonce;
+    if (suspended) return;
     const allowed = canAdvanceByBackdropClick({
       paused,
       isDwellingInSilence,
@@ -595,6 +613,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
       handleAdvanceReading();
     }
   }, [
+    suspended,
     backdropAdvanceNonce,
     paused,
     isDwellingInSilence,
@@ -613,7 +632,7 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
   // Keyboard support: Space / Enter advances current unit or reading_advance beat directly
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (paused || isDwellingInSilence || isFreeLingering || isHallContemplation) return;
+      if (suspended || paused || isDwellingInSilence || isFreeLingering || isHallContemplation) return;
       if (isManipulatingObject || overlayOpen) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.target instanceof HTMLButtonElement) return;
@@ -628,7 +647,9 @@ export const DialogueBand: React.FC<DialogueBandProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  if (isHallContemplation) return null;
+  // Part V (Item 20): Return null internally while keeping component fiber mounted so
+  // unitIndex, queue, revealedChars, and conversationHistory survive HUD hide & POI focus intact.
+  if (suspended || isHallContemplation) return null;
 
   // MODE A: True Dwelling Silence — docked calmly in the upper-left window margin on desktop, keeping table & Bode unobstructed
   if (isDwellingInSilence && !isFreeLingering) {

@@ -1,8 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DoorOpen, Pause } from 'lucide-react';
 import { ASSETS, resolveBodePoseAsset } from '../game/assets';
 import { cafeAudio } from '../game/audio';
+import {
+  collectNewlyTriggeredDepartureCues,
+  createDeparture002Snapshot,
+  createDeparture003Snapshot,
+  createDeparture015Snapshot,
+  DepartureRouteStageBackdropKey,
+  evaluateDeparture002Timeline,
+  evaluateDeparture003Timeline,
+  evaluateDeparture015Timeline,
+  evaluateDepartureExitRoute,
+  isMaterializedDepartureEpisode,
+  resolveDepartureBackdropArchitecture,
+} from '../game/departureStaging';
 import { getEpisodeImplementationStatus } from '../game/dramaturgia';
+import { experienceClock } from '../game/experienceClock';
 import {
   RECURRING_MEDO_JAR_STAGE_LAYOUT,
   resolveRecurringAdultChairStageLayout,
@@ -13,6 +27,7 @@ import {
   resolveVisitIntervalStage,
 } from '../game/visitLifecycle';
 import { WorldState } from '../game/types';
+import { projectCoverRect } from '../utils/coverFrame';
 import { SEATED_BODE_STAGE_RECT, TABLE_TOP_Y } from './encounter/encounterStageAssets';
 import { HomeReflectionView } from './HomeReflectionView';
 
@@ -32,6 +47,74 @@ interface VisitIntervalViewProps {
 const DESIGN_WIDTH = 1600;
 const DESIGN_HEIGHT = 900;
 
+const ROUTE_STAGE_BACKDROP_ASSETS: Record<DepartureRouteStageBackdropKey, string> = {
+  poraoDegraus016: ASSETS.poraoDegraus016,
+  porao: ASSETS.porao,
+  sala: ASSETS.sala,
+  portaBaixaAnimal011: ASSETS.portaBaixaAnimal011,
+  ruaChuvosa: ASSETS.ruaChuvosa,
+};
+
+/** Discreet painterly Bode dark-robed hand matching his gothic wool sleeve & antique brass cuff */
+const BodeDepartureHand: React.FC<{
+  x: number;
+  y: number;
+  rotateDeg?: number;
+  opacity: number;
+  testId: string;
+}> = ({ x, y, rotateDeg = 0, opacity, testId }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={testId}
+      className="pointer-events-none absolute z-[20]"
+      style={{
+        left: `${x}px`,
+        top: `${y}px`,
+        width: '132px',
+        height: '78px',
+        transform: `translate(-36%, -45%) rotate(${rotateDeg}deg)`,
+        opacity,
+        filter: 'drop-shadow(0 10px 14px rgba(0,0,0,0.72))',
+      }}
+    >
+      <svg viewBox="0 0 132 78" className="w-full h-full overflow-visible">
+        <defs>
+          <linearGradient id="visitBodeSleeveGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#1b1817" />
+            <stop offset="55%" stopColor="#110f0e" />
+            <stop offset="100%" stopColor="#090808" />
+          </linearGradient>
+          <linearGradient id="visitBodeHandGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#5d5248" />
+            <stop offset="65%" stopColor="#3c332c" />
+            <stop offset="100%" stopColor="#26201c" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M 54 18 L 130 6 L 130 48 L 62 50 Z"
+          fill="url(#visitBodeSleeveGrad)"
+          stroke="rgba(182, 146, 98, 0.22)"
+          strokeWidth="1"
+        />
+        <path
+          d="M 55 18 L 63 17 L 66 49 L 58 50 Z"
+          fill="#2d2318"
+          stroke="rgba(202, 158, 96, 0.48)"
+          strokeWidth="1"
+        />
+        <path
+          d="M 58 21 C 44 21, 31 24, 18 31 C 14 33, 14 38, 19 39 C 28 38, 36 37, 42 38 C 31 41, 20 45, 16 49 C 14 52, 18 56, 24 54 C 35 50, 44 48, 56 48 Z"
+          fill="url(#visitBodeHandGrad)"
+          stroke="rgba(224, 194, 150, 0.2)"
+          strokeWidth="0.9"
+        />
+      </svg>
+    </div>
+  );
+};
+
 export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   world,
   paused = false,
@@ -44,11 +127,26 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   onOpenDomesticNotebook,
   onReturnNextMorning,
 }) => {
+  const mainRef = useRef<HTMLElement | null>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef<boolean>(paused);
-  const exitTimerRef = useRef<number | null>(null);
+  const firedGestureCuesRef = useRef<Set<string>>(new Set());
+  const firedRouteCuesRef = useRef<Set<string>>(new Set());
+  const exitCompletedRef = useRef<boolean>(false);
+  const onCompleteFarewellRef = useRef(onCompleteFarewell);
+  useEffect(() => {
+    onCompleteFarewellRef.current = onCompleteFarewell;
+  }, [onCompleteFarewell]);
+
   const [exitingThroughDoor, setExitingThroughDoor] = useState(false);
   const [doorHovered, setDoorHovered] = useState(false);
+  const [gestureElapsedMs, setGestureElapsedMs] = useState(0);
+  const [exitRouteElapsedMs, setExitRouteElapsedMs] = useState(0);
+  const [backdropAspect, setBackdropAspect] = useState(16 / 9);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : DESIGN_WIDTH,
+    height: typeof window !== 'undefined' ? window.innerHeight : DESIGN_HEIGHT,
+  }));
   const [stageScale, setStageScale] = useState(() => {
     if (typeof window === 'undefined') return 1;
     return Math.max(window.innerWidth / DESIGN_WIDTH, window.innerHeight / DESIGN_HEIGHT);
@@ -59,6 +157,10 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   const isFarewell = stage === 'farewell';
   const isHome = stage === 'home';
   const staging = resolveMorningDepartureStaging(world);
+  const architecture = useMemo(
+    () => resolveDepartureBackdropArchitecture(staging.settingKind, staging.backdropKey),
+    [staging.settingKind, staging.backdropKey]
+  );
   const persistedChairLayout = resolveRecurringAdultChairStageLayout(world);
   const hasUnlockedMedoJar =
     staging.episodeId === '003' ||
@@ -68,6 +170,24 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
     staging.episodeId === '015' ||
     staging.episodeId === '017' ||
     Boolean(world.dramaturgia.adultChairPlaced);
+
+  // Capture REAL ending positions once per visit departure so objects NEVER snap or reset mid-gesture
+  const departureSessionKey = `${stage}:${staging.episodeId}:${world.visit?.visitNumber ?? 1}`;
+  const snapshot002 = useMemo(
+    () => createDeparture002Snapshot(world),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [departureSessionKey]
+  );
+  const snapshot003 = useMemo(
+    () => createDeparture003Snapshot(world),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [departureSessionKey]
+  );
+  const snapshot015 = useMemo(
+    () => createDeparture015Snapshot(world),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [departureSessionKey]
+  );
 
   const canOfferBriefPassage =
     !isFarewell &&
@@ -80,25 +200,184 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
     pausedRef.current = paused;
   }, [paused]);
 
+  // Reset departure timelines cleanly whenever entering a new visit stage/episode
+  useEffect(() => {
+    setExitingThroughDoor(false);
+    setGestureElapsedMs(0);
+    setExitRouteElapsedMs(0);
+    firedGestureCuesRef.current = new Set();
+    firedRouteCuesRef.current = new Set();
+    exitCompletedRef.current = false;
+  }, [departureSessionKey]);
+
   useEffect(() => {
     const updateScale = () => {
-      setStageScale(
-        Math.max(window.innerWidth / DESIGN_WIDTH, window.innerHeight / DESIGN_HEIGHT)
-      );
+      const rect = mainRef.current?.getBoundingClientRect();
+      const vw = rect && rect.width > 0 ? rect.width : window.innerWidth || DESIGN_WIDTH;
+      const vh = rect && rect.height > 0 ? rect.height : window.innerHeight || DESIGN_HEIGHT;
+      setViewportSize({ width: vw, height: vh });
+      setStageScale(Math.max(vw / DESIGN_WIDTH, vh / DESIGN_HEIGHT));
     };
     updateScale();
+    const el = mainRef.current;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateScale);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, []);
 
+  // Part VII & VIII (Items 26–29, 32): Pause-safe materialized Bode departure clock (002, 003, 015)
   useEffect(() => {
-    return () => {
-      if (exitTimerRef.current !== null) {
-        window.clearTimeout(exitTimerRef.current);
-        exitTimerRef.current = null;
+    if (!isFarewell || exitingThroughDoor) return;
+    if (!isMaterializedDepartureEpisode(staging.episodeId)) return;
+
+    if (world.reducedMotion) {
+      setGestureElapsedMs(99999);
+      return;
+    }
+
+    const startClockMs = experienceClock.nowMs() - gestureElapsedMs;
+    const cancel = experienceClock.setInterval(() => {
+      const nextMs = Math.max(0, experienceClock.nowMs() - startClockMs);
+      setGestureElapsedMs(nextMs);
+    }, 28);
+
+    return () => cancel();
+    // Intentionally excludes `paused` and `gestureElapsedMs` so `experienceClock` freezes & resumes seamlessly
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFarewell, exitingThroughDoor, staging.episodeId, world.reducedMotion, departureSessionKey]);
+
+  const eval002 = useMemo(
+    () => evaluateDeparture002Timeline(snapshot002, gestureElapsedMs, world.reducedMotion),
+    [snapshot002, gestureElapsedMs, world.reducedMotion]
+  );
+  const eval003 = useMemo(
+    () => evaluateDeparture003Timeline(snapshot003, gestureElapsedMs, world.reducedMotion),
+    [snapshot003, gestureElapsedMs, world.reducedMotion]
+  );
+  const eval015 = useMemo(
+    () => evaluateDeparture015Timeline(snapshot015, gestureElapsedMs, world.reducedMotion),
+    [snapshot015, gestureElapsedMs, world.reducedMotion]
+  );
+
+  // Idempotent one-shot foley triggers for materialized departures (never replays after pause/resume)
+  useEffect(() => {
+    if (!isFarewell || exitingThroughDoor || paused || world.reducedMotion) return;
+    if (staging.episodeId === '002') {
+      const fresh = collectNewlyTriggeredDepartureCues(
+        firedGestureCuesRef.current,
+        eval002.reachedCueIds
+      );
+      for (const cue of fresh) {
+        if (cue === 'cloth_gather_002') cafeAudio.playMaterialTouch('cloth');
+        if (cue === 'cloth_fold_rest_002') cafeAudio.playWoodCreak();
       }
-    };
-  }, []);
+    } else if (staging.episodeId === '003') {
+      const fresh = collectNewlyTriggeredDepartureCues(
+        firedGestureCuesRef.current,
+        eval003.reachedCueIds
+      );
+      for (const cue of fresh) {
+        if (cue === 'cork_seat_003') cafeAudio.playCorkPop();
+        if (cue === 'glass_on_wood_003') cafeAudio.playMaterialTouch('brass_glass');
+      }
+    } else if (staging.episodeId === '015') {
+      const fresh = collectNewlyTriggeredDepartureCues(
+        firedGestureCuesRef.current,
+        eval015.reachedCueIds
+      );
+      for (const cue of fresh) {
+        if (cue === 'knife_pickup_015') cafeAudio.playMaterialTouch('silver');
+        if (cue === 'knife_stored_015') cafeAudio.playWoodCreak();
+      }
+    }
+  }, [
+    isFarewell,
+    exitingThroughDoor,
+    paused,
+    world.reducedMotion,
+    staging.episodeId,
+    eval002.reachedCueIds,
+    eval003.reachedCueIds,
+    eval015.reachedCueIds,
+  ]);
+
+  // Part VI & VIII (Items 23–25, 32): Pause-safe coherent architectural exit route clock
+  useEffect(() => {
+    if (!isFarewell || !exitingThroughDoor) return;
+    if (world.reducedMotion) {
+      if (!exitCompletedRef.current) {
+        exitCompletedRef.current = true;
+        setExitingThroughDoor(false);
+        onCompleteFarewellRef.current();
+      }
+      return;
+    }
+
+    const totalMs = architecture.exitRouteStages.reduce((sum, s) => sum + s.durationMs, 0);
+    const startClockMs = experienceClock.nowMs() - exitRouteElapsedMs;
+    const cancel = experienceClock.setInterval(() => {
+      const nextMs = Math.max(0, experienceClock.nowMs() - startClockMs);
+      setExitRouteElapsedMs(nextMs);
+      if (nextMs >= totalMs && !exitCompletedRef.current) {
+        exitCompletedRef.current = true;
+        cancel();
+        setExitingThroughDoor(false);
+        onCompleteFarewellRef.current();
+      }
+    }, 28);
+
+    return () => cancel();
+    // Intentionally excludes `paused` and `exitRouteElapsedMs` so `experienceClock` freezes cleanly on pause
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFarewell, exitingThroughDoor, world.reducedMotion, architecture.exitRouteStages]);
+
+  const evaluatedExitRoute = useMemo(
+    () =>
+      evaluateDepartureExitRoute(
+        architecture.exitRouteStages,
+        exitRouteElapsedMs,
+        world.reducedMotion
+      ),
+    [architecture.exitRouteStages, exitRouteElapsedMs, world.reducedMotion]
+  );
+
+  // Idempotent one-shot stage acoustics along the coherent architectural exit route
+  useEffect(() => {
+    if (!isFarewell || !exitingThroughDoor || paused || world.reducedMotion) return;
+    const stageId = evaluatedExitRoute.stage.id;
+    const fresh = collectNewlyTriggeredDepartureCues(firedRouteCuesRef.current, [stageId]);
+    if (fresh.length === 0) return;
+    const cue = evaluatedExitRoute.stage.audioCue;
+    if (cue === 'footstep_stone' || cue === 'footstep_wood') {
+      cafeAudio.playPrologueFootstep('wet_cobble', 0.42);
+    } else if (cue === 'door_creak') {
+      cafeAudio.playWoodCreak();
+    } else if (cue === 'rain_open') {
+      cafeAudio.setAcousticEnvironment('street');
+      cafeAudio.playDepartureSequence();
+    }
+  }, [isFarewell, exitingThroughDoor, paused, world.reducedMotion, evaluatedExitRoute.stage]);
+
+  // Projected visible doorway hitbox ONLY when the painting genuinely depicts a cafeteria exit door (Cup 011)
+  const projectedExitDoor = useMemo(() => {
+    if (!architecture.hasVisibleExitDoor || !architecture.normalizedExitDoorRect) return null;
+    return projectCoverRect(
+      architecture.normalizedExitDoorRect,
+      viewportSize.width,
+      viewportSize.height,
+      backdropAspect
+    );
+  }, [
+    architecture.hasVisibleExitDoor,
+    architecture.normalizedExitDoorRect,
+    viewportSize.width,
+    viewportSize.height,
+    backdropAspect,
+  ]);
 
   useEffect(() => {
     if (isHome) return;
@@ -211,17 +490,26 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   const triggerDoorExit = () => {
     if (paused || exitingThroughDoor) return;
     if (world.reducedMotion) {
-      onCompleteFarewell();
+      if (!exitCompletedRef.current) {
+        exitCompletedRef.current = true;
+        cafeAudio.setAcousticEnvironment('street');
+        onCompleteFarewell();
+      }
       return;
     }
+    setExitRouteElapsedMs(0);
+    firedRouteCuesRef.current = new Set();
+    exitCompletedRef.current = false;
     setExitingThroughDoor(true);
-    cafeAudio.playWoodCreak();
+  };
+
+  const abbreviateExitNow = () => {
+    if (paused || exitCompletedRef.current) return;
+    exitCompletedRef.current = true;
+    setExitingThroughDoor(false);
     cafeAudio.setAcousticEnvironment('street');
-    exitTimerRef.current = window.setTimeout(() => {
-      exitTimerRef.current = null;
-      setExitingThroughDoor(false);
-      onCompleteFarewell();
-    }, 560);
+    cafeAudio.playDepartureSequence();
+    onCompleteFarewell();
   };
 
   const handleStepOutside = () => {
@@ -239,30 +527,42 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   const isTableOrShelfRoom =
     staging.settingKind === 'table_room' || staging.settingKind === 'shelf_counter';
   const showOakTableForeground = isFarewell && isTableOrShelfRoom;
-  const showShelfMedoJar =
+  // Single Medo jar identity (Item 28): Cup 003 renders its single animated jar directly — NEVER a duplicate!
+  const showStaticShelfMedoJar =
     isFarewell &&
     isTableOrShelfRoom &&
     hasUnlockedMedoJar &&
-    (staging.episodeId === '003' || staging.episodeId !== '014');
+    staging.episodeId !== '003' &&
+    staging.episodeId !== '014';
   const showPersistedChair =
     isFarewell &&
     staging.settingKind === 'table_room' &&
     hasUnlockedAdultChair;
 
-  // Perspective shift toward the street threshold when crossing out of the café
-  const doorShiftTransform = exitingThroughDoor
-    ? `translate(-50%, -50%) scale(${(stageScale * 1.13).toFixed(4)}) translate(112px, 22px)`
-    : `translate(-50%, -50%) scale(${stageScale.toFixed(4)})`;
+  const doorShiftTransform = `translate(-50%, -50%) scale(${stageScale.toFixed(4)})`;
 
   const hasMaterialElement = (id: string) => staging.materialElements.includes(id);
 
+  const activeMaterialPhase =
+    staging.episodeId === '002'
+      ? eval002.phase
+      : staging.episodeId === '003'
+        ? eval003.phase
+        : staging.episodeId === '015'
+          ? eval015.phase
+          : 'static';
+
   return (
     <main
+      ref={mainRef}
       data-testid="visit-interval-view"
       data-interval-phase={stage}
       data-completed-episode={script.completedEpisodeId}
       data-pending-next={script.nextEpisodeId ?? 'none'}
       data-departure-setting={isFarewell ? staging.settingKind : 'street'}
+      data-departure-material-phase={isFarewell ? activeMaterialPhase : 'none'}
+      data-departure-has-visible-door={isFarewell && architecture.hasVisibleExitDoor ? 'true' : 'false'}
+      data-departure-exiting={exitingThroughDoor ? 'true' : 'false'}
       data-preserve-vinyl-silence={isFarewell && staging.preserveVinylSilence ? 'true' : 'false'}
       aria-label={isFarewell ? script.farewellHeading : script.intervalHeading}
       className="relative h-screen w-screen overflow-hidden bg-[#13151A] text-[#E6D6BC] flex flex-col justify-end select-none"
@@ -270,7 +570,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
       {isFarewell ? (
         /* In-café material departure stage anchored in the exact 1600×900 architectural room */
         <div
-          className="absolute left-1/2 top-1/2 origin-center transition-transform duration-[560ms] ease-out"
+          className="absolute left-1/2 top-1/2 origin-center"
           style={{
             width: `${DESIGN_WIDTH}px`,
             height: `${DESIGN_HEIGHT}px`,
@@ -282,6 +582,12 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             src={backdropSrc}
             alt="Interior silencioso da cafeteria no momento da saída"
             referrerPolicy="no-referrer"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setBackdropAspect(img.naturalWidth / img.naturalHeight);
+              }
+            }}
             className="absolute inset-0 h-full w-full object-cover object-center"
             style={{
               filter:
@@ -293,8 +599,8 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             }}
           />
 
-          {/* Single physical corked Medo jar returned to the shelf (003 & subsequent table mornings) */}
-          {showShelfMedoJar && (
+          {/* Single physical corked Medo jar on shelf for subsequent table mornings (004–017 except 014) */}
+          {showStaticShelfMedoJar && (
             <div
               data-testid="farewell-shelf-medo-jar"
               className="absolute pointer-events-none z-[11]"
@@ -319,6 +625,59 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 className="absolute left-1/2 -top-1 -translate-x-1/2 w-[26px] h-[18px] object-contain"
               />
             </div>
+          )}
+
+          {/* CUP 003 MATERIALIZED DEPARTURE (Item 28):
+              Strictly ONE single Medo jar — closes cork ONLY if open, then lifts & places once on shelf */}
+          {staging.episodeId === '003' && (
+            <>
+              <div
+                data-testid="farewell-shelf-medo-jar"
+                data-departure-phase={eval003.phase}
+                data-cork-seated={eval003.corkSeated ? 'true' : 'false'}
+                data-cork-skipped={eval003.corkClosingSkipped ? 'true' : 'false'}
+                data-jar-x={Math.round(eval003.jarX)}
+                data-jar-y={Math.round(eval003.jarY)}
+                className="absolute pointer-events-none z-[18] flex flex-col items-center justify-center"
+                style={{
+                  left: `${eval003.jarX}px`,
+                  top: `${eval003.jarY}px`,
+                  width: `${snapshot003.jarShelfWidthPx}px`,
+                  height: `${snapshot003.jarShelfHeightPx}px`,
+                  transform: `translate(-50%, -50%) scale(${eval003.jarScale})`,
+                }}
+              >
+                <img
+                  src={medoJarSrc}
+                  alt="Frasco Medo guardado por O Bode na estante"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.76)]"
+                />
+                <img
+                  src={ASSETS.rolhaFrasco003}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  data-testid="farewell-003-cork"
+                  className="absolute left-1/2 -top-1 w-[24px] h-[17px] object-contain"
+                  style={{
+                    transform: `translate(-50%, ${eval003.corkOffsetYPx}px)`,
+                  }}
+                />
+                {snapshot003.labelText && (
+                  <span className="absolute bottom-[13px] px-1.5 py-[1px] bg-[#cbb591]/94 text-[#231910] font-serif-editorial text-[8.5px] leading-tight rounded-[1px] shadow-sm border border-[#735634]/45">
+                    {snapshot003.labelText}
+                  </span>
+                )}
+              </div>
+              <BodeDepartureHand
+                testId="farewell-003-bode-hand"
+                x={eval003.handX}
+                y={eval003.handY}
+                rotateDeg={eval003.phase === 'lift_to_shelf' ? -14 : -4}
+                opacity={eval003.handOpacity}
+              />
+            </>
           )}
 
           {/* Persisted adult chair positioned exactly where the player left it in Cup 009 */}
@@ -401,82 +760,102 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </>
           )}
 
-          {/* Interactive architectural exit threshold integrated unobtrusively into the café exit edge */}
-          <button
-            type="button"
-            data-testid="farewell-exit-door"
-            disabled={paused || exitingThroughDoor}
-            tabIndex={paused ? -1 : 0}
-            onMouseEnter={() => setDoorHovered(true)}
-            onMouseLeave={() => setDoorHovered(false)}
-            onFocus={() => setDoorHovered(true)}
-            onBlur={() => setDoorHovered(false)}
-            onClick={triggerDoorExit}
-            aria-label={`${staging.exitDoorLabel} — sair da cafeteria para a rua chuvosa`}
-            title={staging.exitDoorLabel}
-            className="group absolute z-[24] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D8B579]/75 disabled:cursor-default text-left"
-            style={{
-              left: '96px',
-              top: '132px',
-              width: '218px',
-              height: '446px',
-            }}
-          >
-            {/* Soft cool street-rain refraction along the stone exit bay on hover/focus (zero pasted frame) */}
-            <div
-              className="pointer-events-none absolute inset-0 rounded-[4px] transition-opacity duration-300"
-              style={{
-                opacity: doorHovered ? 1 : 0,
-                background:
-                  'radial-gradient(ellipse 80% 72% at 38% 50%, rgba(168, 200, 224, 0.22) 0%, rgba(112, 146, 174, 0.08) 54%, transparent 100%)',
-              }}
-            />
-            {/* Quiet brass-trimmed threshold cue anchored beside the stone sill */}
-            <div
-              className="absolute left-3 bottom-6 inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border transition-all duration-300"
-              style={{
-                borderColor: doorHovered
-                  ? 'rgba(216, 181, 121, 0.64)'
-                  : 'rgba(177, 125, 67, 0.34)',
-                background: doorHovered
-                  ? 'rgba(21, 23, 29, 0.92)'
-                  : 'rgba(21, 23, 29, 0.78)',
-                boxShadow: doorHovered
-                  ? '0 10px 26px rgba(0,0,0,0.72)'
-                  : '0 6px 16px rgba(0,0,0,0.56)',
-              }}
-            >
-              <DoorOpen className="w-3.5 h-3.5 text-[#D8B579] shrink-0" />
-              <span className="text-[11px] tracking-[0.14em] uppercase text-[#EADCC4] whitespace-nowrap">
-                {staging.exitDoorLabel}
-              </span>
-            </div>
-          </button>
-
-          {/* Morning-specific closing material elements clearly visible on the oak table flanks / threshold */}
+          {/* CUP 002 MATERIALIZED DEPARTURE (Item 27):
+              Real ending spoon position preserved; articulated cloth folding with stain anchored on fabric */}
           {hasMaterialElement('folded_stained_cloth_002') && (
-            <div
-              data-testid="farewell-prop-folded-cloth-002"
-              className="absolute pointer-events-none z-[16]"
-              style={{ left: '348px', top: '610px', width: '162px', height: '88px' }}
-            >
-              <img
-                src={ASSETS.panoSprite}
-                alt="Pano bordô dobrado e manchado de café"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-contain rotate-[-9deg] brightness-90 saturate-95 drop-shadow-[0_14px_18px_rgba(0,0,0,0.78)]"
+            <>
+              <div
+                data-testid="farewell-prop-folded-cloth-002"
+                data-departure-phase={eval002.phase}
+                data-fold-deg={Math.round(eval002.upperFlapFoldDeg)}
+                className="absolute pointer-events-none z-[17]"
+                style={{
+                  left: `${eval002.clothX}px`,
+                  top: `${eval002.clothY}px`,
+                  width: `${eval002.clothWidthPx}px`,
+                  height: `${eval002.clothHeightPx}px`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+              >
+                <div
+                  className="relative w-full h-full overflow-hidden rounded-[6px]"
+                  style={{
+                    background:
+                      'linear-gradient(145deg, #5a222a 0%, #44171e 56%, #2f0f15 100%)',
+                    boxShadow:
+                      '0 12px 22px rgba(0,0,0,0.72), inset 0 1px 0 rgba(232,188,162,0.16)',
+                    border: '1px solid rgba(186, 126, 108, 0.22)',
+                  }}
+                >
+                  <div
+                    className="absolute inset-0 opacity-22"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(45deg, rgba(255,226,204,0.09) 0px, rgba(255,226,204,0.09) 1px, transparent 1px, transparent 5px)',
+                    }}
+                  />
+                  {/* Anchored coffee stain preserved on the cloth throughout the fold */}
+                  <div
+                    data-testid="farewell-002-cloth-stain"
+                    className="absolute left-[46%] w-[34%] h-[36%] rounded-full -translate-x-1/2 -translate-y-1/2"
+                    style={{
+                      top: `${eval002.stainOffsetYPercent}%`,
+                      opacity: eval002.stainOpacity,
+                      background:
+                        'radial-gradient(ellipse at center, rgba(26, 14, 10, 0.88) 0%, rgba(44, 22, 14, 0.52) 55%, transparent 78%)',
+                    }}
+                  />
+                  {/* Articulated upper cloth flap physically folding over the lower fabric */}
+                  <div
+                    className="absolute inset-x-0 top-0 h-1/2 origin-bottom"
+                    style={{
+                      transform: `perspective(420px) rotateX(${eval002.upperFlapFoldDeg}deg)`,
+                      background:
+                        'linear-gradient(180deg, #682832 0%, #4d1b22 72%, #351117 100%)',
+                      borderBottom: '1px solid rgba(15, 7, 9, 0.55)',
+                      boxShadow:
+                        eval002.upperFlapFoldDeg > 20
+                          ? '0 8px 14px rgba(0,0,0,0.45)'
+                          : 'none',
+                    }}
+                  />
+                  <div
+                    className="absolute inset-x-1 top-1/2 h-[2px] -translate-y-1/2"
+                    style={{
+                      opacity: Number((0.18 + eval002.sideFoldProgress * 0.52).toFixed(3)),
+                      background:
+                        'linear-gradient(90deg, transparent, rgba(16, 6, 8, 0.85), transparent)',
+                    }}
+                  />
+                </div>
+              </div>
+              <BodeDepartureHand
+                testId="farewell-002-bode-hand"
+                x={eval002.handX}
+                y={eval002.handY}
+                rotateDeg={eval002.handRotateDeg}
+                opacity={eval002.handOpacity}
               />
-            </div>
+            </>
           )}
 
           {hasMaterialElement('resting_silver_spoon_002') && (
             <img
               data-testid="farewell-prop-spoon-002"
+              data-spoon-x={Math.round(snapshot002.spoonStagePos.x)}
+              data-spoon-y={Math.round(snapshot002.spoonStagePos.y)}
+              data-spoon-angle={Math.round(snapshot002.spoonAngleDeg)}
               src={ASSETS.colherSprite}
               alt="Colher de prata em repouso sobre a mesa"
               referrerPolicy="no-referrer"
-              className="absolute pointer-events-none z-[16] object-contain rotate-[14deg] drop-shadow-[0_10px_14px_rgba(0,0,0,0.75)]"
-              style={{ left: '1088px', top: '626px', width: '142px', height: '62px' }}
+              className="absolute pointer-events-none z-[16] object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.75)]"
+              style={{
+                left: `${snapshot002.spoonStagePos.x}px`,
+                top: `${snapshot002.spoonStagePos.y}px`,
+                width: '142px',
+                height: '62px',
+                transform: `translate(-50%, -50%) rotate(${snapshot002.spoonAngleDeg}deg)`,
+              }}
             />
           )}
 
@@ -598,40 +977,82 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             />
           )}
 
+          {/* CUP 015 MATERIALIZED DEPARTURE (Item 29):
+              Cut cord & free porcelain cup stay untouched at REAL post-cut positions;
+              Bode grasps knife by its handle and carries it calmly off the table */}
           {hasMaterialElement('cord_free_cup_015') && (
             <>
               <img
                 data-testid="farewell-prop-cord-free-cup-015"
+                data-cup-x={Math.round(snapshot015.cupStagePos.x)}
+                data-cup-y={Math.round(snapshot015.cupStagePos.y)}
                 src={ASSETS.xicara}
                 alt="Xícara livre da corda em repouso sobre a mesa"
                 referrerPolicy="no-referrer"
                 className="absolute pointer-events-none z-[16] object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.8)]"
-                style={{ left: '416px', top: '576px', width: '136px', height: '116px' }}
+                style={{
+                  left: `${snapshot015.cupStagePos.x}px`,
+                  top: `${snapshot015.cupStagePos.y}px`,
+                  width: '136px',
+                  height: '116px',
+                  transform: 'translate(-50%, -50%)',
+                }}
               />
-              {/* Loose severed cord remnant resting beside the saucer — knife already put away */}
+              {/* Loose severed cord remnants resting undisturbed on the oak surface (NEVER restored!) */}
               <svg
                 aria-hidden="true"
-                viewBox="0 0 180 60"
-                className="absolute pointer-events-none z-[16]"
-                style={{ left: '1044px', top: '622px', width: '152px', height: '50px' }}
+                data-testid="farewell-prop-cut-cord-015"
+                data-cord-cut="true"
+                viewBox="0 0 1600 900"
+                className="absolute inset-0 pointer-events-none z-[15] w-full h-full"
               >
                 <path
-                  d="M 10 38 C 44 18, 72 48, 108 26 C 126 16, 150 22, 168 32"
+                  d={`M ${snapshot015.cupStagePos.x + 54} ${snapshot015.cupStagePos.y + 18} Q ${snapshot015.cupStagePos.x + 114} ${snapshot015.cupStagePos.y + 38} ${snapshot015.cupStagePos.x + 150} ${snapshot015.cupStagePos.y + 24}`}
                   fill="none"
                   stroke="#A88E69"
                   strokeWidth="4.2"
                   strokeLinecap="round"
-                  opacity="0.82"
+                  opacity="0.84"
                 />
                 <path
-                  d="M 12 39 C 46 20, 74 49, 109 27"
+                  d={`M ${snapshot015.cupStagePos.x + 194} ${snapshot015.cupStagePos.y + 30} Q ${snapshot015.cupStagePos.x + 258} ${snapshot015.cupStagePos.y + 48} ${snapshot015.cupStagePos.x + 314} ${snapshot015.cupStagePos.y + 32}`}
                   fill="none"
-                  stroke="#5E4B32"
-                  strokeWidth="1.4"
-                  strokeDasharray="4 4"
-                  opacity="0.72"
+                  stroke="#8C714D"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  opacity="0.78"
                 />
               </svg>
+
+              {/* Knife starting at REAL post-cut resting position, lifted by handle and carried off table */}
+              {eval015.knifeOpacity > 0.01 && (
+                <img
+                  data-testid="farewell-prop-knife-015"
+                  data-departure-phase={eval015.phase}
+                  data-knife-x={Math.round(eval015.knifeX)}
+                  data-knife-y={Math.round(eval015.knifeY)}
+                  src={ASSETS.facaLimpa015}
+                  alt="Faca limpa recolhida pelo cabo por O Bode"
+                  referrerPolicy="no-referrer"
+                  className="absolute pointer-events-none z-[18] object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.82)]"
+                  style={{
+                    left: `${eval015.knifeX}px`,
+                    top: `${eval015.knifeY}px`,
+                    width: '184px',
+                    height: '68px',
+                    transform: `translate(-50%, -50%) rotate(${eval015.knifeRotateDeg}deg)`,
+                    opacity: eval015.knifeOpacity,
+                  }}
+                />
+              )}
+
+              <BodeDepartureHand
+                testId="farewell-015-bode-hand"
+                x={eval015.handX}
+                y={eval015.handY}
+                rotateDeg={eval015.knifeRotateDeg * 0.45}
+                opacity={eval015.handOpacity}
+              />
             </>
           )}
 
@@ -735,7 +1156,126 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
         </div>
       )}
 
+      {/* PART VI (Items 23–24): Direct painting-locked exit door ONLY when the painting visibly
+          depicts a usable cafeteria exit door (Cup 011's portaBaixaAnimal011). NEVER rendered over
+          gothic rain windows or cellar stone walls! */}
+      {isFarewell && !exitingThroughDoor && architecture.hasVisibleExitDoor && projectedExitDoor && (
+        <button
+          type="button"
+          data-testid="farewell-exit-door"
+          disabled={paused}
+          tabIndex={paused ? -1 : 0}
+          onMouseEnter={() => setDoorHovered(true)}
+          onMouseLeave={() => setDoorHovered(false)}
+          onFocus={() => setDoorHovered(true)}
+          onBlur={() => setDoorHovered(false)}
+          onClick={triggerDoorExit}
+          aria-label={`${architecture.exitActionLabel} — sair da cafeteria para a rua chuvosa`}
+          title={architecture.exitActionLabel}
+          className="group absolute z-[24] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D8B579]/75 disabled:cursor-default text-left"
+          style={{
+            left: `${projectedExitDoor.left}px`,
+            top: `${projectedExitDoor.top}px`,
+            width: `${projectedExitDoor.width}px`,
+            height: `${projectedExitDoor.height}px`,
+          }}
+        >
+          <div
+            className="pointer-events-none absolute inset-0 rounded-[4px] transition-opacity duration-300"
+            style={{
+              opacity: doorHovered ? 1 : 0,
+              background:
+                'radial-gradient(ellipse 80% 72% at 50% 48%, rgba(168, 200, 224, 0.22) 0%, rgba(112, 146, 174, 0.08) 54%, transparent 100%)',
+            }}
+          />
+          <div
+            className="absolute left-1/2 -translate-x-1/2 bottom-6 inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border transition-all duration-300"
+            style={{
+              borderColor: doorHovered
+                ? 'rgba(216, 181, 121, 0.64)'
+                : 'rgba(177, 125, 67, 0.34)',
+              background: doorHovered
+                ? 'rgba(21, 23, 29, 0.92)'
+                : 'rgba(21, 23, 29, 0.78)',
+              boxShadow: doorHovered
+                ? '0 10px 26px rgba(0,0,0,0.72)'
+                : '0 6px 16px rgba(0,0,0,0.56)',
+            }}
+          >
+            <DoorOpen className="w-3.5 h-3.5 text-[#D8B579] shrink-0" />
+            <span className="text-[11px] tracking-[0.14em] uppercase text-[#EADCC4] whitespace-nowrap">
+              {architecture.exitActionLabel}
+            </span>
+          </div>
+        </button>
+      )}
+
+      {/* PART VI (Item 25): Coherent single-decision architectural passage overlay from current room to rainy street */}
+      {isFarewell && exitingThroughDoor && (
+        <div
+          data-testid="departure-exit-route-overlay"
+          data-route-stage={evaluatedExitRoute.stage.id}
+          data-route-backdrop={evaluatedExitRoute.stage.backdropKey}
+          data-route-progress={evaluatedExitRoute.totalProgress.toFixed(3)}
+          className="absolute inset-0 z-[28] overflow-hidden bg-[#060504]"
+        >
+          <img
+            src={ROUTE_STAGE_BACKDROP_ASSETS[evaluatedExitRoute.stage.backdropKey]}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+            style={{
+              transformOrigin: evaluatedExitRoute.stage.origin,
+              transform: `scale(${evaluatedExitRoute.scale})`,
+              filter:
+                evaluatedExitRoute.stage.backdropKey === 'ruaChuvosa'
+                  ? 'brightness(0.84) contrast(1.04)'
+                  : 'brightness(0.72) contrast(1.07)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 68% 64% at 50% 48%, rgba(210,164,98,0.06) 0%, rgba(6,5,5,0.52) 72%, rgba(4,3,2,0.9) 100%)',
+            }}
+          />
+          <div className="absolute inset-x-0 bottom-8 z-10 flex flex-col items-center gap-3 px-6 text-center">
+            <p className="max-w-lg font-display italic text-[15px] sm:text-[16px] text-[#F2E5CE] drop-shadow-[0_2px_12px_rgba(0,0,0,0.92)]">
+              {evaluatedExitRoute.stage.caption}
+            </p>
+            <div aria-hidden="true" className="flex items-center gap-2">
+              {architecture.exitRouteStages.map((st, idx) => (
+                <span
+                  key={st.id}
+                  className="h-[2px] rounded-full transition-all duration-300"
+                  style={{
+                    width: idx === evaluatedExitRoute.stageIndex ? '24px' : '10px',
+                    backgroundColor:
+                      idx <= evaluatedExitRoute.stageIndex
+                        ? 'rgba(216, 181, 121, 0.78)'
+                        : 'rgba(216, 181, 121, 0.24)',
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="departure-route-skip-btn"
+              disabled={paused}
+              onClick={abbreviateExitNow}
+              className="px-3 py-1 text-[11px] text-[#CBB898]/85 hover:text-[#F5E7CF] bg-[#140E0A]/80 hover:bg-[#221710]/92 border border-[#C8964E]/28 rounded-sm transition-colors cursor-pointer disabled:opacity-45"
+            >
+              Ir direto à rua
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Compact, understated Farewell or Brief Sensory Street Passage toward Home */}
+      {!(isFarewell && exitingThroughDoor) && (
       <section
         aria-hidden={paused}
         className={`relative z-20 mx-auto w-[92%] px-5 py-4 bg-[#15171D]/84 border border-[#B17D43]/24 rounded-sm shadow-[0_24px_64px_rgba(0,0,0,0.86)] ${
@@ -780,7 +1320,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 onClick={handleStepOutside}
                 className="px-6 py-2 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap shrink-0"
               >
-                Sair para a rua
+                {architecture.exitActionLabel}
               </button>
             </div>
           </>
@@ -827,6 +1367,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
           </>
         )}
       </section>
+      )}
     </main>
   );
 };
