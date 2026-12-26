@@ -19,6 +19,11 @@ import {
 import { getEpisodeImplementationStatus } from '../game/dramaturgia';
 import { experienceClock } from '../game/experienceClock';
 import {
+  BodeActingHandPose,
+  SPOON_002_MATERIAL_PLATE,
+} from '../game/materialArtSpec';
+import {
+  CUP006_CRACK_GEOMETRY,
   RECURRING_MEDO_JAR_STAGE_LAYOUT,
   resolveRecurringAdultChairStageLayout,
 } from '../game/progressiveHintsHelpers';
@@ -57,9 +62,10 @@ const ROUTE_STAGE_BACKDROP_ASSETS: Record<DepartureRouteStageBackdropKey, string
 };
 
 /**
- * Continuous shoulder-anchored arm, draped coarse dark wool robe sleeve, wrapped cloth cuff,
- * and black-furred clawed goat hand extending directly from Bode's seated torso to the object contact point
- * (Part II — Items 6 & 8: eliminates detached floating hands and preserves Bode's pictorial identity).
+ * Part IV (Items 15–19): Oil-painted articulated Bode arm extending continuously from his true
+ * seated (`bode_sentado_atuacao_base.webp`) or standing (`bode_em_pe_atuacao_base.webp`) shoulder
+ * socket using `bode_manga_articulada.webp` and `bode_mao_aproximacao/preensao/repouso.webp`.
+ * Preserves shoulder/elbow/wrist/hand kinematic continuity while rendering real pictorial brushwork.
  */
 const BodeArticulatedReachArm: React.FC<{
   shoulderX: number;
@@ -67,53 +73,65 @@ const BodeArticulatedReachArm: React.FC<{
   handX: number;
   handY: number;
   rotateDeg?: number;
+  handPose?: BodeActingHandPose;
   opacity: number;
   testId: string;
-}> = ({ shoulderX, shoulderY, handX, handY, rotateDeg = 0, opacity, testId }) => {
+}> = ({
+  shoulderX,
+  shoulderY,
+  handX,
+  handY,
+  rotateDeg = 0,
+  handPose = 'grasp',
+  opacity,
+  testId,
+}) => {
   if (opacity <= 0.01) return null;
 
   const dx = handX - shoulderX;
   const dy = handY - shoulderY;
-  const dist = Math.max(40, Math.hypot(dx, dy));
+  const dist = Math.max(44, Math.hypot(dx, dy));
   const ux = dx / dist;
   const uy = dy / dist;
-  // Perpendicular outward elbow bend (slightly toward viewer-right / downward for natural seated reach)
+  // Natural anatomical outward elbow bend above the oak table / along standing torso
   const px = -uy;
   const py = ux;
-  // Subtle outward curve resting naturally above the oak tabletop
-  const bend = Math.min(28, dist * 0.16);
-  const elbowX = shoulderX + dx * 0.48 + px * bend * 0.25;
-  const elbowY = shoulderY + dy * 0.48 + Math.abs(py) * bend * 0.35 + 8;
+  const bend = Math.min(26, dist * 0.14);
+  const elbowX = shoulderX + dx * 0.46 + px * bend * 0.22;
+  const elbowY = shoulderY + dy * 0.46 + Math.abs(py) * bend * 0.30 + 6;
 
-  // Wrist sits cleanly 20px behind the clawed fingertip grip along the forearm direction
+  // Wrist sits cleanly behind the clawed fingertip contact point along the forearm direction
   const fx = handX - elbowX;
   const fy = handY - elbowY;
-  const fLen = Math.max(18, Math.hypot(fx, fy));
+  const fLen = Math.max(24, Math.hypot(fx, fy));
   const fux = fx / fLen;
   const fuy = fy / fLen;
-  const wristX = handX - fux * 20;
-  const wristY = handY - fuy * 20;
-  const forearmAngleDeg = (Math.atan2(fuy, fux) * 180) / Math.PI + rotateDeg * 0.25;
+  const handLengthPx = handPose === 'grasp' ? 70 : 76;
+  const handHeightPx = handPose === 'grasp' ? 38 : 34;
+  const wristPullback = handLengthPx * 0.62;
+  const wristX = handX - fux * wristPullback;
+  const wristY = handY - fuy * wristPullback;
 
-  // Tapered forearm ribbon polygon (seamless feathered merge into painted wrapped cuff at origin)
-  const sPerpX = -uy;
-  const sPerpY = ux;
-  const wPerpX = -fuy;
-  const wPerpY = fux;
-  const baseHalfW = 22;
-  const wristHalfW = 14;
-  const p1x = shoulderX + sPerpX * baseHalfW;
-  const p1y = shoulderY + sPerpY * baseHalfW;
-  const p2x = wristX + wPerpX * wristHalfW;
-  const p2y = wristY + wPerpY * wristHalfW;
-  const p3x = wristX - wPerpX * wristHalfW;
-  const p3y = wristY - wPerpY * wristHalfW;
-  const p4x = shoulderX - sPerpX * baseHalfW;
-  const p4y = shoulderY - sPerpY * baseHalfW;
-  const c1x = elbowX + sPerpX * 18;
-  const c1y = elbowY + sPerpY * 18;
-  const c2x = elbowX - sPerpX * 18;
-  const c2y = elbowY - sPerpY * 18;
+  // Full sleeve segment from shoulder socket -> wrist cuff (with slight overlap into shoulder & wrist)
+  const sx = wristX - shoulderX;
+  const sy = wristY - shoulderY;
+  const sleeveDist = Math.max(54, Math.hypot(sx, sy));
+  const sleeveAngleDeg = (Math.atan2(sy, sx) * 180) / Math.PI;
+  const forearmAngleDeg = (Math.atan2(fuy, fux) * 180) / Math.PI + rotateDeg * 0.22;
+
+  // Keep candlelight highlights on TOP and thumb/palm oriented naturally when reaching viewer-LEFT
+  const sleeveFlipY = Math.abs(sleeveAngleDeg) > 90 ? -1 : 1;
+  const handFlipY = Math.abs(forearmAngleDeg) > 90 ? -1 : 1;
+
+  const sleeveRenderWidth = Math.max(82, sleeveDist + 24);
+  const sleeveRenderHeight = Math.min(76, Math.max(52, sleeveRenderWidth * 0.34));
+
+  const handSpriteSrc =
+    handPose === 'approach'
+      ? ASSETS.bodeMaoAproximacao
+      : handPose === 'rest'
+        ? ASSETS.bodeMaoRepouso
+        : ASSETS.bodeMaoPreensao;
 
   const idSuffix = testId.replace(/[^a-zA-Z0-9_-]/g, '');
 
@@ -121,6 +139,8 @@ const BodeArticulatedReachArm: React.FC<{
     <svg
       aria-hidden="true"
       data-testid={testId}
+      data-pictorial-arm="true"
+      data-hand-pose={handPose}
       data-shoulder-x={Math.round(shoulderX)}
       data-shoulder-y={Math.round(shoulderY)}
       data-hand-x={Math.round(handX)}
@@ -129,87 +149,47 @@ const BodeArticulatedReachArm: React.FC<{
       className="pointer-events-none absolute inset-0 z-[20] h-full w-full overflow-visible"
       style={{
         opacity,
-        filter: 'drop-shadow(0 10px 14px rgba(0,0,0,0.72))',
+        filter: 'drop-shadow(0 12px 16px rgba(0,0,0,0.78))',
       }}
     >
       <defs>
-        <linearGradient
-          id={`bodeRobeSleeve-${idSuffix}`}
-          x1={shoulderX}
-          y1={shoulderY}
-          x2={wristX}
-          y2={wristY}
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#4c3524" stopOpacity="0" />
-          <stop offset="22%" stopColor="#5a3f2a" stopOpacity="0.92" />
-          <stop offset="62%" stopColor="#3c2a1d" stopOpacity="0.98" />
-          <stop offset="100%" stopColor="#261b14" stopOpacity="1" />
+        {/* Soft feathered shoulder blend mask so the oil-painted wool sleeve emerges organically from Bode's robe */}
+        <linearGradient id={`bodeSleeveFeather-${idSuffix}`} x1="0%" y1="50%" x2="100%" y2="50%">
+          <stop offset="0%" stopColor="black" />
+          <stop offset="16%" stopColor="white" />
+          <stop offset="100%" stopColor="white" />
         </linearGradient>
-        <linearGradient
-          id={`bodeCuffWrap-${idSuffix}`}
-          x1="0"
-          y1="0"
-          x2="1"
-          y2="1"
-        >
-          <stop offset="0%" stopColor="#654730" />
-          <stop offset="52%" stopColor="#3e2c1f" />
-          <stop offset="100%" stopColor="#211812" />
-        </linearGradient>
-        <linearGradient
-          id={`bodeFurHand-${idSuffix}`}
-          x1="0"
-          y1="0"
-          x2="1"
-          y2="0.6"
-        >
-          <stop offset="0%" stopColor="#1f1c1b" />
-          <stop offset="58%" stopColor="#121010" />
-          <stop offset="100%" stopColor="#090808" />
-        </linearGradient>
+        <mask id={`bodeSleeveMask-${idSuffix}`} maskUnits="objectBoundingBox" x="0" y="0" width="1" height="1">
+          <rect x="0" y="0" width="100%" height="100%" fill={`url(#bodeSleeveFeather-${idSuffix})`} />
+        </mask>
       </defs>
 
-      {/* Tapered warm-ochre wrapped forearm sleeve emerging seamlessly out of Bode's painted cuff */}
-      <path
-        d={`M ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)} L ${p3x.toFixed(1)} ${p3y.toFixed(1)} Q ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p4x.toFixed(1)} ${p4y.toFixed(1)} Z`}
-        fill={`url(#bodeRobeSleeve-${idSuffix})`}
-      />
-      {/* Warm candlelit rim sheen along upper wrapped linen fold */}
-      <path
-        d={`M ${shoulderX.toFixed(1)} ${shoulderY.toFixed(1)} Q ${elbowX.toFixed(1)} ${elbowY.toFixed(1)} ${wristX.toFixed(1)} ${wristY.toFixed(1)}`}
-        fill="none"
-        stroke="rgba(196, 152, 102, 0.16)"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-      {/* Wrapped dark-umber textile forearm cuff & black-furred clawed goat hand meeting continuously at wrist */}
-      <g transform={`translate(${wristX.toFixed(1)}, ${wristY.toFixed(1)}) rotate(${forearmAngleDeg.toFixed(1)})`}>
-        {/* Wrapped cloth bindings at forearm cuff */}
-        <path
-          d="M -26 -15 L 2 -13 L 2 13 L -26 15 Z"
-          fill={`url(#bodeCuffWrap-${idSuffix})`}
-          stroke="rgba(196, 154, 106, 0.24)"
-          strokeWidth="0.9"
+      {/* Painted coarse dark wool sleeve tapering into wrapped ochre-brown linen cuff */}
+      <g
+        transform={`translate(${shoulderX.toFixed(1)}, ${shoulderY.toFixed(1)}) rotate(${sleeveAngleDeg.toFixed(1)}) scale(1, ${sleeveFlipY})`}
+      >
+        <image
+          href={ASSETS.bodeMangaArticulada}
+          x={-14}
+          y={-sleeveRenderHeight / 2}
+          width={sleeveRenderWidth}
+          height={sleeveRenderHeight}
+          preserveAspectRatio="none"
+          mask={`url(#bodeSleeveMask-${idSuffix})`}
         />
-        <line x1="-19" y1="-14" x2="-17" y2="14" stroke="rgba(12, 9, 8, 0.72)" strokeWidth="2" />
-        <line x1="-10" y1="-13" x2="-8" y2="13" stroke="rgba(12, 9, 8, 0.68)" strokeWidth="1.9" />
-        <line x1="-3" y1="-13" x2="-2" y2="13" stroke="rgba(202, 160, 114, 0.2)" strokeWidth="1.1" />
+      </g>
 
-        {/* Black-furred goat hand & curved dark claws grasping contact edge */}
-        <path
-          d="M 0 -11 C 10 -12, 20 -10, 29 -5 C 33 -3, 34 -1, 29 0 C 22 0, 16 -1, 11 0 C 20 2, 29 4, 32 7 C 33 10, 28 12, 22 10 C 14 8, 7 9, 0 10 Z"
-          fill={`url(#bodeFurHand-${idSuffix})`}
-          stroke="rgba(154, 134, 116, 0.24)"
-          strokeWidth="0.9"
-        />
-        {/* Subtle articulated dark claws at fingertips */}
-        <path
-          d="M 29 -5 L 35 -3 M 31 1 L 37 3 M 30 7 L 35 10"
-          fill="none"
-          stroke="rgba(168, 154, 138, 0.42)"
-          strokeWidth="1.3"
-          strokeLinecap="round"
+      {/* Painted black-furred clawed goat hand meeting continuously at wrist cuff */}
+      <g
+        transform={`translate(${wristX.toFixed(1)}, ${wristY.toFixed(1)}) rotate(${forearmAngleDeg.toFixed(1)}) scale(1, ${handFlipY})`}
+      >
+        <image
+          href={handSpriteSrc}
+          x={-10}
+          y={-handHeightPx / 2}
+          width={handLengthPx}
+          height={handHeightPx}
+          preserveAspectRatio="xMidYMid meet"
         />
       </g>
     </svg>
@@ -825,6 +805,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 handX={eval003.handX}
                 handY={eval003.handY}
                 rotateDeg={eval003.phase === 'lift_to_shelf' ? -14 : -4}
+                handPose={eval003.handPose}
                 opacity={eval003.handOpacity}
               />
             </>
@@ -853,39 +834,54 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </div>
           )}
 
-          {/* O Bode anchored at canonical café scale & horizon with subtle torso accompaniment */}
-          {staging.bodeVisible && (
-            <div
-              data-testid="farewell-bode-figure"
-              data-bode-pose={staging.bodePose}
-              data-bode-variant={staging.bodeVariant}
-              className="absolute pointer-events-none z-[12]"
-              style={
-                staging.bodeVariant === 'seated'
-                  ? {
-                      left: `${SEATED_BODE_STAGE_RECT.left}px`,
-                      bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
-                      width: `${SEATED_BODE_STAGE_RECT.width}px`,
-                      height: `${SEATED_BODE_STAGE_RECT.height}px`,
-                      transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
-                      transformOrigin: '50% 85%',
-                    }
-                  : {
-                      left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
-                      bottom: '214px',
-                      width: '410px',
-                      height: '560px',
-                    }
-              }
-            >
-              <img
-                src={bodeAssetSrc}
-                alt={staging.bodeGestureLabel}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-contain object-bottom drop-shadow-[0_22px_38px_rgba(0,0,0,0.84)]"
-              />
-            </div>
-          )}
+          {/* O Bode anchored at canonical café scale & horizon with subtle torso accompaniment (seated AND standing) */}
+          {staging.bodeVisible && (() => {
+            const isPictorialArmActive =
+              (hasMaterialElement('folded_stained_cloth_002') && eval002.handOpacity > 0.01) ||
+              (staging.episodeId === '003' && eval003.handOpacity > 0.01) ||
+              (hasMaterialElement('cord_free_cup_015') && eval015.handOpacity > 0.01);
+            // Swap cleanly to prepared arm-socket base while articulated painted arm is active (zero duplicated limb!)
+            const resolvedBodeFigureSrc = isPictorialArmActive
+              ? staging.bodeVariant === 'seated'
+                ? ASSETS.bodeSentadoAtuacaoBase
+                : ASSETS.bodeEmPeAtuacaoBase
+              : bodeAssetSrc;
+            return (
+              <div
+                data-testid="farewell-bode-figure"
+                data-bode-pose={staging.bodePose}
+                data-bode-variant={staging.bodeVariant}
+                data-acting-base={isPictorialArmActive ? 'true' : 'false'}
+                className="absolute pointer-events-none z-[12]"
+                style={
+                  staging.bodeVariant === 'seated'
+                    ? {
+                        left: `${SEATED_BODE_STAGE_RECT.left}px`,
+                        bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
+                        width: `${SEATED_BODE_STAGE_RECT.width}px`,
+                        height: `${SEATED_BODE_STAGE_RECT.height}px`,
+                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                        transformOrigin: '50% 85%',
+                      }
+                    : {
+                        left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
+                        bottom: '214px',
+                        width: '410px',
+                        height: '560px',
+                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                        transformOrigin: '50% 88%',
+                      }
+                }
+              >
+                <img
+                  src={resolvedBodeFigureSrc}
+                  alt={staging.bodeGestureLabel}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain object-bottom drop-shadow-[0_22px_38px_rgba(0,0,0,0.84)]"
+                />
+              </div>
+            );
+          })()}
 
           {/* Grounded Frontal Oak Table Surface matching MorningEncounterView's exact horizon */}
           {showOakTableForeground && (
@@ -912,9 +908,9 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </>
           )}
 
-          {/* CUP 002 MATERIALIZED DEPARTURE (Part I — Item 2):
-              Real oil-painted burgundy linen (`pano.webp` / `pano_002_suspenso.webp`), continuous from its
-              exact morning coverage coordinates, with genuine articulated upper-flap folding over the fabric-bound stain */}
+          {/* CUP 002 MATERIALIZED DEPARTURE (Part III — Items 11, 13 & 14):
+              Continuous 4-state oil-painted burgundy linen (lamp-draped -> suspended -> resting -> neatly folded `pano_002_dobrado.webp`)
+              starting at Morning 002's EXACT dimensions and position — zero stretching, zero teleporting! */}
           {hasMaterialElement('folded_stained_cloth_002') && (
             <>
               <div
@@ -923,6 +919,8 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 data-fold-deg={Math.round(eval002.upperFlapFoldDeg)}
                 data-cloth-x={Math.round(eval002.clothX)}
                 data-cloth-y={Math.round(eval002.clothY)}
+                data-cloth-width={Math.round(eval002.clothWidthPx)}
+                data-cloth-height={Math.round(eval002.clothHeightPx)}
                 className="absolute pointer-events-none z-[17]"
                 style={{
                   left: `${eval002.clothX}px`,
@@ -932,88 +930,68 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                   transform: 'translate(-50%, -50%)',
                 }}
               >
-                {/* Suspended overhead lamp cloth plate smoothly crossfading into tabletop linen during descent */}
-                {eval002.useSuspendedLampPlateRatio > 0.01 && (
+                {/* Condition 1: Lamp-draped burgundy cloth plate (`pano_002_luminaria.webp`) */}
+                {eval002.drapedLampWeight > 0.005 && (
+                  <img
+                    src={ASSETS.pano002Luminaria}
+                    alt="Pano bordô acomodado sobre a luminária"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.72)]"
+                    style={{ opacity: eval002.drapedLampWeight }}
+                  />
+                )}
+
+                {/* Condition 2: Suspended burgundy cloth plate descending from lamp (`pano_002_suspenso.webp`) */}
+                {eval002.suspendedWeight > 0.005 && (
                   <img
                     src={ASSETS.pano002Suspenso}
                     alt="Pano bordô descendo da luminária"
                     referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.72)]"
-                    style={{ opacity: eval002.useSuspendedLampPlateRatio }}
+                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.74)]"
+                    style={{ opacity: eval002.suspendedWeight }}
                   />
                 )}
 
-                {/* Articulated real oil-painted linen cloth (`pano.webp`) */}
-                <div
-                  className="relative h-full w-full"
-                  style={{
-                    opacity: Number((1 - eval002.useSuspendedLampPlateRatio * 0.85).toFixed(3)),
-                    filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.76))',
-                  }}
-                >
-                  {/* Base / lower linen fabric layer */}
-                  <img
-                    data-testid="farewell-002-cloth-base-sprite"
-                    src={ASSETS.panoSprite}
-                    alt="Pano bordô dobrado sobre a mesa de carvalho"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-fill rounded-[4px]"
-                    style={{
-                      clipPath:
-                        eval002.upperFlapFoldDeg > 84
-                          ? 'inset(48% 0 0 0 round 4px)'
-                          : 'inset(0 0 0 0 round 4px)',
-                    }}
-                  />
-
-                  {/* Anchored dark coffee stain bound directly to the lower linen fibers */}
+                {/* Condition 3: Open resting tabletop burgundy linen (`pano.webp`) yielding naturally into the fold */}
+                {eval002.restingWeight > 0.005 && (
                   <div
-                    data-testid="farewell-002-cloth-stain"
-                    className="absolute left-[48%] w-[34%] h-[30%] rounded-full -translate-x-1/2 -translate-y-1/2 mix-blend-multiply"
+                    className="absolute inset-0"
                     style={{
-                      top: `${eval002.stainOffsetYPercent}%`,
-                      opacity: eval002.stainOpacity,
-                      background:
-                        'radial-gradient(ellipse at center, rgba(22, 10, 7, 0.9) 0%, rgba(44, 20, 12, 0.56) 54%, transparent 78%)',
-                    }}
-                  />
-
-                  {/* Articulated upper linen half physically folding down over the lower half and occluding the stain */}
-                  <div
-                    className="absolute inset-x-0 top-0 h-1/2 origin-bottom overflow-hidden rounded-t-[4px]"
-                    style={{
-                      transform: `perspective(460px) rotateX(${eval002.upperFlapFoldDeg}deg)`,
-                      boxShadow:
-                        eval002.upperFlapFoldDeg > 20
-                          ? '0 10px 16px rgba(0,0,0,0.52)'
-                          : 'none',
+                      opacity: eval002.restingWeight,
+                      filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.76))',
                     }}
                   >
                     <img
+                      data-testid="farewell-002-cloth-base-sprite"
                       src={ASSETS.panoSprite}
-                      alt=""
-                      aria-hidden="true"
+                      alt="Pano bordô recolhido sobre a mesa de carvalho"
                       referrerPolicy="no-referrer"
-                      className="h-[200%] w-full max-w-none object-fill"
+                      className="h-full w-full object-contain"
+                    />
+                    <div
+                      data-testid="farewell-002-cloth-stain"
+                      className="absolute left-[49%] w-[30%] h-[24%] rounded-full -translate-x-1/2 -translate-y-1/2 mix-blend-multiply"
                       style={{
-                        filter:
-                          eval002.upperFlapFoldDeg > 90
-                            ? 'brightness(0.84) contrast(1.06)'
-                            : 'brightness(1.02)',
+                        top: `${eval002.stainOffsetYPercent}%`,
+                        opacity: eval002.stainOpacity,
+                        background:
+                          'radial-gradient(ellipse at center, rgba(22, 10, 7, 0.88) 0%, rgba(44, 20, 12, 0.52) 54%, transparent 78%)',
                       }}
                     />
                   </div>
+                )}
 
-                  {/* Subtle horizontal fold crease line */}
-                  <div
-                    className="absolute inset-x-1 top-1/2 h-[2px] -translate-y-1/2"
-                    style={{
-                      opacity: Number((0.18 + eval002.sideFoldProgress * 0.58).toFixed(3)),
-                      background:
-                        'linear-gradient(90deg, transparent, rgba(16, 6, 8, 0.88), transparent)',
-                    }}
+                {/* Condition 4: Neatly folded burgundy linen pad (`pano_002_dobrado.webp`) with dark stain tucked in inner fold */}
+                {eval002.foldedWeight > 0.005 && (
+                  <img
+                    data-testid={eval002.restingWeight <= 0.005 ? 'farewell-002-cloth-base-sprite' : undefined}
+                    src={ASSETS.pano002Dobrado}
+                    alt="Pano bordô dobrado sobre a mesa de carvalho"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.8)]"
+                    style={{ opacity: eval002.foldedWeight }}
                   />
-                </div>
+                )}
               </div>
               <BodeArticulatedReachArm
                 testId="farewell-002-bode-hand"
@@ -1022,6 +1000,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 handX={eval002.handX}
                 handY={eval002.handY}
                 rotateDeg={eval002.handRotateDeg}
+                handPose={eval002.handPose}
                 opacity={eval002.handOpacity}
               />
             </>
@@ -1036,12 +1015,12 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
               src={ASSETS.colherSprite}
               alt="Colher de prata em repouso sobre a mesa"
               referrerPolicy="no-referrer"
-              className="absolute pointer-events-none z-[16] object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.75)]"
+              className="absolute pointer-events-none z-[16] drop-shadow-[0_10px_14px_rgba(0,0,0,0.75)]"
               style={{
                 left: `${snapshot002.spoonStagePos.x}px`,
                 top: `${snapshot002.spoonStagePos.y}px`,
-                width: '142px',
-                height: '62px',
+                width: `${SPOON_002_MATERIAL_PLATE.paintedRect.widthPx}px`,
+                height: `${SPOON_002_MATERIAL_PLATE.paintedRect.heightPx}px`,
                 transform: `translate(-50%, -50%) rotate(${snapshot002.spoonAngleDeg}deg)`,
               }}
             />
@@ -1114,14 +1093,50 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
           )}
 
           {hasMaterialElement('cracked_contrast_cup_006') && (
-            <img
+            <div
               data-testid="farewell-prop-cup-006"
-              src={ASSETS.xicara006Borda}
-              alt="Xícara rachada de contraste em repouso"
-              referrerPolicy="no-referrer"
-              className="absolute pointer-events-none z-[16] object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.78)]"
+              aria-label="Xícara rachada de contraste em repouso"
+              className="absolute pointer-events-none z-[16] drop-shadow-[0_14px_20px_rgba(0,0,0,0.78)]"
               style={{ left: '946px', top: '574px', width: '138px', height: '120px' }}
-            />
+            >
+              <img
+                src={ASSETS.pires006}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+              <img
+                src={ASSETS.xicara006CopoBorda}
+                alt="Xícara rachada de contraste em repouso"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+              {world.encounter006.hairlineCrackHeard && (
+                <svg
+                  viewBox="0 0 512 512"
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full"
+                >
+                  <path
+                    d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
+                    fill="none"
+                    stroke="rgba(220,210,196,0.72)"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  {CUP006_CRACK_GEOMETRY.rim_contrast.branchPath && (
+                    <path
+                      d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
+                      fill="none"
+                      stroke="rgba(220,210,196,0.52)"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </svg>
+              )}
+            </div>
           )}
 
           {hasMaterialElement('second_untouched_cup_009') && (
@@ -1241,6 +1256,7 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                 handX={eval015.handX}
                 handY={eval015.handY}
                 rotateDeg={eval015.knifeRotateDeg * 0.45}
+                handPose={eval015.handPose}
                 opacity={eval015.handOpacity}
               />
             </>

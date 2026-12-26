@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
+import { computeSolidPorcelainComposite } from '../../game/materialArtSpec';
 import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 import {
   CUP006_CRACK_GEOMETRY,
@@ -679,79 +680,85 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
               )}
             </g>
 
-            {/* LAYER B — Optional 2.5D complementary porcelain reflection rendered in front of face with localized depth (Items 16–20) */}
-            {cupReflection.visibility > 0.04 && (
-              <g
-                data-part="reflected-porcelain"
-                data-testid="mirror-006-porcelain-reflection"
-                data-reflected-perspective={reflectedCupRender.perspective}
-                opacity={Number(Math.min(0.96, cupReflection.visibility * 1.06).toFixed(3))}
-                transform={`translate(${reflectedCupCx} ${reflectedCupCy}) scale(-1 1) translate(${-reflectedCupCx} ${-reflectedCupCy})`}
-                style={{
-                  filter: 'sepia(0.16) brightness(0.86) contrast(1.06) saturate(0.82)',
-                }}
-              >
-                {/* Localized grounded saucer shadow beneath the reflected porcelain (never veiling the whole oval!) */}
-                <ellipse
-                  cx={reflectedCupCx}
-                  cy={reflectedCupCy + 15 * cupReflection.apparentScale}
-                  rx={23 * cupReflection.apparentScale}
-                  ry={8.5 * cupReflection.apparentScale}
-                  fill="rgba(12,8,5,0.78)"
-                />
-                {reflectedCupRender.wExterior > 0.02 && (
+            {/* LAYER B — Optional 2.5D complementary porcelain reflection using the exact same separated saucer + solid-opacity cup (Items 25–27) */}
+            {cupReflection.visibility > 0.04 && (() => {
+              const reflectedSolidCup = computeSolidPorcelainComposite([
+                { id: 'exterior', weight: reflectedCupRender.wExterior, pixelAlpha: 1 },
+                { id: 'rim', weight: reflectedCupRender.wRim, pixelAlpha: 1 },
+                { id: 'interior', weight: reflectedCupRender.wInterior, pixelAlpha: 1 },
+              ]);
+              const reflectedAssetByLayer: Record<string, string> = {
+                exterior: ASSETS.xicara006CopoExterior,
+                rim: ASSETS.xicara006CopoBorda,
+                interior: ASSETS.xicara006CopoInterior,
+              };
+              return (
+                <g
+                  data-part="reflected-porcelain"
+                  data-testid="mirror-006-porcelain-reflection"
+                  data-reflected-perspective={reflectedCupRender.perspective}
+                  data-saucer-separated="true"
+                  data-solid-opacity-blend="plus-lighter"
+                  opacity={Number(Math.min(0.96, cupReflection.visibility * 1.06).toFixed(3))}
+                  transform={`translate(${reflectedCupCx} ${reflectedCupCy}) scale(-1 1) translate(${-reflectedCupCx} ${-reflectedCupCy})`}
+                  style={{
+                    filter: 'sepia(0.16) brightness(0.86) contrast(1.06) saturate(0.82)',
+                  }}
+                >
+                  {/* Localized grounded saucer shadow beneath the reflected porcelain (never veiling the whole oval!) */}
+                  <ellipse
+                    cx={reflectedCupCx}
+                    cy={reflectedCupCy + 15 * cupReflection.apparentScale}
+                    rx={23 * cupReflection.apparentScale}
+                    ry={8.5 * cupReflection.apparentScale}
+                    fill="rgba(12,8,5,0.78)"
+                  />
+                  {/* Separated reflected saucer staying steadily grounded under the porcelain vessel */}
                   <image
-                    href={ASSETS.xicara006Exterior}
+                    href={ASSETS.pires006}
                     x={reflectedCupX}
                     y={reflectedCupY}
                     width={reflectedCupSize}
                     height={reflectedCupSize}
                     preserveAspectRatio="xMidYMid meet"
-                    opacity={reflectedCupRender.wExterior}
                   />
-                )}
-                {reflectedCupRender.wRim > 0.02 && (
-                  <image
-                    href={ASSETS.xicara006Borda}
-                    x={reflectedCupX}
-                    y={reflectedCupY}
-                    width={reflectedCupSize}
-                    height={reflectedCupSize}
-                    preserveAspectRatio="xMidYMid meet"
-                    opacity={reflectedCupRender.wRim}
-                  />
-                )}
-                {reflectedCupRender.wInterior > 0.02 && (
-                  <image
-                    href={ASSETS.xicara006Interior}
-                    x={reflectedCupX}
-                    y={reflectedCupY}
-                    width={reflectedCupSize}
-                    height={reflectedCupSize}
-                    preserveAspectRatio="xMidYMid meet"
-                    opacity={reflectedCupRender.wInterior}
-                  />
-                )}
-                {enc006.hairlineCrackHeard && reflectedCupRender.perspective !== 'exterior_white' && (
-                  <svg
-                    x={reflectedCupX}
-                    y={reflectedCupY}
-                    width={reflectedCupSize}
-                    height={reflectedCupSize}
-                    viewBox="0 0 512 512"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d={CUP006_CRACK_GEOMETRY[reflectedCupRender.perspective].primaryPath}
-                      fill="none"
-                      stroke="rgba(225,214,196,0.72)"
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                )}
-              </g>
-            )}
+                  {/* Isolated solid-opacity reflected porcelain vessel (zero face/background bleed-through during transition) */}
+                  <g style={{ isolation: 'isolate' }}>
+                    {reflectedSolidCup.activeLayers.map((layer) => (
+                      <image
+                        key={layer.id}
+                        href={reflectedAssetByLayer[layer.id]}
+                        x={reflectedCupX}
+                        y={reflectedCupY}
+                        width={reflectedCupSize}
+                        height={reflectedCupSize}
+                        preserveAspectRatio="xMidYMid meet"
+                        opacity={layer.opacity}
+                        style={{ mixBlendMode: layer.blendMode }}
+                      />
+                    ))}
+                  </g>
+                  {enc006.hairlineCrackHeard && reflectedCupRender.perspective !== 'exterior_white' && (
+                    <svg
+                      x={reflectedCupX}
+                      y={reflectedCupY}
+                      width={reflectedCupSize}
+                      height={reflectedCupSize}
+                      viewBox="0 0 512 512"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={CUP006_CRACK_GEOMETRY[reflectedCupRender.perspective].primaryPath}
+                        fill="none"
+                        stroke="rgba(225,214,196,0.72)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  )}
+                </g>
+              );
+            })()}
 
             {/* LAYER C — FIXED antique glass plane: tarnish smudge & silver foxing NEVER move with reflection */}
             <g data-part="fixed-smudge">

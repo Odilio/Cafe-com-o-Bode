@@ -14,6 +14,7 @@ import {
   CUP005_CHALK_SEGMENTS_PER_LINE,
 } from '../../game/manipulationGrammar';
 import { getPersistedChair009Position } from '../../game/materialObjects';
+import { computeSolidPorcelainComposite } from '../../game/materialArtSpec';
 import {
   ContainmentLock007Action,
   evaluateCup007SpatialState,
@@ -1784,49 +1785,91 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 />
               </svg>
             )}
-            {/* Crisp 3-view normalized 512×512 porcelain turnaround (invariant saucer & axis, zero double handles) */}
+            {/* Part V (Items 22–26): Grounded separate porcelain saucer + isolated solid-opacity porcelain vessel */}
             <div
               data-testid="cup006-perspective-view"
               data-perspective={cupRender006.perspective}
               data-depth-tilt={cupRender006.depthTilt.toFixed(2)}
-              className="relative w-full h-full transition-transform duration-150 ease-out"
-              style={{ transform: `scaleY(${cupRender006.tiltScaleY})` }}
+              data-saucer-separated="true"
+              data-solid-opacity-blend="plus-lighter"
+              className="relative w-full h-full"
             >
               {/* Grounded oak table shadow aligned to normalized saucer seat */}
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 bottom-[12%] w-[132px] h-[22px] -translate-x-1/2 rounded-full bg-black/72 blur-[8px]"
               />
-              {/* View 1: Immaculate white porcelain exterior (0° zone) */}
+              {/* Separate oil-painted porcelain saucer: stays grounded steadily on oak wood during cup rotation */}
               <img
-                src={ASSETS.xicara006Exterior}
-                alt="Exterior branco impecável da xícara de porcelana"
+                src={ASSETS.pires006}
+                alt="Pires de porcelana branca pousado sobre o carvalho"
+                data-testid="cup006-grounded-saucer"
                 draggable={false}
-                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
-                style={{ opacity: cupRender006.wExterior }}
+                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.84)]"
               />
-              {/* View 2: Oblique rim contrast showing white outer lip meeting dark matte interior (90°/270° zone) */}
-              <img
-                src={ASSETS.xicara006Borda}
-                alt="Borda oblíqua revelando o contraste entre a porcelana branca externa e o interior escuro"
-                draggable={false}
-                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
-                style={{ opacity: cupRender006.wRim }}
+              {/* Soft contact shadow grounding the porcelain cup foot inside the recessed saucer well */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-[68%] w-[62px] h-[14px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/48 blur-[4px]"
               />
-              {/* View 3: High-angle deep dark matte porcelain interior (180° zone) */}
-              <img
-                src={ASSETS.xicara006Interior}
-                alt="Interior escuro e profundo da mesma xícara de porcelana"
-                draggable={false}
-                className="pointer-events-none absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.88)] transition-opacity duration-150 ease-out"
-                style={{ opacity: cupRender006.wInterior }}
-              />
+              {/* Isolated solid-opacity cup vessel (plus-lighter prevents 75% alpha wood bleed-through during transition) */}
+              {(() => {
+                const solidCup = computeSolidPorcelainComposite([
+                  { id: 'exterior', weight: cupRender006.wExterior, pixelAlpha: 1 },
+                  { id: 'rim', weight: cupRender006.wRim, pixelAlpha: 1 },
+                  { id: 'interior', weight: cupRender006.wInterior, pixelAlpha: 1 },
+                ]);
+                const layerAssets: Record<string, { src: string; alt: string }> = {
+                  exterior: {
+                    src: ASSETS.xicara006CopoExterior,
+                    alt: 'Exterior branco impecável da xícara de porcelana',
+                  },
+                  rim: {
+                    src: ASSETS.xicara006CopoBorda,
+                    alt: 'Borda oblíqua revelando o contraste entre a porcelana branca externa e o interior escuro',
+                  },
+                  interior: {
+                    src: ASSETS.xicara006CopoInterior,
+                    alt: 'Interior escuro e profundo da mesma xícara de porcelana',
+                  },
+                };
+                return (
+                  <div
+                    data-testid="cup006-vessel-layers"
+                    className="pointer-events-none absolute inset-0 w-full h-full transition-transform duration-150 ease-out drop-shadow-[0_6px_10px_rgba(0,0,0,0.52)]"
+                    style={{
+                      isolation: 'isolate',
+                      transform: `scaleY(${cupRender006.tiltScaleY})`,
+                    }}
+                  >
+                    {solidCup.activeLayers.map((layer) => {
+                      const info = layerAssets[layer.id];
+                      return (
+                        <img
+                          key={layer.id}
+                          src={info.src}
+                          alt={info.alt}
+                          data-cup006-layer={layer.id}
+                          data-blend-mode={layer.blendMode}
+                          draggable={false}
+                          className="pointer-events-none absolute inset-0 w-full h-full object-contain transition-opacity duration-150 ease-out"
+                          style={{
+                            opacity: layer.opacity,
+                            mixBlendMode: layer.blendMode,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               {/* Surface-mapped, vessel-clipped hairline crack appearing strictly after estalo (never floating outside porcelain) */}
               {enc006.hairlineCrackHeard && (
                 <svg
                   viewBox="0 0 512 512"
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 w-full h-full z-[2]"
+                  className="pointer-events-none absolute inset-0 w-full h-full z-[2] transition-transform duration-150 ease-out"
+                  style={{ transform: `scaleY(${cupRender006.tiltScaleY})` }}
                 >
                   <defs>
                     <clipPath id="cup006CrackClipExt">

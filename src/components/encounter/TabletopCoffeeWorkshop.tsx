@@ -1024,7 +1024,7 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
                 src={ASSETS.colherSprite}
                 alt="Colher de prata"
                 draggable={false}
-                className="w-full h-full object-contain drop-shadow-[0_5px_9px_rgba(0,0,0,0.85)] pointer-events-none select-none"
+                className="w-full h-full object-contain scale-x-[-1] drop-shadow-[0_5px_9px_rgba(0,0,0,0.85)] pointer-events-none select-none"
               />
               {spoonLoadedSugar && (
                 <span

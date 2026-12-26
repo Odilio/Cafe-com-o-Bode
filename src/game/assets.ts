@@ -54,6 +54,13 @@ export const ASSETS = {
   bodeSentadoEscutaFrente: '/assets/runtime/bode/bode_sentado_escuta_frente.webp',
   bodeSentadoMaosJuntas: '/assets/runtime/bode/bode_sentado_maos_juntas.webp',
   bodeSentadoMaosJuntasFrente: '/assets/runtime/bode/bode_sentado_maos_juntas_frente.webp',
+  // Part IV — Pictorial Bode Acting Sheet (prepared bases without duplicated arm + articulated wool sleeve & clawed hands)
+  bodeSentadoAtuacaoBase: '/assets/runtime/bode/bode_sentado_atuacao_base.webp',
+  bodeEmPeAtuacaoBase: '/assets/runtime/bode/bode_em_pe_atuacao_base.webp',
+  bodeMangaArticulada: '/assets/runtime/bode/bode_manga_articulada.webp',
+  bodeMaoAproximacao: '/assets/runtime/bode/bode_mao_aproximacao.webp',
+  bodeMaoPreensao: '/assets/runtime/bode/bode_mao_preensao.webp',
+  bodeMaoRepouso: '/assets/runtime/bode/bode_mao_repouso.webp',
 
   // Supporting characters & Prologue artwork / separated depth layers
   protagonista: '/assets/runtime/personagens/protagonista.webp',
@@ -99,6 +106,8 @@ export const ASSETS = {
   velaSprite: '/assets/runtime/objetos/vela_apagada.webp',
   espelhoSprite: '/assets/runtime/objetos/espelho.webp',
   colherSprite: '/assets/runtime/objetos/colher.webp',
+  colherSilhuetaMask: '/assets/runtime/objetos/colher_silhueta_mask.webp',
+  colherConchaMask: '/assets/runtime/objetos/colher_concha_mask.webp',
   plantaSprite: '/assets/runtime/objetos/planta.webp',
   panoSprite: '/assets/runtime/objetos/pano.webp',
   // First-person painterly human hands interacting with ceramic cups & tabletop props
@@ -111,10 +120,11 @@ export const ASSETS = {
   maoJogadorDireitaLamparina: '/assets/runtime/objetos/mao_jogador_direita_lamparina.webp',
   mangaTecidoJogador: '/assets/runtime/objetos/manga_tecido_jogador.webp',
 
-  // Dedicated 002 pictorial reflection plates (apparently serene under glare / tense smile in metal / calm settled final face)
-  reflexoCafe002: '/assets/runtime/objetos/reflexo_002_sereno.jpg',
-  reflexoColher002: '/assets/runtime/objetos/reflexo_002_tenso.jpg',
-  reflexoAssentado002: '/assets/runtime/objetos/reflexo_002_assentado.jpg',
+  // Dedicated 002 surface-adapted pictorial reflection plates (preserving exact authorial protagonist identity)
+  reflexoCafe002: '/assets/runtime/objetos/reflexo_002_cafe_sereno.webp',
+  reflexoColher002: '/assets/runtime/objetos/reflexo_002_prata_tenso.webp',
+  reflexoAssentado002: '/assets/runtime/objetos/reflexo_002_cafe_assentado.webp',
+  reflexoPrataAssentado002: '/assets/runtime/objetos/reflexo_002_prata_assentado.webp',
   frascoEscuroFechado003: null as string | null,
   frascoEscuroAberto003: '/assets/runtime/objetos/frasco_003_aberto.png',
   frascoMedoRotulado003: null as string | null,
@@ -137,6 +147,10 @@ export const ASSETS = {
   xicara006Exterior: '/assets/runtime/objetos/xicara_006_exterior.webp',
   xicara006Borda: '/assets/runtime/objetos/xicara_006_borda.webp',
   xicara006Interior: '/assets/runtime/objetos/xicara_006_interior.webp',
+  pires006: '/assets/runtime/objetos/pires_006.webp',
+  xicara006CopoExterior: '/assets/runtime/objetos/xicara_006_copo_exterior.webp',
+  xicara006CopoBorda: '/assets/runtime/objetos/xicara_006_copo_borda.webp',
+  xicara006CopoInterior: '/assets/runtime/objetos/xicara_006_copo_interior.webp',
   espelhoManchado006: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
   reflexo006Sereno: '/assets/runtime/objetos/reflexo_006_sereno.webp',
   reflexo006MandibulaTensa: '/assets/runtime/objetos/reflexo_006_mandibula_tensa.webp',
@@ -196,6 +210,8 @@ export const ASSETS = {
   memoria012FundoLimpo: '/assets/runtime/memorias/memoria_012_fundo_limpo.webp',
   memoria004GotaCafe: '/assets/runtime/memorias/memoria_004_gota_cafe.webp',
   pano002Suspenso: '/assets/runtime/objetos/pano_002_suspenso.webp',
+  pano002Luminaria: '/assets/runtime/objetos/pano_002_luminaria.webp',
+  pano002Dobrado: '/assets/runtime/objetos/pano_002_dobrado.webp',
   guardanapo005Integro: '/assets/runtime/objetos/guardanapo_005_integro.webp',
 } as const;
 
@@ -462,7 +478,9 @@ export function resolveReflection002Asset(
 ): { src: string; isApprovedPlate: boolean; slotKey: ArtAssetKey } {
   const slotKey: ArtAssetKey =
     expressionState === 'settled_calm'
-      ? 'reflexoAssentado002'
+      ? surface === 'spoon'
+        ? 'reflexoPrataAssentado002'
+        : 'reflexoAssentado002'
       : expressionState === 'tense_smile_exposed'
         ? 'reflexoColher002'
         : surface === 'coffee'
@@ -779,6 +797,10 @@ export function preloadSceneAssets(
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
       ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoAtuacaoBase,
+      ASSETS.bodeMangaArticulada,
+      ASSETS.bodeMaoAproximacao,
+      ASSETS.bodeMaoPreensao,
       ASSETS.facaLimpa015,
       ASSETS.cadeiraAdulta004,
       ASSETS.xicara
@@ -816,8 +838,22 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoManipulandoFrente,
       ASSETS.bodeSentadoServindo,
       ASSETS.bodeSentadoServindoFrente,
+      ASSETS.bodeSentadoAtuacaoBase,
+      ASSETS.bodeMangaArticulada,
+      ASSETS.bodeMaoAproximacao,
+      ASSETS.bodeMaoPreensao,
+      ASSETS.bodeMaoRepouso,
+      ASSETS.colherSprite,
+      ASSETS.colherSilhuetaMask,
+      ASSETS.colherConchaMask,
+      ASSETS.panoSprite,
+      ASSETS.pano002Suspenso,
+      ASSETS.pano002Luminaria,
+      ASSETS.pano002Dobrado,
       ASSETS.reflexoCafe002,
-      ASSETS.reflexoColher002
+      ASSETS.reflexoColher002,
+      ASSETS.reflexoAssentado002,
+      ASSETS.reflexoPrataAssentado002
     );
   } else if (context === '003') {
     urls.push(
@@ -827,6 +863,10 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoRepousoFrente,
       ASSETS.bodeSentadoPorta,
       ASSETS.bodeSentadoPortaFrente,
+      ASSETS.bodeEmPeAtuacaoBase,
+      ASSETS.bodeMangaArticulada,
+      ASSETS.bodeMaoAproximacao,
+      ASSETS.bodeMaoPreensao,
       ASSETS.frascoEscuroAberto003
     );
   } else if (context === '004') {
@@ -849,6 +889,10 @@ export function preloadSceneAssets(
       ASSETS.xicara006Exterior,
       ASSETS.xicara006Borda,
       ASSETS.xicara006Interior,
+      ASSETS.pires006,
+      ASSETS.xicara006CopoExterior,
+      ASSETS.xicara006CopoBorda,
+      ASSETS.xicara006CopoInterior,
       ASSETS.reflexo006Sereno,
       ASSETS.reflexo006MandibulaTensa,
       ASSETS.vitrola006
