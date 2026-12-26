@@ -1152,8 +1152,9 @@ export default function App() {
       if (synced.visit.phase === 'departed') {
         const intervalStage = resolveVisitIntervalStage(synced.visit);
         cafeAudio.setMorningVariation(synced.dramaturgia.activeEpisodeId);
+        cafeAudio.cancelRuptura1TraversalCues();
         if (synced.dramaturgia.activeEpisodeId === '006') {
-          cafeAudio.setVinylScratchLoop(false);
+          cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
         }
         cafeAudio.startAmbience(
           intervalStage === 'home' ? 'home' : intervalStage === 'street' ? 'street' : 'interior'
@@ -1411,8 +1412,9 @@ export default function App() {
     });
     const departingEpisodeId = world.dramaturgia.activeEpisodeId;
     cafeAudio.setMorningVariation(departingEpisodeId);
+    cafeAudio.cancelRuptura1TraversalCues();
     if (departingEpisodeId === '006') {
-      cafeAudio.setVinylScratchLoop(false);
+      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     }
     cafeAudio.playWoodCreak();
     cafeAudio.setAcousticEnvironment('interior');

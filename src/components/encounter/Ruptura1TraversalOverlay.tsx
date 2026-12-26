@@ -68,6 +68,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
 
   useEffect(() => {
     if (!active) {
+      cafeAudio.cancelRuptura1TraversalCues();
       setElapsedMs(0);
       completedRef.current = false;
       lastAudioStageRef.current = null;
@@ -75,6 +76,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
     }
 
     if (reducedMotion) {
+      cafeAudio.cancelRuptura1TraversalCues();
       completedRef.current = true;
       lastAudioStageRef.current = null;
       onCompleteRef.current();
@@ -92,6 +94,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
         cancelTick();
         if (!completedRef.current) {
           completedRef.current = true;
+          cafeAudio.cancelRuptura1TraversalCues();
           onCompleteRef.current();
         }
       } else {
@@ -101,6 +104,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
 
     return () => {
       cancelTick();
+      cafeAudio.cancelRuptura1TraversalCues();
     };
   }, [active, reducedMotion]);
 
@@ -176,6 +180,7 @@ export const Ruptura1TraversalOverlay: React.FC<Ruptura1TraversalOverlayProps> =
     e.stopPropagation();
     if (paused || completedRef.current) return;
     completedRef.current = true;
+    cafeAudio.cancelRuptura1TraversalCues();
     cafeAudio.playRuptura1TraversalStageCue('chamber_entry');
     onCompleteRef.current();
   };

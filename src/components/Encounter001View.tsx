@@ -48,6 +48,7 @@ import {
   LivingBodeForeground,
   useBodeVitality,
   useNaturalBodeCupCycle,
+  useSynchronizedBodeCrossfade,
 } from './encounter/LivingBodeActor';
 import { TabletopCoffeeWorkshop } from './encounter/TabletopCoffeeWorkshop';
 import { PlayerHandsOverlay } from './encounter/PlayerHandsOverlay';
@@ -1162,6 +1163,17 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
   const bodeSpriteSrc = resolveBodePoseAsset(effectiveBodePose, undefined, bodePosture);
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
+  const syncedBodeCrossfade = useSynchronizedBodeCrossfade(
+    bodeSpriteSrc,
+    bodeFrontLayerSrc,
+    world.reducedMotion,
+    isPouringAnim ? 460 : 720
+  );
+  const hasActiveBodeForegroundLayer = Boolean(
+    bodeFrontLayerSrc ||
+      syncedBodeCrossfade.foreground.slotSrc.a ||
+      syncedBodeCrossfade.foreground.slotSrc.b
+  );
   const pourGeometry =
     isPouringAnim && showPlayerCup && !showWideHallScene && bodeIsSeatedSprite
       ? computePourServingGeometry(
@@ -1492,6 +1504,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             reducedMotion={world.reducedMotion}
             isDistantWideHall={showWideHallScene}
             isUrgentAction={isPouringAnim}
+            syncedCrossfade={syncedBodeCrossfade.body}
           />
         </div>
 
@@ -1544,7 +1557,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
             />
 
             {/* Coordinated Foreground Table-Crossing Layer for Seated Bode (hands & pouring coffee ribbon above oak edge) */}
-            {bodeFrontLayerSrc && (
+            {hasActiveBodeForegroundLayer && (
               <div
                 aria-hidden="true"
                 data-testid="bode-foreground-table-layer-001"
@@ -1564,6 +1577,7 @@ export const Encounter001View: React.FC<Encounter001ViewProps> = ({
                   imgClassName="drop-shadow-[0_4px_6px_rgba(0,0,0,0.48)]"
                   reducedMotion={world.reducedMotion}
                   isUrgentAction={isPouringAnim}
+                  syncedCrossfade={syncedBodeCrossfade.foreground}
                 />
               </div>
             )}

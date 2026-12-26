@@ -5,6 +5,7 @@ import {
   advanceHandAnimationState,
   computeHandOcclusionMasks,
   computePlayerHandTransforms,
+  computeRenderedHandLandmarkStagePos,
   createInitialHandPlaybackState,
   HandAnimationPlaybackState,
   InterpolatedHandPose,
@@ -39,25 +40,34 @@ export interface PlayerHandsOverlayProps {
 }
 
 /**
- * Renders the reusable dark oil-painted wool coat sleeve extending from the painted wrist cuff
- * seamlessly toward the bottom-left or bottom-right foreground edge of the 1600×900 stage (Part I — Item 2).
- * Preserves natural sleeve thickness, top candlelight catchlight orientation, and clamped ergonomic reach
- * so arms never stretch awkwardly across the table or reveal a hard cuff seam.
+ * Computes exact gap-free sleeve bridge geometry from the post-rotation, post-scale wrist position
+ * of a rendered hand pose toward the viewer's foreground shoulder/elbow anchor.
  */
-const ForearmContinuityBridge: React.FC<{
-  pose: InterpolatedHandPose;
-  side: 'left' | 'right';
-}> = ({ pose, side }) => {
+export function computeForearmSleeveGeometry(
+  pose: InterpolatedHandPose,
+  side: 'left' | 'right'
+): {
+  wristX: number;
+  wristY: number;
+  originX: number;
+  originY: number;
+  lengthPx: number;
+  thicknessPx: number;
+  angleDeg: number;
+  flipVertical: 1 | -1;
+} | null {
   if (!pose.visible || pose.opacity <= 0.02) return null;
-  const wristX = pose.wristStageX + pose.translateX;
-  const wristY = pose.wristStageY + pose.translateY;
+  const transformedWrist = computeRenderedHandLandmarkStagePos(pose, 'wristOrigin');
+  const wristX = transformedWrist.x;
+  const wristY = transformedWrist.y;
 
-  // Natural foreground shoulder/elbow anchor biased toward the viewer's own side without crossing the table
-  const lateralPull = side === 'left' ? -245 : 245;
+  // Natural foreground shoulder/elbow anchor biased toward the viewer's side, gently influenced by hand orientation
+  const rotBiasX = Math.sin((pose.rotateDeg * Math.PI) / 180) * 52;
+  const lateralPull = (side === 'left' ? -245 : 245) - rotBiasX;
   const anchorX =
     side === 'left'
-      ? Math.max(-220, Math.min(wristX - 110, wristX + lateralPull))
-      : Math.min(1820, Math.max(wristX + 110, wristX + lateralPull));
+      ? Math.max(-220, Math.min(wristX - 96, wristX + lateralPull))
+      : Math.min(1820, Math.max(wristX + 96, wristX + lateralPull));
   const anchorY = Math.max(960, Math.min(1080, wristY + 340));
 
   const dx = anchorX - wristX;
@@ -65,31 +75,53 @@ const ForearmContinuityBridge: React.FC<{
   const rawLength = Math.hypot(dx, dy);
   if (rawLength < 28) return null;
 
-  // Clamp sleeve segment length to natural anatomical forearm proportions so it never looks overly elongated
   const clampedLength = Math.max(190, Math.min(540, rawLength));
   const angleRad = Math.atan2(dy, dx);
   const angleDeg = (angleRad * 180) / Math.PI;
 
-  // Pull origin back underneath the painted hand cuff along the exact sleeve axis so the transition is invisible
-  const overlapPx = Math.round(pose.sizePx * 0.14);
+  const scaledSize = pose.sizePx * Math.max(0.75, pose.scale);
+  const overlapPx = Math.round(scaledSize * 0.16);
   const originX = wristX - Math.cos(angleRad) * overlapPx;
   const originY = wristY - Math.sin(angleRad) * overlapPx;
-  const thickness = Math.max(72, Math.min(118, Math.round(pose.sizePx * 0.34)));
+  const thicknessPx = Math.max(70, Math.min(122, Math.round(scaledSize * 0.34)));
+  const flipVertical: 1 | -1 = side === 'left' ? -1 : 1;
 
-  // Mirror vertically for the left arm (angle > 90deg) so the warm upper candlelight catchlight stays on top
-  const flipVertical = side === 'left' ? -1 : 1;
+  return {
+    wristX: Number(wristX.toFixed(2)),
+    wristY: Number(wristY.toFixed(2)),
+    originX: Number(originX.toFixed(2)),
+    originY: Number(originY.toFixed(2)),
+    lengthPx: Math.round(clampedLength + overlapPx),
+    thicknessPx,
+    angleDeg: Number(angleDeg.toFixed(2)),
+    flipVertical,
+  };
+}
+
+/**
+ * Renders the reusable dark oil-painted wool coat sleeve extending from the post-rotation painted wrist cuff
+ * seamlessly toward the bottom-left or bottom-right foreground edge of the 1600×900 stage.
+ */
+const ForearmContinuityBridge: React.FC<{
+  pose: InterpolatedHandPose;
+  side: 'left' | 'right';
+}> = ({ pose, side }) => {
+  const geom = computeForearmSleeveGeometry(pose, side);
+  if (!geom) return null;
 
   return (
     <div
       data-testid={`player-forearm-bridge-${side}`}
+      data-wrist-x={geom.wristX}
+      data-wrist-y={geom.wristY}
       className="pointer-events-none absolute will-change-transform"
       style={{
-        left: `${originX.toFixed(1)}px`,
-        top: `${originY.toFixed(1)}px`,
-        width: `${Math.round(clampedLength + overlapPx)}px`,
-        height: `${thickness}px`,
+        left: `${geom.originX}px`,
+        top: `${geom.originY}px`,
+        width: `${geom.lengthPx}px`,
+        height: `${geom.thicknessPx}px`,
         transformOrigin: '0% 50%',
-        transform: `translate3d(0, -50%, 0) rotate(${angleDeg.toFixed(2)}deg) scaleY(${flipVertical})`,
+        transform: `translate3d(0, -50%, 0) rotate(${geom.angleDeg}deg) scaleY(${geom.flipVertical})`,
         opacity: Number((pose.opacity * 0.97).toFixed(3)),
         WebkitMaskImage:
           'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.88) 11%, rgba(0,0,0,1) 24%, rgba(0,0,0,1) 100%)',

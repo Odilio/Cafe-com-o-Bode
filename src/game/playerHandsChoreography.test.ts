@@ -5,6 +5,7 @@ import {
   alignHandSpriteToContact,
   computeHandOcclusionMasks,
   computePlayerHandTransforms,
+  computeRenderedHandLandmarkStagePos,
   createInitialHandPlaybackState,
   evaluateCupDragSipIntent,
   evaluateUnifiedSipTrajectory,
@@ -207,14 +208,10 @@ describe('playerHandsChoreography', () => {
     assert.equal(crackTouch.leftHand.visible, false);
     assert.equal(crackTouch.rightHand.visible, true);
     assert.equal(crackTouch.rightHand.src, ASSETS.maoJogadorDireitaToque);
-    // Reconstruct indexTip stage coordinate from centerX/centerY and verify it lands directly on crackPoint!
-    const touchLm = HAND_SPRITE_LANDMARKS.rightTouch.indexTip;
-    const renderedTipX =
-      crackTouch.rightHand.centerX + (touchLm.x - 0.5) * crackTouch.rightHand.sizePx;
-    const renderedTipY =
-      crackTouch.rightHand.centerY + (touchLm.y - 0.5) * crackTouch.rightHand.sizePx;
-    assert.ok(Math.abs(renderedTipX - crackPoint.x) < 1.5);
-    assert.ok(Math.abs(renderedTipY - crackPoint.y) < 1.5);
+    // Reconstruct exact post-rotation/post-scale indexTip stage coordinate and verify it lands directly on crackPoint!
+    const renderedTip = computeRenderedHandLandmarkStagePos(crackTouch.rightHand, 'indexTip');
+    assert.ok(Math.abs(renderedTip.x - crackPoint.x) < 0.5);
+    assert.ok(Math.abs(renderedTip.y - crackPoint.y) < 0.5);
 
     // Pinch-grip alignment uses the dedicated painted pinch sprite
     const corkTarget = {

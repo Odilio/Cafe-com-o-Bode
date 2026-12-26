@@ -2490,6 +2490,89 @@ export function stepSpoonPointerRotate002(input: {
   };
 }
 
+/** Calibrated angular sensitivity for Cup 003 jar rotation at 1:1 logical stage scale (Item 19) */
+export const JAR_003_DEG_PER_STAGE_PX = 0.9;
+
+/** Calibrated angular sensitivity for Cup 014 marked porcelain rotation at 1:1 logical stage scale (Item 20: 22° per 18 stage px) */
+export const CUP_014_DEG_PER_STAGE_PX = 22 / 18;
+
+export interface ContinuousRotationStepInput {
+  pointerClientX: number;
+  lastClientX: number;
+  stagePixelScale: number;
+  accumulatedDeltaDeg: number;
+  totalStageTravelPx?: number;
+  degPerStagePx?: number;
+  emitThresholdDeg?: number;
+}
+
+export interface ContinuousRotationStepResult {
+  appliedDeltaDeg: number;
+  shouldApply: boolean;
+  nextClientX: number;
+  nextAccumulatedDeltaDeg: number;
+  stageDx: number;
+  nextTotalStageTravelPx: number;
+}
+
+function stepLinearStageRotation(
+  input: ContinuousRotationStepInput,
+  defaultDegPerStagePx: number
+): ContinuousRotationStepResult {
+  const safeScale = Number.isFinite(input.stagePixelScale) && input.stagePixelScale > 0.05
+    ? input.stagePixelScale
+    : 1;
+  const degPerStagePx = input.degPerStagePx ?? defaultDegPerStagePx;
+  const emitThreshold = input.emitThresholdDeg ?? 0.5;
+  const stageDx = (input.pointerClientX - input.lastClientX) / safeScale;
+  const nextTotalStageTravelPx = (input.totalStageTravelPx ?? 0) + Math.abs(stageDx);
+  const totalPending = input.accumulatedDeltaDeg + stageDx * degPerStagePx;
+
+  if (Math.abs(totalPending) >= emitThreshold) {
+    const appliedDeltaDeg = Number(totalPending.toFixed(2));
+    const remainder = Number((totalPending - appliedDeltaDeg).toFixed(6));
+    return {
+      appliedDeltaDeg,
+      shouldApply: appliedDeltaDeg !== 0,
+      nextClientX: input.pointerClientX,
+      nextAccumulatedDeltaDeg: remainder,
+      stageDx,
+      nextTotalStageTravelPx,
+    };
+  }
+
+  return {
+    appliedDeltaDeg: 0,
+    shouldApply: false,
+    nextClientX: input.pointerClientX,
+    nextAccumulatedDeltaDeg: Number(totalPending.toFixed(6)),
+    stageDx,
+    nextTotalStageTravelPx,
+  };
+}
+
+/**
+ * Part V (Item 19): Resolution-independent, fractional-accumulating rotation for Cup 003's glass jar.
+ * Converts window client delta into logical stage pixels via live stage scale and preserves
+ * sub-degree displacements so small motions never vanish under Math.round.
+ */
+export function stepJar003PointerRotation(
+  input: ContinuousRotationStepInput
+): ContinuousRotationStepResult {
+  return stepLinearStageRotation(input, JAR_003_DEG_PER_STAGE_PX);
+}
+
+/**
+ * Part V (Item 20): Event-count-independent, displacement-based rotation for Cup 014's marked porcelain.
+ * Guarantees that equivalent material trajectories in logical stage coordinates yield the exact same
+ * rotation regardless of whether the browser fires one 72px pointer event, four 18px events, or 72 micro-events.
+ */
+export function stepCup014PointerRotation(
+  input: ContinuousRotationStepInput
+): ContinuousRotationStepResult {
+  return stepLinearStageRotation(input, CUP_014_DEG_PER_STAGE_PX);
+}
+
 /**
  * Playable perspective-study evaluator for Cup 006 (§3).
  * Strictly distinguishes presenting the objects from actually observing them:

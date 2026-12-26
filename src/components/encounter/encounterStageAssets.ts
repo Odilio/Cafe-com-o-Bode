@@ -549,6 +549,255 @@ export function getContextualDetailOptionsForEpisode(episodeId: string): Context
   return DETAIL_OPTIONS_BY_EPISODE[episodeId] ?? [];
 }
 
+export interface StageBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export function computeRotatedBoxStageBounds(
+  centerX: number,
+  centerY: number,
+  width: number,
+  height: number,
+  angleDeg: number,
+  padding = 0
+): StageBounds {
+  const rad = (angleDeg * Math.PI) / 180;
+  const absCos = Math.abs(Math.cos(rad));
+  const absSin = Math.abs(Math.sin(rad));
+  const halfW = (width * absCos + height * absSin) / 2 + padding;
+  const halfH = (width * absSin + height * absCos) / 2 + padding;
+  return {
+    minX: centerX - halfW,
+    maxX: centerX + halfW,
+    minY: centerY - halfH,
+    maxY: centerY + halfH,
+  };
+}
+
+/**
+ * Computes dynamic detail framing for Cup 002's spoon from its live stage position and orientation.
+ * Keeps the entire rotated 142x88 utensil comfortably inside the visible frame even near edges.
+ */
+export function computeCup002SpoonDetailFraming(
+  spoonStagePos: { x: number; y: number } = { x: 918, y: 576 },
+  spoonAngleDeg = 0
+): { focalX: number; focalY: number; detailScale: number; bounds: StageBounds } {
+  const bounds = computeRotatedBoxStageBounds(
+    spoonStagePos.x,
+    spoonStagePos.y,
+    142,
+    88,
+    spoonAngleDeg,
+    36
+  );
+  const rad = (spoonAngleDeg * Math.PI) / 180;
+  const verticality = Math.abs(Math.sin(rad));
+  const edgeProximityX = Math.max(0, Math.abs(spoonStagePos.x - STAGE_W / 2) - 240) / 360;
+  const edgeProximityY = Math.max(0, Math.abs(spoonStagePos.y - STAGE_H / 2) - 180) / 220;
+  const edgeFactor = Math.min(1, Math.max(edgeProximityX, edgeProximityY));
+  const detailScale = Number(
+    Math.max(1.18, Math.min(1.3, 1.3 - verticality * 0.05 - edgeFactor * 0.08)).toFixed(3)
+  );
+  return {
+    focalX: Math.round(spoonStagePos.x),
+    focalY: Math.round(spoonStagePos.y),
+    detailScale,
+    bounds,
+  };
+}
+
+/**
+ * Computes the visible stage-coordinate rectangle for a given viewport and camera transform.
+ */
+export function computeVisibleStageRect(params: {
+  scale: number;
+  translateX: number;
+  translateY: number;
+  viewportW: number;
+  viewportH: number;
+  paddingPx?: number;
+}): StageBounds {
+  const { scale, translateX, translateY, viewportW, viewportH, paddingPx = 0 } = params;
+  const stageScale = Math.max(viewportW / STAGE_W, viewportH / STAGE_H);
+  const totalScale = Math.max(0.1, stageScale * scale);
+  const halfVisW = Math.max(10, viewportW / 2 - paddingPx) / totalScale;
+  const halfVisH = Math.max(10, viewportH / 2 - paddingPx) / totalScale;
+  return {
+    minX: STAGE_W / 2 - translateX - halfVisW,
+    maxX: STAGE_W / 2 - translateX + halfVisW,
+    minY: STAGE_H / 2 - translateY - halfVisH,
+    maxY: STAGE_H / 2 - translateY + halfVisH,
+  };
+}
+
+/**
+ * Contextual viewport safe-area framing adjustment (Part IV — Item 17).
+ * Never shrinks or alters standard 16:9 compositions when required interactive bounds are already visible.
+ * On narrower desktop ratios (e.g. 1280x960, 1440x900) where edge objects would be cropped, pans cleanly
+ * within the overscanned stage margin first and only gently reduces camera zoom if required to fit the full bounds.
+ */
+export function computeViewportSafeCameraAdjustment(params: {
+  scale: number;
+  translateX: number;
+  translateY: number;
+  viewportW: number;
+  viewportH: number;
+  requiredBounds: StageBounds | null | undefined;
+  paddingPx?: number;
+  minScale?: number;
+}): {
+  scale: number;
+  translateX: number;
+  translateY: number;
+  transform: string;
+  adjusted: boolean;
+} {
+  const {
+    scale,
+    translateX,
+    translateY,
+    viewportW,
+    viewportH,
+    requiredBounds,
+    paddingPx = 22,
+    minScale = 1,
+  } = params;
+
+  if (!requiredBounds || viewportW <= 0 || viewportH <= 0) {
+    return {
+      scale,
+      translateX,
+      translateY,
+      transform: `scale(${scale.toFixed(3)}) translate3d(${Math.round(translateX)}px, ${Math.round(translateY)}px, 0)`,
+      adjusted: false,
+    };
+  }
+
+  const initialVis = computeVisibleStageRect({
+    scale,
+    translateX,
+    translateY,
+    viewportW,
+    viewportH,
+    paddingPx,
+  });
+
+  const fitsInitially =
+    requiredBounds.minX >= initialVis.minX &&
+    requiredBounds.maxX <= initialVis.maxX &&
+    requiredBounds.minY >= initialVis.minY &&
+    requiredBounds.maxY <= initialVis.maxY;
+
+  if (fitsInitially) {
+    return {
+      scale,
+      translateX,
+      translateY,
+      transform: `scale(${scale.toFixed(3)}) translate3d(${Math.round(translateX)}px, ${Math.round(translateY)}px, 0)`,
+      adjusted: false,
+    };
+  }
+
+  const stageScale = Math.max(viewportW / STAGE_W, viewportH / STAGE_H);
+  const reqWidth = Math.max(1, requiredBounds.maxX - requiredBounds.minX);
+  const reqHeight = Math.max(1, requiredBounds.maxY - requiredBounds.minY);
+  const usableW = Math.max(40, viewportW - paddingPx * 2);
+  const usableH = Math.max(40, viewportH - paddingPx * 2);
+
+  let nextScale = scale;
+  const maxScaleForW = usableW / (stageScale * reqWidth);
+  const maxScaleForH = usableH / (stageScale * reqHeight);
+  const fitScale = Math.min(maxScaleForW, maxScaleForH);
+  if (fitScale < nextScale) {
+    nextScale = Number(Math.max(minScale, Math.min(nextScale, fitScale)).toFixed(3));
+  }
+
+  const totalScale = Math.max(0.1, stageScale * nextScale);
+  const halfVisW = usableW / (2 * totalScale);
+  const halfVisH = usableH / (2 * totalScale);
+
+  // Max pan that still covers the entire viewport without exposing any empty backdrop edge
+  const maxEdgeTx = Math.max(0, STAGE_W / 2 - viewportW / (2 * totalScale));
+  const maxEdgeTy = Math.max(0, STAGE_H / 2 - viewportH / (2 * totalScale));
+
+  let nextTx = translateX;
+  const curMinX = STAGE_W / 2 - nextTx - halfVisW;
+  const curMaxX = STAGE_W / 2 - nextTx + halfVisW;
+  if (requiredBounds.minX < curMinX && requiredBounds.maxX <= curMaxX) {
+    nextTx += curMinX - requiredBounds.minX;
+  } else if (requiredBounds.maxX > curMaxX && requiredBounds.minX >= curMinX) {
+    nextTx -= requiredBounds.maxX - curMaxX;
+  } else if (requiredBounds.minX < curMinX && requiredBounds.maxX > curMaxX) {
+    nextTx = STAGE_W / 2 - (requiredBounds.minX + requiredBounds.maxX) / 2;
+  }
+
+  let nextTy = translateY;
+  const curMinY = STAGE_H / 2 - nextTy - halfVisH;
+  const curMaxY = STAGE_H / 2 - nextTy + halfVisH;
+  if (requiredBounds.minY < curMinY && requiredBounds.maxY <= curMaxY) {
+    nextTy += curMinY - requiredBounds.minY;
+  } else if (requiredBounds.maxY > curMaxY && requiredBounds.minY >= curMinY) {
+    nextTy -= requiredBounds.maxY - curMaxY;
+  } else if (requiredBounds.minY < curMinY && requiredBounds.maxY > curMaxY) {
+    nextTy = STAGE_H / 2 - (requiredBounds.minY + requiredBounds.maxY) / 2;
+  }
+
+  nextTx = Math.round(Math.max(-maxEdgeTx, Math.min(maxEdgeTx, nextTx)));
+  nextTy = Math.round(Math.max(-maxEdgeTy, Math.min(maxEdgeTy, nextTy)));
+
+  return {
+    scale: nextScale,
+    translateX: nextTx,
+    translateY: nextTy,
+    transform: `scale(${nextScale.toFixed(3)}) translate3d(${nextTx}px, ${nextTy}px, 0)`,
+    adjusted:
+      nextScale !== scale ||
+      Math.round(nextTx) !== Math.round(translateX) ||
+      Math.round(nextTy) !== Math.round(translateY),
+  };
+}
+
+/**
+ * Converts a client pointer position to exact 1600x900 stage coordinates using the live rendered
+ * bounding rect of the camera-transformed stage element — remaining exact even mid-1050ms CSS transitions.
+ */
+export function clientPointToStageCoordsFromRect(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+  stageW = STAGE_W,
+  stageH = STAGE_H
+): { x: number; y: number; scaleX: number; scaleY: number } {
+  const scaleX = rect.width > 0 ? rect.width / stageW : 1;
+  const scaleY = rect.height > 0 ? rect.height / stageH : 1;
+  return {
+    x: (clientX - rect.left) / scaleX,
+    y: (clientY - rect.top) / scaleY,
+    scaleX,
+    scaleY,
+  };
+}
+
+/**
+ * Extracts the exact live uniform pixel scale from the camera-transformed stage element's bounding rect.
+ */
+export function computeLiveStageScaleFromRect(
+  rect: { width: number; height: number } | null | undefined,
+  fallbackScale: number,
+  stageW = STAGE_W,
+  stageH = STAGE_H
+): number {
+  if (!rect || rect.width <= 10 || rect.height <= 10) {
+    return Math.max(0.25, fallbackScale);
+  }
+  const sx = rect.width / stageW;
+  const sy = rect.height / stageH;
+  return Math.max(0.25, (sx + sy) / 2);
+}
+
 /**
  * Computes a stage-space camera transform targeting a specific focal point (x, y) within the 1600x900 stage.
  * Translation is applied after `scale(s)` with center origin `(800, 450)`, clamped so edges never expose empty background.
@@ -576,9 +825,9 @@ const buildFocalDetailTransform = buildStageFocalCameraTransform;
 
 /**
  * Resolves the exact contextual camera transform and scale for any morning framing.
- * For `plano_detalhe`, targets the selected object/region (e.g. spoon/candle/lamp in 002,
- * board/jar/crack in 003, cup1/cup2/both in 004, porcelain/mirror in 006, door/bowl in 011, cord/blade in 015)
- * instead of applying a generic centered zoom.
+ * For `plano_detalhe`, targets the selected object/region dynamically (live Cup 002 spoon position & angle,
+ * live Cup 006 porcelain position, board/jar/crack in 003, cup1/cup2/both in 004, etc.) and applies
+ * viewport safe-area adjustment only when a narrow desktop ratio would crop active interactive bounds.
  */
 export function resolveContextualDetailCamera(params: {
   episodeId: string;
@@ -588,6 +837,11 @@ export function resolveContextualDetailCamera(params: {
   selectedDetailTarget?: string | null;
   playerCupStagePos?: { x: number; y: number };
   secondCupStagePos?: { x: number; y: number };
+  spoon002StagePos?: { x: number; y: number };
+  spoon002AngleDeg?: number;
+  cup006StagePos?: { x: number; y: number };
+  viewportSize?: { w: number; h: number };
+  safeAreaBounds?: StageBounds | null;
 }): ResolvedContextualCamera {
   const {
     episodeId,
@@ -597,6 +851,11 @@ export function resolveContextualDetailCamera(params: {
     selectedDetailTarget = null,
     playerCupStagePos = { x: 960, y: 650 },
     secondCupStagePos = { x: 1105, y: 650 },
+    spoon002StagePos = { x: 918, y: 576 },
+    spoon002AngleDeg = 0,
+    cup006StagePos = { x: 1065, y: 611 },
+    viewportSize,
+    safeAreaBounds = null,
   } = params;
 
   const availableTargets = getContextualDetailOptionsForEpisode(episodeId);
@@ -607,13 +866,28 @@ export function resolveContextualDetailCamera(params: {
   if (framing !== 'plano_detalhe') {
     const transform = getSharedCameraTransform(framing, intimateZoomOffset, focusTarget);
     const scaleMatch = /scale\(([0-9.]+)\)/.exec(transform);
-    const scale = scaleMatch ? Number(scaleMatch[1]) : 1;
+    const baseScale = scaleMatch ? Number(scaleMatch[1]) : 1;
     const txMatch = /translate3d\((-?[0-9.]+)px,\s*(-?[0-9.]+)px/.exec(transform);
+    const baseTx = txMatch ? Number(txMatch[1]) : 0;
+    const baseTy = txMatch ? Number(txMatch[2]) : 0;
+    const safe =
+      viewportSize && safeAreaBounds
+        ? computeViewportSafeCameraAdjustment({
+            scale: baseScale,
+            translateX: baseTx,
+            translateY: baseTy,
+            viewportW: viewportSize.w,
+            viewportH: viewportSize.h,
+            requiredBounds: safeAreaBounds,
+            paddingPx: 20,
+            minScale: 1,
+          })
+        : null;
     return {
-      transform,
-      scale,
-      translateX: txMatch ? Number(txMatch[1]) : 0,
-      translateY: txMatch ? Number(txMatch[2]) : 0,
+      transform: safe ? safe.transform : transform,
+      scale: safe ? safe.scale : baseScale,
+      translateX: safe ? safe.translateX : baseTx,
+      translateY: safe ? safe.translateY : baseTy,
       activeTargetId: resolvedTarget.id,
       activeTargetLabel: resolvedTarget.label,
       activeObservationCue: resolvedTarget.observationCue,
@@ -624,6 +898,7 @@ export function resolveContextualDetailCamera(params: {
   let focalX = 940;
   let focalY = 580;
   let detailScale = 1.24 + intimateZoomOffset;
+  let detailRequiredBounds: StageBounds | null = safeAreaBounds;
 
   if (episodeId === '002') {
     if (resolvedTarget.id === 'lamp') {
@@ -635,9 +910,11 @@ export function resolveContextualDetailCamera(params: {
       focalY = CANDLE_STAGE_POS.y - 10;
       detailScale = 1.28;
     } else {
-      focalX = 918;
-      focalY = 576;
-      detailScale = 1.3;
+      const dynamicSpoon = computeCup002SpoonDetailFraming(spoon002StagePos, spoon002AngleDeg);
+      focalX = dynamicSpoon.focalX;
+      focalY = dynamicSpoon.focalY;
+      detailScale = dynamicSpoon.detailScale;
+      detailRequiredBounds = dynamicSpoon.bounds;
     }
   } else if (episodeId === '003') {
     if (resolvedTarget.id === 'board') {
@@ -674,9 +951,15 @@ export function resolveContextualDetailCamera(params: {
       focalY = 600;
       detailScale = 1.32;
     } else {
-      focalX = 1065;
-      focalY = 611;
-      detailScale = 1.32;
+      focalX = Math.round(cup006StagePos.x);
+      focalY = Math.round(cup006StagePos.y);
+      detailScale = 1.3;
+      detailRequiredBounds = {
+        minX: cup006StagePos.x - 108,
+        maxX: cup006StagePos.x + 108,
+        minY: cup006StagePos.y - 102,
+        maxY: cup006StagePos.y + 92,
+      };
     }
   } else if (episodeId === '011') {
     if (resolvedTarget.id === 'bowl') {
@@ -717,8 +1000,25 @@ export function resolveContextualDetailCamera(params: {
   }
 
   const built = buildFocalDetailTransform(focalX, focalY, detailScale);
+  const safe =
+    viewportSize && detailRequiredBounds
+      ? computeViewportSafeCameraAdjustment({
+          scale: built.scale,
+          translateX: built.translateX,
+          translateY: built.translateY,
+          viewportW: viewportSize.w,
+          viewportH: viewportSize.h,
+          requiredBounds: detailRequiredBounds,
+          paddingPx: 24,
+          minScale: 1.04,
+        })
+      : null;
+
   return {
-    ...built,
+    transform: safe ? safe.transform : built.transform,
+    scale: safe ? safe.scale : built.scale,
+    translateX: safe ? safe.translateX : built.translateX,
+    translateY: safe ? safe.translateY : built.translateY,
     activeTargetId: resolvedTarget.id,
     activeTargetLabel: resolvedTarget.label,
     activeObservationCue: resolvedTarget.observationCue,

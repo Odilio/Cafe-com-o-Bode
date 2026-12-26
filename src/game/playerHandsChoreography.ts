@@ -572,16 +572,90 @@ export function resolvePorcelainContactPoint(
   };
 }
 
+export interface HandSpriteTransformParams {
+  /** Rotation in degrees applied around `origin` */
+  rotateDeg?: number;
+  /** Uniform scale factor applied around `origin` */
+  scale?: number;
+  /** Optional horizontal mirror applied around `origin` */
+  flipX?: boolean;
+  /** Optional vertical mirror applied around `origin` */
+  flipY?: boolean;
+  /** Normalized [0..1] transform origin inside the hand sprite (defaults to geometric center 0.5, 0.5) */
+  origin?: NormalizedPoint;
+}
+
+/**
+ * Transforms a normalized [0..1] local landmark on a `sizePx × sizePx` hand sprite into its
+ * stage-space offset from the sprite's geometric center after exact scale, mirror (`flipX`/`flipY`),
+ * and rotation around `origin`. Matches CSS `rotate(θ) scale(sx, sy)` around `transform-origin`.
+ */
+export function transformHandLocalPointOffset(
+  landmark: NormalizedPoint,
+  sizePx: number,
+  transform?: HandSpriteTransformParams
+): { dx: number; dy: number } {
+  const scale = transform?.scale ?? 1;
+  const sx = scale * (transform?.flipX ? -1 : 1);
+  const sy = scale * (transform?.flipY ? -1 : 1);
+  const ox = transform?.origin?.x ?? 0.5;
+  const oy = transform?.origin?.y ?? 0.5;
+
+  const u0 = (landmark.x - ox) * sizePx;
+  const v0 = (landmark.y - oy) * sizePx;
+  const u1 = u0 * sx;
+  const v1 = v0 * sy;
+
+  const rad = ((transform?.rotateDeg ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rx = u1 * cos - v1 * sin;
+  const ry = u1 * sin + v1 * cos;
+
+  return {
+    dx: rx + (ox - 0.5) * sizePx,
+    dy: ry + (oy - 0.5) * sizePx,
+  };
+}
+
+/**
+ * Evaluates the exact rendered stage-space position of any anatomical landmark (`palmContact`,
+ * `thumbIndexPinch`, `indexTip`, or `wristOrigin`) on a transformed hand pose.
+ */
+export function computeRenderedHandLandmarkStagePos(
+  pose: Pick<
+    SingleHandVisualTransform,
+    'spriteKey' | 'centerX' | 'centerY' | 'sizePx' | 'translateX' | 'translateY' | 'rotateDeg' | 'scale'
+  > & { flipX?: boolean; flipY?: boolean; origin?: NormalizedPoint },
+  landmarkKey: PlayerHandLandmarkKey
+): { x: number; y: number } {
+  const lm = HAND_SPRITE_LANDMARKS[pose.spriteKey][landmarkKey];
+  const off = transformHandLocalPointOffset(lm, pose.sizePx, {
+    rotateDeg: pose.rotateDeg,
+    scale: pose.scale,
+    flipX: pose.flipX,
+    flipY: pose.flipY,
+    origin: pose.origin,
+  });
+  return {
+    x: Number((pose.centerX + pose.translateX + off.dx).toFixed(2)),
+    y: Number((pose.centerY + pose.translateY + off.dy).toFixed(2)),
+  };
+}
+
 /**
  * Aligns a hand sprite so its measured anatomical contact landmark (`palmContact`, `thumbIndexPinch`,
- * or `indexTip`) sits directly on `targetStagePoint`. Returns exact sprite center & wrist stage origin.
+ * or `indexTip`) sits directly on `targetStagePoint` AFTER applying the hand's exact scale, mirror,
+ * and rotation transform (`imageCenter = desiredContact - transform(localContactOffset)`).
+ * Also computes the exact post-transform wrist stage coordinates for gap-free sleeve continuity.
  */
 export function alignHandSpriteToContact(
   spriteKey: PlayerHandSpriteKey,
   landmarkKey: PlayerHandLandmarkKey,
   targetStagePoint: { x: number; y: number },
   sizePx: number,
-  extraOffset?: { dx?: number; dy?: number }
+  extraOffset?: { dx?: number; dy?: number },
+  transform?: HandSpriteTransformParams
 ): {
   centerX: number;
   centerY: number;
@@ -590,13 +664,15 @@ export function alignHandSpriteToContact(
 } {
   const lm = HAND_SPRITE_LANDMARKS[spriteKey][landmarkKey];
   const wrist = HAND_SPRITE_LANDMARKS[spriteKey].wristOrigin;
-  const centerX = targetStagePoint.x - (lm.x - 0.5) * sizePx + (extraOffset?.dx ?? 0);
-  const centerY = targetStagePoint.y - (lm.y - 0.5) * sizePx + (extraOffset?.dy ?? 0);
+  const contactOff = transformHandLocalPointOffset(lm, sizePx, transform);
+  const wristOff = transformHandLocalPointOffset(wrist, sizePx, transform);
+  const centerX = targetStagePoint.x - contactOff.dx + (extraOffset?.dx ?? 0);
+  const centerY = targetStagePoint.y - contactOff.dy + (extraOffset?.dy ?? 0);
   return {
     centerX: Number(centerX.toFixed(2)),
     centerY: Number(centerY.toFixed(2)),
-    wristStageX: Number((centerX + (wrist.x - 0.5) * sizePx).toFixed(2)),
-    wristStageY: Number((centerY + (wrist.y - 0.5) * sizePx).toFixed(2)),
+    wristStageX: Number((centerX + wristOff.dx).toFixed(2)),
+    wristStageY: Number((centerY + wristOff.dy).toFixed(2)),
   };
 }
 
@@ -700,14 +776,15 @@ export function resolveMorningHandAnchor(
   seatedCupStagePos: { x: number; y: number },
   cupAlignDx: number = 0,
   choseOtherCup014: boolean = false,
-  objectOverride?: PlayerHandAnchorPoint | null
+  objectOverride?: PlayerHandAnchorPoint | null,
+  cup006StagePos?: { x: number; y: number } | null
 ): PlayerHandAnchorPoint {
   if (objectOverride) {
     return objectOverride;
   }
   if (episodeId === '006') {
-    // contrast-cup-006 is rendered at left: 982px, top: 528px, width: 166px, height: 166px
-    return { x: 982 + 83, y: 528 + 83, cupWidthPx: 166, objectKind: 'cup' };
+    const pos = cup006StagePos ?? { x: 1065, y: 611 };
+    return { x: pos.x, y: pos.y, cupWidthPx: 166, objectKind: 'cup' };
   }
   if (episodeId === '014') {
     // marked-cup-014 is centered horizontally at left: 1060px (or 975px when other cup is beside), top: 506px, height: 196px
@@ -814,15 +891,6 @@ export function computePlayerHandTransforms(
     const approachSpread = isApproach ? Math.round(32 * scaleRatio) : 0;
     const approachDrop = isApproach ? Math.round(14 * scaleRatio) : 0;
 
-    const leftAlign = alignHandSpriteToContact('leftCup', 'palmContact', leftWallPt, baseHandSize, {
-      dx: -(cradleOutward + approachSpread),
-      dy: cradleDrop + approachDrop,
-    });
-    const rightAlign = alignHandSpriteToContact('rightCup', 'palmContact', rightWallPt, baseHandSize, {
-      dx: cradleOutward + approachSpread,
-      dy: cradleDrop + approachDrop,
-    });
-
     const entryOffsetX = reducedMotion ? 0 : Math.round(68 * scaleRatio);
     const entryOffsetY = reducedMotion ? 0 : Math.round(112 * scaleRatio);
     const retreatOffsetX = reducedMotion ? 0 : Math.round(58 * scaleRatio);
@@ -831,8 +899,33 @@ export function computePlayerHandTransforms(
     const txMag = isSettled ? 0 : isRetreating ? retreatOffsetX : entryOffsetX;
     const tyMag = isSettled ? 0 : isRetreating ? retreatOffsetY : entryOffsetY;
     const rotMag = isSettled ? (isApproach ? 3 : 0) : isRetreating ? 8 : 9;
+    const leftRot = rotMag === 0 ? 0 : -rotMag;
+    const rightRot = rotMag;
     const scaleVal = isSettled ? 1 : 0.97;
     const opacityVal = isRetreating ? 0 : isSettled ? (isApproach ? 0.92 : 0.98) : 0.01;
+
+    const leftAlign = alignHandSpriteToContact(
+      'leftCup',
+      'palmContact',
+      leftWallPt,
+      baseHandSize,
+      {
+        dx: -(cradleOutward + approachSpread),
+        dy: cradleDrop + approachDrop,
+      },
+      { rotateDeg: leftRot, scale: scaleVal }
+    );
+    const rightAlign = alignHandSpriteToContact(
+      'rightCup',
+      'palmContact',
+      rightWallPt,
+      baseHandSize,
+      {
+        dx: cradleOutward + approachSpread,
+        dy: cradleDrop + approachDrop,
+      },
+      { rotateDeg: rightRot, scale: scaleVal }
+    );
 
     return {
       gesture,
@@ -846,7 +939,7 @@ export function computePlayerHandTransforms(
         sizePx: baseHandSize,
         translateX: txMag === 0 ? 0 : -txMag,
         translateY: tyMag,
-        rotateDeg: rotMag === 0 ? 0 : -rotMag,
+        rotateDeg: leftRot,
         scale: scaleVal,
         opacity: opacityVal,
         wristStageX: leftAlign.wristStageX,
@@ -862,7 +955,7 @@ export function computePlayerHandTransforms(
         sizePx: baseHandSize,
         translateX: txMag,
         translateY: tyMag,
-        rotateDeg: rotMag,
+        rotateDeg: rightRot,
         scale: scaleVal,
         opacity: opacityVal,
         wristStageX: rightAlign.wristStageX,
@@ -876,7 +969,7 @@ export function computePlayerHandTransforms(
     };
   }
 
-  // 2. LIVE CUP DRAG HOLD (`cup_drag_hold`) — preserves actual grab point with gentle anatomical settling
+  // 2. LIVE CUP DRAG HOLD (`cup_drag_hold`) — preserves actual grab point with exact post-transform contact alignment
   if (gesture === 'cup_drag_hold') {
     const handlePt = resolvePorcelainContactPoint(anchor, 'handle');
     // Blend the player's actual grab spot on the porcelain toward the natural handle/side grip without snapping the cup
@@ -895,16 +988,6 @@ export function computePlayerHandTransforms(
       x: handlePt.x + settledDx + strainDx,
       y: handlePt.y + settledDy + strainDy,
     };
-    const rightAlign = alignHandSpriteToContact(
-      'rightCup',
-      'thumbIndexPinch',
-      contactTarget,
-      baseHandSize,
-      {
-        dx: -Math.round((8 - liftIntent * 2) * scaleRatio),
-        dy: Math.round((4 - liftIntent * 2) * scaleRatio),
-      }
-    );
     const entryTx = reducedMotion ? 0 : Math.round(48 * scaleRatio);
     const entryTy = reducedMotion ? 0 : Math.round(74 * scaleRatio);
     const tx = isSettled ? 0 : entryTx;
@@ -915,6 +998,18 @@ export function computePlayerHandTransforms(
     const rot = isSettled ? Number((baseDragRot + objectTilt + strainRot).toFixed(2)) : 6;
     const dragScale = isSettled ? Number((1.01 + liftIntent * 0.038).toFixed(4)) : 0.97;
     const opacityVal = isRetreating ? 0 : isSettled ? 0.97 : 0.01;
+
+    const rightAlign = alignHandSpriteToContact(
+      'rightCup',
+      'thumbIndexPinch',
+      contactTarget,
+      baseHandSize,
+      {
+        dx: -Math.round((8 - liftIntent * 2) * scaleRatio),
+        dy: Math.round((4 - liftIntent * 2) * scaleRatio),
+      },
+      { rotateDeg: rot, scale: dragScale }
+    );
 
     return {
       gesture,
@@ -947,18 +1042,32 @@ export function computePlayerHandTransforms(
   if (gesture === 'cup_sip_hold') {
     const sip = options?.sipSample ?? null;
     const handlePt = resolvePorcelainContactPoint(anchor, 'handle');
-    const rightAlign = alignHandSpriteToContact(
-      'rightCup',
-      'thumbIndexPinch',
-      handlePt,
-      baseHandSize,
-      { dx: -Math.round(6 * scaleRatio), dy: Math.round(2 * scaleRatio) }
-    );
 
     if (sip) {
       const withdrawFactor = 1 - sip.handEngagement;
       const entryTx = reducedMotion ? 0 : withdrawFactor * Math.round(76 * scaleRatio);
       const entryTy = reducedMotion ? 0 : withdrawFactor * Math.round(118 * scaleRatio);
+      const sipHandRot = Number((sip.cupRotateDeg + withdrawFactor * 9).toFixed(2));
+      const sipHandScale = Number((sip.cupScale - withdrawFactor * 0.04).toFixed(4));
+
+      // Compute the exact stage position of the porcelain handle after the cup's own lift/tilt/scale
+      const handleRelX = (handlePt.x - anchor.x) * sip.cupScale;
+      const handleRelY = (handlePt.y - anchor.y) * sip.cupScale;
+      const cupRad = (sip.cupRotateDeg * Math.PI) / 180;
+      const liveHandleTarget = {
+        x: anchor.x + sip.cupOffsetX + (handleRelX * Math.cos(cupRad) - handleRelY * Math.sin(cupRad)),
+        y: anchor.y + sip.cupLiftY + (handleRelX * Math.sin(cupRad) + handleRelY * Math.cos(cupRad)),
+      };
+
+      const rightAlign = alignHandSpriteToContact(
+        'rightCup',
+        'thumbIndexPinch',
+        liveHandleTarget,
+        baseHandSize,
+        { dx: -Math.round(6 * scaleRatio), dy: Math.round(2 * scaleRatio) },
+        { rotateDeg: sipHandRot, scale: sipHandScale }
+      );
+
       return {
         gesture,
         phase: sip.phase === 'releasing' ? 'retreating' : sip.phase === 'reaching' ? 'entering' : 'resting',
@@ -970,10 +1079,10 @@ export function computePlayerHandTransforms(
           centerX: rightAlign.centerX,
           centerY: rightAlign.centerY,
           sizePx: baseHandSize,
-          translateX: Number((sip.cupOffsetX + entryTx).toFixed(2)),
-          translateY: Number((sip.cupLiftY + entryTy).toFixed(2)),
-          rotateDeg: Number((sip.cupRotateDeg + withdrawFactor * 9).toFixed(2)),
-          scale: Number((sip.cupScale - withdrawFactor * 0.04).toFixed(4)),
+          translateX: Number(entryTx.toFixed(2)),
+          translateY: Number(entryTy.toFixed(2)),
+          rotateDeg: sipHandRot,
+          scale: sipHandScale,
           opacity: Number((Math.min(1, sip.handEngagement * 1.15) * 0.97).toFixed(3)),
           wristStageX: rightAlign.wristStageX,
           wristStageY: rightAlign.wristStageY,
@@ -989,7 +1098,16 @@ export function computePlayerHandTransforms(
     const tx = isSettled ? 0 : reducedMotion ? 0 : Math.round(64 * scaleRatio);
     const ty = isSettled ? -Math.round(24 * scaleRatio) : reducedMotion ? 0 : Math.round(92 * scaleRatio);
     const rot = isSettled ? -7 : 8;
+    const sipScale = isSettled ? 1.03 : 0.97;
     const opacityVal = isRetreating ? 0 : isSettled ? 0.96 : 0.01;
+    const rightAlign = alignHandSpriteToContact(
+      'rightCup',
+      'thumbIndexPinch',
+      handlePt,
+      baseHandSize,
+      { dx: -Math.round(6 * scaleRatio), dy: Math.round(2 * scaleRatio) },
+      { rotateDeg: rot, scale: sipScale }
+    );
 
     return {
       gesture,
@@ -1005,7 +1123,7 @@ export function computePlayerHandTransforms(
         translateX: tx,
         translateY: ty,
         rotateDeg: rot,
-        scale: isSettled ? 1.03 : 0.97,
+        scale: sipScale,
         opacity: opacityVal,
         wristStageX: rightAlign.wristStageX,
         wristStageY: rightAlign.wristStageY,
@@ -1046,20 +1164,24 @@ export function computePlayerHandTransforms(
           ? Math.round(pinchHandSize * 1.04)
           : pinchHandSize;
 
-    const rightAlign = alignHandSpriteToContact(
-      gripSpriteKey,
-      'thumbIndexPinch',
-      contactPoint,
-      gripSizePx
-    );
-
     const entryTx = reducedMotion ? 0 : Math.round(54 * scaleRatio);
     const entryTy = reducedMotion ? 0 : Math.round(86 * scaleRatio);
     const tx = isSettled ? 0 : entryTx;
     const ty = isSettled ? 0 : entryTy;
     const baseRot = Math.max(-22, Math.min(22, (anchor.objectRotateDeg ?? 0) * 0.32));
-    const rot = isSettled ? baseRot : baseRot + 9;
+    const rot = Number((isSettled ? baseRot : baseRot + 9).toFixed(2));
+    const gripScale = isSettled ? 1 : 0.96;
     const opacityVal = isRetreating ? 0 : isSettled ? 0.97 : 0.01;
+
+    // Exact post-rotation & post-scale alignment so thumb-index pinch lands directly on the object contact point
+    const rightAlign = alignHandSpriteToContact(
+      gripSpriteKey,
+      'thumbIndexPinch',
+      contactPoint,
+      gripSizePx,
+      undefined,
+      { rotateDeg: rot, scale: gripScale }
+    );
 
     return {
       gesture,
@@ -1074,8 +1196,8 @@ export function computePlayerHandTransforms(
         sizePx: gripSizePx,
         translateX: tx,
         translateY: ty,
-        rotateDeg: Number(rot.toFixed(2)),
-        scale: isSettled ? 1 : 0.96,
+        rotateDeg: rot,
+        scale: gripScale,
         opacity: opacityVal,
         wristStageX: rightAlign.wristStageX,
         wristStageY: rightAlign.wristStageY,
@@ -1108,19 +1230,22 @@ export function computePlayerHandTransforms(
     touchTargetPoint = resolvePorcelainContactPoint(anchor, 'rightSideWall');
   }
 
-  const rightAlign = alignHandSpriteToContact(
-    'rightTouch',
-    'indexTip',
-    touchTargetPoint,
-    touchHandSize
-  );
-
   const entryTx = reducedMotion ? 0 : Math.round(70 * scaleRatio);
   const entryTy = reducedMotion ? 0 : Math.round(82 * scaleRatio);
   const tx = isSettled ? 0 : entryTx;
   const ty = isSettled ? 0 : entryTy;
   const rot = isSettled ? (isNudge ? 4 : -2) : 9;
+  const touchScale = isSettled ? 1 : 0.96;
   const opacityVal = isRetreating ? 0 : isSettled ? 0.97 : 0.01;
+
+  const rightAlign = alignHandSpriteToContact(
+    'rightTouch',
+    'indexTip',
+    touchTargetPoint,
+    touchHandSize,
+    undefined,
+    { rotateDeg: rot, scale: touchScale }
+  );
 
   return {
     gesture,
@@ -1136,7 +1261,7 @@ export function computePlayerHandTransforms(
       translateX: tx,
       translateY: ty,
       rotateDeg: rot,
-      scale: isSettled ? 1 : 0.96,
+      scale: touchScale,
       opacity: opacityVal,
       wristStageX: rightAlign.wristStageX,
       wristStageY: rightAlign.wristStageY,
@@ -1265,9 +1390,7 @@ function advanceSingleHandPose(
   // remains only on wrist/forearm continuity.
   if (options.contactLock) {
     if (prev.contactLocked || options.reducedMotion) {
-      const dampedWristX = clampDelta(expApproach(prev.wristStageX, target.wristStageX, dtMs, 16), target.wristStageX, 10);
-      const dampedWristY = clampDelta(expApproach(prev.wristStageY, target.wristStageY, dtMs, 16), target.wristStageY, 10);
-      return {
+      const lockedPose: InterpolatedHandPose = {
         visible: true,
         spriteKey: target.spriteKey,
         src: target.src,
@@ -1279,11 +1402,18 @@ function advanceSingleHandPose(
         rotateDeg: target.rotateDeg,
         scale: target.scale,
         opacity: nextOpacity,
-        wristStageX: Number(dampedWristX.toFixed(2)),
-        wristStageY: Number(dampedWristY.toFixed(2)),
+        wristStageX: target.wristStageX,
+        wristStageY: target.wristStageY,
         wrapsBehindPorcelain: target.wrapsBehindPorcelain,
         contactLocked: true,
       };
+      const exactWrist = computeRenderedHandLandmarkStagePos(
+        { ...lockedPose, translateX: 0, translateY: 0 },
+        'wristOrigin'
+      );
+      lockedPose.wristStageX = exactWrist.x;
+      lockedPose.wristStageY = exactWrist.y;
+      return lockedPose;
     }
 
     // Approach phase into an active drag: anchor directly to live object position immediately while
@@ -1291,6 +1421,21 @@ function advanceSingleHandPose(
     const nextTx = expApproach(prev.translateX, target.translateX, dtMs, posHalfLife);
     const nextTy = expApproach(prev.translateY, target.translateY, dtMs, posHalfLife);
     const hasSettledOnObject = Math.hypot(nextTx - target.translateX, nextTy - target.translateY) <= 7 && nextOpacity >= 0.72;
+    const nextRot = hasSettledOnObject ? target.rotateDeg : expApproach(prev.rotateDeg, target.rotateDeg, dtMs, rotHalfLife);
+    const nextScale = hasSettledOnObject ? target.scale : expApproach(prev.scale, target.scale, dtMs, rotHalfLife);
+    const exactWrist = computeRenderedHandLandmarkStagePos(
+      {
+        spriteKey: target.spriteKey,
+        centerX: target.centerX,
+        centerY: target.centerY,
+        sizePx: target.sizePx,
+        translateX: 0,
+        translateY: 0,
+        rotateDeg: nextRot,
+        scale: nextScale,
+      },
+      'wristOrigin'
+    );
     return {
       visible: nextVisible,
       spriteKey: target.spriteKey,
@@ -1300,31 +1445,51 @@ function advanceSingleHandPose(
       sizePx: target.sizePx,
       translateX: hasSettledOnObject ? target.translateX : nextTx,
       translateY: hasSettledOnObject ? target.translateY : nextTy,
-      rotateDeg: hasSettledOnObject ? target.rotateDeg : expApproach(prev.rotateDeg, target.rotateDeg, dtMs, rotHalfLife),
-      scale: hasSettledOnObject ? target.scale : expApproach(prev.scale, target.scale, dtMs, rotHalfLife),
+      rotateDeg: nextRot,
+      scale: nextScale,
       opacity: nextOpacity,
-      wristStageX: target.wristStageX,
-      wristStageY: target.wristStageY,
+      wristStageX: exactWrist.x,
+      wristStageY: exactWrist.y,
       wrapsBehindPorcelain: target.wrapsBehindPorcelain,
       contactLocked: hasSettledOnObject,
     };
   }
 
   const centerHalfLife = options.fastTrack ? 12 : 70;
+  const nextCenterX = expApproach(prev.centerX, target.centerX, dtMs, centerHalfLife);
+  const nextCenterY = expApproach(prev.centerY, target.centerY, dtMs, centerHalfLife);
+  const nextSizePx = expApproach(prev.sizePx, target.sizePx, dtMs, posHalfLife);
+  const nextTranslateX = expApproach(prev.translateX, target.translateX, dtMs, posHalfLife);
+  const nextTranslateY = expApproach(prev.translateY, target.translateY, dtMs, posHalfLife);
+  const nextRotateDeg = expApproach(prev.rotateDeg, target.rotateDeg, dtMs, rotHalfLife);
+  const nextScaleVal = expApproach(prev.scale, target.scale, dtMs, rotHalfLife);
+  const exactWrist = computeRenderedHandLandmarkStagePos(
+    {
+      spriteKey: target.spriteKey,
+      centerX: nextCenterX,
+      centerY: nextCenterY,
+      sizePx: nextSizePx,
+      translateX: 0,
+      translateY: 0,
+      rotateDeg: nextRotateDeg,
+      scale: nextScaleVal,
+    },
+    'wristOrigin'
+  );
   return {
     visible: nextVisible,
     spriteKey: target.spriteKey,
     src: target.src,
-    centerX: expApproach(prev.centerX, target.centerX, dtMs, centerHalfLife),
-    centerY: expApproach(prev.centerY, target.centerY, dtMs, centerHalfLife),
-    sizePx: expApproach(prev.sizePx, target.sizePx, dtMs, posHalfLife),
-    translateX: expApproach(prev.translateX, target.translateX, dtMs, posHalfLife),
-    translateY: expApproach(prev.translateY, target.translateY, dtMs, posHalfLife),
-    rotateDeg: expApproach(prev.rotateDeg, target.rotateDeg, dtMs, rotHalfLife),
-    scale: expApproach(prev.scale, target.scale, dtMs, rotHalfLife),
+    centerX: nextCenterX,
+    centerY: nextCenterY,
+    sizePx: nextSizePx,
+    translateX: nextTranslateX,
+    translateY: nextTranslateY,
+    rotateDeg: nextRotateDeg,
+    scale: nextScaleVal,
     opacity: nextOpacity,
-    wristStageX: expApproach(prev.wristStageX, target.wristStageX, dtMs, centerHalfLife),
-    wristStageY: expApproach(prev.wristStageY, target.wristStageY, dtMs, centerHalfLife),
+    wristStageX: exactWrist.x,
+    wristStageY: exactWrist.y,
     wrapsBehindPorcelain: target.wrapsBehindPorcelain,
     contactLocked: false,
   };

@@ -65,6 +65,8 @@ import {
   evaluateLightReflectionStudy002,
   evaluateTabletopMaterialGesture,
   mapStageCoordsToSpoon002,
+  stepCup014PointerRotation,
+  stepJar003PointerRotation,
   stepSpoonPointerRotate002,
   transformSpoon002LocalToStage,
   getAutonomousCafeIntervalMs,
@@ -132,6 +134,7 @@ import {
   evaluateCup004Correspondence,
   PersistentCafePOIId,
   RECURRING_MEDO_JAR_STAGE_LAYOUT,
+  resolveCup006StagePosFromState,
   resolveMarkedCup014RenderState,
   resolvePersistentCafePOIInspection,
   resolvePersistentCafePOIs,
@@ -161,7 +164,9 @@ import {
   BODE_CUP_STAGE_POS,
   buildStageFocalCameraTransform,
   CANDLE_STAGE_POS,
+  computeLiveStageScaleFromRect,
   computePourServingGeometry,
+  computeRotatedBoxStageBounds,
   CUP_009_STAGE_GEOMETRY,
   DOOR_STAGE_RECT,
   getCup009EffectivePositions,
@@ -176,6 +181,7 @@ import {
   SHARED_BODE_POSE_MAP,
   STAGE_H,
   STAGE_W,
+  StageBounds,
   TABLE_HEIGHT_PX,
   TABLE_TOP_Y,
 } from './encounterStageAssets';
@@ -186,6 +192,7 @@ import {
   LivingBodeForeground,
   useBodeVitality,
   useNaturalBodeCupCycle,
+  useSynchronizedBodeCrossfade,
 } from './LivingBodeActor';
 import { Portal1LateStageProps } from './Portal1LateStageProps';
 import { Portal1StageProps } from './Portal1StageProps';
@@ -779,6 +786,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   const jarDragRef = useRef<{
     pointerId: number;
     lastX: number;
+    accumulatedDeltaDeg: number;
+    totalStageTravelPx: number;
     moved: boolean;
   } | null>(null);
 
@@ -850,7 +859,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     world.encounter010.spatialZone,
   ]);
 
-  // §7: 006 state-driven vintage gramophone loop — stylus-lift SFX fires ONLY on hairline crack transition!
+  // §7 & Part VI (Item 22): 006 state-driven vintage gramophone loop — stylus-lift SFX fires ONLY on hairline crack transition!
+  // Technical unmount cleanup is isolated in its own mount/unmount effect so React dependency cleanups never preempt `crack_stop`.
   useEffect(() => {
     const action = resolveCup006VinylAudioAction(prevEnc006Ref.current, world.encounter006, {
       activeEpisodeId: episodeId,
@@ -868,15 +878,18 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     } else if (action === 'stop_cleanup') {
       cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
     }
-    return () => {
-      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
-    };
   }, [
     episodeId,
     world.encounter006,
     paused,
     world.muted,
   ]);
+
+  useEffect(() => {
+    return () => {
+      cafeAudio.setVinylScratchLoop(false, { reason: 'cleanup' });
+    };
+  }, []);
 
   // §8: Cup 004 calm autonomous 5-stage black cat trajectory governed by experienceClock (NO paused reset!)
   useEffect(() => {
@@ -2038,6 +2051,17 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
   });
   const bodeIsSeatedSprite = isSeatedBodeSprite(bodeSpriteSrc);
   const bodeFrontLayerSrc = resolveBodeForegroundLayer(bodeSpriteSrc, bodePosture);
+  const syncedBodeCrossfade = useSynchronizedBodeCrossfade(
+    bodeSpriteSrc,
+    bodeFrontLayerSrc,
+    world.reducedMotion,
+    isPouringAny ? 460 : 720
+  );
+  const hasActiveBodeForegroundLayer = Boolean(
+    bodeFrontLayerSrc ||
+      syncedBodeCrossfade.foreground.slotSrc.a ||
+      syncedBodeCrossfade.foreground.slotSrc.b
+  );
   const allowFreeSugar = canAddSugarFreelyInActiveEpisode(world);
   const clothCoverage002 = enc002.clothCoverage ?? (enc002.clothOnLamp ? 1 : 0);
 
@@ -2075,10 +2099,103 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
             : episodeId === '010' && world.encounter010.spatialZone === 'behind_chair_door'
               ? 'door'
               : 'default';
+  const cameraStageRef = useRef<HTMLDivElement | null>(null);
+  const [frozenMidTransitionTransform, setFrozenMidTransitionTransform] = useState<string | null>(null);
+  const lightStudy002 = useMemo(
+    () => evaluateLightReflectionStudy002(world, isCoffeeRippling),
+    [world, isCoffeeRippling]
+  );
+  const liveCup006StagePos = useMemo(
+    () => resolveCup006StagePosFromState(world.encounter006),
+    [world.encounter006]
+  );
+  const isDraggingCup006 = Boolean(stagePropHandTarget?.activeDrag && episodeId === '006');
+  const frozenDetailAnchorRef = useRef<{
+    spoonPos: { x: number; y: number };
+    spoonAngle: number;
+    cup006Pos: { x: number; y: number };
+  }>({
+    spoonPos: lightStudy002.spoonStagePos,
+    spoonAngle: world.tableObjects.colher.angle,
+    cup006Pos: liveCup006StagePos,
+  });
+  if (!isDraggingSpoon002) {
+    frozenDetailAnchorRef.current.spoonPos = lightStudy002.spoonStagePos;
+    frozenDetailAnchorRef.current.spoonAngle = world.tableObjects.colher.angle;
+  }
+  if (!isDraggingCup006) {
+    frozenDetailAnchorRef.current.cup006Pos = liveCup006StagePos;
+  }
+  const cameraSpoon002Pos = frozenDetailAnchorRef.current.spoonPos;
+  const cameraSpoon002Angle = frozenDetailAnchorRef.current.spoonAngle;
+  const cameraCup006Pos = frozenDetailAnchorRef.current.cup006Pos;
+
   const secondCupStagePos004 = useMemo(() => {
     const sc = world.encounter004.secondCupPos ?? { x: 645, y: 455 };
     return mapCupToStageCoords(sc.x, sc.y);
   }, [world.encounter004.secondCupPos]);
+
+  const stagePersistentPOIs = useMemo(
+    () => resolvePersistentCafePOIs(world, episodeId),
+    [world, episodeId]
+  );
+  const stageRecurringChairLayout = useMemo(
+    () => resolveRecurringAdultChairStageLayout(world),
+    [world]
+  );
+  const contextualSafeAreaBounds = useMemo<StageBounds | null>(() => {
+    if (isHallContemplation || isAwayFromTable007 || isSubterranean016 || isDoorPerspective011) {
+      return null;
+    }
+    if (episodeId === '002') {
+      return computeRotatedBoxStageBounds(
+        cameraSpoon002Pos.x,
+        cameraSpoon002Pos.y,
+        142,
+        88,
+        cameraSpoon002Angle,
+        24
+      );
+    }
+    if (episodeId === '006') {
+      return {
+        minX: cameraCup006Pos.x - 104,
+        maxX: cameraCup006Pos.x + 104,
+        minY: cameraCup006Pos.y - 98,
+        maxY: cameraCup006Pos.y + 88,
+      };
+    }
+    if (
+      stagePersistentPOIs.showAdultChair &&
+      stageRecurringChairLayout.position === 'inclinada_janela' &&
+      encState.framing === 'plano_encontro'
+    ) {
+      return {
+        minX: stageRecurringChairLayout.leftPx,
+        maxX: Math.max(1140, seatedCupStagePos.x + 110),
+        minY: 300,
+        maxY: 770,
+      };
+    }
+    return null;
+  }, [
+    isHallContemplation,
+    isAwayFromTable007,
+    isSubterranean016,
+    isDoorPerspective011,
+    episodeId,
+    cameraSpoon002Pos.x,
+    cameraSpoon002Pos.y,
+    cameraSpoon002Angle,
+    cameraCup006Pos.x,
+    cameraCup006Pos.y,
+    stagePersistentPOIs.showAdultChair,
+    stageRecurringChairLayout.position,
+    stageRecurringChairLayout.leftPx,
+    encState.framing,
+    seatedCupStagePos.x,
+  ]);
+
   const resolvedCamera = resolveContextualDetailCamera({
     episodeId,
     framing: isAwayFromTable007 ? 'plano_encontro' : encState.framing,
@@ -2087,6 +2204,11 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     selectedDetailTarget,
     playerCupStagePos: seatedCupStagePos,
     secondCupStagePos: secondCupStagePos004,
+    spoon002StagePos: cameraSpoon002Pos,
+    spoon002AngleDeg: cameraSpoon002Angle,
+    cup006StagePos: cameraCup006Pos,
+    viewportSize,
+    safeAreaBounds: contextualSafeAreaBounds,
   });
   const canInspectPersistentPoi =
     !isHallContemplation &&
@@ -2240,13 +2362,34 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         activePersistentPoi.cameraScale
       )
     : null;
-  const cameraTransform =
+  const targetCameraTransform =
     poiCameraTransform?.transform ??
     authoredOpeningCameraTransform?.transform ??
     resolvedCamera.transform;
   const effectiveStageScale =
     stageScale *
     (poiCameraTransform?.scale ?? authoredOpeningCameraTransform?.scale ?? resolvedCamera.scale);
+
+  // Part IV (Item 18): Freeze any in-flight 1050ms camera transform while dragging an object so the camera
+  // never pulls the prop away from the pointer mid-transition; smoothly resume upon release.
+  useEffect(() => {
+    if (isManipulatingAnyProp && !world.reducedMotion && cameraStageRef.current) {
+      const liveMatrix = window.getComputedStyle(cameraStageRef.current).transform;
+      if (liveMatrix && liveMatrix !== 'none') {
+        setFrozenMidTransitionTransform((prev) => prev ?? liveMatrix);
+      }
+      return;
+    }
+    setFrozenMidTransitionTransform(null);
+  }, [isManipulatingAnyProp, world.reducedMotion]);
+
+  const cameraTransform = frozenMidTransitionTransform ?? targetCameraTransform;
+
+  const getLiveStageScale = () =>
+    computeLiveStageScaleFromRect(
+      cameraStageRef.current?.getBoundingClientRect(),
+      effectiveStageScale
+    );
 
   useEffect(() => {
     setActivePersistentPoiId(null);
@@ -2293,10 +2436,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
     (step.isFreeLingering ||
       encState.isDwellingInSilence ||
       encState.stepId.includes('_chegada'));
-  const lightStudy002 = useMemo(
-    () => evaluateLightReflectionStudy002(world, isCoffeeRippling),
-    [world, isCoffeeRippling]
-  );
   // Brief sustained legibility hold (~680ms) before registering Cup 002 optical discovery so
   // the player visibly perceives the legible contour in balanced contrast before the beat confirms.
   useEffect(() => {
@@ -2484,7 +2623,19 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
       world.dramaturgia.medoLabeled);
 
   // Subtle horizontal drag to rotate porcelain in 014
-  const drag014Ref = useRef<{ lastX: number } | null>(null);
+  const drag014Ref = useRef<{
+    pointerId: number;
+    lastX: number;
+    accumulatedDeltaDeg: number;
+    totalStageTravelPx: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!paused) return;
+    jarDragRef.current = null;
+    drag014Ref.current = null;
+    setIsDraggingJar003(false);
+  }, [paused]);
 
   // Item 23 & Part VIII (Cup 003): spatial audio & discreet off-focus cues across crack, chalkboard, and jar so simultaneous investigation responds naturally
   const cup003PorcelainReacted = Boolean(enc003.cupLeaking || enc003.resistanceSpoken);
@@ -2635,12 +2786,15 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         }}
       >
         <div
+          ref={cameraStageRef}
+          data-testid="morning-camera-stage"
           className="relative h-full w-full"
           style={{
             transform: cameraTransform,
-            transition: world.reducedMotion
-              ? 'none'
-              : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition:
+              world.reducedMotion || Boolean(frozenMidTransitionTransform)
+                ? 'none'
+                : 'transform 1050ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {/* Architectural Café Backdrop — crossfades to true wide sala_principal.webp during salon contemplation */}
@@ -3302,6 +3456,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 reducedMotion={world.reducedMotion}
                 isDistantWideHall={isHallContemplation || isHallMid007 || isBodeBehindCounter007}
                 isUrgentAction={isPouringAny}
+                syncedCrossfade={syncedBodeCrossfade.body}
               />
             </div>
           )}
@@ -3491,7 +3646,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               )}
 
               {/* Coordinated Foreground Table-Crossing Layer for Seated Bode (resting clawed hands & pouring coffee ribbon above oak edge) */}
-              {episodeId !== '014' && bodeFrontLayerSrc && !isCellarThreshold007 && (
+              {episodeId !== '014' && hasActiveBodeForegroundLayer && !isCellarThreshold007 && (
                 <div
                   aria-hidden="true"
                   data-testid="bode-foreground-table-layer"
@@ -3515,6 +3670,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     }
                     reducedMotion={world.reducedMotion}
                     isUrgentAction={isPouringAny}
+                    syncedCrossfade={syncedBodeCrossfade.foreground}
                   />
                 </div>
               )}
@@ -3663,7 +3819,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   if (paused) return;
                   const drag = clothDragRef.current;
                   if (!drag || drag.pointerId !== e.pointerId || !onSetClothCoverage002) return;
-                  const dyStage = (e.clientY - drag.startY) / Math.max(0.25, effectiveStageScale);
+                  const dyStage = (e.clientY - drag.startY) / getLiveStageScale();
                   if (Math.abs(dyStage) > 8) {
                     drag.moved = true;
                   }
@@ -3797,7 +3953,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     spoonCenterClientX: cx,
                     spoonCenterClientY: cy,
                     spoonAngleDeg: world.tableObjects.colher.angle,
-                    stagePixelScale: effectiveStageScale,
+                    stagePixelScale: getLiveStageScale(),
                     forceMove: Boolean(onMoveSpoon002 && e.shiftKey),
                   });
                   const mode: 'rotate' | 'move' =
@@ -3839,8 +3995,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   );
                   drag.totalMovedPx += stepPx;
                   if (drag.mode === 'move' && onMoveSpoon002) {
-                    const dxStage = (e.clientX - drag.startClientX) / Math.max(0.25, effectiveStageScale);
-                    const dyStage = (e.clientY - drag.startClientY) / Math.max(0.25, effectiveStageScale);
+                    const liveScale = getLiveStageScale();
+                    const dxStage = (e.clientX - drag.startClientX) / liveScale;
+                    const dyStage = (e.clientY - drag.startClientY) / liveScale;
                     if (Math.hypot(dxStage, dyStage) > 4) {
                       drag.justDragged = true;
                       const nextLogical = mapStageCoordsToSpoon002({
@@ -4318,7 +4475,13 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               onPointerDown={(e) => {
                 if (paused || jarShelvingTransition003) return;
                 onInterruptAssistedHint?.();
-                jarDragRef.current = { pointerId: e.pointerId, lastX: e.clientX, moved: false };
+                jarDragRef.current = {
+                  pointerId: e.pointerId,
+                  lastX: e.clientX,
+                  accumulatedDeltaDeg: 0,
+                  totalStageTravelPx: 0,
+                  moved: false,
+                };
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
                 } catch {
@@ -4330,11 +4493,21 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 if (paused) return;
                 const drag = jarDragRef.current;
                 if (!drag || drag.pointerId !== e.pointerId || !onRotateJar003 || jarShelvingTransition003) return;
-                const dx = e.clientX - drag.lastX;
-                if (Math.abs(dx) >= 4) {
+                const step = stepJar003PointerRotation({
+                  pointerClientX: e.clientX,
+                  lastClientX: drag.lastX,
+                  stagePixelScale: getLiveStageScale(),
+                  accumulatedDeltaDeg: drag.accumulatedDeltaDeg,
+                  totalStageTravelPx: drag.totalStageTravelPx,
+                });
+                drag.lastX = step.nextClientX;
+                drag.accumulatedDeltaDeg = step.nextAccumulatedDeltaDeg;
+                drag.totalStageTravelPx = step.nextTotalStageTravelPx;
+                if (step.nextTotalStageTravelPx >= 3.5) {
                   drag.moved = true;
-                  drag.lastX = e.clientX;
-                  onRotateJar003(Math.round(dx * 0.9));
+                }
+                if (step.shouldApply) {
+                  onRotateJar003(step.appliedDeltaDeg);
                 }
               }}
               onPointerUp={(e) => {
@@ -4358,6 +4531,10 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 jarDragRef.current = null;
               }}
               onPointerCancel={() => {
+                jarDragRef.current = null;
+                setIsDraggingJar003(false);
+              }}
+              onLostPointerCapture={() => {
                 jarDragRef.current = null;
                 setIsDraggingJar003(false);
               }}
@@ -4491,7 +4668,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     const drag = corkDragRef.current;
                     if (!drag || drag.pointerId !== e.pointerId) return;
                     e.stopPropagation();
-                    const dyStage = (e.clientY - drag.startY) / Math.max(0.25, effectiveStageScale);
+                    const dyStage = (e.clientY - drag.startY) / getLiveStageScale();
                     // Nonlinear tactile resistance before the cork breaks free from the dark glass neck (Item 12)
                     const rawLift = Math.max(-44, Math.min(4, dyStage));
                     const resistantLift =
@@ -4753,21 +4930,56 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     data-cup-perspective-014={render014.perspective}
                     data-intact-facing={intact014 ? 'true' : 'false'}
                     onPointerDown={(e) => {
+                      if (paused) return;
                       onInterruptAssistedHint?.();
-                      drag014Ref.current = { lastX: e.clientX };
-                    }}
-                    onPointerMove={(e) => {
-                      if (!drag014Ref.current) return;
-                      const dx = e.clientX - drag014Ref.current.lastX;
-                      if (Math.abs(dx) >= 18) {
-                        drag014Ref.current.lastX = e.clientX;
-                        onRotateCup014(dx > 0 ? 22 : -22);
+                      drag014Ref.current = {
+                        pointerId: e.pointerId,
+                        lastX: e.clientX,
+                        accumulatedDeltaDeg: 0,
+                        totalStageTravelPx: 0,
+                      };
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // Safe in synthetic pointer tests without active capture
                       }
                     }}
-                    onPointerUp={() => {
+                    onPointerMove={(e) => {
+                      if (paused) {
+                        drag014Ref.current = null;
+                        return;
+                      }
+                      const drag = drag014Ref.current;
+                      if (!drag || drag.pointerId !== e.pointerId) return;
+                      const step = stepCup014PointerRotation({
+                        pointerClientX: e.clientX,
+                        lastClientX: drag.lastX,
+                        stagePixelScale: getLiveStageScale(),
+                        accumulatedDeltaDeg: drag.accumulatedDeltaDeg,
+                        totalStageTravelPx: drag.totalStageTravelPx,
+                      });
+                      drag.lastX = step.nextClientX;
+                      drag.accumulatedDeltaDeg = step.nextAccumulatedDeltaDeg;
+                      drag.totalStageTravelPx = step.nextTotalStageTravelPx;
+                      if (step.shouldApply) {
+                        onRotateCup014(step.appliedDeltaDeg);
+                      }
+                    }}
+                    onPointerUp={(e) => {
+                      const drag = drag014Ref.current;
+                      if (drag && drag.pointerId === e.pointerId) {
+                        try {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore
+                        }
+                        drag014Ref.current = null;
+                      }
+                    }}
+                    onPointerCancel={() => {
                       drag014Ref.current = null;
                     }}
-                    onPointerLeave={() => {
+                    onLostPointerCapture={() => {
                       drag014Ref.current = null;
                     }}
                     className={`group/cup014 absolute top-[506px] -translate-x-1/2 flex flex-col items-center z-[22] cursor-grab active:cursor-grabbing transition-[left] duration-500 ${
@@ -4954,13 +5166,14 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                 if ((e.target as HTMLElement).closest('[data-cup-action-bar="true"]')) return;
                 onInterruptAssistedHint?.();
                 const rect = e.currentTarget.getBoundingClientRect();
+                const liveScale = getLiveStageScale();
                 const grabDx = Math.max(
                   -48,
-                  Math.min(48, (e.clientX - (rect.left + rect.width / 2)) / Math.max(0.25, effectiveStageScale))
+                  Math.min(48, (e.clientX - (rect.left + rect.width / 2)) / liveScale)
                 );
                 const grabDy = Math.max(
                   -38,
-                  Math.min(38, (e.clientY - (rect.top + rect.height / 2)) / Math.max(0.25, effectiveStageScale))
+                  Math.min(38, (e.clientY - (rect.top + rect.height / 2)) / liveScale)
                 );
                 setCupGrabOffset({ x: Math.round(grabDx), y: Math.round(grabDy) });
                 setDragSipIntent(null);
@@ -4993,8 +5206,9 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   drag.moved = true;
                 }
                 if (!drag.moved) return;
-                const dxStage = dxPx / Math.max(0.25, effectiveStageScale);
-                const dyStage = dyPx / Math.max(0.25, effectiveStageScale);
+                const liveScale = getLiveStageScale();
+                const dxStage = dxPx / liveScale;
+                const dyStage = dyPx / liveScale;
                 const canSipNow = canLegitimatelySipInActiveScene(latestWorldRef.current).canSip;
                 const intent = evaluateCupDragSipIntent({
                   startStageX: drag.startStageX,
@@ -5821,7 +6035,8 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                   seatedCupStagePos,
                   playerPourPhaseState.cupAlignDx,
                   episodeId === '014' && enc014.orientationDecision === 'other_cup',
-                  activeMorningObjectTarget
+                  activeMorningObjectTarget,
+                  episodeId === '006' ? liveCup006StagePos : null
                 )}
                 sustainedGesture={resolveMorningSustainedHandGesture({
                   episodeId,

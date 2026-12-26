@@ -1,3 +1,4 @@
+import { experienceClock } from './experienceClock';
 import {
   AudioChannelKey,
   computeEffectiveAudioLevels,
@@ -16,6 +17,183 @@ import {
   ObjectMaterial,
   SceneAudioCue,
 } from './types';
+
+export type FootstepSurface = 'desert_sand' | 'wet_cobble' | 'wood_floor' | 'cellar_stone';
+
+export interface FootstepAcousticProfile {
+  surface: FootstepSurface;
+  thudWave: OscillatorType;
+  thudStartHz: number;
+  thudEndHz: number;
+  thudLowpassHz: number;
+  thudPeak: number;
+  gritDurSec: number;
+  gritBandStartHz: number;
+  gritBandEndHz: number;
+  gritQ: number;
+  gritPeak: number;
+  /** Subtle interior board creak resonance (wood_floor only) */
+  woodCreakHz: number | null;
+  /** Subtle architectural slapback reflection delay/gain (cellar_stone only) */
+  stoneEchoDelaySec: number | null;
+  stoneEchoGain: number;
+  /** Subtle wet surface droplet micro-splash (wet_cobble only) */
+  wetSplashHz: number | null;
+}
+
+/**
+ * Part VI (Item 23): Distinct acoustic identities for each floor material so cafeteria floorboards,
+ * subterranean cellar stone, wet exterior cobbles, and desert sand never share the same sound path.
+ */
+export function resolveFootstepAcousticProfile(surface: FootstepSurface): FootstepAcousticProfile {
+  if (surface === 'wood_floor') {
+    return {
+      surface,
+      thudWave: 'triangle',
+      thudStartHz: 112,
+      thudEndHz: 56,
+      thudLowpassHz: 240,
+      thudPeak: 0.052,
+      gritDurSec: 0.14,
+      gritBandStartHz: 620,
+      gritBandEndHz: 390,
+      gritQ: 1.9,
+      gritPeak: 0.022,
+      woodCreakHz: 268,
+      stoneEchoDelaySec: null,
+      stoneEchoGain: 0,
+      wetSplashHz: null,
+    };
+  }
+  if (surface === 'cellar_stone') {
+    return {
+      surface,
+      thudWave: 'sine',
+      thudStartHz: 78,
+      thudEndHz: 38,
+      thudLowpassHz: 175,
+      thudPeak: 0.058,
+      gritDurSec: 0.095,
+      gritBandStartHz: 1920,
+      gritBandEndHz: 1140,
+      gritQ: 2.35,
+      gritPeak: 0.036,
+      woodCreakHz: null,
+      stoneEchoDelaySec: 0.056,
+      stoneEchoGain: 0.28,
+      wetSplashHz: null,
+    };
+  }
+  if (surface === 'desert_sand') {
+    return {
+      surface,
+      thudWave: 'triangle',
+      thudStartHz: 96,
+      thudEndHz: 44,
+      thudLowpassHz: 220,
+      thudPeak: 0.055,
+      gritDurSec: 0.24,
+      gritBandStartHz: 980,
+      gritBandEndHz: 620,
+      gritQ: 1.15,
+      gritPeak: 0.062,
+      woodCreakHz: null,
+      stoneEchoDelaySec: null,
+      stoneEchoGain: 0,
+      wetSplashHz: null,
+    };
+  }
+  // wet_cobble: damp exterior pavement with fine rainwater droplet splash
+  return {
+    surface: 'wet_cobble',
+    thudWave: 'sine',
+    thudStartHz: 84,
+    thudEndHz: 42,
+    thudLowpassHz: 190,
+    thudPeak: 0.048,
+    gritDurSec: 0.13,
+    gritBandStartHz: 1480,
+    gritBandEndHz: 880,
+    gritQ: 1.75,
+    gritPeak: 0.034,
+    woodCreakHz: null,
+    stoneEchoDelaySec: null,
+    stoneEchoGain: 0,
+    wetSplashHz: 2680,
+  };
+}
+
+/**
+ * Part VI (Item 25): Unified low-pass rain cutoff frequency shared across BOTH procedural and
+ * recorded MP3 rain tracks so architecture progressively muffles high frequencies identically.
+ */
+export function resolveRainFilterHzForEnvironment(env: AcousticEnvironment): number {
+  if (env === 'desert') return 160;
+  if (env === 'street') return 4200;
+  if (env === 'home') return 920;
+  if (env === 'interior') return 540;
+  if (env === 'cellar') return 175;
+  // table
+  return 340;
+}
+
+/**
+ * Part VI (Item 24): Maps the current architectural space during departure/exit passage
+ * to its authentic acoustic environment and gradual doorway rain openness [0..1].
+ */
+export function resolveDepartureStageAcoustics(params: {
+  settingKind:
+    | 'table_room'
+    | 'shelf_counter'
+    | 'doorway_crack'
+    | 'cellar_threshold'
+    | 'cellar_surface'
+    | 'table_cafe'
+    | 'cellar_door'
+    | 'cellar_stairs'
+    | 'open_hall';
+  exitingThroughDoor: boolean;
+  activeRouteBackdropKey?: 'poraoDegraus016' | 'porao' | 'sala' | 'portaBaixaAnimal011' | 'ruaChuvosa' | null;
+  activeRouteStageProgress?: number;
+}): {
+  env: AcousticEnvironment;
+  thresholdRainOpenness: number;
+} {
+  if (!params.exitingThroughDoor) {
+    if (
+      params.settingKind === 'cellar_threshold' ||
+      params.settingKind === 'cellar_surface' ||
+      params.settingKind === 'cellar_door' ||
+      params.settingKind === 'cellar_stairs'
+    ) {
+      return { env: 'cellar', thresholdRainOpenness: 0 };
+    }
+    if (params.settingKind === 'doorway_crack') {
+      return { env: 'interior', thresholdRainOpenness: 0.34 };
+    }
+    return { env: 'interior', thresholdRainOpenness: 0 };
+  }
+
+  const p = Math.max(0, Math.min(1, params.activeRouteStageProgress ?? 0));
+  const key = params.activeRouteBackdropKey;
+  if (key === 'poraoDegraus016') {
+    return { env: 'cellar', thresholdRainOpenness: 0 };
+  }
+  if (key === 'porao') {
+    // Ascending from cellar doorway into the hall: still subterranean, opening gently at end of stage
+    return { env: 'cellar', thresholdRainOpenness: Number((p * 0.16).toFixed(3)) };
+  }
+  if (key === 'sala') {
+    // Walking across the wooden cafeteria toward the front door: interior acoustics with rising rain anticipation
+    return { env: 'interior', thresholdRainOpenness: Number((0.18 + p * 0.44).toFixed(3)) };
+  }
+  if (key === 'portaBaixaAnimal011') {
+    // Crossing the open low wooden threshold into the rain
+    return { env: 'interior', thresholdRainOpenness: Number((0.42 + p * 0.52).toFixed(3)) };
+  }
+  // ruaChuvosa: exterior rain only once actually outside on the rainy street
+  return { env: 'street', thresholdRainOpenness: 1 };
+}
 
 export interface AudioVolumes {
   master?: number;
@@ -216,6 +394,20 @@ export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
       'Foley provisório renderizado offline (/assets/runtime/audio/sfx_*.mp3) com fallback automático por arquivo — aguardando gravação acústica real externa',
   },
   {
+    key: 'portal1_surface_footsteps',
+    context: 'Passos diferenciados por superfície (tábuas de madeira da cafeteria, pedra do porão, pavimento molhado exterior e areia do prólogo)',
+    status: 'procedural_provisional',
+    currentImplementation:
+      'Síntese acústica diferenciada por material em Web Audio (madeira abafada com rangido curto, pedra seca com reflexão discreta, pavimento úmido com gotículas) — aguardando gravações acústicas reais',
+  },
+  {
+    key: 'portal1_departure_material_foley',
+    context: 'Foley dedicado das despedidas e objetos (atrito e dobra de pano bordô, encaixe de rolha de cortiça, peso do frasco de vidro sobre madeira, elevação/recolhimento da faca, levantamento de agulha da vitrola)',
+    status: 'procedural_provisional',
+    currentImplementation:
+      'Síntese acústica dedicada por gesto material em Web Audio (separando abertura e fechamento da cortiça, atrito de tecido, vidro espesso em madeira e contato contido da faca) — aguardando gravações acústicas reais',
+  },
+  {
     key: 'voice_010_nao',
     context: 'Xícara 010 — Voz cansada atrás da porta baixa: “Não.”',
     status: 'procedural_provisional',
@@ -251,6 +443,9 @@ class CafeAudioEngine {
   private textSfxGain: GainNode | null = null;
 
   private rainFilter: BiquadFilterNode | null = null;
+  private recordedRainFilter: BiquadFilterNode | null = null;
+  private currentRainFilterHz = resolveRainFilterHzForEnvironment('street');
+  private currentRecordedRainFilterHz = resolveRainFilterHzForEnvironment('street');
   private rainLevelGain: GainNode | null = null;
   private windLevelGain: GainNode | null = null;
   private roomToneGain: GainNode | null = null;
@@ -262,6 +457,14 @@ class CafeAudioEngine {
   private vinylLoopTimer: number | null = null;
   private vinylLoopActive = false;
   private vinylStepIndex = 0;
+  private vinylBusGain: GainNode | null = null;
+  private vinylActiveSources = new Set<AudioScheduledSourceNode>();
+  private vinylScheduledLogicalCount = 0;
+  private vinylInterruptGeneration = 0;
+  private pendingTraversalCueCancels = new Set<() => void>();
+  private pendingTransientCueCancels = new Set<() => void>();
+  private lastFootstepSurface: FootstepSurface | null = null;
+  private footstepHistory: FootstepSurface[] = [];
   private motifPhraseIndex = 0;
   private homeCueIndex = 0;
 
@@ -812,6 +1015,17 @@ class CafeAudioEngine {
       ]).then(([streetBuf, windowBuf]) => {
         if (!this.ctx || !this.ambienceGain) return;
         const now = this.ctx.currentTime;
+        // Part VI (Item 25): Route BOTH recorded rain tracks through a shared low-pass filter
+        // synchronized with procedural `rainFilter` so architectural muffling is acoustically unified.
+        if (!this.recordedRainFilter) {
+          const rf = this.ctx.createBiquadFilter();
+          rf.type = 'lowpass';
+          rf.frequency.value = this.currentRecordedRainFilterHz;
+          rf.Q.value = 0.7;
+          rf.connect(this.ambienceGain);
+          this.recordedRainFilter = rf;
+        }
+        const rainBus = this.recordedRainFilter;
         if (streetBuf) {
           const src = this.ctx.createBufferSource();
           src.buffer = streetBuf;
@@ -819,7 +1033,7 @@ class CafeAudioEngine {
           const g = this.ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
           src.connect(g);
-          g.connect(this.ambienceGain);
+          g.connect(rainBus);
           src.start(now);
           this.recordedRainStreetGain = g;
           this.recordedRainStreetLoaded = true;
@@ -831,7 +1045,7 @@ class CafeAudioEngine {
           const g = this.ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
           src.connect(g);
-          g.connect(this.ambienceGain);
+          g.connect(rainBus);
           src.start(now);
           this.recordedRainWindowGain = g;
           this.recordedRainWindowLoaded = true;
@@ -1553,22 +1767,24 @@ class CafeAudioEngine {
     rainSource.buffer = rainBuf;
     rainSource.loop = true;
 
+    const initialRainHz = resolveRainFilterHzForEnvironment(initialEnv);
+    this.currentRainFilterHz = initialRainHz;
+    this.currentRecordedRainFilterHz = initialRainHz;
+
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'lowpass';
-    rainFilter.frequency.value =
-      initialEnv === 'desert'
-        ? 160
-        : initialEnv === 'street'
-          ? 1450
-          : initialEnv === 'interior'
-            ? 420
-            : initialEnv === 'home'
-              ? 640
-              : initialEnv === 'cellar'
-                ? 180
-                : 290;
+    rainFilter.frequency.value = initialRainHz;
     rainFilter.Q.value = 0.7;
     this.rainFilter = rainFilter;
+
+    if (!this.recordedRainFilter) {
+      const recFilter = ctx.createBiquadFilter();
+      recFilter.type = 'lowpass';
+      recFilter.frequency.value = initialRainHz;
+      recFilter.Q.value = 0.7;
+      recFilter.connect(this.ambienceGain);
+      this.recordedRainFilter = recFilter;
+    }
 
     const rainLevel = ctx.createGain();
     rainLevel.gain.value =
@@ -1650,8 +1866,36 @@ class CafeAudioEngine {
     this.activateRecordedAmbienceAndMusic();
   }
 
+  private setUnifiedRainFilterFrequency(hz: number, tau: number): void {
+    const clampedHz = Math.max(120, Math.min(8000, Math.round(hz)));
+    this.currentRainFilterHz = clampedHz;
+    this.currentRecordedRainFilterHz = clampedHz;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.rainFilter) {
+      this.rainFilter.frequency.setTargetAtTime(clampedHz, now, tau);
+    }
+    if (this.recordedRainFilter) {
+      this.recordedRainFilter.frequency.setTargetAtTime(clampedHz, now, tau);
+    }
+  }
+
+  public getUnifiedRainFilterDiagnostics(): {
+    proceduralHz: number;
+    recordedHz: number;
+    env: AcousticEnvironment;
+  } {
+    return {
+      proceduralHz: this.currentRainFilterHz,
+      recordedHz: this.currentRecordedRainFilterHz,
+      env: this.currentEnv,
+    };
+  }
+
   public setAcousticEnvironment(env: AcousticEnvironment): void {
     this.currentEnv = env;
+    const targetRainHz = resolveRainFilterHzForEnvironment(env);
+    this.setUnifiedRainFilterFrequency(targetRainHz, 0.65);
     if (!this.ctx || !this.isStarted) return;
     const now = this.ctx.currentTime;
     const tau = 0.65;
@@ -1663,33 +1907,27 @@ class CafeAudioEngine {
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
       const rainTarget = mix.useProceduralRain ? this.getProceduralRainTarget(env) : 0;
       if (env === 'desert') {
-        this.rainFilter.frequency.setTargetAtTime(160, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.125, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.004, now, tau);
       } else if (env === 'street') {
-        this.rainFilter.frequency.setTargetAtTime(1450, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.052, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.001, now, tau);
       } else if (env === 'home') {
         // Domestic sanctuary: clearly audible cozy rain against the apartment windowpane, soft night air
-        this.rainFilter.frequency.setTargetAtTime(640, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.014, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.002, now, tau);
       } else if (env === 'interior') {
-        this.rainFilter.frequency.setTargetAtTime(420, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.004, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.012, now, tau);
       } else if (env === 'cellar') {
-        this.rainFilter.frequency.setTargetAtTime(175, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.001, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.02, now, tau);
       } else {
-        this.rainFilter.frequency.setTargetAtTime(290, now, tau);
         this.rainLevelGain.gain.setTargetAtTime(rainTarget, now, tau);
         this.windLevelGain.gain.setTargetAtTime(0.002, now, tau);
         this.roomToneGain.gain.setTargetAtTime(0.014, now, tau);
@@ -1702,8 +1940,42 @@ class CafeAudioEngine {
   }
 
   /**
-   * Continuous 4-stage acoustic descent from the café table down into Ruptura I's stone chamber (Item 22).
-   * Smoothly lowers rain cutoff & volume while bringing up cellar room-tone and subterranean echo.
+   * Part VI (Item 24): Smoothly opens the unified rain filter and presence as the player
+   * approaches an exterior doorway threshold before crossing out onto the rainy street.
+   */
+  public applyDepartureThresholdRainPresence(
+    env: AcousticEnvironment,
+    thresholdOpenness: number
+  ): void {
+    const open = Math.max(0, Math.min(1, thresholdOpenness));
+    if (this.currentEnv !== env) {
+      this.setAcousticEnvironment(env);
+    }
+    const baseHz = resolveRainFilterHzForEnvironment(env);
+    const streetHz = resolveRainFilterHzForEnvironment('street');
+    const blendedHz = baseHz + (streetHz - baseHz) * open * 0.65;
+    this.setUnifiedRainFilterFrequency(blendedHz, 0.42);
+    if (!this.ctx || !this.isStarted) return;
+    const now = this.ctx.currentTime;
+    const tau = 0.42;
+    if (env === 'interior' && open > 0.01) {
+      const mix = this.getActiveFallbackMix();
+      if (this.rainLevelGain && mix.useProceduralRain) {
+        const baseRain = this.getProceduralRainTarget('interior');
+        this.rainLevelGain.gain.setTargetAtTime(baseRain * (1 + open * 0.55), now, tau);
+      }
+      if (this.recordedRainWindowGain && this.recordedRainWindowLoaded) {
+        this.recordedRainWindowGain.gain.setTargetAtTime(0.24 + open * 0.14, now, tau);
+      }
+      if (this.recordedRainStreetGain && this.recordedRainStreetLoaded) {
+        this.recordedRainStreetGain.gain.setTargetAtTime(open * 0.12, now, tau);
+      }
+    }
+  }
+
+  /**
+   * Continuous 4-stage acoustic descent from the café table down into Ruptura I's stone chamber (Items 22 & 25).
+   * Applies the EXACT same low-pass frequency muffling to BOTH procedural and MP3 rain tracks.
    */
   public applyRuptura1TraversalAcoustics(profile: {
     rainFilterHz: number;
@@ -1711,16 +1983,11 @@ class CafeAudioEngine {
     cellarEchoLevel: number;
     roomToneLevel: number;
   }): void {
+    const unifiedHz = Math.max(120, Math.min(600, profile.rainFilterHz));
+    this.setUnifiedRainFilterFrequency(unifiedHz, 0.28);
     if (this.isAudioOutputBlocked() || !this.ctx || !this.isStarted) return;
     const now = this.ctx.currentTime;
     const tau = 0.28;
-    if (this.rainFilter) {
-      this.rainFilter.frequency.setTargetAtTime(
-        Math.max(120, Math.min(600, profile.rainFilterHz)),
-        now,
-        tau
-      );
-    }
     if (this.rainLevelGain) {
       const mix = this.getActiveFallbackMix();
       const baseRain = mix.useProceduralRain ? this.getProceduralRainTarget('table') : 0;
@@ -1746,14 +2013,38 @@ class CafeAudioEngine {
   }
 
   /**
-   * Authentic per-stage acoustic cue marking each architectural threshold during the Ruptura I descent (Item 22).
+   * Part VI (Item 26): Cancels all pending delayed traversal cues (such as the 430ms second stair step)
+   * when a traversal ends, is skipped, or unmounts so no orphaned audio fires outside its scene.
+   */
+  public cancelRuptura1TraversalCues(): void {
+    for (const cancel of this.pendingTraversalCueCancels) {
+      try {
+        cancel();
+      } catch {
+        // Ignore
+      }
+    }
+    this.pendingTraversalCueCancels.clear();
+  }
+
+  public getPendingTraversalCueCount(): number {
+    return this.pendingTraversalCueCancels.size;
+  }
+
+  /**
+   * Authentic per-stage acoustic cue marking each architectural threshold during the Ruptura I descent (Items 22, 23 & 26).
+   * Uses `wood_floor` in the hall, `cellar_stone` on the subterranean stairs, and pause-safe cancellable `experienceClock` timing.
    */
   public playRuptura1TraversalStageCue(
     stageId: 'approach_door' | 'cellar_threshold' | 'stair_descent' | 'chamber_entry'
   ): void {
+    if (stageId === 'chamber_entry') {
+      // Entering or skipping straight into the chamber cancels any lingering delayed stair footstep
+      this.cancelRuptura1TraversalCues();
+    }
     if (this.isAudioOutputBlocked()) return;
     if (stageId === 'approach_door') {
-      this.playPrologueFootstep('wet_cobble', 0.45);
+      this.playPrologueFootstep('wood_floor', 0.48);
       return;
     }
     if (stageId === 'cellar_threshold') {
@@ -1777,13 +2068,18 @@ class CafeAudioEngine {
       return;
     }
     if (stageId === 'stair_descent') {
-      // Measured damp stone steps descending into reverberant space
-      this.playPrologueFootstep('wet_cobble', 0.72);
-      window.setTimeout(() => {
+      // Measured dry cellar stone steps descending into reverberant subterranean space (pause-safe & cancellable)
+      this.playPrologueFootstep('cellar_stone', 0.72);
+      let cancelHandle: (() => void) | null = null;
+      cancelHandle = experienceClock.setTimeout(() => {
+        if (cancelHandle) {
+          this.pendingTraversalCueCancels.delete(cancelHandle);
+        }
         if (!this.isAudioOutputBlocked()) {
-          this.playPrologueFootstep('wet_cobble', 0.56);
+          this.playPrologueFootstep('cellar_stone', 0.56);
         }
       }, 430);
+      this.pendingTraversalCueCancels.add(cancelHandle);
       return;
     }
     // chamber_entry: deep resonant subterranean air bloom
@@ -1825,56 +2121,76 @@ class CafeAudioEngine {
         tau
       );
     }
+    this.setUnifiedRainFilterFrequency(160 + t * 2800, tau);
     if (this.rainFilter && this.rainLevelGain && this.windLevelGain && this.roomToneGain) {
-      this.rainFilter.frequency.setTargetAtTime(160 + t * 1360, now, tau);
       this.rainLevelGain.gain.setTargetAtTime(streetReady ? 0 : 0.002 + t * 0.155, now, tau);
       this.windLevelGain.gain.setTargetAtTime(Math.max(0.032, 0.132 - norm * 0.078), now, tau);
       this.roomToneGain.gain.setTargetAtTime(0.004 - norm * 0.003, now, tau);
     }
   }
 
+  public getFootstepDiagnostics(): {
+    lastSurface: FootstepSurface | null;
+    history: readonly FootstepSurface[];
+  } {
+    return {
+      lastSurface: this.lastFootstepSurface,
+      history: [...this.footstepHistory],
+    };
+  }
+
+  public resetFootstepDiagnosticsForTest(): void {
+    this.lastFootstepSurface = null;
+    this.footstepHistory = [];
+  }
+
   /**
-   * Subtle, organic footstep foley synced to the prologue's discrete walking cadence:
-   * - `desert_sand`: muffled hoof weight + brief dry granular sand shift under desert wind
-   * - `wet_cobble`: solemn damp-stone step as Bode emerges onto the rainy street
+   * Surface-differentiated footstep foley (Part VI — Item 23):
+   * - `wood_floor`: muffled interior tread + subtle short wooden board resonance
+   * - `cellar_stone`: dry, weighty stone contact + discreet subterranean slapback reflection
+   * - `wet_cobble`: damp exterior stone + brief rainwater droplet micro-splash
+   * - `desert_sand`: muffled hoof weight + dry granular sand shift under desert wind
    */
   public playPrologueFootstep(
-    surface: 'desert_sand' | 'wet_cobble',
+    surface: FootstepSurface,
     proximity = 1
   ): void {
     if (this.isAudioOutputBlocked()) return;
+    this.lastFootstepSurface = surface;
+    this.footstepHistory.push(surface);
+    if (this.footstepHistory.length > 32) {
+      this.footstepHistory.shift();
+    }
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
+    const profile = resolveFootstepAcousticProfile(surface);
     const atten = Math.max(0.28, Math.min(1, proximity));
     const now = ctx.currentTime;
     const jitter = 0.92 + Math.random() * 0.16;
 
-    // 1. Grounded low hoof weight thud
+    // 1. Grounded surface impact thud
     const thudOsc = ctx.createOscillator();
     const thudFilter = ctx.createBiquadFilter();
     const thudGain = ctx.createGain();
-    thudOsc.type = surface === 'desert_sand' ? 'triangle' : 'sine';
-    const startHz = (surface === 'desert_sand' ? 96 : 84) * jitter;
-    const endHz = (surface === 'desert_sand' ? 44 : 42) * jitter;
-    thudOsc.frequency.setValueAtTime(startHz, now);
-    thudOsc.frequency.exponentialRampToValueAtTime(endHz, now + 0.09);
+    thudOsc.type = profile.thudWave;
+    thudOsc.frequency.setValueAtTime(profile.thudStartHz * jitter, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(profile.thudEndHz * jitter, now + 0.09);
 
     thudFilter.type = 'lowpass';
-    thudFilter.frequency.value = surface === 'desert_sand' ? 220 : 190;
+    thudFilter.frequency.value = profile.thudLowpassHz;
 
-    const thudPeak = (surface === 'desert_sand' ? 0.055 : 0.048) * atten;
     thudGain.gain.setValueAtTime(0.0001, now);
-    thudGain.gain.linearRampToValueAtTime(thudPeak, now + 0.014);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    thudGain.gain.linearRampToValueAtTime(profile.thudPeak * atten, now + 0.012);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
 
     thudOsc.connect(thudFilter);
     thudFilter.connect(thudGain);
     thudGain.connect(this.sfxGain);
     thudOsc.start(now);
-    thudOsc.stop(now + 0.125);
+    thudOsc.stop(now + 0.13);
 
-    // 2. Filtered granular sand crunch / damp cobblestone grit
-    const durSec = surface === 'desert_sand' ? 0.24 : 0.12;
+    // 2. Surface-specific texture grit
+    const durSec = profile.gritDurSec;
     const sampleCount = Math.max(256, Math.floor(ctx.sampleRate * durSec));
     const noiseBuf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
@@ -1888,17 +2204,16 @@ class CafeAudioEngine {
 
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
-    band.frequency.setValueAtTime((surface === 'desert_sand' ? 980 : 1480) * jitter, now);
-    band.frequency.exponentialRampToValueAtTime(
-      (surface === 'desert_sand' ? 620 : 880) * jitter,
-      now + durSec
-    );
-    band.Q.value = surface === 'desert_sand' ? 1.15 : 1.75;
+    band.frequency.setValueAtTime(profile.gritBandStartHz * jitter, now);
+    band.frequency.exponentialRampToValueAtTime(profile.gritBandEndHz * jitter, now + durSec);
+    band.Q.value = profile.gritQ;
 
     const gritGain = ctx.createGain();
-    const gritPeak = (surface === 'desert_sand' ? 0.062 : 0.032) * atten;
     gritGain.gain.setValueAtTime(0.0001, now);
-    gritGain.gain.linearRampToValueAtTime(gritPeak, now + (surface === 'desert_sand' ? 0.045 : 0.018));
+    gritGain.gain.linearRampToValueAtTime(
+      profile.gritPeak * atten,
+      now + (surface === 'desert_sand' ? 0.045 : surface === 'cellar_stone' ? 0.009 : 0.018)
+    );
     gritGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
 
     noiseSrc.connect(band);
@@ -1906,6 +2221,70 @@ class CafeAudioEngine {
     gritGain.connect(this.sfxGain);
     noiseSrc.start(now);
     noiseSrc.stop(now + durSec + 0.02);
+
+    // 3. Surface signature harmonics: wood creak / cellar stone reflection / exterior wet droplet splash
+    if (profile.woodCreakHz) {
+      const creakOsc = ctx.createOscillator();
+      const creakFilter = ctx.createBiquadFilter();
+      const creakGain = ctx.createGain();
+      creakOsc.type = 'sawtooth';
+      creakOsc.frequency.setValueAtTime(profile.woodCreakHz * jitter, now + 0.025);
+      creakOsc.frequency.exponentialRampToValueAtTime(profile.woodCreakHz * 0.78 * jitter, now + 0.16);
+      creakFilter.type = 'bandpass';
+      creakFilter.frequency.value = 410;
+      creakFilter.Q.value = 3.2;
+      creakGain.gain.setValueAtTime(0.0001, now + 0.025);
+      creakGain.gain.linearRampToValueAtTime(0.011 * atten, now + 0.055);
+      creakGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.165);
+      creakOsc.connect(creakFilter);
+      creakFilter.connect(creakGain);
+      creakGain.connect(this.sfxGain);
+      creakOsc.start(now + 0.025);
+      creakOsc.stop(now + 0.18);
+    }
+
+    if (profile.stoneEchoDelaySec) {
+      const echoStart = now + profile.stoneEchoDelaySec;
+      const echoSrc = ctx.createBufferSource();
+      echoSrc.buffer = noiseBuf;
+      const echoFilter = ctx.createBiquadFilter();
+      echoFilter.type = 'bandpass';
+      echoFilter.frequency.value = 980;
+      echoFilter.Q.value = 2.0;
+      const echoGain = ctx.createGain();
+      echoGain.gain.setValueAtTime(0.0001, echoStart);
+      echoGain.gain.linearRampToValueAtTime(profile.gritPeak * profile.stoneEchoGain * atten, echoStart + 0.01);
+      echoGain.gain.exponentialRampToValueAtTime(0.0001, echoStart + durSec * 1.15);
+      echoSrc.connect(echoFilter);
+      echoFilter.connect(echoGain);
+      echoGain.connect(this.sfxGain);
+      echoSrc.start(echoStart);
+      echoSrc.stop(echoStart + durSec * 1.2);
+    }
+
+    if (profile.wetSplashHz) {
+      const splashDur = 0.07;
+      const splashLen = Math.max(128, Math.floor(ctx.sampleRate * splashDur));
+      const splashBuf = ctx.createBuffer(1, splashLen, ctx.sampleRate);
+      const sData = splashBuf.getChannelData(0);
+      for (let i = 0; i < splashLen; i++) {
+        sData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / splashLen, 1.8);
+      }
+      const splashSrc = ctx.createBufferSource();
+      splashSrc.buffer = splashBuf;
+      const splashFilter = ctx.createBiquadFilter();
+      splashFilter.type = 'highpass';
+      splashFilter.frequency.value = profile.wetSplashHz;
+      const splashGain = ctx.createGain();
+      splashGain.gain.setValueAtTime(0.0001, now + 0.008);
+      splashGain.gain.linearRampToValueAtTime(0.016 * atten, now + 0.016);
+      splashGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.008 + splashDur);
+      splashSrc.connect(splashFilter);
+      splashFilter.connect(splashGain);
+      splashGain.connect(this.sfxGain);
+      splashSrc.start(now + 0.008);
+      splashSrc.stop(now + 0.012 + splashDur);
+    }
   }
 
   /**
@@ -2515,9 +2894,269 @@ class CafeAudioEngine {
     osc.start(now);
     osc.stop(now + 0.13);
 
-    window.setTimeout(() => {
+    let cancelHandle: (() => void) | null = null;
+    cancelHandle = experienceClock.setTimeout(() => {
+      if (cancelHandle) this.pendingTransientCueCancels.delete(cancelHandle);
       if (!this.isAudioOutputBlocked()) this.playMaterialTouch('brass_glass');
     }, 65);
+    this.pendingTransientCueCancels.add(cancelHandle);
+  }
+
+  /**
+   * Part VII (Item 27): Dedicated material foley for Cup 002's burgundy cloth gather —
+   * progressive woven linen friction sweep across the oak tabletop.
+   */
+  public playClothGather002(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const durSec = 0.34;
+    const len = Math.max(256, Math.floor(ctx.sampleRate * durSec));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let smooth = 0;
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      smooth = smooth * 0.62 + (Math.random() * 2 - 1) * 0.38;
+      const env = Math.sin(u * Math.PI) * (0.7 + 0.3 * Math.sin(u * Math.PI * 3));
+      data[i] = smooth * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(640, now);
+    band.frequency.linearRampToValueAtTime(980, now + durSec * 0.48);
+    band.frequency.linearRampToValueAtTime(510, now + durSec);
+    band.Q.value = 1.25;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0004, now);
+    gain.gain.linearRampToValueAtTime(0.044, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0004, now + durSec);
+    src.connect(band);
+    band.connect(gain);
+    gain.connect(target);
+    src.start(now);
+    src.stop(now + durSec + 0.02);
+  }
+
+  /**
+   * Part VII (Item 27): Dedicated material foley for Cup 002's folded cloth settling —
+   * gentle linen fold crease + muffled cloth-on-oak contact (never a wood creak).
+   */
+  public playClothFoldSettle002(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Short fold-crease brush
+    const durSec = 0.22;
+    const len = Math.max(256, Math.floor(ctx.sampleRate * durSec));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let smooth = 0;
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      smooth = smooth * 0.7 + (Math.random() * 2 - 1) * 0.3;
+      data[i] = smooth * Math.pow(Math.sin(u * Math.PI), 1.3);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(760, now);
+    filter.frequency.exponentialRampToValueAtTime(420, now + durSec);
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0004, now);
+    gain.gain.linearRampToValueAtTime(0.036, now + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.0004, now + durSec);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(target);
+    src.start(now);
+    src.stop(now + durSec + 0.02);
+
+    // 2. Soft muffled cloth-on-wood settle thump
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(118, now + 0.07);
+    thump.frequency.exponentialRampToValueAtTime(64, now + 0.17);
+    thumpGain.gain.setValueAtTime(0.0004, now + 0.07);
+    thumpGain.gain.linearRampToValueAtTime(0.026, now + 0.088);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.18);
+    thump.connect(thumpGain);
+    thumpGain.connect(target);
+    thump.start(now + 0.07);
+    thump.stop(now + 0.19);
+  }
+
+  /**
+   * Part VII (Item 27): Distinct cork seating & pressure seal for Cup 003 farewell —
+   * downward cork-against-glass friction + snug air-compression thud (distinct from `playCorkPop`).
+   */
+  public playCorkSeat003(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Tight cork-in-glass-neck downward pressure friction
+    const friction = ctx.createOscillator();
+    const frictionFilter = ctx.createBiquadFilter();
+    const frictionGain = ctx.createGain();
+    friction.type = 'triangle';
+    friction.frequency.setValueAtTime(450, now);
+    friction.frequency.exponentialRampToValueAtTime(215, now + 0.12);
+    frictionFilter.type = 'bandpass';
+    frictionFilter.frequency.value = 340;
+    frictionFilter.Q.value = 2.6;
+    frictionGain.gain.setValueAtTime(0.0005, now);
+    frictionGain.gain.linearRampToValueAtTime(0.042, now + 0.025);
+    frictionGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.13);
+    friction.connect(frictionFilter);
+    frictionFilter.connect(frictionGain);
+    frictionGain.connect(target);
+    friction.start(now);
+    friction.stop(now + 0.14);
+
+    // 2. Damped snug seal thud (descending pressure lock, opposite of upward uncork pop)
+    const seal = ctx.createOscillator();
+    const sealGain = ctx.createGain();
+    seal.type = 'sine';
+    seal.frequency.setValueAtTime(168, now + 0.075);
+    seal.frequency.exponentialRampToValueAtTime(86, now + 0.17);
+    sealGain.gain.setValueAtTime(0.0005, now + 0.075);
+    sealGain.gain.linearRampToValueAtTime(0.056, now + 0.092);
+    sealGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.185);
+    seal.connect(sealGain);
+    sealGain.connect(target);
+    seal.start(now + 0.075);
+    seal.stop(now + 0.195);
+  }
+
+  /**
+   * Part VII (Item 27): Weighty dark glass bottle contacting the wooden shelf in Cup 003 —
+   * solid wooden shelf body + thick-glass low-mid resonance without excessive metallic ring.
+   */
+  public playGlassJarOnWood003(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1. Solid wooden shelf impact weight
+    const wood = ctx.createOscillator();
+    const woodFilter = ctx.createBiquadFilter();
+    const woodGain = ctx.createGain();
+    wood.type = 'triangle';
+    wood.frequency.setValueAtTime(148, now);
+    wood.frequency.exponentialRampToValueAtTime(72, now + 0.095);
+    woodFilter.type = 'lowpass';
+    woodFilter.frequency.value = 290;
+    woodGain.gain.setValueAtTime(0.0005, now);
+    woodGain.gain.linearRampToValueAtTime(0.068, now + 0.01);
+    woodGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
+    wood.connect(woodFilter);
+    woodFilter.connect(woodGain);
+    woodGain.connect(target);
+    wood.start(now);
+    wood.stop(now + 0.13);
+
+    // 2. Restrained thick dark-glass bottle tone (warm, short decay — never ringing brass)
+    [485, 890].forEach((freq, idx) => {
+      const glass = ctx.createOscillator();
+      const glassGain = ctx.createGain();
+      glass.type = 'sine';
+      glass.frequency.setValueAtTime(freq, now);
+      glass.frequency.exponentialRampToValueAtTime(freq * 0.96, now + 0.11);
+      glassGain.gain.setValueAtTime(0.0004, now);
+      glassGain.gain.linearRampToValueAtTime(idx === 0 ? 0.028 : 0.011, now + 0.006);
+      glassGain.gain.exponentialRampToValueAtTime(0.0004, now + (idx === 0 ? 0.13 : 0.09));
+      glass.connect(glassGain);
+      glassGain.connect(target);
+      glass.start(now);
+      glass.stop(now + 0.14);
+    });
+  }
+
+  /**
+   * Part VII (Item 27): Quiet single metal-off-oak contact when Bode lifts the clean knife in Cup 015.
+   */
+  public playKnifeTableLift015(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const steel = ctx.createOscillator();
+    const steelGain = ctx.createGain();
+    steel.type = 'sine';
+    steel.frequency.setValueAtTime(1580, now);
+    steel.frequency.exponentialRampToValueAtTime(1180, now + 0.09);
+    steelGain.gain.setValueAtTime(0.0004, now);
+    steelGain.gain.linearRampToValueAtTime(0.022, now + 0.009);
+    steelGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.11);
+    steel.connect(steelGain);
+    steelGain.connect(target);
+    steel.start(now);
+    steel.stop(now + 0.12);
+
+    const woodRelease = ctx.createOscillator();
+    const woodGain = ctx.createGain();
+    woodRelease.type = 'triangle';
+    woodRelease.frequency.setValueAtTime(185, now);
+    woodRelease.frequency.exponentialRampToValueAtTime(112, now + 0.065);
+    woodGain.gain.setValueAtTime(0.0004, now);
+    woodGain.gain.linearRampToValueAtTime(0.026, now + 0.008);
+    woodGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.075);
+    woodRelease.connect(woodGain);
+    woodGain.connect(target);
+    woodRelease.start(now);
+    woodRelease.stop(now + 0.085);
+  }
+
+  /**
+   * Part VII (Item 27): Muted stow settle when Bode puts the clean knife away in Cup 015 (never a wood creak).
+   */
+  public playKnifeStore015(): void {
+    const target = this.getSfxTarget();
+    if (!this.ctx || !target) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const rest = ctx.createOscillator();
+    const restFilter = ctx.createBiquadFilter();
+    const restGain = ctx.createGain();
+    rest.type = 'triangle';
+    rest.frequency.setValueAtTime(220, now);
+    rest.frequency.exponentialRampToValueAtTime(118, now + 0.095);
+    restFilter.type = 'lowpass';
+    restFilter.frequency.value = 380;
+    restGain.gain.setValueAtTime(0.0004, now);
+    restGain.gain.linearRampToValueAtTime(0.032, now + 0.012);
+    restGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.11);
+    rest.connect(restFilter);
+    restFilter.connect(restGain);
+    restGain.connect(target);
+    rest.start(now);
+    rest.stop(now + 0.12);
+
+    const hush = ctx.createOscillator();
+    const hushGain = ctx.createGain();
+    hush.type = 'sine';
+    hush.frequency.setValueAtTime(1140, now + 0.01);
+    hush.frequency.exponentialRampToValueAtTime(920, now + 0.075);
+    hushGain.gain.setValueAtTime(0.0003, now + 0.01);
+    hushGain.gain.linearRampToValueAtTime(0.012, now + 0.018);
+    hushGain.gain.exponentialRampToValueAtTime(0.0003, now + 0.085);
+    hush.connect(hushGain);
+    hushGain.connect(target);
+    hush.start(now + 0.01);
+    hush.stop(now + 0.095);
   }
 
   public playLampFlicker(): void {
@@ -2705,8 +3344,70 @@ class CafeAudioEngine {
     src.start(now);
   }
 
-  public playVinylScratchTick(): void {
+  private ensureVinylChannelBus(): GainNode | null {
     const target = this.getSfxTarget();
+    if (!this.ctx || !target) return null;
+    if (!this.vinylBusGain) {
+      const bus = this.ctx.createGain();
+      bus.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      bus.connect(target);
+      this.vinylBusGain = bus;
+    }
+    return this.vinylBusGain;
+  }
+
+  private trackVinylSource(src: AudioScheduledSourceNode): void {
+    this.vinylActiveSources.add(src);
+    src.onended = () => {
+      this.vinylActiveSources.delete(src);
+    };
+  }
+
+  /**
+   * Part VI (Item 22): Immediately fades and cancels every active and future-scheduled gramophone source
+   * on the dedicated vinyl bus without touching café rain, room tone, or other ambient channels.
+   */
+  private stopAndCancelAllVinylSources(fadeOutSec = 0.032): void {
+    this.vinylInterruptGeneration += 1;
+    this.vinylScheduledLogicalCount = 0;
+
+    const bus = this.vinylBusGain;
+    this.vinylBusGain = null;
+    const sources = Array.from(this.vinylActiveSources);
+    this.vinylActiveSources.clear();
+
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      const stopAt = now + fadeOutSec + 0.008;
+      if (bus) {
+        try {
+          bus.gain.cancelScheduledValues(now);
+          const currentVal = Math.max(0.0002, bus.gain.value);
+          bus.gain.setValueAtTime(currentVal, now);
+          bus.gain.exponentialRampToValueAtTime(0.0001, now + fadeOutSec);
+        } catch {
+          // Ignore ramp edge cases on closed AudioContext
+        }
+        window.setTimeout(() => {
+          try {
+            bus.disconnect();
+          } catch {
+            // Ignore
+          }
+        }, Math.round((fadeOutSec + 0.025) * 1000));
+      }
+      for (const src of sources) {
+        try {
+          src.stop(stopAt);
+        } catch {
+          // Source may already have ended or been stopped
+        }
+      }
+    }
+  }
+
+  public playVinylScratchTick(destination?: AudioNode): void {
+    const target = destination ?? this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
 
@@ -2729,6 +3430,9 @@ class CafeAudioEngine {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(target);
+    if (destination && destination === this.vinylBusGain) {
+      this.trackVinylSource(src);
+    }
     src.start(now);
   }
 
@@ -2756,20 +3460,25 @@ class CafeAudioEngine {
   }
 
   /**
-   * Diegetic vintage gramophone loop for Cup 006 (§8):
-   * Plays a warm brass-horn bandpass-filtered 1930s D-minor waltz phrase stuck at the end of a
-   * shellac groove with subtle bass pulse, vintage turntable wow, dust hiss, and groove-skip tick —
-   * acoustically distinct from the café's ambient score.
+   * Diegetic vintage gramophone loop for Cup 006 (§8 & Item 22):
+   * Routes EVERY scheduled note, bass pulse, scratch tick, and shellac crackle through the
+   * dedicated `vinylBusGain` and tracks every source so interruption cancels all future notes cleanly.
    */
   private playDiegeticVinylGrooveCycle(): void {
-    const target = this.getSfxTarget();
-    if (!this.ctx || !target) return;
+    const phrase = this.getVinylGroovePhraseSpec();
+    // Logical scheduled count (3 bass + 6*2 melody/overtone + 1 dust + 1 tick = 17 sources per cycle)
+    this.vinylScheduledLogicalCount = 3 + phrase.notes.length * 2 + 2;
+
+    const vinylBus = this.ensureVinylChannelBus();
+    if (!this.ctx || !vinylBus) {
+      this.vinylStepIndex += 1;
+      return;
+    }
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const phrase = this.getVinylGroovePhraseSpec();
 
-    // 1. Groove-end needle skip click
-    this.playVinylScratchTick();
+    // 1. Groove-end needle skip click on the dedicated vinyl bus
+    this.playVinylScratchTick(vinylBus);
 
     // 2. Vintage brass horn acoustic bandpass chain (warm midrange resonance, rolled-off highs/lows)
     const hornBand = ctx.createBiquadFilter();
@@ -2781,7 +3490,7 @@ class CafeAudioEngine {
     hornWarmth.frequency.value = 720;
     hornWarmth.gain.value = 3.5;
     hornBand.connect(hornWarmth);
-    hornWarmth.connect(target);
+    hornWarmth.connect(vinylBus);
 
     // Subtle waltz downbeat accompaniment (D3 + A3 soft parlor chord)
     const wow = 1 + (this.vinylStepIndex % 2 === 0 ? 0.0045 : -0.0035);
@@ -2799,6 +3508,7 @@ class CafeAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0004, now + b.offset + b.dur);
       osc.connect(g);
       g.connect(hornBand);
+      this.trackVinylSource(osc);
       osc.start(now + b.offset);
       osc.stop(now + b.offset + b.dur + 0.03);
     });
@@ -2827,6 +3537,8 @@ class CafeAudioEngine {
       overtone.connect(og);
       g.connect(hornBand);
       og.connect(hornBand);
+      this.trackVinylSource(osc);
+      this.trackVinylSource(overtone);
       osc.start(now + n.offsetSec);
       osc.stop(now + n.offsetSec + n.durSec + 0.03);
       overtone.start(now + n.offsetSec);
@@ -2850,7 +3562,8 @@ class CafeAudioEngine {
     dustGain.gain.value = 0.011;
     dustSrc.connect(dustFilter);
     dustFilter.connect(dustGain);
-    dustGain.connect(target);
+    dustGain.connect(vinylBus);
+    this.trackVinylSource(dustSrc);
     dustSrc.start(now + 0.06);
 
     this.vinylStepIndex += 1;
@@ -2877,7 +3590,7 @@ class CafeAudioEngine {
     }
   }
 
-  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5 & §8). */
+  /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5, §8 & Item 22). */
   private playVinylStylusLift(): void {
     this.vinylStylusLiftCount += 1;
     const target = this.getSfxTarget();
@@ -2898,9 +3611,11 @@ class CafeAudioEngine {
   }
 
   /**
-   * Controls Cup 006's diegetic stuck vinyl groove loop (§8).
-   * CRITICAL: `playVinylStylusLift()` fires ONLY when stopped explicitly by the authentic
-   * hairline crack (`reason: 'crack_stop'`) — NEVER on pause, mute, cleanup, unmount, or episode exit.
+   * Controls Cup 006's diegetic stuck vinyl groove loop (§8 & Item 22).
+   * - Stops and cancels ALL active and future-scheduled gramophone sources immediately on its own channel.
+   * - `playVinylStylusLift()` fires strictly ONCE when stopped by the authentic hairline crack
+   *   (`reason: 'crack_stop'`) — NEVER on pause, mute, cleanup, unmount, or episode exit.
+   * - Preserves rain, room tone, and wooden café ambience untouched.
    */
   public setVinylScratchLoop(
     active: boolean,
@@ -2914,6 +3629,7 @@ class CafeAudioEngine {
       this.vinylLoopTimer = null;
     }
     if (active) {
+      this.ensureVinylChannelBus();
       const cycleMs = this.getVinylGroovePhraseSpec().cycleDurationMs;
       if (!this.isAudioOutputBlocked()) {
         this.playDiegeticVinylGrooveCycle();
@@ -2927,10 +3643,30 @@ class CafeAudioEngine {
           }
         }, cycleMs);
       }
-    } else if (wasActive && options?.reason === 'crack_stop' && !this.isAudioOutputBlocked()) {
-      this.playVinylStylusLift();
+    } else {
+      // Cancel all active & future-scheduled vinyl notes cleanly with a short 32ms fade (Item 22)
+      this.stopAndCancelAllVinylSources(0.032);
+      if (wasActive && options?.reason === 'crack_stop' && !this.isAudioOutputBlocked()) {
+        this.playVinylStylusLift();
+      }
     }
     this.updateRecordedMusicMix(0.65);
+  }
+
+  public getVinylChannelDiagnostics(): {
+    active: boolean;
+    activeSources: number;
+    scheduledLogicalSources: number;
+    interruptGeneration: number;
+    stylusLiftCount: number;
+  } {
+    return {
+      active: this.vinylLoopActive,
+      activeSources: this.vinylActiveSources.size,
+      scheduledLogicalSources: this.vinylScheduledLogicalCount,
+      interruptGeneration: this.vinylInterruptGeneration,
+      stylusLiftCount: this.vinylStylusLiftCount,
+    };
   }
 
   public getVinylStylusLiftCount(): number {

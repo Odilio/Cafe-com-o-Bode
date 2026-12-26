@@ -468,17 +468,242 @@ interface PingPongCrossfadeState {
 }
 
 /**
- * Permanent ping-pong double-buffer crossfade (`slot-a` & `slot-b` NEVER unmount or change key):
- * - The visible `<img>` DOM node stays continuously mounted at opacity 1 while the incoming image
- *   is pre-decoded in GPU memory via `img.decode()` into the hidden alternate slot.
- * - Once decoded, the incoming slot fades 0 -> 1 over `durationMs` on top while the outgoing slot
- *   remains solid briefly underneath before gently fading 1 -> 0, guaranteeing ZERO flicker/blink
- *   and ZERO mid-fade ghosting.
+ * Shared synchronized double-buffer crossfade state governing BOTH `LivingBodeBody` and
+ * `LivingBodeForeground` from one single temporal progression (Part II — Item 9).
+ */
+export interface SynchronizedBodeCrossfadeState {
+  body: PingPongCrossfadeState;
+  foreground: PingPongCrossfadeState;
+  activeSlot: BufferSlotId;
+  isFading: boolean;
+  durationMs: number;
+}
+
+export function createInitialSynchronizedBodeCrossfadeState(
+  bodySrc: string | null,
+  frontSrc: string | null,
+  durationMs = 720
+): SynchronizedBodeCrossfadeState {
+  const mkLayer = (src: string | null): PingPongCrossfadeState => ({
+    slotSrc: { a: src, b: null },
+    slotOpacity: { a: src ? 1 : 0, b: 0 },
+    slotZ: { a: 2, b: 1 },
+    slotTransition: { a: 'none', b: 'none' },
+    activeSlot: 'a',
+    isFading: false,
+  });
+  return {
+    body: mkLayer(bodySrc),
+    foreground: mkLayer(frontSrc),
+    activeSlot: 'a',
+    isFading: false,
+    durationMs,
+  };
+}
+
+export function buildSynchronizedCrossfadePrepareState(
+  prev: SynchronizedBodeCrossfadeState,
+  nextBodySrc: string | null,
+  nextFrontSrc: string | null,
+  durationMs = prev.durationMs
+): SynchronizedBodeCrossfadeState {
+  const outSlot = prev.activeSlot;
+  const inSlot: BufferSlotId = outSlot === 'a' ? 'b' : 'a';
+  const curBodySrc = prev.body.slotSrc[outSlot];
+  const curFrontSrc = prev.foreground.slotSrc[outSlot];
+
+  const mkPrepared = (curSrc: string | null, nextSrc: string | null): PingPongCrossfadeState => ({
+    slotSrc: { [outSlot]: curSrc, [inSlot]: nextSrc } as Record<BufferSlotId, string | null>,
+    slotOpacity: { [outSlot]: curSrc ? 1 : 0, [inSlot]: 0 } as Record<BufferSlotId, number>,
+    slotZ: { [outSlot]: 1, [inSlot]: 2 } as Record<BufferSlotId, number>,
+    slotTransition: { a: 'none', b: 'none' },
+    activeSlot: outSlot,
+    isFading: true,
+  });
+
+  return {
+    body: mkPrepared(curBodySrc, nextBodySrc),
+    foreground: mkPrepared(curFrontSrc, nextFrontSrc),
+    activeSlot: outSlot,
+    isFading: true,
+    durationMs,
+  };
+}
+
+export function buildSynchronizedCrossfadeCommitState(
+  prepared: SynchronizedBodeCrossfadeState,
+  durationMs = prepared.durationMs
+): SynchronizedBodeCrossfadeState {
+  const outSlot = prepared.activeSlot;
+  const inSlot: BufferSlotId = outSlot === 'a' ? 'b' : 'a';
+  const inFadeMs = Math.round(durationMs * 0.88);
+  const outDelayMs = Math.round(durationMs * 0.24);
+  const outFadeMs = Math.round(durationMs * 0.76);
+
+  const sharedTransition = {
+    [inSlot]: `opacity ${inFadeMs}ms cubic-bezier(0.25, 0.1, 0.25, 1)`,
+    [outSlot]: `opacity ${outFadeMs}ms cubic-bezier(0.4, 0, 0.2, 1) ${outDelayMs}ms`,
+  } as Record<BufferSlotId, string>;
+
+  const mkCommitted = (layer: PingPongCrossfadeState): PingPongCrossfadeState => ({
+    slotSrc: { ...layer.slotSrc },
+    slotOpacity: {
+      [outSlot]: 0,
+      [inSlot]: layer.slotSrc[inSlot] ? 1 : 0,
+    } as Record<BufferSlotId, number>,
+    slotZ: { [outSlot]: 1, [inSlot]: 2 } as Record<BufferSlotId, number>,
+    slotTransition: { ...sharedTransition },
+    activeSlot: inSlot,
+    isFading: true,
+  });
+
+  return {
+    body: mkCommitted(prepared.body),
+    foreground: mkCommitted(prepared.foreground),
+    activeSlot: inSlot,
+    isFading: true,
+    durationMs,
+  };
+}
+
+export function buildSynchronizedCrossfadeSettleState(
+  committed: SynchronizedBodeCrossfadeState
+): SynchronizedBodeCrossfadeState {
+  const keepSlot = committed.activeSlot;
+  const oldSlot: BufferSlotId = keepSlot === 'a' ? 'b' : 'a';
+  const settleLayer = (layer: PingPongCrossfadeState): PingPongCrossfadeState => ({
+    slotSrc: {
+      [keepSlot]: layer.slotSrc[keepSlot],
+      [oldSlot]: null,
+    } as Record<BufferSlotId, string | null>,
+    slotOpacity: {
+      [keepSlot]: layer.slotSrc[keepSlot] ? 1 : 0,
+      [oldSlot]: 0,
+    } as Record<BufferSlotId, number>,
+    slotZ: { [keepSlot]: 2, [oldSlot]: 1 } as Record<BufferSlotId, number>,
+    slotTransition: { a: 'none', b: 'none' },
+    activeSlot: keepSlot,
+    isFading: false,
+  });
+
+  return {
+    body: settleLayer(committed.body),
+    foreground: settleLayer(committed.foreground),
+    activeSlot: keepSlot,
+    isFading: false,
+    durationMs: committed.durationMs,
+  };
+}
+
+/**
+ * Paired GPU-decoded ping-pong crossfade for O Bode's body and foreground table-crossing layers.
+ * Decodes BOTH incoming images before initiating the dissolve and commits both layers in one
+ * atomic React state transition so body and hands never drift onto different poses.
+ */
+export function useSynchronizedBodeCrossfade(
+  bodySrc: string | null,
+  frontSrc: string | null,
+  reducedMotion: boolean,
+  durationMs = 720
+): SynchronizedBodeCrossfadeState {
+  const [state, setState] = useState<SynchronizedBodeCrossfadeState>(() =>
+    createInitialSynchronizedBodeCrossfadeState(bodySrc, frontSrc, durationMs)
+  );
+
+  const displayedRef = useRef<{ body: string | null; front: string | null }>({
+    body: bodySrc,
+    front: frontSrc,
+  });
+  const latestStateRef = useRef<SynchronizedBodeCrossfadeState>(state);
+  latestStateRef.current = state;
+  const reqIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (bodySrc === displayedRef.current.body && frontSrc === displayedRef.current.front) {
+      return;
+    }
+
+    reqIdRef.current += 1;
+    const reqId = reqIdRef.current;
+
+    if (reducedMotion || (!bodySrc && !frontSrc) || !displayedRef.current.body) {
+      displayedRef.current = { body: bodySrc, front: frontSrc };
+      const slot = latestStateRef.current.activeSlot;
+      const other: BufferSlotId = slot === 'a' ? 'b' : 'a';
+      const mkImmediate = (src: string | null): PingPongCrossfadeState => ({
+        slotSrc: { [slot]: src, [other]: null } as Record<BufferSlotId, string | null>,
+        slotOpacity: { [slot]: src ? 1 : 0, [other]: 0 } as Record<BufferSlotId, number>,
+        slotZ: { [slot]: 2, [other]: 1 } as Record<BufferSlotId, number>,
+        slotTransition: { a: 'none', b: 'none' },
+        activeSlot: slot,
+        isFading: false,
+      });
+      setState({
+        body: mkImmediate(bodySrc),
+        foreground: mkImmediate(frontSrc),
+        activeSlot: slot,
+        isFading: false,
+        durationMs,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    let cancelCleanup: (() => void) | null = null;
+
+    const decodeTasks: Array<Promise<void>> = [];
+    if (bodySrc) decodeTasks.push(ensureImageDecoded(bodySrc));
+    if (frontSrc) decodeTasks.push(ensureImageDecoded(frontSrc));
+
+    void Promise.all(decodeTasks).then(() => {
+      if (cancelled || reqIdRef.current !== reqId) return;
+
+      const prepared = buildSynchronizedCrossfadePrepareState(
+        latestStateRef.current,
+        bodySrc,
+        frontSrc,
+        durationMs
+      );
+      setState(prepared);
+
+      raf1 = requestAnimationFrame(() => {
+        if (cancelled || reqIdRef.current !== reqId) return;
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled || reqIdRef.current !== reqId) return;
+          displayedRef.current = { body: bodySrc, front: frontSrc };
+          const committed = buildSynchronizedCrossfadeCommitState(prepared, durationMs);
+          setState(committed);
+
+          cancelCleanup = experienceClock.setTimeout(() => {
+            if (cancelled || reqIdRef.current !== reqId) return;
+            setState((prev) => buildSynchronizedCrossfadeSettleState(prev));
+          }, durationMs + 60);
+        });
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      cancelCleanup?.();
+    };
+  }, [bodySrc, frontSrc, reducedMotion, durationMs]);
+
+  return state;
+}
+
+/**
+ * Standalone permanent ping-pong double-buffer crossfade (`slot-a` & `slot-b` NEVER unmount or change key).
+ * Used as fallback when `LivingBodeBody` or `LivingBodeForeground` is mounted without a parent `syncedCrossfade`.
  */
 function usePingPongCrossfade(
   src: string | null,
   reducedMotion: boolean,
-  durationMs = 680
+  durationMs = 680,
+  disabled = false
 ): PingPongCrossfadeState {
   const [state, setState] = useState<PingPongCrossfadeState>(() => ({
     slotSrc: { a: src, b: null },
@@ -494,6 +719,7 @@ function usePingPongCrossfade(
   const reqIdRef = useRef<number>(0);
 
   useEffect(() => {
+    if (disabled) return;
     if (src === displayedSrcRef.current) return;
 
     reqIdRef.current += 1;
@@ -526,7 +752,6 @@ function usePingPongCrossfade(
       const inSlot: BufferSlotId = outSlot === 'a' ? 'b' : 'a';
       const outSrc = displayedSrcRef.current;
 
-      // Step 1: Load decoded incoming image into the hidden slot at opacity 0 on top of solid outSlot
       setState({
         slotSrc: { [outSlot]: outSrc, [inSlot]: src } as Record<BufferSlotId, string | null>,
         slotOpacity: { [outSlot]: 1, [inSlot]: 0 } as Record<BufferSlotId, number>,
@@ -536,7 +761,6 @@ function usePingPongCrossfade(
         isFading: true,
       });
 
-      // Step 2: After browser paints incoming at opacity 0, gently dissolve incoming 0->1 and outgoing 1->0
       raf1 = requestAnimationFrame(() => {
         if (cancelled || reqIdRef.current !== reqId) return;
         raf2 = requestAnimationFrame(() => {
@@ -578,7 +802,7 @@ function usePingPongCrossfade(
       cancelAnimationFrame(raf2);
       cancelCleanup?.();
     };
-  }, [src, reducedMotion, durationMs]);
+  }, [src, reducedMotion, durationMs, disabled]);
 
   return state;
 }
@@ -598,6 +822,8 @@ interface LivingBodeBodyProps {
   isDistantWideHall?: boolean;
   /** Shorter dissolve strictly for physical pouring synchronization */
   isUrgentAction?: boolean;
+  /** Optional parent-owned synchronized crossfade state locking body & foreground temporal progression */
+  syncedCrossfade?: PingPongCrossfadeState;
 }
 
 /**
@@ -621,8 +847,15 @@ export const LivingBodeBody: React.FC<LivingBodeBodyProps> = ({
   reducedMotion,
   isDistantWideHall = false,
   isUrgentAction = false,
+  syncedCrossfade,
 }) => {
-  const crossfade = usePingPongCrossfade(spriteSrc, reducedMotion, isUrgentAction ? 460 : 720);
+  const fallbackCrossfade = usePingPongCrossfade(
+    spriteSrc,
+    reducedMotion,
+    isUrgentAction ? 460 : 720,
+    Boolean(syncedCrossfade)
+  );
+  const crossfade = syncedCrossfade ?? fallbackCrossfade;
   const mistP = vitality.exhaleMistProgress;
   const mistOp = !reducedMotion && !isDistantWideHall ? vitality.exhaleMistOpacity : 0;
 
@@ -642,6 +875,7 @@ export const LivingBodeBody: React.FC<LivingBodeBodyProps> = ({
       data-bode-heavy-sigh={vitality.isHeavySigh ? vitality.sighPhase : 'none'}
       data-bode-blink={vitality.blinkOpacity > 0.35 ? 'closed' : 'open'}
       data-bode-crossfade={crossfade.isFading ? 'fading' : 'idle'}
+      data-bode-active-slot={crossfade.activeSlot}
       className="relative h-full w-full flex items-end justify-center"
       style={{
         transformOrigin: '50% 94%',
@@ -765,7 +999,7 @@ export const LivingBodeBody: React.FC<LivingBodeBodyProps> = ({
 };
 
 interface LivingBodeForegroundProps {
-  frontLayerSrc: string;
+  frontLayerSrc: string | null;
   vitalityTransformCss: string;
   poseTransformCss: string;
   poseTransitionCss?: string;
@@ -773,11 +1007,13 @@ interface LivingBodeForegroundProps {
   filterCss?: string;
   reducedMotion: boolean;
   isUrgentAction?: boolean;
+  /** Optional parent-owned synchronized crossfade state locking foreground & body temporal progression */
+  syncedCrossfade?: PingPongCrossfadeState;
 }
 
 /**
  * Renders the pixel-locked table-crossing foreground hand layer (`*_frente.webp`)
- * sharing the exact same permanent ping-pong double-buffer crossfade and calm vitality
+ * sharing the exact same synchronized ping-pong double-buffer crossfade and calm vitality
  * transform as `LivingBodeBody`.
  */
 export const LivingBodeForeground: React.FC<LivingBodeForegroundProps> = ({
@@ -789,8 +1025,15 @@ export const LivingBodeForeground: React.FC<LivingBodeForegroundProps> = ({
   filterCss,
   reducedMotion,
   isUrgentAction = false,
+  syncedCrossfade,
 }) => {
-  const crossfade = usePingPongCrossfade(frontLayerSrc, reducedMotion, isUrgentAction ? 460 : 720);
+  const fallbackCrossfade = usePingPongCrossfade(
+    frontLayerSrc,
+    reducedMotion,
+    isUrgentAction ? 460 : 720,
+    Boolean(syncedCrossfade)
+  );
+  const crossfade = syncedCrossfade ?? fallbackCrossfade;
 
   const baseMoveTransition = reducedMotion
     ? 'none'
@@ -805,6 +1048,8 @@ export const LivingBodeForeground: React.FC<LivingBodeForegroundProps> = ({
 
   return (
     <div
+      data-bode-fg-crossfade={crossfade.isFading ? 'fading' : 'idle'}
+      data-bode-active-slot={crossfade.activeSlot}
       className="relative h-full w-full flex items-end justify-center"
       style={{
         transformOrigin: '50% 94%',

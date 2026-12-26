@@ -1,7 +1,7 @@
 import { NormalizedPaintingRect } from '../utils/coverFrame';
 import { mapCupToStageCoords, mapSpoon002ToStageCoords } from './livingWorld';
 import { RECURRING_MEDO_JAR_STAGE_LAYOUT } from './progressiveHintsHelpers';
-import { WorldState } from './types';
+import { EpisodeId, WorldState } from './types';
 import {
   MorningDepartureBackdropKey,
   MorningDepartureSettingKind,
@@ -336,6 +336,25 @@ function lerp(a: number, b: number, t: number): number {
 
 export type Departure002Phase = 'approach' | 'gather' | 'fold' | 'settled';
 
+/**
+ * Shared single source of truth for Cup 002 cloth center coordinates in 1600x900 stage space.
+ * Mirrors MorningEncounterView's interactive cloth box (`left = 765 - c*21`, `top = 612 - c*568`, `154x94`):
+ * - 0%: (842, 659) resting on the oak table
+ * - 50%: (831.5, 375) midway up toward the overhead lamp
+ * - 100%: (821, 91) draped fully over the harsh white lamp
+ */
+export function computeCup002ClothStageCenter(coverage: number): { x: number; y: number } {
+  const c = clamp01(coverage);
+  return {
+    x: Number((765 - c * 21 + 77).toFixed(1)),
+    y: Number((612 - c * 568 + 47).toFixed(1)),
+  };
+}
+
+/** Canonical painted cuff-origin anchors inside SEATED_BODE_STAGE_RECT (left:428..1172, top:94..652) matching Bode's wrapped sleeves at the oak table edge */
+export const BODE_SEATED_RIGHT_SHOULDER = { x: 648, y: 576 } as const;
+export const BODE_SEATED_LEFT_SHOULDER = { x: 954, y: 576 } as const;
+
 export interface Departure002Snapshot {
   /** Real ending spoon position in 1600x900 stage coordinates (never teleported) */
   spoonStagePos: { x: number; y: number };
@@ -343,9 +362,11 @@ export interface Departure002Snapshot {
   spoonAngleDeg: number;
   /** Real ending cloth coverage [0..1] */
   initialClothCoverage: number;
-  /** Initial cloth center on stage derived from real ending coverage */
+  /** True when the cloth ended draped high over/near the overhead lamp */
+  startedHighOnLamp: boolean;
+  /** Initial cloth center on stage derived verbatim from MorningEncounterView's real cloth box */
   clothStartPos: { x: number; y: number };
-  /** Final folded cloth resting center beside the saucer on the oak table */
+  /** Final folded cloth resting center on the oak table continuous with its morning zone */
   clothEndPos: { x: number; y: number };
   /** Preserves the dark coffee stain anchored directly to the fabric */
   hasStain: boolean;
@@ -366,14 +387,23 @@ export interface EvaluatedDeparture002Gesture {
   upperFlapFoldDeg: number;
   /** Secondary horizontal fold ratio [0..1] */
   sideFoldProgress: number;
+  /** Crossfade ratio [0..1] from suspended lamp cloth plate to folded tabletop linen plate */
+  useSuspendedLampPlateRatio: number;
+  /** Progressive occlusion [0..1] as the folded upper linen flap physically covers the stain */
+  foldOcclusionProgress: number;
   /** Stain remains visibly anchored to the cloth fabric throughout folding */
   stainOffsetYPercent: number;
   stainOpacity: number;
-  /** Bode's hand trajectory */
+  /** Bode's hand trajectory meeting the cloth's real upper/right available edge */
   handX: number;
   handY: number;
   handRotateDeg: number;
   handOpacity: number;
+  /** Bode's shoulder anchor and subtle torso lean accompanying the reach */
+  shoulderAnchor: { x: number; y: number };
+  bodeLeanX: number;
+  bodeLeanY: number;
+  bodeLeanRotateDeg: number;
   /** Idempotent one-shot foley trigger ids reached up to current elapsedMs */
   reachedCueIds: ReadonlyArray<'cloth_gather_002' | 'cloth_fold_rest_002'>;
 }
@@ -382,18 +412,18 @@ export const DEPARTURE_002_TOTAL_MS = 1560;
 
 export function createDeparture002Snapshot(world: WorldState): Departure002Snapshot {
   const spoonStagePos = mapSpoon002ToStageCoords(world.tableObjects.colher);
-  const coverage = clamp01(world.encounter002.clothCoverage ?? 0.55);
-  // Higher coverage means cloth ended draped higher/closer to the lamp; lower means closer to table edge
-  const clothStartPos = {
-    x: Number(lerp(470, 560, coverage).toFixed(1)),
-    y: Number(lerp(618, 468, coverage).toFixed(1)),
-  };
+  const coverage = clamp01(
+    world.encounter002.clothCoverage ?? (world.encounter002.clothOnLamp ? 1 : 0)
+  );
+  const clothStartPos = computeCup002ClothStageCenter(coverage);
   return {
     spoonStagePos,
     spoonAngleDeg: world.tableObjects.colher.angle ?? 0,
     initialClothCoverage: coverage,
+    startedHighOnLamp: coverage >= 0.45,
     clothStartPos,
-    clothEndPos: { x: 428, y: 654 },
+    // Rests continuously on the right-center oak tabletop beside Bode's hand rather than jumping far left
+    clothEndPos: { x: 742, y: 654 },
     hasStain: true,
   };
 }
@@ -428,47 +458,76 @@ export function evaluateDeparture002Timeline(
   const clothX = Number(lerp(snapshot.clothStartPos.x, snapshot.clothEndPos.x, eGather).toFixed(1));
   const clothY = Number(lerp(snapshot.clothStartPos.y, snapshot.clothEndPos.y, eGather).toFixed(1));
 
-  // Real geometric transformation: open/gathered cloth (~214x156) -> gathered (~178x122) -> neatly folded (~138x88)
-  const gatheredW = lerp(214, 178, eGather);
-  const gatheredH = lerp(156, 122, eGather);
-  const clothWidthPx = Number(lerp(gatheredW, 138, eFold).toFixed(1));
-  const clothHeightPx = Number(lerp(gatheredH, 88, eFold).toFixed(1));
+  // Real geometric transformation: open/draped linen (~188x142) -> gathered on table (~164x118) -> neatly folded (~134x86)
+  const startW = snapshot.startedHighOnLamp ? 176 : 196;
+  const startH = snapshot.startedHighOnLamp ? 148 : 138;
+  const gatheredW = lerp(startW, 166, eGather);
+  const gatheredH = lerp(startH, 118, eGather);
+  const clothWidthPx = Number(lerp(gatheredW, 134, eFold).toFixed(1));
+  const clothHeightPx = Number(lerp(gatheredH, 86, eFold).toFixed(1));
 
   const upperFlapFoldDeg = Number((eFold * 168).toFixed(1));
   const sideFoldProgress = Number(eFold.toFixed(3));
-  // Stain stays physically anchored on the fabric surface as the cloth folds inward
-  const stainOffsetYPercent = Number(lerp(42, 54, eFold).toFixed(1));
-  const stainOpacity = snapshot.hasStain ? Number(lerp(0.62, 0.56, eFold).toFixed(3)) : 0;
+  const useSuspendedLampPlateRatio = snapshot.startedHighOnLamp
+    ? Number(clamp01(1 - eGather * 1.18).toFixed(3))
+    : 0;
+  const foldOcclusionProgress = Number(clamp01((upperFlapFoldDeg - 72) / 96).toFixed(3));
 
-  // Hand approaches from upper-center (Bode's side), grips cloth during gather, smooths fold, then retreats softly
-  const handEntryX = 640;
-  const handEntryY = 420;
+  // Stain stays physically anchored on the lower fabric surface as the upper linen flap folds down over it
+  const stainOffsetYPercent = Number(lerp(56, 62, eFold).toFixed(1));
+  const stainOpacity = snapshot.hasStain
+    ? Number(lerp(0.64, 0.44, eFold).toFixed(3))
+    : 0;
+
+  // Bode's viewer-right (anatomical left) arm reaches smoothly from his seated sleeve cuff
+  // directly to the cloth's real upper-right available edge, guides it down, smooths the fold, and withdraws.
+  const shoulderAnchor = { ...BODE_SEATED_LEFT_SHOULDER };
+  const startEdgeX = snapshot.clothStartPos.x + Math.round(startW * 0.24);
+  const startEdgeY = snapshot.clothStartPos.y + (snapshot.startedHighOnLamp ? 26 : -14);
+  const tableEdgeX = snapshot.clothEndPos.x + 36;
+  const tableEdgeY = snapshot.clothEndPos.y - 16;
+  const restCuffX = shoulderAnchor.x - 16;
+  const restCuffY = shoulderAnchor.y + 74;
+
   const handX =
     phase === 'approach'
-      ? lerp(handEntryX, snapshot.clothStartPos.x + 28, eApproach)
+      ? lerp(restCuffX, startEdgeX, eApproach)
       : phase === 'gather'
-        ? lerp(snapshot.clothStartPos.x + 28, snapshot.clothEndPos.x + 22, eGather)
-        : lerp(snapshot.clothEndPos.x + 22, snapshot.clothEndPos.x + 68, eFold);
+        ? lerp(startEdgeX, tableEdgeX, eGather)
+        : lerp(tableEdgeX, restCuffX - 18, Math.pow(eFold, 1.35));
   const handY =
     phase === 'approach'
-      ? lerp(handEntryY, snapshot.clothStartPos.y - 10, eApproach)
+      ? lerp(restCuffY, startEdgeY, eApproach)
       : phase === 'gather'
-        ? lerp(snapshot.clothStartPos.y - 10, snapshot.clothEndPos.y - 6, eGather)
-        : lerp(snapshot.clothEndPos.y - 6, snapshot.clothEndPos.y - 52, eFold);
+        ? lerp(startEdgeY, tableEdgeY, eGather)
+        : lerp(tableEdgeY, restCuffY + 24, Math.pow(eFold, 1.35));
   const handRotateDeg =
     phase === 'approach'
-      ? lerp(-18, -8, eApproach)
+      ? lerp(-14, snapshot.startedHighOnLamp ? -38 : -8, eApproach)
       : phase === 'gather'
-        ? lerp(-8, 6, eGather)
-        : lerp(6, -12, eFold);
+        ? lerp(snapshot.startedHighOnLamp ? -38 : -8, 8, eGather)
+        : lerp(8, -10, eFold);
   const handOpacity =
     reducedMotion || phase === 'settled'
       ? 0
       : phase === 'approach'
-        ? Number(lerp(0, 0.92, eApproach).toFixed(3))
+        ? Number(lerp(0, 0.96, eApproach).toFixed(3))
         : phase === 'fold'
-          ? Number(lerp(0.92, 0, Math.max(0, (pFold - 0.65) / 0.35)).toFixed(3))
-          : 0.92;
+          ? Number(lerp(0.96, 0, Math.max(0, (pFold - 0.68) / 0.32)).toFixed(3))
+          : 0.96;
+
+  // Subtle torso lean following Bode's arm reach toward the cloth
+  const leanActivity =
+    reducedMotion || phase === 'settled'
+      ? 0
+      : phase === 'approach'
+        ? eApproach
+        : phase === 'gather'
+          ? 1
+          : 1 - eFold;
+  const bodeLeanX = Number((leanActivity * 8).toFixed(1));
+  const bodeLeanY = Number((leanActivity * (snapshot.startedHighOnLamp ? -6 : 9)).toFixed(1));
+  const bodeLeanRotateDeg = Number((leanActivity * 1.4).toFixed(2));
 
   const reachedCueIds: Array<'cloth_gather_002' | 'cloth_fold_rest_002'> = [];
   if (tMs >= 360) reachedCueIds.push('cloth_gather_002');
@@ -485,17 +544,23 @@ export function evaluateDeparture002Timeline(
     clothHeightPx,
     upperFlapFoldDeg,
     sideFoldProgress,
+    useSuspendedLampPlateRatio,
+    foldOcclusionProgress,
     stainOffsetYPercent,
     stainOpacity,
     handX: Number(handX.toFixed(1)),
     handY: Number(handY.toFixed(1)),
     handRotateDeg: Number(handRotateDeg.toFixed(1)),
     handOpacity,
+    shoulderAnchor,
+    bodeLeanX,
+    bodeLeanY,
+    bodeLeanRotateDeg,
     reachedCueIds,
   };
 }
 
-// --- Cup 003: Bode corks (only if open!) and places the single Medo jar on the shelf ---
+// --- Cup 003: Bode respects 3 real morning states (open on table / closed on table / already on shelf) ---
 
 export type Departure003Phase =
   | 'approach'
@@ -505,10 +570,12 @@ export type Departure003Phase =
   | 'settled';
 
 export interface Departure003Snapshot {
-  /** True ONLY when the jar ended uncorked and still requires closing */
+  /** True ONLY when the jar ended uncorked on the table and still requires closing */
   needsCorking: boolean;
   /** True when the jar was already corked legitimately (skips redundant cork closing) */
   alreadyCorked: boolean;
+  /** True when the jar was ALREADY placed on the shelf during Morning 003 (skips table-to-shelf replay!) */
+  alreadyOnShelf: boolean;
   /** Label text preserved verbatim ("Medo") */
   labelText: string;
   /** Starting table/counter coordinates of the single jar */
@@ -538,27 +605,37 @@ export interface EvaluatedDeparture003Gesture {
   corkSeated: boolean;
   /** True if cork_close phase was legitimately skipped because jar was already closed */
   corkClosingSkipped: boolean;
+  /** True when the jar was already on the shelf before farewell began (no pickup/shelving replay) */
+  skippedAlreadyOnShelf: boolean;
   /** Bode's hand coordinates carrying the single jar */
   handX: number;
   handY: number;
   handOpacity: number;
+  /** Bode's shoulder anchor and subtle torso lean accompanying the shelving reach */
+  shoulderAnchor: { x: number; y: number };
+  bodeLeanX: number;
+  bodeLeanY: number;
+  bodeLeanRotateDeg: number;
   /** Idempotent one-shot foley trigger ids reached up to current elapsedMs */
   reachedCueIds: ReadonlyArray<'cork_seat_003' | 'glass_on_wood_003'>;
 }
 
 export function createDeparture003Snapshot(world: WorldState): Departure003Snapshot {
   const enc = world.encounter003;
+  const alreadyOnShelf = Boolean(enc.jarPlacedOnShelf);
   const openedMedo = enc.openedJars.includes('medo_escuro');
-  // In Cup 003, Bode reseals the jar when writing the label (`labelWrittenByBode`).
-  // If uncorked and not yet resealed, departure must visibly seat the cork once before shelving.
-  const alreadyCorked = Boolean(enc.labelWrittenByBode) || !openedMedo;
+  // In Cup 003, Bode reseals the jar when writing the label (`labelWrittenByBode`) or shelving it.
+  // If uncorked on the table and not yet resealed, departure visibly seats the cork once before shelving.
+  const alreadyCorked = alreadyOnShelf || Boolean(enc.labelWrittenByBode) || !openedMedo;
   const needsCorking = !alreadyCorked;
 
   return {
     needsCorking,
     alreadyCorked,
+    alreadyOnShelf,
     labelText: enc.labelWrittenByBode || world.dramaturgia.medoLabeled ? 'Medo' : '',
-    jarStartPos: { x: 748, y: 632 },
+    // Canonical tabletop jar center in Morning 003 (`left: 819, top: 538` area)
+    jarStartPos: { x: 819, y: 586 },
     jarShelfPos: {
       x: RECURRING_MEDO_JAR_STAGE_LAYOUT.leftPx + RECURRING_MEDO_JAR_STAGE_LAYOUT.widthPx / 2,
       y: RECURRING_MEDO_JAR_STAGE_LAYOUT.topPx + RECURRING_MEDO_JAR_STAGE_LAYOUT.heightPx / 2,
@@ -573,6 +650,34 @@ export function evaluateDeparture003Timeline(
   elapsedMs: number,
   reducedMotion: boolean
 ): EvaluatedDeparture003Gesture {
+  const shoulderAnchor = { ...BODE_SEATED_LEFT_SHOULDER };
+
+  // State 3 (Item 3): Jar was ALREADY placed on the shelf during Morning 003 — preserve quietly in place.
+  if (snapshot.alreadyOnShelf) {
+    return {
+      phase: 'settled',
+      totalProgress: 1,
+      totalMs: 0,
+      completed: true,
+      renderedJarCount: 1,
+      jarX: Number(snapshot.jarShelfPos.x.toFixed(1)),
+      jarY: Number(snapshot.jarShelfPos.y.toFixed(1)),
+      jarScale: 1,
+      corkOffsetYPx: 0,
+      corkSeated: true,
+      corkClosingSkipped: true,
+      skippedAlreadyOnShelf: true,
+      handX: Number(snapshot.jarShelfPos.x.toFixed(1)),
+      handY: Number(snapshot.jarShelfPos.y.toFixed(1)),
+      handOpacity: 0,
+      shoulderAnchor,
+      bodeLeanX: 0,
+      bodeLeanY: 0,
+      bodeLeanRotateDeg: 0,
+      reachedCueIds: [],
+    };
+  }
+
   const approachMs = 320;
   const corkMs = snapshot.needsCorking ? 460 : 0;
   const liftMs = 700;
@@ -620,33 +725,45 @@ export function evaluateDeparture003Timeline(
     : 0;
   const corkSeated = !snapshot.needsCorking || pCork >= 0.96;
 
-  // Hand approaches jar, guides cork if needed, carries jar to shelf, then releases softly
-  const handStartX = 870;
-  const handStartY = 500;
+  // Hand approaches from Bode's real seated sleeve cuff, guides cork if needed, carries jar to shelf, then releases softly
+  const handStartX = shoulderAnchor.x - 14;
+  const handStartY = shoulderAnchor.y + 78;
   const handX =
     phase === 'approach'
-      ? lerp(handStartX, snapshot.jarStartPos.x + 18, eApproach)
+      ? lerp(handStartX, snapshot.jarStartPos.x + 14, eApproach)
       : phase === 'cork_close'
-        ? snapshot.jarStartPos.x + 6
+        ? snapshot.jarStartPos.x + 4
         : phase === 'lift_to_shelf'
-          ? jarX + 12
-          : lerp(snapshot.jarShelfPos.x + 12, snapshot.jarShelfPos.x + 56, eSettle);
+          ? jarX + 10
+          : lerp(snapshot.jarShelfPos.x + 10, handStartX + 30, eSettle);
   const handY =
     phase === 'approach'
-      ? lerp(handStartY, snapshot.jarStartPos.y - 12, eApproach)
+      ? lerp(handStartY, snapshot.jarStartPos.y - 10, eApproach)
       : phase === 'cork_close'
-        ? snapshot.jarStartPos.y - 36 + corkOffsetYPx * 0.5
+        ? snapshot.jarStartPos.y - 34 + corkOffsetYPx * 0.5
         : phase === 'lift_to_shelf'
-          ? jarY + 6
-          : lerp(snapshot.jarShelfPos.y + 6, snapshot.jarShelfPos.y + 38, eSettle);
+          ? jarY + 4
+          : lerp(snapshot.jarShelfPos.y + 4, handStartY - 12, eSettle);
   const handOpacity =
     reducedMotion || phase === 'settled'
       ? 0
       : phase === 'approach'
-        ? Number(lerp(0, 0.9, eApproach).toFixed(3))
+        ? Number(lerp(0, 0.94, eApproach).toFixed(3))
         : phase === 'settle_on_shelf'
-          ? Number(lerp(0.9, 0, eSettle).toFixed(3))
-          : 0.9;
+          ? Number(lerp(0.94, 0, eSettle).toFixed(3))
+          : 0.94;
+
+  const leanTowardShelf =
+    reducedMotion || phase === 'settled'
+      ? 0
+      : phase === 'lift_to_shelf'
+        ? eLift
+        : phase === 'settle_on_shelf'
+          ? 1 - eSettle
+          : 0.25 * eApproach;
+  const bodeLeanX = Number((leanTowardShelf * 14).toFixed(1));
+  const bodeLeanY = Number((-leanTowardShelf * 6).toFixed(1));
+  const bodeLeanRotateDeg = Number((leanTowardShelf * 1.9).toFixed(2));
 
   const reachedCueIds: Array<'cork_seat_003' | 'glass_on_wood_003'> = [];
   if (snapshot.needsCorking && tMs >= corkStart + corkMs * 0.85) {
@@ -669,14 +786,19 @@ export function evaluateDeparture003Timeline(
     corkOffsetYPx,
     corkSeated,
     corkClosingSkipped: !snapshot.needsCorking,
+    skippedAlreadyOnShelf: false,
     handX: Number(handX.toFixed(1)),
     handY: Number(handY.toFixed(1)),
     handOpacity,
+    shoulderAnchor,
+    bodeLeanX,
+    bodeLeanY,
+    bodeLeanRotateDeg,
     reachedCueIds,
   };
 }
 
-// --- Cup 015: Bode collects the knife by its handle; cut cord & free cup stay untouched ---
+// --- Cup 015: Bode collects the knife by its handle ONLY if not already put away during morning ---
 
 export type Departure015Phase = 'approach_handle' | 'grasp_and_lift' | 'carry_away' | 'settled';
 
@@ -685,6 +807,8 @@ export interface Departure015Snapshot {
   cupStagePos: { x: number; y: number };
   /** Cut cord stays visibly cut and resting — NEVER restored! */
   cordRemainsCut: true;
+  /** True when Bode already stored the knife during Morning 015 (`bodePutKnifeAway === true`) */
+  knifeAlreadyStored: boolean;
   /** Real post-cut knife resting position in 1600x900 stage space */
   knifeStartPos: { x: number; y: number };
   /** Handle offset from knife center so Bode's hand grasps strictly the handle, never the blade */
@@ -698,6 +822,8 @@ export interface EvaluatedDeparture015Gesture {
   totalProgress: number;
   totalMs: number;
   completed: boolean;
+  /** True when knife was already put away in morning — knife never reappears on table */
+  knifeSkippedAlreadyStored: boolean;
   /** Live knife center coordinates in 1600x900 stage space */
   knifeX: number;
   knifeY: number;
@@ -707,6 +833,11 @@ export interface EvaluatedDeparture015Gesture {
   handX: number;
   handY: number;
   handOpacity: number;
+  /** Bode's shoulder anchor and subtle torso lean accompanying the knife pickup */
+  shoulderAnchor: { x: number; y: number };
+  bodeLeanX: number;
+  bodeLeanY: number;
+  bodeLeanRotateDeg: number;
   /** Free cup and cut cord never move or restore */
   cupPreservedAt: { x: number; y: number };
   cordRemainsCut: true;
@@ -718,24 +849,31 @@ export const DEPARTURE_015_TOTAL_MS = 1480;
 
 export function createDeparture015Snapshot(world: WorldState): Departure015Snapshot {
   const enc = world.encounter015;
-  // Convert percentage stage coords (0..100) to 1600x900 stage pixels; fallback to canonical cup mapping
+  // Convert percentage stage coords (0..100) into the 1600x900 VisitIntervalView oak tabletop band
+  // (tabletop begins around y=608px; resting cups sit at y=644..748px so props never float over the back shelf).
+  const cupNormY =
+    typeof enc.cupY === 'number'
+      ? Math.max(0, Math.min(1, (Math.max(44, Math.min(82, enc.cupY)) - 44) / 38))
+      : null;
   const cupStagePos =
-    typeof enc.cupX === 'number' && typeof enc.cupY === 'number'
+    typeof enc.cupX === 'number' && cupNormY !== null
       ? {
           x: Number(((Math.max(18, Math.min(82, enc.cupX)) / 100) * 1600).toFixed(1)),
-          y: Number(((Math.max(44, Math.min(82, enc.cupY)) / 100) * 900).toFixed(1)),
+          y: Number((644 + cupNormY * 104).toFixed(1)),
         }
       : mapCupToStageCoords(world.tableObjects.xicara.x, world.tableObjects.xicara.y);
 
   const rawKnife = enc.knifePos ?? { x: 64, y: 74 };
+  const knifeNormY = Math.max(0, Math.min(1, (Math.max(48, Math.min(82, rawKnife.y)) - 48) / 34));
   const knifeStartPos = {
     x: Number(((Math.max(24, Math.min(82, rawKnife.x)) / 100) * 1600).toFixed(1)),
-    y: Number(((Math.max(48, Math.min(82, rawKnife.y)) / 100) * 900).toFixed(1)),
+    y: Number((652 + knifeNormY * 96).toFixed(1)),
   };
 
   return {
     cupStagePos,
     cordRemainsCut: true,
+    knifeAlreadyStored: Boolean(enc.bodePutKnifeAway),
     knifeStartPos,
     handleOffsetPx: { x: -44, y: 26 },
     knifeEndPos: { x: 1086, y: 458 },
@@ -747,6 +885,33 @@ export function evaluateDeparture015Timeline(
   elapsedMs: number,
   reducedMotion: boolean
 ): EvaluatedDeparture015Gesture {
+  const shoulderAnchor = { ...BODE_SEATED_LEFT_SHOULDER };
+
+  // Item 4: Respect `world.encounter015.bodePutKnifeAway` — NEVER reappear a knife already put away!
+  if (snapshot.knifeAlreadyStored) {
+    return {
+      phase: 'settled',
+      totalProgress: 1,
+      totalMs: 0,
+      completed: true,
+      knifeSkippedAlreadyStored: true,
+      knifeX: snapshot.knifeEndPos.x,
+      knifeY: snapshot.knifeEndPos.y,
+      knifeRotateDeg: -28,
+      knifeOpacity: 0,
+      handX: snapshot.knifeEndPos.x + snapshot.handleOffsetPx.x,
+      handY: snapshot.knifeEndPos.y + snapshot.handleOffsetPx.y,
+      handOpacity: 0,
+      shoulderAnchor,
+      bodeLeanX: 0,
+      bodeLeanY: 0,
+      bodeLeanRotateDeg: 0,
+      cupPreservedAt: { ...snapshot.cupStagePos },
+      cordRemainsCut: true,
+      reachedCueIds: [],
+    };
+  }
+
   const totalMs = DEPARTURE_015_TOTAL_MS;
   const tMs = reducedMotion ? totalMs : Math.max(0, Math.min(totalMs, elapsedMs));
   const totalProgress = clamp01(tMs / totalMs);
@@ -799,8 +964,8 @@ export function evaluateDeparture015Timeline(
 
   const targetHandleX = snapshot.knifeStartPos.x + snapshot.handleOffsetPx.x;
   const targetHandleY = snapshot.knifeStartPos.y + snapshot.handleOffsetPx.y;
-  const handStartX = Math.min(1320, targetHandleX + 110);
-  const handStartY = Math.max(360, targetHandleY - 125);
+  const handStartX = shoulderAnchor.x - 10;
+  const handStartY = shoulderAnchor.y + 72;
 
   const handX =
     phase === 'approach_handle'
@@ -814,8 +979,20 @@ export function evaluateDeparture015Timeline(
     reducedMotion || phase === 'settled'
       ? 0
       : phase === 'approach_handle'
-        ? Number(lerp(0, 0.92, eApproach).toFixed(3))
+        ? Number(lerp(0, 0.94, eApproach).toFixed(3))
         : knifeOpacity;
+
+  const leanActivity =
+    reducedMotion || phase === 'settled'
+      ? 0
+      : phase === 'approach_handle'
+        ? eApproach
+        : phase === 'grasp_and_lift'
+          ? 1
+          : 1 - eCarry;
+  const bodeLeanX = Number((leanActivity * 10).toFixed(1));
+  const bodeLeanY = Number((leanActivity * 8).toFixed(1));
+  const bodeLeanRotateDeg = Number((leanActivity * 1.5).toFixed(2));
 
   const reachedCueIds: Array<'knife_pickup_015' | 'knife_stored_015'> = [];
   if (tMs >= 420) reachedCueIds.push('knife_pickup_015');
@@ -826,6 +1003,7 @@ export function evaluateDeparture015Timeline(
     totalProgress,
     totalMs,
     completed: tMs >= totalMs,
+    knifeSkippedAlreadyStored: false,
     knifeX: Number(knifeX.toFixed(1)),
     knifeY: Number(knifeY.toFixed(1)),
     knifeRotateDeg: Number(knifeRotateDeg.toFixed(1)),
@@ -833,10 +1011,63 @@ export function evaluateDeparture015Timeline(
     handX: Number(handX.toFixed(1)),
     handY: Number(handY.toFixed(1)),
     handOpacity,
+    shoulderAnchor,
+    bodeLeanX,
+    bodeLeanY,
+    bodeLeanRotateDeg,
     cupPreservedAt: { ...snapshot.cupStagePos },
     cordRemainsCut: true,
     reachedCueIds,
   };
+}
+
+/**
+ * Subtle camera framing accompaniment during materialized departures (Part I — Item 5).
+ * Gently follows high-draped cloth descent (Cup 002) or shelf placement (Cup 003) without snapping.
+ */
+export function evaluateDepartureCameraFraming(params: {
+  episodeId: EpisodeId;
+  eval002: EvaluatedDeparture002Gesture;
+  eval003: EvaluatedDeparture003Gesture;
+  eval015: EvaluatedDeparture015Gesture;
+  reducedMotion: boolean;
+}): { scale: number; translateX: number; translateY: number; transform: string } {
+  const { episodeId, eval002, eval003, reducedMotion } = params;
+  if (reducedMotion) {
+    return { scale: 1, translateX: 0, translateY: 0, transform: 'scale(1.000) translate3d(0px, 0px, 0)' };
+  }
+
+  if (episodeId === '002' && eval002.clothY < 420 && !eval002.completed) {
+    const highRatio = clamp01((420 - eval002.clothY) / 330);
+    const scale = Number((1 + highRatio * 0.024).toFixed(3));
+    const ty = Math.round(highRatio * 18);
+    return {
+      scale,
+      translateX: 0,
+      translateY: ty,
+      transform: `scale(${scale.toFixed(3)}) translate3d(0px, ${ty}px, 0)`,
+    };
+  }
+
+  if (episodeId === '003' && !eval003.skippedAlreadyOnShelf && !eval003.completed) {
+    const shelfAccompany =
+      eval003.phase === 'lift_to_shelf'
+        ? clamp01(eval003.totalProgress)
+        : eval003.phase === 'settle_on_shelf'
+          ? 0.5
+          : 0.15;
+    const scale = Number((1 + shelfAccompany * 0.022).toFixed(3));
+    const tx = Math.round(-shelfAccompany * 14);
+    const ty = Math.round(shelfAccompany * 10);
+    return {
+      scale,
+      translateX: tx,
+      translateY: ty,
+      transform: `scale(${scale.toFixed(3)}) translate3d(${tx}px, ${ty}px, 0)`,
+    };
+  }
+
+  return { scale: 1, translateX: 0, translateY: 0, transform: 'scale(1.000) translate3d(0px, 0px, 0)' };
 }
 
 /**
