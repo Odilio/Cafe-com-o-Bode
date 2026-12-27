@@ -23,6 +23,8 @@ import {
 import { cafeAudio } from '../../game/audio';
 import { experienceClock } from '../../game/experienceClock';
 import {
+  computeCup002ClothSolidComposite,
+  computeCup002ClothStainState,
   computeCup002ClothVisualState,
   computeSolidPorcelainComposite,
   SPOON_002_MATERIAL_PLATE,
@@ -3903,43 +3905,108 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     : 'Arrastar para cima até a luminária ou clicar para filtrar o clarão branco'
                 }
               >
-                {/* Condition 1: Resting burgundy linen on the oak table */}
-                {clothVisual002.restingWeight > 0.005 && (
-                  <img
-                    src={ASSETS.panoSprite}
-                    alt="Pano bordô de linho sobre a mesa"
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_14px_18px_rgba(0,0,0,0.82)] transition-transform duration-300 group-hover:scale-[1.03]"
-                    style={{ opacity: clothVisual002.restingWeight }}
-                  />
-                )}
-                {/* Condition 2: Suspended burgundy linen lifted mid-air between table and lamp */}
-                {clothVisual002.suspendedWeight > 0.005 && (
-                  <img
-                    src={ASSETS.pano002Suspenso}
-                    alt="Pano bordô suspenso entre a mesa e a luminária"
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.78)]"
-                    style={{ opacity: clothVisual002.suspendedWeight }}
-                  />
-                )}
-                {/* Condition 3: Burgundy linen draped over the ceiling lamp shade with warm backlit translucency */}
-                {clothVisual002.drapedLampWeight > 0.005 && (
-                  <img
-                    src={ASSETS.pano002Luminaria}
-                    alt="Pano bordô acomodado sobre a cúpula da luminária"
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_16px_24px_rgba(0,0,0,0.72)]"
-                    style={{ opacity: clothVisual002.drapedLampWeight }}
-                  />
-                )}
-                {world.dramaturgia.sceneRuntime.clothStained && clothVisual002.restingWeight > 0.15 && (
-                  <span
-                    data-testid="cloth-stain-vestige-002"
-                    className="absolute left-1/2 top-[52%] -translate-x-1/2 -translate-y-1/2 w-10 h-6 rounded-full bg-[#1C120D]/72 blur-[2px] pointer-events-none"
-                    style={{ opacity: clothVisual002.restingWeight }}
-                  />
-                )}
+                {(() => {
+                  const clothComposite = computeCup002ClothSolidComposite({
+                    restingWeight: clothVisual002.restingWeight,
+                    suspendedWeight: clothVisual002.suspendedWeight,
+                    drapedLampWeight: clothVisual002.drapedLampWeight,
+                  });
+                  const clothStain = computeCup002ClothStainState({
+                    hasStain: Boolean(world.dramaturgia.sceneRuntime.clothStained),
+                    restingWeight: clothVisual002.restingWeight,
+                    suspendedWeight: clothVisual002.suspendedWeight,
+                    drapedLampWeight: clothVisual002.drapedLampWeight,
+                  });
+                  const clothSpriteMap = {
+                    resting: {
+                      src: ASSETS.panoSprite,
+                      alt: 'Pano bordô de linho sobre a mesa',
+                    },
+                    suspended: {
+                      src: ASSETS.pano002Suspenso,
+                      alt: 'Pano bordô suspenso entre a mesa e a luminária',
+                    },
+                    draped_lamp: {
+                      src: ASSETS.pano002Luminaria,
+                      alt: 'Pano bordô acomodado sobre a cúpula da luminária',
+                    },
+                    folded: {
+                      src: ASSETS.pano002Dobrado,
+                      alt: 'Pano bordô dobrado sobre a mesa',
+                    },
+                  } as const;
+
+                  return (
+                    <div
+                      data-testid="cloth-002-solid-compositor"
+                      data-cloth-compositing-mode={clothComposite.compositingMode}
+                      data-cloth-stained={clothStain.hasStain ? 'true' : 'false'}
+                      className="relative h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
+                      style={{
+                        isolation: 'isolate',
+                        filter: 'drop-shadow(0 15px 20px rgba(0,0,0,0.78))',
+                      }}
+                    >
+                      {clothComposite.layers.map((layer) => {
+                        const sprite = clothSpriteMap[layer.condition];
+                        const stainLayer = clothStain.byCondition[layer.condition];
+                        return (
+                          <div
+                            key={layer.condition}
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              opacity: layer.opacity,
+                              mixBlendMode: layer.blendMode,
+                            }}
+                          >
+                            <img
+                              src={sprite.src}
+                              alt={sprite.alt}
+                              draggable={false}
+                              className="h-full w-full object-contain"
+                            />
+                            {stainLayer.visible && (
+                              <div
+                                data-testid={
+                                  layer.condition === clothVisual002.dominantCondition
+                                    ? 'cloth-stain-vestige-002'
+                                    : undefined
+                                }
+                                data-stain-condition={layer.condition}
+                                className="absolute inset-0 pointer-events-none"
+                                style={{
+                                  WebkitMaskImage: `url(${sprite.src})`,
+                                  maskImage: `url(${sprite.src})`,
+                                  WebkitMaskSize: 'contain',
+                                  maskSize: 'contain',
+                                  WebkitMaskPosition: 'center',
+                                  maskPosition: 'center',
+                                  WebkitMaskRepeat: 'no-repeat',
+                                  maskRepeat: 'no-repeat',
+                                }}
+                              >
+                                <span
+                                  className="absolute rounded-full mix-blend-multiply"
+                                  style={{
+                                    left: `${stainLayer.anchor.xPercent}%`,
+                                    top: `${stainLayer.anchor.yPercent}%`,
+                                    width: `${stainLayer.anchor.widthPercent}%`,
+                                    height: `${stainLayer.anchor.heightPercent}%`,
+                                    transform: `translate(-50%, -50%) rotate(${stainLayer.anchor.rotateDeg}deg)`,
+                                    opacity: stainLayer.anchor.baseOpacity,
+                                    background:
+                                      'radial-gradient(ellipse at 48% 52%, rgba(28, 13, 8, 0.86) 0%, rgba(44, 21, 13, 0.64) 48%, rgba(56, 28, 16, 0.28) 72%, transparent 90%)',
+                                    boxShadow: 'inset 0 0 6px rgba(18, 8, 5, 0.42)',
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
                 <span
                   className={`${
                     isDraggingCloth002

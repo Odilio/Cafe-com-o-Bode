@@ -23,6 +23,7 @@ import {
   resolveSpoonUtensilContact,
   SpoonUtensilZone,
 } from '../../game/workshopUtensilGeometry';
+import { resolveSpoonBowlGeometry } from '../../game/materialArtSpec';
 import { CoffeeAromaId, CoffeeGrainId, WorldState } from '../../game/types';
 
 export interface TabletopCoffeeWorkshopProps {
@@ -1026,13 +1027,47 @@ export const TabletopCoffeeWorkshop: React.FC<TabletopCoffeeWorkshopProps> = ({
                 draggable={false}
                 className="w-full h-full object-contain scale-x-[-1] drop-shadow-[0_5px_9px_rgba(0,0,0,0.85)] pointer-events-none select-none"
               />
-              {spoonLoadedSugar && (
-                <span
-                  data-testid="spoon-sugar-crystals"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-[18%] top-[28%] w-4 h-2.5 rounded-full bg-[#FBF7EE] border border-[#DFD2B8] shadow-[0_0_6px_rgba(255,248,232,0.85)]"
-                />
-              )}
+              {spoonLoadedSugar && (() => {
+                const workshopBowl = resolveSpoonBowlGeometry({
+                  boxLeft: 0,
+                  boxTop: 0,
+                  boxWidth: 80,
+                  boxHeight: 40,
+                  fit: 'contain',
+                  flipX: false,
+                });
+                return (
+                  <div
+                    data-testid="spoon-sugar-crystals"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 scale-x-[-1]"
+                    style={{
+                      WebkitMaskImage: `url(${ASSETS.colherConchaMask})`,
+                      maskImage: `url(${ASSETS.colherConchaMask})`,
+                      WebkitMaskSize: 'contain',
+                      maskSize: 'contain',
+                      WebkitMaskPosition: 'center',
+                      maskPosition: 'center',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                    }}
+                  >
+                    <span
+                      className="absolute rounded-full"
+                      style={{
+                        left: `${workshopBowl.bowlCenterLocal.x}px`,
+                        top: `${workshopBowl.bowlCenterLocal.y}px`,
+                        width: `${(workshopBowl.bowlRectInBox.width * 0.92).toFixed(1)}px`,
+                        height: `${(workshopBowl.bowlRectInBox.height * 0.88).toFixed(1)}px`,
+                        transform: 'translate(-50%, -50%)',
+                        background:
+                          'radial-gradient(ellipse at 48% 42%, #FFFFFF 0%, #FBF7EE 56%, #E8DCC4 92%, transparent 100%)',
+                        boxShadow: 'inset 0 -1px 2px rgba(154, 134, 102, 0.45)',
+                      }}
+                    />
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

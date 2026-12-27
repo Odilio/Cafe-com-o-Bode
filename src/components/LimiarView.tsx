@@ -43,6 +43,7 @@ import {
   RUPTURA1_ASSISTED_CLOTH_DURATION_MS,
   RUPTURA1_STONE_GROUNDING,
 } from '../game/ruptura1Helpers';
+import { resolveRuptura1LanternState } from '../game/materialArtSpec';
 import { DramaturgiaState, ManifestationId, PerspectiveId, WorldState } from '../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../utils/coverFrame';
 import { Ruptura1MirrorMemory } from './Ruptura1MirrorMemory';
@@ -104,7 +105,19 @@ function renderRuptura1VestigeToken(id: string, size: 'floor' | 'small' = 'floor
         />
       );
     case 'lamparina':
-      return <img src={ASSETS.lamparina016} alt="" aria-hidden="true" className={cls} draggable={false} />;
+      return (
+        <img
+          src={ASSETS.lamparina016}
+          alt=""
+          aria-hidden="true"
+          className={
+            size === 'floor'
+              ? 'h-14 w-auto object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.92)]'
+              : 'h-7 w-auto object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.85)]'
+          }
+          draggable={false}
+        />
+      );
     case 'pano_escuro':
       return <img src={ASSETS.panoSprite} alt="" aria-hidden="true" className={cls} draggable={false} />;
     case 'cadeira_vazia':
@@ -229,7 +242,14 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   const [r1HintLevel, setR1HintLevel] = useState<ProgressiveHintLevel>(0);
   // Choice-preserving assisted approach: highlights all vestiges so the player chooses WHICH vestige glides to the mirror
   const [assistedVestigeChooserOpen, setAssistedVestigeChooserOpen] = useState<boolean>(false);
-  const [assistedGlidingVestigeId, setAssistedGlidingVestigeId] = useState<string | null>(null);
+  // V43 Part VI (Item 28): Continuous experienceClock-driven assisted glide (pause-safe, never jumps or lets light lead the lantern)
+  const [assistedGlideSpec, setAssistedGlideSpec] = useState<{
+    objectId: string;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    durationMs: number;
+  } | null>(null);
+  const [assistedGlideProgress, setAssistedGlideProgress] = useState<number>(0);
   // Continuous pause-safe elapsed milliseconds during `object_approached` (Item 19)
   const [manifestElapsedMs, setManifestElapsedMs] = useState<number>(0);
   // BLOCO VI (#29): Allows the player to linger quietly in the resting cellar chamber after Ruptura I concludes
@@ -320,7 +340,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
   useEffect(() => {
     setR1HintLevel(0);
     setAssistedVestigeChooserOpen(false);
-    setAssistedGlidingVestigeId(null);
+    setAssistedGlideSpec(null);
+    setAssistedGlideProgress(0);
   }, [r1HintContextKey, ruptura1Stage]);
 
   // Clear inspected vestige once stage moves past choosing; trigger smooth hand withdrawal when cloth uncovers (Item 22)
@@ -464,6 +485,57 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     };
   }, [clothPeeling, ruptura1Stage, world.reducedMotion, clothPeelStartRatio]);
 
+  const onApproachRuptura1ObjectRef = useRef(onApproachRuptura1Object);
+  const onSelectRuptura1ObjectRef = useRef(onSelectRuptura1Object);
+  useEffect(() => {
+    onApproachRuptura1ObjectRef.current = onApproachRuptura1Object;
+    onSelectRuptura1ObjectRef.current = onSelectRuptura1Object;
+  }, [onApproachRuptura1Object, onSelectRuptura1Object]);
+
+  // V43 Part VI (Item 28): Continuous pause-safe assisted vestige glide driven by experienceClock
+  useEffect(() => {
+    if (!assistedGlideSpec) return;
+    if (world.reducedMotion || assistedGlideSpec.durationMs <= 0) {
+      const targetId = assistedGlideSpec.objectId;
+      const targetPos = assistedGlideSpec.to;
+      setAssistedGlideProgress(1);
+      setAssistedGlideSpec(null);
+      setVestigePositions((prev) => ({ ...prev, [targetId]: targetPos }));
+      if (onApproachRuptura1ObjectRef.current) {
+        onApproachRuptura1ObjectRef.current(targetId);
+      } else {
+        onSelectRuptura1ObjectRef.current(targetId);
+      }
+      return;
+    }
+
+    setAssistedGlideProgress(0);
+    const startClockMs = experienceClock.nowMs();
+    const cancelTick = experienceClock.setInterval(() => {
+      const elapsed = Math.max(0, experienceClock.nowMs() - startClockMs);
+      const progress = Math.min(1, elapsed / assistedGlideSpec.durationMs);
+      if (progress >= 1) {
+        const targetId = assistedGlideSpec.objectId;
+        const targetPos = assistedGlideSpec.to;
+        setAssistedGlideProgress(1);
+        cancelTick();
+        setAssistedGlideSpec(null);
+        setVestigePositions((prev) => ({ ...prev, [targetId]: targetPos }));
+        if (onApproachRuptura1ObjectRef.current) {
+          onApproachRuptura1ObjectRef.current(targetId);
+        } else {
+          onSelectRuptura1ObjectRef.current(targetId);
+        }
+      } else {
+        setAssistedGlideProgress(progress);
+      }
+    }, 16);
+
+    return () => {
+      cancelTick();
+    };
+  }, [assistedGlideSpec, world.reducedMotion]);
+
   const clothTimersRef = useRef<Array<() => void>>([]);
   const cancelAuxTimers = () => {
     for (const cancel of clothTimersRef.current) cancel();
@@ -529,7 +601,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
     const triggerApproachVestige = (objectId: string) => {
       if (paused) return;
       cancelAuxTimers();
-      setAssistedGlidingVestigeId(null);
+      setAssistedGlideSpec(null);
+      setAssistedGlideProgress(0);
       setAssistedVestigeChooserOpen(false);
       setInspectedVestigeId(null);
       playVestigeMaterialCue(objectId);
@@ -550,13 +623,16 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
         triggerApproachVestige(objectId);
         return;
       }
+      const grounding = RUPTURA1_STONE_GROUNDING[objectId] ?? { x: 50, y: 80 };
+      const currentFrom = vestigePositions[objectId] ?? { x: grounding.x, y: grounding.y };
       playVestigeMaterialCue(objectId);
-      setAssistedGlidingVestigeId(objectId);
-      const cancelGlide = experienceClock.setTimeout(() => {
-        setAssistedGlidingVestigeId(null);
-        triggerApproachVestige(objectId);
-      }, 480);
-      clothTimersRef.current.push(cancelGlide);
+      setAssistedGlideProgress(0);
+      setAssistedGlideSpec({
+        objectId,
+        from: currentFrom,
+        to: profile.approachTarget,
+        durationMs: 480,
+      });
     };
 
     const r1HintTarget = r1HintLevel >= 1 ? r1ProgressiveHint?.level1Target ?? null : null;
@@ -671,24 +747,45 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
         : 0;
     const clothState = resolveRuptura1ClothState(rawClothPullRatio, mirrorUncovered);
 
-    // Live effective lantern position for radial flame illumination over the dark mirror glass & cellar stone (Item 30)
-    const lanternBase = RUPTURA1_STONE_GROUNDING.lamparina ?? { x: 24.5, y: 74.5 };
+    // V43 Part VI (Item 28): Single authoritative lantern state shared identically by the painted lantern sprite and its flame illumination
+    const lanternGrounding = RUPTURA1_STONE_GROUNDING.lamparina ?? {
+      x: 75.5,
+      y: 73.8,
+      plane: 'right_ledge' as const,
+      depthScale: 0.96,
+      restRotateDeg: 1.5,
+      shadowWidthPx: 42,
+    };
+    const lanternProfile = resolveRuptura1VestigeProfile('lamparina');
     const lanternApproached =
       chosenReflection?.id === 'lamparina' &&
       (ruptura1Stage === 'object_approached' || ruptura1Stage === 'manifested');
-    const effectiveLanternPos =
-      vestigeDrag?.objectId === 'lamparina'
-        ? { x: vestigeDrag.x, y: vestigeDrag.y }
-        : vestigePositions.lamparina
-          ? vestigePositions.lamparina
-          : lanternApproached
-            ? resolveRuptura1VestigeProfile('lamparina').approachTarget
-            : { x: lanternBase.x, y: lanternBase.y };
-    const isLanternActivelyIlluminating =
-      mirrorUncovered &&
-      (vestigeDrag?.objectId === 'lamparina' ||
-        lanternApproached ||
-        isVestigeInMirrorObservationZone('lamparina', effectiveLanternPos));
+    const lanternPersistedPos = vestigePositions.lamparina ?? null;
+    const resolvedLantern = resolveRuptura1LanternState({
+      basePos: { x: lanternGrounding.x, y: lanternGrounding.y },
+      depthScale: lanternGrounding.depthScale,
+      dragScale: lanternProfile.dragScale,
+      restRotateDeg: lanternGrounding.restRotateDeg,
+      approachTarget: lanternProfile.approachTarget,
+      mirrorUncovered,
+      isDragging: canChooseVestige && vestigeDrag?.objectId === 'lamparina',
+      dragPos: vestigeDrag?.objectId === 'lamparina' ? { x: vestigeDrag.x, y: vestigeDrag.y } : null,
+      persistedPos: lanternPersistedPos,
+      persistedInMirrorZone: lanternPersistedPos
+        ? isVestigeInMirrorObservationZone('lamparina', lanternPersistedPos)
+        : false,
+      isApproachedToMirror: lanternApproached,
+      assistedGlide:
+        assistedGlideSpec?.objectId === 'lamparina'
+          ? {
+              from: assistedGlideSpec.from,
+              to: assistedGlideSpec.to,
+              progress: assistedGlideProgress,
+            }
+          : null,
+      isInMirrorObservationZone: (pos) => isVestigeInMirrorObservationZone('lamparina', pos),
+    });
+    const isLanternActivelyIlluminating = resolvedLantern.isActivelyIlluminating;
     const mirrorIsResting = ruptura1Stage === 'sealed' || ruptura1Stage === 'concluded';
 
     const activeManifestTimeline = chosenReflection
@@ -755,29 +852,41 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
             }}
           />
 
-          {lanternLit && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(circle at 28% 66%, rgba(242, 184, 88, 0.16) 0%, rgba(212, 134, 48, 0.05) 28%, transparent 54%)',
-              }}
-            />
-          )}
+          {/* V43 Part VI (Item 29): Fixed painted candle glow on the left stone ledge — belongs strictly to the chamber's own candle, never gated on the movable lantern */}
+          <div
+            aria-hidden="true"
+            data-testid="ruptura1-chamber-candle-glow"
+            data-light-source="chamber_candle"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 28.2% 58%, rgba(242, 184, 88, 0.16) 0%, rgba(212, 134, 48, 0.05) 26%, transparent 50%)',
+            }}
+          />
 
-          {/* Part VIII — Item 30: Live radial warm flame light cast by the lantern from its actual chamber position onto mirror & stone */}
+          {/* V43 Part VI (Items 28–29): Dynamic movable lantern flame illumination anchored strictly to resolvedLantern.flameOriginPct */}
           {mirrorUncovered && (
             <div
               aria-hidden="true"
               data-testid="ruptura1-lantern-live-glow"
+              data-light-source="lantern_flame"
               data-lantern-active={isLanternActivelyIlluminating ? 'true' : 'false'}
-              className="pointer-events-none absolute inset-0 z-[15] transition-opacity duration-300"
+              data-lantern-motion={resolvedLantern.motionState}
+              data-lantern-x={resolvedLantern.lanternCenterPct.x.toFixed(2)}
+              data-lantern-y={resolvedLantern.lanternCenterPct.y.toFixed(2)}
+              data-flame-x={resolvedLantern.flameOriginPct.x.toFixed(2)}
+              data-flame-y={resolvedLantern.flameOriginPct.y.toFixed(2)}
+              className="pointer-events-none absolute inset-0 z-[15]"
               style={{
-                opacity: isLanternActivelyIlluminating ? 1 : 0.42,
+                opacity: isLanternActivelyIlluminating ? 1 : 0.44,
+                transition:
+                  resolvedLantern.motionState === 'dragging' ||
+                  resolvedLantern.motionState === 'assisted_glide'
+                    ? 'none'
+                    : 'opacity 300ms ease',
                 background: isLanternActivelyIlluminating
-                  ? `radial-gradient(ellipse 30% 42% at ${effectiveLanternPos.x.toFixed(1)}% ${Math.max(18, effectiveLanternPos.y - 6).toFixed(1)}%, rgba(248, 200, 114, 0.30) 0%, rgba(218, 146, 56, 0.12) 42%, rgba(8, 6, 5, 0.24) 76%, transparent 100%)`
-                  : `radial-gradient(circle at ${effectiveLanternPos.x.toFixed(1)}% ${effectiveLanternPos.y.toFixed(1)}%, rgba(232, 174, 84, 0.14) 0%, rgba(196, 126, 44, 0.04) 22%, transparent 40%)`,
+                  ? `radial-gradient(ellipse 30% 42% at ${resolvedLantern.flameOriginPct.x.toFixed(2)}% ${resolvedLantern.flameOriginPct.y.toFixed(2)}%, rgba(248, 200, 114, 0.30) 0%, rgba(218, 146, 56, 0.12) 42%, rgba(8, 6, 5, 0.24) 76%, transparent 100%)`
+                  : `radial-gradient(circle at ${resolvedLantern.flameOriginPct.x.toFixed(2)}% ${resolvedLantern.flameOriginPct.y.toFixed(2)}%, rgba(232, 174, 84, 0.16) 0%, rgba(196, 126, 44, 0.05) 20%, transparent 38%)`,
               }}
             />
           )}
@@ -897,7 +1006,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 transition-opacity duration-200"
                 style={{
-                  background: `radial-gradient(ellipse 84% 72% at ${Math.max(8, Math.min(92, ((effectiveLanternPos.x - 40.0) / 23.8) * 100)).toFixed(1)}% ${Math.max(8, Math.min(92, ((effectiveLanternPos.y - 16.5) / 61.0) * 100)).toFixed(1)}%, rgba(248, 206, 126, 0.26) 0%, rgba(212, 146, 62, 0.08) 54%, transparent 100%)`,
+                  background: `radial-gradient(ellipse 84% 72% at ${Math.max(8, Math.min(92, ((resolvedLantern.flameOriginPct.x - 40.0) / 23.8) * 100)).toFixed(1)}% ${Math.max(8, Math.min(92, ((resolvedLantern.flameOriginPct.y - 16.5) / 61.0) * 100)).toFixed(1)}%, rgba(248, 206, 126, 0.26) 0%, rgba(212, 146, 62, 0.08) 54%, transparent 100%)`,
                 }}
               />
             )}
@@ -1154,33 +1263,60 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
               const isDraggingThis = canChooseVestige && vestigeDrag?.objectId === item.id;
               const isSelected = chosenReflection?.id === item.id;
               const isInspected = inspectedVestigeId === item.id && ruptura1Stage === 'uncovered';
-              const isAssistedGliding = assistedGlidingVestigeId === item.id;
+              const isAssistedGliding = assistedGlideSpec?.objectId === item.id;
               const isApproachedToMirror =
                 isAssistedGliding ||
                 (isSelected &&
                   (ruptura1Stage === 'object_approached' || ruptura1Stage === 'manifested'));
               const persistedPos = vestigePositions[item.id];
-              const renderPos = isDraggingThis
-                ? { x: vestigeDrag.x, y: vestigeDrag.y }
-                : profile.mode === 'surface_observe'
-                  ? basePos
-                  : isApproachedToMirror
-                    ? persistedPos && isVestigeInMirrorObservationZone(item.id, persistedPos)
-                      ? persistedPos
-                      : profile.approachTarget
-                    : persistedPos ?? basePos;
-
               const isFloorSlide = profile.mode === 'floor_slide';
               const isSurfaceObserve = profile.mode === 'surface_observe';
-              const effectiveScale = isDraggingThis
-                ? isFloorSlide
-                  ? grounding.depthScale
-                  : grounding.depthScale * profile.dragScale
-                : isApproachedToMirror && !isFloorSlide && !isSurfaceObserve
-                  ? grounding.depthScale * 1.05
-                  : isSelected || isInspected
-                    ? grounding.depthScale * 1.04
-                    : grounding.depthScale;
+              const glideEased =
+                assistedGlideProgress < 0.5
+                  ? 2 * assistedGlideProgress * assistedGlideProgress
+                  : 1 - Math.pow(-2 * assistedGlideProgress + 2, 2) / 2;
+
+              const renderPos =
+                item.id === 'lamparina'
+                  ? resolvedLantern.lanternCenterPct
+                  : isDraggingThis
+                    ? { x: vestigeDrag.x, y: vestigeDrag.y }
+                    : isAssistedGliding && assistedGlideSpec
+                      ? {
+                          x:
+                            assistedGlideSpec.from.x +
+                            (assistedGlideSpec.to.x - assistedGlideSpec.from.x) * glideEased,
+                          y:
+                            assistedGlideSpec.from.y +
+                            (assistedGlideSpec.to.y - assistedGlideSpec.from.y) * glideEased,
+                        }
+                      : profile.mode === 'surface_observe'
+                        ? basePos
+                        : isApproachedToMirror
+                          ? persistedPos && isVestigeInMirrorObservationZone(item.id, persistedPos)
+                            ? persistedPos
+                            : profile.approachTarget
+                          : persistedPos ?? basePos;
+
+              const effectiveScale =
+                item.id === 'lamparina'
+                  ? resolvedLantern.effectiveScale
+                  : isDraggingThis
+                    ? isFloorSlide
+                      ? grounding.depthScale
+                      : grounding.depthScale * profile.dragScale
+                    : isApproachedToMirror && !isFloorSlide && !isSurfaceObserve
+                      ? grounding.depthScale * 1.05
+                      : isSelected || isInspected
+                        ? grounding.depthScale * 1.04
+                        : grounding.depthScale;
+
+              const effectiveRotateDeg =
+                item.id === 'lamparina'
+                  ? resolvedLantern.rotateDeg
+                  : isDraggingThis || isApproachedToMirror
+                    ? 0
+                    : grounding.restRotateDeg;
 
               return (
                 <button
@@ -1190,6 +1326,8 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   data-interactive={canChooseVestige ? 'true' : 'false'}
                   data-manipulation-mode={profile.mode}
                   data-inspected={isInspected ? 'true' : 'false'}
+                  data-pos-x={renderPos.x.toFixed(2)}
+                  data-pos-y={renderPos.y.toFixed(2)}
                   disabled={!canChooseVestige}
                   aria-disabled={!canChooseVestige}
                   aria-label={
@@ -1246,9 +1384,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   style={{
                     left: `${renderPos.x}%`,
                     top: `${renderPos.y}%`,
-                    transform: `translate(-50%, -50%) rotate(${
-                      isDraggingThis || isApproachedToMirror ? 0 : grounding.restRotateDeg
-                    }deg) scale(${effectiveScale.toFixed(3)})`,
+                    transform: `translate(-50%, -50%) rotate(${effectiveRotateDeg}deg) scale(${effectiveScale.toFixed(3)})`,
                     zIndex: isDraggingThis ? 45 : isApproachedToMirror ? 26 : 22,
                   }}
                   className={`group absolute flex flex-col items-center bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/75 ${
@@ -1259,7 +1395,11 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                           ? 'pointer-events-auto cursor-ew-resize active:cursor-grabbing'
                           : 'pointer-events-auto cursor-grab active:cursor-grabbing'
                       : 'pointer-events-none cursor-default'
-                  } ${isDraggingThis ? '' : 'transition-[left,top,transform,opacity] duration-500 ease-out'} ${
+                  } ${
+                    isDraggingThis || isAssistedGliding
+                      ? ''
+                      : 'transition-[left,top,transform,opacity] duration-500 ease-out'
+                  } ${
                     !canChooseVestige && !isSelected ? 'opacity-78' : 'opacity-100'
                   }`}
                 >
@@ -1288,7 +1428,7 @@ export const LimiarView: React.FC<LimiarViewProps> = ({
                   </span>
                   {canChooseVestige && (
                     <span
-                      className={`pointer-events-none mt-1 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] shadow-md transition-opacity duration-200 ${
+                      className={`pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1 whitespace-nowrap rounded-sm bg-[#0f0b08]/88 px-1.5 py-0.5 text-[10px] tracking-wide text-[#e5d4b7] shadow-md transition-opacity duration-200 ${
                         isInspected || assistedVestigeChooserOpen
                           ? 'opacity-100'
                           : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'

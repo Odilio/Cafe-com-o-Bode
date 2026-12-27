@@ -3,11 +3,17 @@ import { mapCupToStageCoords, mapSpoon002ToStageCoords } from './livingWorld';
 import {
   BODE_ACTING_ANATOMY_SPEC,
   BodeActingHandPose,
+  computeCup002ClothGraspPoint,
   computeCup002ClothVisualState,
   CUP002_CLOTH_CONDITION_SIZES,
   Cup002ClothVisualState,
 } from './materialArtSpec';
-import { RECURRING_MEDO_JAR_STAGE_LAYOUT } from './progressiveHintsHelpers';
+import {
+  evaluateCup006UnifiedMaterialState,
+  RECURRING_MEDO_JAR_STAGE_LAYOUT,
+  resolveCup006StagePosFromState,
+  resolveMirror006AxesFromState,
+} from './progressiveHintsHelpers';
 import { EpisodeId, WorldState } from './types';
 import {
   MorningDepartureBackdropKey,
@@ -371,6 +377,8 @@ export const BODE_SEATED_LEFT_SHOULDER = BODE_ACTING_ANATOMY_SPEC.seated.leftSho
 export const BODE_STANDING_RIGHT_SHOULDER = BODE_ACTING_ANATOMY_SPEC.standing.rightShoulderStage;
 export const BODE_STANDING_LEFT_SHOULDER = BODE_ACTING_ANATOMY_SPEC.standing.leftShoulderStage;
 
+export type Departure002HeightRegime = 'resting' | 'partial_suspended' | 'elevated_lamp';
+
 export interface Departure002Snapshot {
   /** Real ending spoon position in 1600x900 stage coordinates (never teleported) */
   spoonStagePos: { x: number; y: number };
@@ -378,6 +386,10 @@ export interface Departure002Snapshot {
   spoonAngleDeg: number;
   /** Real ending cloth coverage [0..1] */
   initialClothCoverage: number;
+  /** Explicit cloth elevation regime driving Bode's seated vs standing posture (V43 Item 6) */
+  heightRegime: Departure002HeightRegime;
+  /** Posture adopted by Bode so his reach legitimately matches the cloth's elevation */
+  bodePosture: 'seated' | 'standing';
   /** True when the cloth ended draped high over/near the overhead lamp */
   startedHighOnLamp: boolean;
   /** Exact morning visual state at farewell entry (guarantees 100% size/position continuity) */
@@ -386,6 +398,10 @@ export interface Departure002Snapshot {
   clothStartPos: { x: number; y: number };
   /** Final folded cloth resting center on the oak table continuous with its morning zone */
   clothEndPos: { x: number; y: number };
+  /** Preserves whether the overhead lamp had already flickered at morning conclusion */
+  lampFlickered: boolean;
+  /** Preserves whether the overhead lamp was on at morning conclusion */
+  overheadLampOn: boolean;
   /** Preserves the dark coffee stain anchored directly to the fabric */
   hasStain: boolean;
 }
@@ -395,12 +411,23 @@ export interface EvaluatedDeparture002Gesture {
   totalProgress: number;
   totalMs: number;
   completed: boolean;
+  /** Active cloth elevation regime and Bode posture (V43 Item 6) */
+  heightRegime: Departure002HeightRegime;
+  bodePosture: 'seated' | 'standing';
+  /** Live cloth coverage [0..1] driving progressive ceiling lamp lighting & glare (V43 Item 7) */
+  effectiveClothCoverage: number;
   /** Live cloth center coordinates in 1600x900 stage space */
   clothX: number;
   clothY: number;
   /** Live silhouette dimensions preserving natural painted proportions (zero arbitrary stretching) */
   clothWidthPx: number;
   clothHeightPx: number;
+  /** Exact visible opaque grasp point on the current cloth painting (V43 Item 5) */
+  visibleGraspPoint: { x: number; y: number };
+  /** True once Bode's fingers have contacted the visible cloth hem (BEFORE any cloth descent!) */
+  handContactEstablished: boolean;
+  /** Exact Euclidean distance (px) between hand contact point and visible cloth hem (0px during gather!) */
+  handToVisibleClothGapPx: number;
   /** Articulated upper-flap fold angle [0..180] deg */
   upperFlapFoldDeg: number;
   /** Secondary horizontal fold ratio [0..1] */
@@ -417,13 +444,13 @@ export interface EvaluatedDeparture002Gesture {
   /** Stain remains visibly anchored to the cloth fabric throughout folding */
   stainOffsetYPercent: number;
   stainOpacity: number;
-  /** Bode's hand trajectory meeting the cloth's real available edge within natural anatomical reach */
+  /** Bode's hand trajectory meeting the cloth's real visible opaque hem within natural anatomical reach */
   handX: number;
   handY: number;
   handRotateDeg: number;
   handOpacity: number;
   handPose: BodeActingHandPose;
-  /** Bode's shoulder anchor and subtle torso lean accompanying the reach */
+  /** Bode's shoulder anchor matching active posture (seated vs standing) and torso lean */
   shoulderAnchor: { x: number; y: number };
   bodeLeanX: number;
   bodeLeanY: number;
@@ -439,18 +466,35 @@ export function createDeparture002Snapshot(world: WorldState): Departure002Snaps
   const coverage = clamp01(
     world.encounter002.clothCoverage ?? (world.encounter002.clothOnLamp ? 1 : 0)
   );
+  const heightRegime: Departure002HeightRegime =
+    coverage >= 0.55
+      ? 'elevated_lamp'
+      : coverage >= 0.2
+        ? 'partial_suspended'
+        : 'resting';
+  const bodePosture: 'seated' | 'standing' =
+    heightRegime === 'elevated_lamp' ? 'standing' : 'seated';
   const initialClothVisual = computeCup002ClothVisualState(coverage, false);
   const clothStartPos = { x: initialClothVisual.centerX, y: initialClothVisual.centerY };
+  const hasStain = Boolean(
+    world.dramaturgia.sceneRuntime.clothStained ||
+      world.encounter002.hadFilteredLamp ||
+      coverage >= 0.5
+  );
   return {
     spoonStagePos,
     spoonAngleDeg: world.tableObjects.colher.angle ?? 0,
     initialClothCoverage: coverage,
+    heightRegime,
+    bodePosture,
     startedHighOnLamp: coverage >= 0.45,
     initialClothVisual,
     clothStartPos,
     // Rests continuously on the right-center oak tabletop beside Bode's hand rather than jumping far left
     clothEndPos: { x: 742, y: 654 },
-    hasStain: true,
+    lampFlickered: Boolean(world.encounter002.lampFlickered),
+    overheadLampOn: (world.encounter002.lampHarshness ?? 1) > 0.05,
+    hasStain,
   };
 }
 
@@ -463,7 +507,8 @@ export function evaluateDeparture002Timeline(
   const tMs = reducedMotion ? totalMs : Math.max(0, Math.min(totalMs, elapsedMs));
   const totalProgress = clamp01(tMs / totalMs);
 
-  // Stage boundaries: approach [0..340], gather [340..880], fold [880..1560]
+  // Stage boundaries: approach [0..340] (cloth stays 100% motionless until contact!),
+  // gather [340..880] (hand locked 0px onto visible hem while descending), fold [880..1560]
   const pApproach = clamp01(tMs / 340);
   const pGather = clamp01((tMs - 340) / 540);
   const pFold = clamp01((tMs - 880) / 680);
@@ -481,6 +526,8 @@ export function evaluateDeparture002Timeline(
           ? 'gather'
           : 'approach';
 
+  // V43 Item 5: Cloth NEVER moves during `approach` (`eGather === 0`). Movement starts strictly
+  // AFTER Bode's hand has established 0px contact with the visible opaque cloth hem!
   const clothX = Number(lerp(snapshot.clothStartPos.x, snapshot.clothEndPos.x, eGather).toFixed(1));
   const clothY = Number(lerp(snapshot.clothStartPos.y, snapshot.clothEndPos.y, eGather).toFixed(1));
 
@@ -490,15 +537,20 @@ export function evaluateDeparture002Timeline(
   const restingSize = CUP002_CLOTH_CONDITION_SIZES.resting;
   const foldedSize = CUP002_CLOTH_CONDITION_SIZES.folded;
 
-  // Compute live complementary weights across all 4 coordinated burgundy linen plates (sum === 1.000)
-  const effectiveCoverage = snapshot.initialClothCoverage * (1 - eGather);
-  const liveDescentVisual = computeCup002ClothVisualState(effectiveCoverage, false);
+  // V43 Item 7: Live effectiveClothCoverage remains locked at initialClothCoverage until contact,
+  // then decreases monotonically as Bode physically lowers the cloth from the lamp!
+  const effectiveClothCoverage = Number(
+    clamp01(snapshot.initialClothCoverage * (1 - eGather)).toFixed(3)
+  );
+  const liveDescentVisual = computeCup002ClothVisualState(effectiveClothCoverage, false);
 
   const foldedWeight = Number(eFold.toFixed(3));
   const openScale = 1 - foldedWeight;
   const drapedLampWeight = Number((liveDescentVisual.drapedLampWeight * openScale).toFixed(3));
   const suspendedWeight = Number((liveDescentVisual.suspendedWeight * openScale).toFixed(3));
-  const restingWeight = Number(Math.max(0, 1 - foldedWeight - drapedLampWeight - suspendedWeight).toFixed(3));
+  const restingWeight = Number(
+    Math.max(0, 1 - foldedWeight - drapedLampWeight - suspendedWeight).toFixed(3)
+  );
 
   const gatheredW = lerp(initVis.widthPx, restingSize.widthPx, eGather);
   const gatheredH = lerp(initVis.heightPx, restingSize.heightPx, eGather);
@@ -518,39 +570,73 @@ export function evaluateDeparture002Timeline(
     ? Number(lerp(0.64, 0.44, eFold).toFixed(3))
     : 0;
 
-  // Part III & IV (Items 14–16): Bode's seated arm reaches cleanly within anatomical reach.
-  // When the cloth starts high on the lamp, Bode rises/leans subtly upward and grasps the lower-right
-  // hanging hem of the draped cloth so the arm never stretches unrealistically across the stage.
-  const shoulderAnchor = { ...BODE_SEATED_LEFT_SHOULDER };
-  const startEdgeX = snapshot.clothStartPos.x + Math.round(initVis.widthPx * 0.28);
-  const naturalStartHemY =
-    snapshot.clothStartPos.y +
-    (snapshot.startedHighOnLamp ? Math.round(initVis.heightPx * 0.46) : -10);
-  // Clamp vertical reach strictly within seated anatomical envelope (~310px above shoulder)
-  const startEdgeY = Math.max(shoulderAnchor.y - 310, naturalStartHemY);
-  const tableEdgeX = snapshot.clothEndPos.x + 34;
-  const tableEdgeY = snapshot.clothEndPos.y - 12;
-  const restCuffX = shoulderAnchor.x - 16;
-  const restCuffY = shoulderAnchor.y + 72;
+  // V43 Items 5, 6 & 8: Match Bode's posture & shoulder anchor strictly to cloth height regime
+  // so his arm legitimately reaches the visible opaque hem with ZERO gap and ZERO over-stretching!
+  const isStanding = snapshot.bodePosture === 'standing';
+  const shoulderAnchor = isStanding
+    ? { ...BODE_ACTING_ANATOMY_SPEC.standing.lampReachShoulderStage }
+    : { ...BODE_SEATED_LEFT_SHOULDER };
+
+  // Compute the exact visible opaque grasp point on the cloth at start & at current frame
+  const startGrasp = computeCup002ClothGraspPoint({
+    centerX: snapshot.clothStartPos.x,
+    centerY: snapshot.clothStartPos.y,
+    widthPx: initVis.widthPx,
+    heightPx: initVis.heightPx,
+    restingWeight: initVis.restingWeight,
+    suspendedWeight: initVis.suspendedWeight,
+    drapedLampWeight: initVis.drapedLampWeight,
+  });
+
+  const liveGrasp = computeCup002ClothGraspPoint({
+    centerX: clothX,
+    centerY: clothY,
+    widthPx: clothWidthPx,
+    heightPx: clothHeightPx,
+    restingWeight,
+    suspendedWeight,
+    drapedLampWeight,
+    foldedWeight,
+  });
+
+  const tableFoldAnchor = computeCup002ClothGraspPoint({
+    centerX: snapshot.clothEndPos.x,
+    centerY: snapshot.clothEndPos.y,
+    widthPx: foldedSize.widthPx,
+    heightPx: foldedSize.heightPx,
+    restingWeight: 0,
+    suspendedWeight: 0,
+    drapedLampWeight: 0,
+    foldedWeight: 1,
+  });
+
+  const restCuffX = isStanding ? shoulderAnchor.x - 28 : shoulderAnchor.x - 16;
+  const restCuffY = isStanding ? shoulderAnchor.y + 92 : shoulderAnchor.y + 72;
 
   const handX =
     phase === 'approach'
-      ? lerp(restCuffX, startEdgeX, eApproach)
+      ? lerp(restCuffX, startGrasp.x, eApproach)
       : phase === 'gather'
-        ? lerp(startEdgeX, tableEdgeX, eGather)
-        : lerp(tableEdgeX, restCuffX - 18, Math.pow(eFold, 1.35));
+        ? liveGrasp.x
+        : lerp(liveGrasp.x, restCuffX - 16, Math.pow(eFold, 1.35));
   const handY =
     phase === 'approach'
-      ? lerp(restCuffY, startEdgeY, eApproach)
+      ? lerp(restCuffY, startGrasp.y, eApproach)
       : phase === 'gather'
-        ? lerp(startEdgeY, tableEdgeY, eGather)
-        : lerp(tableEdgeY, restCuffY + 22, Math.pow(eFold, 1.35));
+        ? liveGrasp.y
+        : lerp(tableFoldAnchor.y, restCuffY + 18, Math.pow(eFold, 1.35));
+
+  const handContactEstablished = !reducedMotion && (phase === 'gather' || (phase === 'fold' && pFold < 0.62));
+  const handToVisibleClothGapPx = Number(
+    Math.hypot(handX - liveGrasp.x, handY - liveGrasp.y).toFixed(1)
+  );
+
   const handRotateDeg =
     phase === 'approach'
-      ? lerp(-14, snapshot.startedHighOnLamp ? -32 : -8, eApproach)
+      ? lerp(-14, isStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8, eApproach)
       : phase === 'gather'
-        ? lerp(snapshot.startedHighOnLamp ? -32 : -8, 8, eGather)
-        : lerp(8, -10, eFold);
+        ? lerp(isStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8, 10, eGather)
+        : lerp(10, -10, eFold);
   const handOpacity =
     reducedMotion || phase === 'settled'
       ? 0
@@ -568,7 +654,7 @@ export function evaluateDeparture002Timeline(
           ? 'grasp'
           : 'rest';
 
-  // Subtle torso lean & gentle upward lift when reaching for the lamp cloth
+  // Proportional torso lean accompanying the active posture & cloth elevation
   const leanActivity =
     reducedMotion || phase === 'settled'
       ? 0
@@ -577,13 +663,37 @@ export function evaluateDeparture002Timeline(
         : phase === 'gather'
           ? 1
           : 1 - eFold;
-  const highReachBoost = snapshot.startedHighOnLamp ? clamp01(1 - eGather * 1.15) : 0;
-  const bodeLeanX = Number((leanActivity * (snapshot.startedHighOnLamp ? -10 : 8)).toFixed(1));
+  const highReachBoost =
+    snapshot.heightRegime !== 'resting' ? clamp01(1 - eGather * 1.15) : 0;
+  const bodeLeanX = Number(
+    (
+      leanActivity *
+      (isStanding
+        ? -18 * highReachBoost - 8 * (1 - highReachBoost)
+        : snapshot.heightRegime === 'partial_suspended'
+          ? -12 * highReachBoost + 4 * (1 - highReachBoost)
+          : 8)
+    ).toFixed(1)
+  );
   const bodeLeanY = Number(
-    (leanActivity * (snapshot.startedHighOnLamp ? -26 * highReachBoost + 7 * (1 - highReachBoost) : 9)).toFixed(1)
+    (
+      leanActivity *
+      (isStanding
+        ? -14 * highReachBoost + 14 * (1 - highReachBoost)
+        : snapshot.heightRegime === 'partial_suspended'
+          ? -22 * highReachBoost + 8 * (1 - highReachBoost)
+          : 9)
+    ).toFixed(1)
   );
   const bodeLeanRotateDeg = Number(
-    (leanActivity * (snapshot.startedHighOnLamp ? -1.8 * highReachBoost + 1.2 * (1 - highReachBoost) : 1.4)).toFixed(2)
+    (
+      leanActivity *
+      (isStanding
+        ? -2.2 * highReachBoost + 1.4 * (1 - highReachBoost)
+        : snapshot.heightRegime === 'partial_suspended'
+          ? -1.6 * highReachBoost + 1.1 * (1 - highReachBoost)
+          : 1.4)
+    ).toFixed(2)
   );
 
   const reachedCueIds: Array<'cloth_gather_002' | 'cloth_fold_rest_002'> = [];
@@ -595,10 +705,16 @@ export function evaluateDeparture002Timeline(
     totalProgress,
     totalMs,
     completed: tMs >= totalMs,
+    heightRegime: snapshot.heightRegime,
+    bodePosture: snapshot.bodePosture,
+    effectiveClothCoverage,
     clothX,
     clothY,
     clothWidthPx,
     clothHeightPx,
+    visibleGraspPoint: { x: liveGrasp.x, y: liveGrasp.y },
+    handContactEstablished,
+    handToVisibleClothGapPx,
     upperFlapFoldDeg,
     sideFoldProgress,
     useSuspendedLampPlateRatio,
@@ -619,6 +735,41 @@ export function evaluateDeparture002Timeline(
     bodeLeanY,
     bodeLeanRotateDeg,
     reachedCueIds,
+  };
+}
+
+// --- Cup 006: Preserves player's last Cup 006 porcelain orientation, position, crack & vinyl silence (V43 Item 20) ---
+
+export interface Departure006Snapshot {
+  /** Stage coordinates (1600×900) derived continuously from the player's last Morning 006 cup position */
+  cupStagePos: { x: number; y: number };
+  cupAngleDeg: number;
+  cupYawDeg: number;
+  directRender: ReturnType<typeof evaluateCup006UnifiedMaterialState>['directRender'];
+  hairlineCrackHeard: boolean;
+  vinylSilencePreserved: boolean;
+  mirrorYawDeg: number;
+  mirrorPitchDeg: number;
+}
+
+export function createDeparture006Snapshot(world: WorldState): Departure006Snapshot {
+  const enc = world.encounter006;
+  const unified = evaluateCup006UnifiedMaterialState(enc);
+  const rawPos1920 = resolveCup006StagePosFromState(enc);
+  // Map Morning 006 1920×1080 logical tabletop coordinates continuously into Farewell's 1600×900 stage
+  const stageX = Number(Math.max(710, Math.min(1015, (rawPos1920.x / 1920) * 1600)).toFixed(1));
+  const stageY = Number(Math.max(552, Math.min(622, (rawPos1920.y / 1080) * 900 + 78)).toFixed(1));
+  const axes = resolveMirror006AxesFromState(enc);
+
+  return {
+    cupStagePos: { x: stageX, y: stageY },
+    cupAngleDeg: enc.cupAngle ?? 0,
+    cupYawDeg: enc.cupYawDeg ?? 28,
+    directRender: unified.directRender,
+    hairlineCrackHeard: Boolean(enc.hairlineCrackHeard),
+    vinylSilencePreserved: Boolean(!enc.vinylScratchActive || enc.hairlineCrackHeard),
+    mirrorYawDeg: axes.yawDeg,
+    mirrorPitchDeg: axes.pitchDeg,
   };
 }
 

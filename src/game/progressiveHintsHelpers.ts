@@ -314,26 +314,26 @@ export interface Cup006CrackViewSpec {
  */
 export const CUP006_CRACK_GEOMETRY: Record<ContrastCupPerspective006, Cup006CrackViewSpec> = {
   exterior_white: {
-    clipEllipse: { cx: 256, cy: 266, rx: 138, ry: 88 },
-    // Occluded by outer white wall: only a delicate hairline rim-lip nick at upper-right lip (x≈298, y≈183..197)
-    primaryPath: 'M294 183 L297 190 L295 196',
+    clipEllipse: { cx: 256, cy: 266, rx: 126, ry: 98 },
+    // Occluded by outer white wall: delicate hairline rim-lip nick strictly inside opaque upper-right lip (opaque y=[160..365] at x=295)
+    primaryPath: 'M294 166 L297 173 L295 180',
     branchPath: null,
     occludedToRimHint: true,
     maxOpacity: 0.44,
   },
   rim_contrast: {
-    clipEllipse: { cx: 256, cy: 166, rx: 135, ry: 74 },
-    // Aligned along the upper-right dark inner glaze wall descending from the 12:45 rim lip
-    primaryPath: 'M290 94 L301 117 L312 139 L333 158 L354 175',
-    branchPath: 'M312 139 L302 156 L296 168',
+    clipEllipse: { cx: 256, cy: 184, rx: 128, ry: 72 },
+    // Recalibrated strictly inside the opaque dark inner glaze wall of saucer-free xicara_006_copo_borda.webp (dark y=[114..246] at x=295 -> [133..224] at x=355)
+    primaryPath: 'M294 116 L305 134 L318 152 L336 168 L352 184',
+    branchPath: 'M318 152 L308 168 L302 180',
     occludedToRimHint: false,
     maxOpacity: 0.92,
   },
   interior_dark: {
-    clipEllipse: { cx: 256, cy: 256, rx: 136, ry: 136 },
-    // Top-down inner cavity: same physical 12:45 -> 2:15 upper-right quadrant fissure
-    primaryPath: 'M284 123 L297 146 L318 164 L344 182 L370 206',
-    branchPath: 'M297 146 L278 156 L262 161',
+    clipEllipse: { cx: 256, cy: 250, rx: 132, ry: 128 },
+    // Top-down inner cavity strictly inside opaque dark glaze of saucer-free xicara_006_copo_interior.webp
+    primaryPath: 'M286 130 L300 150 L320 168 L344 186 L364 208',
+    branchPath: 'M300 150 L282 160 L266 166',
     occludedToRimHint: false,
     maxOpacity: 0.94,
   },

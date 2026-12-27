@@ -279,7 +279,26 @@ export type RecordedAudioAssetKey =
   | 'sfx_hand_grinder'
   | 'sfx_porcelain_contact'
   | 'sfx_wood_creak'
-  | 'sfx_page_turn';
+  | 'sfx_page_turn'
+  | 'sfx_silver_touch'
+  | 'sfx_cloth_gather'
+  | 'sfx_cloth_fold'
+  | 'sfx_sugar_stir'
+  | 'sfx_porcelain_crack_006'
+  | 'sfx_cork_pop'
+  | 'sfx_cork_seat'
+  | 'sfx_glass_wood'
+  | 'sfx_knife_lift'
+  | 'sfx_knife_store'
+  | 'sfx_knife_sharpen'
+  | 'sfx_footstep_wood'
+  | 'sfx_footstep_stone'
+  | 'sfx_footstep_wet'
+  | 'sfx_footstep_sand'
+  | 'sfx_cellar_drop'
+  | 'sfx_vinyl_needle_lift'
+  | 'sfx_chalk_write'
+  | 'sfx_lantern_soft';
 
 export interface ProvisionalAudioAssetEntry {
   key: string;
@@ -304,6 +323,25 @@ export const RECORDED_AUDIO_ASSETS: Record<RecordedAudioAssetKey, string> = {
   sfx_porcelain_contact: '/assets/runtime/audio/sfx_porcelain_contact.mp3',
   sfx_wood_creak: '/assets/runtime/audio/sfx_wood_creak.mp3',
   sfx_page_turn: '/assets/runtime/audio/sfx_page_turn.mp3',
+  sfx_silver_touch: '/assets/runtime/audio/sfx_silver_touch.mp3',
+  sfx_cloth_gather: '/assets/runtime/audio/sfx_cloth_gather.mp3',
+  sfx_cloth_fold: '/assets/runtime/audio/sfx_cloth_fold.mp3',
+  sfx_sugar_stir: '/assets/runtime/audio/sfx_sugar_stir.mp3',
+  sfx_porcelain_crack_006: '/assets/runtime/audio/sfx_porcelain_crack_006.mp3',
+  sfx_cork_pop: '/assets/runtime/audio/sfx_cork_pop.mp3',
+  sfx_cork_seat: '/assets/runtime/audio/sfx_cork_seat.mp3',
+  sfx_glass_wood: '/assets/runtime/audio/sfx_glass_wood.mp3',
+  sfx_knife_lift: '/assets/runtime/audio/sfx_knife_lift.mp3',
+  sfx_knife_store: '/assets/runtime/audio/sfx_knife_store.mp3',
+  sfx_knife_sharpen: '/assets/runtime/audio/sfx_knife_sharpen.mp3',
+  sfx_footstep_wood: '/assets/runtime/audio/sfx_footstep_wood.mp3',
+  sfx_footstep_stone: '/assets/runtime/audio/sfx_footstep_stone.mp3',
+  sfx_footstep_wet: '/assets/runtime/audio/sfx_footstep_wet.mp3',
+  sfx_footstep_sand: '/assets/runtime/audio/sfx_footstep_sand.mp3',
+  sfx_cellar_drop: '/assets/runtime/audio/sfx_cellar_drop.mp3',
+  sfx_vinyl_needle_lift: '/assets/runtime/audio/sfx_vinyl_needle_lift.mp3',
+  sfx_chalk_write: '/assets/runtime/audio/sfx_chalk_write.mp3',
+  sfx_lantern_soft: '/assets/runtime/audio/sfx_lantern_soft.mp3',
 };
 
 /**
@@ -381,31 +419,31 @@ export const PROVISIONAL_AUDIO_ASSETS: readonly ProvisionalAudioAssetEntry[] = [
   },
   {
     key: 'portal1_rain_ambience',
-    context: 'Ambiência contínua de chuva na rua e chuva abafada na vidraça da cafeteria',
+    context: 'Ambiência contínua de chuva na rua e chuva abafada na vidraça da cafeteria (loops estendidos de 36s sem costura audível)',
     status: 'procedural_provisional',
     currentImplementation:
-      'Loops contínuos provisórios renderizados offline (/assets/runtime/audio/ambience_rain_street.mp3 e ambience_rain_window.mp3) com fallback individual por faixa — aguardando gravação acústica real externa',
+      'Loops contínuos provisórios de 36s renderizados offline (/assets/runtime/audio/ambience_rain_street.mp3 e ambience_rain_window.mp3) com fallback individual por faixa — aguardando gravação acústica real externa',
   },
   {
     key: 'portal1_foley_sfx',
-    context: 'Foley material da cafeteria (servir café, moedor manual, porcelana, madeira, virar página)',
+    context: 'Foley material da cafeteria (servir café, moedor manual, porcelana, trinca 006, prata, açúcar/colher, madeira, virar página, giz e lamparina)',
     status: 'procedural_provisional',
     currentImplementation:
-      'Foley provisório renderizado offline (/assets/runtime/audio/sfx_*.mp3) com fallback automático por arquivo — aguardando gravação acústica real externa',
+      'Foley físico provisório renderizado offline (/assets/runtime/audio/sfx_*.mp3) com fallback automático por arquivo — aguardando gravação acústica real externa',
   },
   {
     key: 'portal1_surface_footsteps',
-    context: 'Passos diferenciados por superfície (tábuas de madeira da cafeteria, pedra do porão, pavimento molhado exterior e areia do prólogo)',
+    context: 'Passos diferenciados por superfície (tábuas de madeira da cafeteria, pedra do porão, pavimento molhado exterior e areia do prólogo) e gota isolada do porão',
     status: 'procedural_provisional',
     currentImplementation:
-      'Síntese acústica diferenciada por material em Web Audio (madeira abafada com rangido curto, pedra seca com reflexão discreta, pavimento úmido com gotículas) — aguardando gravações acústicas reais',
+      'Renderizações offline provisórias por superfície (sfx_footstep_wood/stone/wet/sand.mp3 e sfx_cellar_drop.mp3) com fallback para síntese Web Audio diferenciada — aguardando gravações acústicas reais',
   },
   {
     key: 'portal1_departure_material_foley',
-    context: 'Foley dedicado das despedidas e objetos (atrito e dobra de pano bordô, encaixe de rolha de cortiça, peso do frasco de vidro sobre madeira, elevação/recolhimento da faca, levantamento de agulha da vitrola)',
+    context: 'Foley dedicado das despedidas e objetos (atrito e dobra de pano bordô, abertura e encaixe de rolha de cortiça, peso do frasco de vidro sobre madeira, elevação/recolhimento/deslize da faca, levantamento de agulha da vitrola)',
     status: 'procedural_provisional',
     currentImplementation:
-      'Síntese acústica dedicada por gesto material em Web Audio (separando abertura e fechamento da cortiça, atrito de tecido, vidro espesso em madeira e contato contido da faca) — aguardando gravações acústicas reais',
+      'Renderizações offline provisórias dedicadas por gesto material (sfx_cloth_gather/fold.mp3, sfx_cork_pop/seat.mp3, sfx_glass_wood.mp3, sfx_knife_lift/store/sharpen.mp3, sfx_vinyl_needle_lift.mp3) com fallback Web Audio — aguardando gravações acústicas reais',
   },
   {
     key: 'voice_010_nao',
@@ -1090,26 +1128,28 @@ class CafeAudioEngine {
       });
     }
 
-    // Warm up foley SFX buffers in background
-    const sfxKeys: RecordedAudioAssetKey[] = [
-      'sfx_coffee_pour',
-      'sfx_hand_grinder',
-      'sfx_porcelain_contact',
-      'sfx_wood_creak',
-      'sfx_page_turn',
-    ];
+    // Warm up priority foley SFX buffers in background (Items 33–35)
+    const sfxKeys = (Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[]).filter((k) =>
+      k.startsWith('sfx_')
+    );
     sfxKeys.forEach((k) => {
       void this.tryLoadRecordedAsset(k);
     });
   }
 
   /**
-   * Plays a decoded recorded foley buffer once on the SFX bus and returns true.
-   * Returns false if not yet decoded so the caller cleanly falls back to WebAudio synthesis
-   * without EVER doubling recorded + synthesized sound.
+   * Plays a decoded offline-rendered/recorded foley buffer once on the SFX bus (or custom target)
+   * and returns true. Returns false if not yet decoded so the caller cleanly falls back to
+   * WebAudio synthesis without EVER doubling recorded + synthesized sound.
    */
-  private playRecordedSfxIfReady(key: RecordedAudioAssetKey, gainLevel = 0.52, rateJitter = 0.04): boolean {
-    const target = this.getSfxTarget();
+  private playRecordedSfxIfReady(
+    key: RecordedAudioAssetKey,
+    gainLevel = 0.52,
+    rateJitter = 0.04,
+    targetOverride?: AudioNode | null
+  ): boolean {
+    if (this.isAudioOutputBlocked()) return false;
+    const target = targetOverride ?? this.getSfxTarget();
     if (!this.ctx || !target) return false;
     const buf = this.recordedBuffers.get(key);
     if (!buf) {
@@ -1637,20 +1677,22 @@ class CafeAudioEngine {
         this.cellarEchoGain &&
         this.currentEnv === 'cellar'
       ) {
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        const base = 760 + Math.random() * 340;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(base, now);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.38, now + 0.075);
-        g.gain.setValueAtTime(0.0005, now);
-        g.gain.exponentialRampToValueAtTime(0.034, now + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0004, now + 0.32);
-        osc.connect(g);
-        g.connect(this.cellarEchoGain);
-        osc.start(now);
-        osc.stop(now + 0.36);
+        if (!this.playRecordedSfxIfReady('sfx_cellar_drop', 0.28, 0.08, this.cellarEchoGain)) {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const base = 760 + Math.random() * 340;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 1.38, now + 0.075);
+          g.gain.setValueAtTime(0.0005, now);
+          g.gain.exponentialRampToValueAtTime(0.034, now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0004, now + 0.32);
+          osc.connect(g);
+          g.connect(this.cellarEchoGain);
+          osc.start(now);
+          osc.stop(now + 0.36);
+        }
       }
       this.scheduleNextCellarDrop();
     }, waitMs);
@@ -2163,8 +2205,17 @@ class CafeAudioEngine {
     }
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
-    const profile = resolveFootstepAcousticProfile(surface);
     const atten = Math.max(0.28, Math.min(1, proximity));
+    const surfaceAssetMap: Record<FootstepSurface, RecordedAudioAssetKey> = {
+      wood_floor: 'sfx_footstep_wood',
+      cellar_stone: 'sfx_footstep_stone',
+      wet_cobble: 'sfx_footstep_wet',
+      desert_sand: 'sfx_footstep_sand',
+    };
+    if (this.playRecordedSfxIfReady(surfaceAssetMap[surface], 0.36 * atten, 0.07)) {
+      return;
+    }
+    const profile = resolveFootstepAcousticProfile(surface);
     const now = ctx.currentTime;
     const jitter = 0.92 + Math.random() * 0.16;
 
@@ -2790,6 +2841,15 @@ class CafeAudioEngine {
     if (material === 'ceramic' && this.playRecordedSfxIfReady('sfx_porcelain_contact', 0.44, 0.05)) {
       return;
     }
+    if (material === 'silver' && this.playRecordedSfxIfReady('sfx_silver_touch', 0.36, 0.05)) {
+      return;
+    }
+    if (material === 'cloth' && this.playRecordedSfxIfReady('sfx_cloth_gather', 0.34, 0.06)) {
+      return;
+    }
+    if (material === 'brass_glass' && this.playRecordedSfxIfReady('sfx_lantern_soft', 0.34, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -2876,6 +2936,9 @@ class CafeAudioEngine {
   }
 
   public playCorkPop(): void {
+    if (this.playRecordedSfxIfReady('sfx_cork_pop', 0.48, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -2907,6 +2970,9 @@ class CafeAudioEngine {
    * progressive woven linen friction sweep across the oak tabletop.
    */
   public playClothGather002(): void {
+    if (this.playRecordedSfxIfReady('sfx_cloth_gather', 0.42, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -2946,6 +3012,9 @@ class CafeAudioEngine {
    * gentle linen fold crease + muffled cloth-on-oak contact (never a wood creak).
    */
   public playClothFoldSettle002(): void {
+    if (this.playRecordedSfxIfReady('sfx_cloth_fold', 0.42, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -2999,6 +3068,9 @@ class CafeAudioEngine {
    * downward cork-against-glass friction + snug air-compression thud (distinct from `playCorkPop`).
    */
   public playCorkSeat003(): void {
+    if (this.playRecordedSfxIfReady('sfx_cork_seat', 0.46, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -3043,6 +3115,9 @@ class CafeAudioEngine {
    * solid wooden shelf body + thick-glass low-mid resonance without excessive metallic ring.
    */
   public playGlassJarOnWood003(): void {
+    if (this.playRecordedSfxIfReady('sfx_glass_wood', 0.48, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -3087,6 +3162,9 @@ class CafeAudioEngine {
    * Part VII (Item 27): Quiet single metal-off-oak contact when Bode lifts the clean knife in Cup 015.
    */
   public playKnifeTableLift015(): void {
+    if (this.playRecordedSfxIfReady('sfx_knife_lift', 0.42, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -3123,6 +3201,9 @@ class CafeAudioEngine {
    * Part VII (Item 27): Muted stow settle when Bode puts the clean knife away in Cup 015 (never a wood creak).
    */
   public playKnifeStore015(): void {
+    if (this.playRecordedSfxIfReady('sfx_knife_store', 0.42, 0.04)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const ctx = this.ctx;
@@ -3214,6 +3295,9 @@ class CafeAudioEngine {
   }
 
   public playPorcelainCrack(): void {
+    if (this.playRecordedSfxIfReady('sfx_porcelain_crack_006', 0.44, 0.03)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -3316,6 +3400,9 @@ class CafeAudioEngine {
   }
 
   public playChalkSwipe(): void {
+    if (this.playRecordedSfxIfReady('sfx_chalk_write', 0.40, 0.06)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -3593,6 +3680,9 @@ class CafeAudioEngine {
   /** Brief mechanical stylus lift thud marking the release from Cup 006's stuck groove into open silence (§5, §8 & Item 22). */
   private playVinylStylusLift(): void {
     this.vinylStylusLiftCount += 1;
+    if (this.playRecordedSfxIfReady('sfx_vinyl_needle_lift', 0.46, 0.03)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -3679,6 +3769,9 @@ class CafeAudioEngine {
 
   /** Subtle ceramic-and-silver spoon stir SFX for Cup 008 & everyday free coffee preparation (§11 & §14). */
   public playSpoonStir(): void {
+    if (this.playRecordedSfxIfReady('sfx_sugar_stir', 0.42, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;
@@ -3734,6 +3827,9 @@ class CafeAudioEngine {
   }
 
   public playKnifeSharpen(): void {
+    if (this.playRecordedSfxIfReady('sfx_knife_sharpen', 0.42, 0.05)) {
+      return;
+    }
     const target = this.getSfxTarget();
     if (!this.ctx || !target) return;
     const now = this.ctx.currentTime;

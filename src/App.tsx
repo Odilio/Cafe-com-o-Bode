@@ -243,6 +243,7 @@ import {
   SALT_BOUNDARY_X_012,
   setCellarDescentViewIn016,
   setPortal1LateMorningFraming,
+  solveLanternPositionForFlameTarget016,
   SHELF_ITEM_POSITIONS_016,
   sipCoffeeInPortal1LateMorning,
   startSugarActionIn013,
@@ -2849,7 +2850,8 @@ export default function App() {
           break;
         }
         case 'assist_016_illuminate_shelf': {
-          const target = SHELF_ITEM_POSITIONS_016.frasco_medo;
+          const shelfItem = SHELF_ITEM_POSITIONS_016.frasco_medo;
+          const target = solveLanternPositionForFlameTarget016(shelfItem.x, shelfItem.y);
           scheduleSteps([
             {
               delayMs: 0,

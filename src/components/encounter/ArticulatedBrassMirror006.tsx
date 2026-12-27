@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS } from '../../game/assets';
-import { computeSolidPorcelainComposite } from '../../game/materialArtSpec';
+import {
+  computeCup006CrackLayers,
+  computeSolidPorcelainComposite,
+} from '../../game/materialArtSpec';
 import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 import {
   CUP006_CRACK_GEOMETRY,
@@ -738,24 +741,121 @@ export const ArticulatedBrassMirror006: React.FC<ArticulatedBrassMirror006Props>
                       />
                     ))}
                   </g>
-                  {enc006.hairlineCrackHeard && reflectedCupRender.perspective !== 'exterior_white' && (
-                    <svg
-                      x={reflectedCupX}
-                      y={reflectedCupY}
-                      width={reflectedCupSize}
-                      height={reflectedCupSize}
-                      viewBox="0 0 512 512"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d={CUP006_CRACK_GEOMETRY[reflectedCupRender.perspective].primaryPath}
-                        fill="none"
-                        stroke="rgba(225,214,196,0.72)"
-                        strokeWidth="5"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  )}
+                  {/* V43 Items 18–19: Continuous reflected crack progression strictly masked to opaque cup porcelain */}
+                  {enc006.hairlineCrackHeard && (() => {
+                    const reflectedCrack = computeCup006CrackLayers({
+                      hairlineCrackHeard: enc006.hairlineCrackHeard,
+                      wExterior: reflectedCupRender.wExterior,
+                      wRim: reflectedCupRender.wRim,
+                      wInterior: reflectedCupRender.wInterior,
+                      maxOpacities: {
+                        exterior_white: CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity,
+                        rim_contrast: CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity,
+                        interior_dark: CUP006_CRACK_GEOMETRY.interior_dark.maxOpacity,
+                      },
+                    });
+                    const reflectedCrackSpecs = [
+                      {
+                        id: 'ext',
+                        perspective: 'exterior_white' as const,
+                        sprite: ASSETS.xicara006CopoExterior,
+                        opacity: reflectedCrack.exteriorOpacity,
+                        geom: CUP006_CRACK_GEOMETRY.exterior_white,
+                        stroke: 'rgba(132,120,106,0.72)',
+                        width: 4.2,
+                      },
+                      {
+                        id: 'rim',
+                        perspective: 'rim_contrast' as const,
+                        sprite: ASSETS.xicara006CopoBorda,
+                        opacity: reflectedCrack.rimOpacity,
+                        geom: CUP006_CRACK_GEOMETRY.rim_contrast,
+                        stroke: 'rgba(225,214,196,0.78)',
+                        width: 4.8,
+                      },
+                      {
+                        id: 'int',
+                        perspective: 'interior_dark' as const,
+                        sprite: ASSETS.xicara006CopoInterior,
+                        opacity: reflectedCrack.interiorOpacity,
+                        geom: CUP006_CRACK_GEOMETRY.interior_dark,
+                        stroke: 'rgba(225,214,196,0.82)',
+                        width: 4.8,
+                      },
+                    ];
+
+                    return (
+                      <svg
+                        data-testid="mirror-reflected-crack-006"
+                        data-crack-continuous="true"
+                        x={reflectedCupX}
+                        y={reflectedCupY}
+                        width={reflectedCupSize}
+                        height={reflectedCupSize}
+                        viewBox="0 0 512 512"
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <filter id="mirrorCupAlphaToWhite006">
+                            <feColorMatrix
+                              type="matrix"
+                              values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"
+                            />
+                          </filter>
+                          {reflectedCrackSpecs.map((spec) => (
+                            <mask
+                              key={spec.id}
+                              id={`mirrorCupCrackMask006-${spec.id}`}
+                              x="0"
+                              y="0"
+                              width="512"
+                              height="512"
+                              maskUnits="userSpaceOnUse"
+                            >
+                              <image
+                                href={spec.sprite}
+                                x="0"
+                                y="0"
+                                width="512"
+                                height="512"
+                                preserveAspectRatio="xMidYMid meet"
+                                filter="url(#mirrorCupAlphaToWhite006)"
+                              />
+                            </mask>
+                          ))}
+                        </defs>
+                        {reflectedCrackSpecs.map((spec) => {
+                          if (spec.opacity <= 0.01) return null;
+                          return (
+                            <g
+                              key={spec.id}
+                              mask={`url(#mirrorCupCrackMask006-${spec.id})`}
+                              opacity={spec.opacity}
+                              data-reflected-crack-perspective={spec.perspective}
+                            >
+                              <path
+                                d={spec.geom.primaryPath}
+                                fill="none"
+                                stroke={spec.stroke}
+                                strokeWidth={spec.width}
+                                strokeLinecap="round"
+                              />
+                              {spec.geom.branchPath && (
+                                <path
+                                  d={spec.geom.branchPath}
+                                  fill="none"
+                                  stroke={spec.stroke}
+                                  strokeWidth={spec.width * 0.72}
+                                  strokeLinecap="round"
+                                  opacity="0.72"
+                                />
+                              )}
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    );
+                  })()}
                 </g>
               );
             })()}

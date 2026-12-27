@@ -1,5 +1,6 @@
 import React from 'react';
 import { ASSETS } from '../game/assets';
+import { resolveSpoonBowlGeometry } from '../game/materialArtSpec';
 import { TableObjectState } from '../game/types';
 
 interface TableObjectArtProps {
@@ -322,7 +323,15 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
         </div>
       );
 
-    case 'colher':
+    case 'colher': {
+      const bowlGeo = resolveSpoonBowlGeometry({
+        boxLeft: 0,
+        boxTop: 0,
+        boxWidth: 128,
+        boxHeight: 96,
+        fit: 'contain',
+        flipX: false,
+      });
       return (
         <div
           className={`relative w-32 h-24 flex items-center justify-center ${glowRing}`}
@@ -340,17 +349,38 @@ export const TableObjectArt: React.FC<TableObjectArtProps> = ({
             className="w-full h-full object-contain pointer-events-none select-none"
           />
           {glareActive && (
-            <span
+            <div
+              data-testid="table-object-spoon-glint"
               aria-hidden="true"
-              className="absolute right-5 top-1/2 -translate-y-1/2 w-8 h-5 rounded-full pointer-events-none"
+              className="absolute inset-0 pointer-events-none"
               style={{
-                background:
-                  'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.78) 0%, rgba(226, 238, 255, 0.22) 60%, transparent 100%)',
+                WebkitMaskImage: `url(${ASSETS.colherConchaMask})`,
+                maskImage: `url(${ASSETS.colherConchaMask})`,
+                WebkitMaskSize: 'contain',
+                maskSize: 'contain',
+                WebkitMaskPosition: 'center',
+                maskPosition: 'center',
+                WebkitMaskRepeat: 'no-repeat',
+                maskRepeat: 'no-repeat',
               }}
-            />
+            >
+              <span
+                className="absolute rounded-full pointer-events-none"
+                style={{
+                  left: `${bowlGeo.bowlCenterLocal.x}px`,
+                  top: `${bowlGeo.bowlCenterLocal.y}px`,
+                  width: `${Math.round(bowlGeo.bowlRectInBox.width * 1.08)}px`,
+                  height: `${Math.round(bowlGeo.bowlRectInBox.height * 1.08)}px`,
+                  transform: 'translate(-50%, -50%)',
+                  background:
+                    'radial-gradient(ellipse at 44% 46%, rgba(255, 255, 255, 0.86) 0%, rgba(226, 238, 255, 0.34) 58%, transparent 100%)',
+                }}
+              />
+            </div>
           )}
         </div>
       );
+    }
 
     case 'papel':
       return (

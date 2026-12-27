@@ -44,4 +44,11 @@ Este jogo é exclusivamente a adaptação jogável do **Livro I** de *Café com 
 3. **Experiências efetivamente consolidadas nesta etapa**: **Prólogo** e **Xícaras 001–010**, com travessia contínua na estrutura compartilhada à mesa, participação ativa e contemplativa unificadas, preservação de decisões pessoais (como aceitar ou recusar café, adoçar após a verdade ou testar o trinco do porão), despedidas, intervalos temporais, snapshots de entrada por visita para revisitas isoladas e continuidade legítima para a **011** e demais conteúdos preservados.
 4. **Próxima frente (direção artística)**: integração das artes definitivas aprovadas para as poses do Bode, pinturas do prólogo, reflexos da 002, frascos da 003 e objetos/elementos espaciais das xícaras 004–010, usando os espaços já catalogados em `src/game/assets.ts` (`PROVISIONAL_ART_ASSETS`) sem alterar a lógica narrativa.
 
+---
+
+## 5. Pendências autorais registradas (verificação transparente)
+
+- **Xícara 016 — Origem do pano na prateleira do porão (`cup_016_cellar_cloth_origin`)**: o manuscrito literário integral da décima sexta manhã não integra os arquivos deste repositório (`src/game/anatomiaInvisivel.ts` registra apenas *"O pano."* na lista da prateleira). No código existente do Portal I, `SHELF_016_META.pano` remete ao pano escuro da **Xícara 002** (*"O pano escuro manchado de café da manhã da luz forte."*), enquanto `inspectCellarShelfItemIn016` remete à **Xícara 011** (*"O pano manchado da tigela de água guarda a marca escura sem vergonha."*, embora a 011 nomeie seu tecido como *"o pano limpo"*). Conforme diretriz editorial, nenhuma referência foi suprimida ou inventada arbitrariamente: o ponto permanece registrado em `AUTHORIAL_PENDING_RESOLUTIONS` (`src/game/morningsPortal1Late.ts`) aguardando conferência direta no manuscrito autoral da 016.
+
+
 

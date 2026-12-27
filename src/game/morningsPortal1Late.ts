@@ -12,6 +12,7 @@ import {
   transferCoffeeFromKettleToCup,
   validateEncounterChoice,
 } from './encounterEngine';
+import { computeLantern016RigGeometry } from './materialArtSpec';
 import { updateNarrativeObject } from './narrativeObjects';
 import {
   BodePose,
@@ -869,40 +870,92 @@ export const CELLAR_MATERIAL_IDENTITY_THRESHOLD_016 = 0.28;
 export const CELLAR_DETAIL_RECOGNITION_THRESHOLD_016 = 0.48;
 
 export interface LanternFlameOrigin016 {
-  /** Unified flame X% (0..100) on the 16:9 cellar painting */
+  /** Unified flame X% (0..100) derived strictly from the transformed painted flame on lamparina_016.webp */
   x: number;
-  /** Unified flame Y% (0..100) on the 16:9 cellar painting */
+  /** Unified flame Y% (0..100) derived strictly from the transformed painted flame on lamparina_016.webp */
   y: number;
-  /** Rendered lantern rig top% */
+  /** Rendered lantern rig center top% */
   lanternTopPct: number;
-  /** Gentle pendulum swing angle in degrees */
+  /** Gentle pendulum swing input angle in degrees */
   swingDeg: number;
-  /** Lantern pendulum swing in radians */
+  /** Applied lantern pendulum swing in radians around the wire bail */
   swingRad: number;
+  /** Transformed bail suspension contact point (%) */
+  bailX: number;
+  bailY: number;
+  /** Transformed flat brass base center (%) */
+  baseX: number;
+  baseY: number;
 }
 
 /**
- * Single authoritative flame coordinate calculation for Cup 016 (Part VII — Item 45).
- * Shared identically by the visual lantern beam/halo, cellar object reveal evaluation,
- * and shelf inspection availability so visual light and gameplay logic never diverge.
+ * Single authoritative flame coordinate calculation for Cup 016 (V43 Part V — Items 23–25).
+ * Derives the optical light origin strictly from the real transformed pixel position of the
+ * painted flame in `lamparina_016.webp` (240×512) pivoting around its wire bail (`53.64%, 2.15%`),
+ * eliminating the ~31 logical pixel vertical divergence while preserving recognition thresholds (0.28 / 0.48).
  */
 export function computeLanternFlameOrigin016(
   lanternX: number,
   lanternY: number
 ): LanternFlameOrigin016 {
-  const lanternTopPct = Math.min(85, lanternY + 4.4);
-  const swingDeg = Math.max(-9, Math.min(9, (lanternX - 50) * 0.16));
-  const swingRad = (-swingDeg * 0.55 * Math.PI) / 180;
-  const x = Math.max(4, Math.min(96, lanternX - Math.sin(swingRad) * 3.8));
-  const y = Math.max(8, Math.min(92, lanternTopPct - 0.6 + (1 - Math.cos(swingRad)) * 2.2));
+  const rig = computeLantern016RigGeometry(lanternX, lanternY);
+  const x = Math.max(4, Math.min(96, rig.points.flamePct.x));
+  const y = Math.max(8, Math.min(92, rig.points.flamePct.y));
   return {
     x: Number(x.toFixed(2)),
     y: Number(y.toFixed(2)),
-    lanternTopPct: Number(lanternTopPct.toFixed(2)),
-    swingDeg: Number(swingDeg.toFixed(2)),
-    swingRad,
+    lanternTopPct: rig.lanternBoxCenterPct.y,
+    swingDeg: rig.swingDeg,
+    swingRad: rig.swingRad,
+    bailX: rig.points.bailPct.x,
+    bailY: rig.points.bailPct.y,
+    baseX: rig.points.basePct.x,
+    baseY: rig.points.basePct.y,
   };
 }
+
+/**
+ * V43 Part V (Item 25): Computes the exact `(lanternX, lanternY)` placement whose effective
+ * transformed flame origin lands directly on `(targetX, targetY)`, used by assisted demonstrations.
+ */
+export function solveLanternPositionForFlameTarget016(
+  targetX: number,
+  targetY: number
+): { x: number; y: number } {
+  let lx = targetX;
+  let ly = targetY;
+  for (let iter = 0; iter < 3; iter++) {
+    const f = computeLanternFlameOrigin016(lx, ly);
+    lx = Math.max(8, Math.min(92, lx + (targetX - f.x)));
+    ly = Math.max(12, Math.min(92, ly + (targetY - f.y)));
+  }
+  return {
+    x: Math.round(lx),
+    y: Math.round(ly),
+  };
+}
+
+/**
+ * V43 Part VII (Item 31): Explicit editorial registry of authorial pending resolutions.
+ * The full external manuscript of the 16th morning is not present in this repository, and the
+ * in-repo authorial text (`anatomiaInvisivel.ts`) refers solely to "O pano." without choosing
+ * between Cup 002's coffee-stained dark cloth and Cup 011's cloth beside the water bowl.
+ * Per editorial discipline, neither existing reference is arbitrarily erased or fabricated.
+ */
+export const AUTHORIAL_PENDING_RESOLUTIONS = [
+  {
+    id: 'cup_016_cellar_cloth_origin',
+    episodeId: '016',
+    status: 'pending_authorial_manuscript_confirmation' as const,
+    existingReferences: {
+      shelfMeta016: 'O pano escuro manchado de café da manhã da luz forte.',
+      inspectCellarShelfItemIn016: 'O pano manchado da tigela de água guarda a marca escura sem vergonha.',
+      anatomiaInvisivel: 'O pano.',
+    },
+    editorialNote:
+      'Aguardando conferência no manuscrito autoral integral da décima sexta manhã para confirmar se o pano da prateleira remete exclusivamente à Xícara 002, à Xícara 011 ou a uma condensação simbólica entre ambas.',
+  },
+] as const;
 
 export function isPointInRegion2D(x: number, y: number, region: RectRegion2D): boolean {
   return x >= region.xMin && x <= region.xMax && y >= region.yMin && y <= region.yMax;
@@ -4345,18 +4398,21 @@ export function advancePortal1LateMorning(
     if (choiceId === 'c016_aproximar_soleira') return setCellarDescentViewIn016(world, 'door_threshold');
     if (choiceId === 'c016_iluminar_degrau') {
       const target = getStepTargetForView016(enc.descentView ?? 'table');
-      return moveLanternBeamIn016(world, target.x, target.y);
+      const solved = solveLanternPositionForFlameTarget016(target.x, target.y);
+      return moveLanternBeamIn016(world, solved.x, solved.y);
     }
     if (choiceId === 'c016_descer_degraus') return setCellarDescentViewIn016(world, 'cellar_steps');
     if (choiceId === 'c016_iluminar_prateleira') {
       const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;
-      return moveLanternBeamIn016(world, shelfTarget.x, shelfTarget.y);
+      const solved = solveLanternPositionForFlameTarget016(shelfTarget.x, shelfTarget.y);
+      return moveLanternBeamIn016(world, solved.x, solved.y);
     }
     if (choiceId === 'c016_observar_vestigio') {
       const shelfTarget = SHELF_ITEM_POSITIONS_016.frasco_medo;
+      const solved = solveLanternPositionForFlameTarget016(shelfTarget.x, shelfTarget.y);
       const aimed = isShelfItemIlluminated016(enc, 'frasco_medo')
         ? world
-        : moveLanternBeamIn016(world, shelfTarget.x, shelfTarget.y).world;
+        : moveLanternBeamIn016(world, solved.x, solved.y).world;
       return inspectCellarShelfItemIn016(aimed, 'frasco_medo');
     }
     if (choiceId === 'c016_concluir') {

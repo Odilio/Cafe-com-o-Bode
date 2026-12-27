@@ -14,7 +14,11 @@ import {
   CUP005_CHALK_SEGMENTS_PER_LINE,
 } from '../../game/manipulationGrammar';
 import { getPersistedChair009Position } from '../../game/materialObjects';
-import { computeSolidPorcelainComposite } from '../../game/materialArtSpec';
+import {
+  computeCup006CrackLayers,
+  computeSolidPorcelainComposite,
+  resolveSpoonBowlGeometry,
+} from '../../game/materialArtSpec';
 import {
   ContainmentLock007Action,
   evaluateCup007SpatialState,
@@ -1863,150 +1867,130 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                   </div>
                 );
               })()}
-              {/* Surface-mapped, vessel-clipped hairline crack appearing strictly after estalo (never floating outside porcelain) */}
-              {enc006.hairlineCrackHeard && (
-                <svg
-                  viewBox="0 0 512 512"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 w-full h-full z-[2] transition-transform duration-150 ease-out"
-                  style={{ transform: `scaleY(${cupRender006.tiltScaleY})` }}
-                >
-                  <defs>
-                    <clipPath id="cup006CrackClipExt">
-                      <ellipse
-                        cx={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.cx}
-                        cy={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.cy}
-                        rx={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.rx}
-                        ry={CUP006_CRACK_GEOMETRY.exterior_white.clipEllipse.ry}
-                      />
-                    </clipPath>
-                    <clipPath id="cup006CrackClipRim">
-                      <ellipse
-                        cx={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.cx}
-                        cy={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.cy}
-                        rx={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.rx}
-                        ry={CUP006_CRACK_GEOMETRY.rim_contrast.clipEllipse.ry}
-                      />
-                    </clipPath>
-                    <clipPath id="cup006CrackClipInt">
-                      <ellipse
-                        cx={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.cx}
-                        cy={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.cy}
-                        rx={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.rx}
-                        ry={CUP006_CRACK_GEOMETRY.interior_dark.clipEllipse.ry}
-                      />
-                    </clipPath>
-                  </defs>
-                  {/* Exterior side view: crack occluded behind outer white porcelain (rim-lip hairline hint only) */}
-                  {cupRender006.wExterior > 0.02 && (
-                    <g
-                      clipPath="url(#cup006CrackClipExt)"
-                      data-testid={cupRender006.perspective === 'exterior_white' ? 'hairline-crack-006' : undefined}
-                      data-crack-perspective="exterior_white"
-                      data-occluded="true"
-                      opacity={Number((cupRender006.wExterior * CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity).toFixed(2))}
-                    >
-                      <path
-                        d={CUP006_CRACK_GEOMETRY.exterior_white.primaryPath}
-                        fill="none"
-                        stroke="#3B3026"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                      />
-                    </g>
-                  )}
-                  {/* Rim contrast view: anchored pixel-for-pixel along the upper-right dark inner glaze wall */}
-                  {cupRender006.wRim > 0.02 && (
-                    <g
-                      clipPath="url(#cup006CrackClipRim)"
-                      data-testid={cupRender006.perspective === 'rim_contrast' ? 'hairline-crack-006' : undefined}
-                      data-crack-perspective="rim_contrast"
-                      data-occluded="false"
-                      opacity={Number((cupRender006.wRim * CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity).toFixed(2))}
-                    >
-                      <path
-                        d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
-                        fill="none"
-                        stroke="rgba(226, 214, 194, 0.44)"
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                        transform="translate(1.2, 0.8)"
-                      />
-                      <path
-                        d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
-                        fill="none"
-                        stroke="#090C0D"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                      />
-                      {CUP006_CRACK_GEOMETRY.rim_contrast.branchPath && (
-                        <>
-                          <path
-                            d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
-                            fill="none"
-                            stroke="rgba(222, 210, 190, 0.34)"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            transform="translate(1, 0.6)"
-                          />
-                          <path
-                            d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
-                            fill="none"
-                            stroke="#090C0D"
-                            strokeWidth="1.6"
-                            strokeLinecap="round"
-                          />
-                        </>
-                      )}
-                    </g>
-                  )}
-                  {/* Interior top-down view: identical 12:45 -> 2:15 upper-right inner wall fissure */}
-                  {cupRender006.wInterior > 0.02 && (
-                    <g
-                      clipPath="url(#cup006CrackClipInt)"
-                      data-testid={cupRender006.perspective === 'interior_dark' ? 'hairline-crack-006' : undefined}
-                      data-crack-perspective="interior_dark"
-                      data-occluded="false"
-                      opacity={Number((cupRender006.wInterior * CUP006_CRACK_GEOMETRY.interior_dark.maxOpacity).toFixed(2))}
-                    >
-                      <path
-                        d={CUP006_CRACK_GEOMETRY.interior_dark.primaryPath}
-                        fill="none"
-                        stroke="rgba(226, 214, 194, 0.46)"
-                        strokeWidth="2.8"
-                        strokeLinecap="round"
-                        transform="translate(1.2, 0.8)"
-                      />
-                      <path
-                        d={CUP006_CRACK_GEOMETRY.interior_dark.primaryPath}
-                        fill="none"
-                        stroke="#090C0D"
-                        strokeWidth="2.3"
-                        strokeLinecap="round"
-                      />
-                      {CUP006_CRACK_GEOMETRY.interior_dark.branchPath && (
-                        <>
-                          <path
-                            d={CUP006_CRACK_GEOMETRY.interior_dark.branchPath}
-                            fill="none"
-                            stroke="rgba(222, 210, 190, 0.34)"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            transform="translate(1, 0.6)"
-                          />
-                          <path
-                            d={CUP006_CRACK_GEOMETRY.interior_dark.branchPath}
-                            fill="none"
-                            stroke="#090C0D"
-                            strokeWidth="1.7"
-                            strokeLinecap="round"
-                          />
-                        </>
-                      )}
-                    </g>
-                  )}
-                </svg>
-              )}
+              {/* V43 Items 18–19: Surface-mapped, porcelain-silhouette-masked continuous hairline crack appearing strictly after estalo */}
+              {enc006.hairlineCrackHeard && (() => {
+                const crackLayers = computeCup006CrackLayers({
+                  hairlineCrackHeard: enc006.hairlineCrackHeard,
+                  wExterior: cupRender006.wExterior,
+                  wRim: cupRender006.wRim,
+                  wInterior: cupRender006.wInterior,
+                  maxOpacities: {
+                    exterior_white: CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity,
+                    rim_contrast: CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity,
+                    interior_dark: CUP006_CRACK_GEOMETRY.interior_dark.maxOpacity,
+                  },
+                });
+                const specs = [
+                  {
+                    perspective: 'exterior_white' as const,
+                    sprite: ASSETS.xicara006CopoExterior,
+                    opacity: crackLayers.exteriorOpacity,
+                    geom: CUP006_CRACK_GEOMETRY.exterior_white,
+                    occluded: true,
+                    highlightStroke: null as string | null,
+                    darkStroke: '#3B3026',
+                    darkWidth: 2.4,
+                  },
+                  {
+                    perspective: 'rim_contrast' as const,
+                    sprite: ASSETS.xicara006CopoBorda,
+                    opacity: crackLayers.rimOpacity,
+                    geom: CUP006_CRACK_GEOMETRY.rim_contrast,
+                    occluded: false,
+                    highlightStroke: 'rgba(226, 214, 194, 0.44)',
+                    darkStroke: '#090C0D',
+                    darkWidth: 2.2,
+                  },
+                  {
+                    perspective: 'interior_dark' as const,
+                    sprite: ASSETS.xicara006CopoInterior,
+                    opacity: crackLayers.interiorOpacity,
+                    geom: CUP006_CRACK_GEOMETRY.interior_dark,
+                    occluded: false,
+                    highlightStroke: 'rgba(226, 214, 194, 0.46)',
+                    darkStroke: '#090C0D',
+                    darkWidth: 2.3,
+                  },
+                ];
+
+                return (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full z-[2] transition-transform duration-150 ease-out"
+                    style={{ transform: `scaleY(${cupRender006.tiltScaleY})` }}
+                  >
+                    {specs.map((spec) => {
+                      if (spec.opacity <= 0.01) return null;
+                      return (
+                        <div
+                          key={spec.perspective}
+                          data-testid={
+                            cupRender006.perspective === spec.perspective
+                              ? 'hairline-crack-006'
+                              : undefined
+                          }
+                          data-crack-perspective={spec.perspective}
+                          data-crack-masked="true"
+                          data-occluded={spec.occluded ? 'true' : 'false'}
+                          className="absolute inset-0 w-full h-full"
+                          style={{
+                            opacity: spec.opacity,
+                            WebkitMaskImage: `url(${spec.sprite})`,
+                            maskImage: `url(${spec.sprite})`,
+                            WebkitMaskSize: 'contain',
+                            maskSize: 'contain',
+                            WebkitMaskPosition: 'center',
+                            maskPosition: 'center',
+                            WebkitMaskRepeat: 'no-repeat',
+                            maskRepeat: 'no-repeat',
+                          }}
+                        >
+                          <svg viewBox="0 0 512 512" className="w-full h-full">
+                            {spec.highlightStroke && (
+                              <path
+                                d={spec.geom.primaryPath}
+                                fill="none"
+                                stroke={spec.highlightStroke}
+                                strokeWidth={spec.darkWidth + 0.4}
+                                strokeLinecap="round"
+                                transform="translate(1.2, 0.8)"
+                              />
+                            )}
+                            <path
+                              d={spec.geom.primaryPath}
+                              fill="none"
+                              stroke={spec.darkStroke}
+                              strokeWidth={spec.darkWidth}
+                              strokeLinecap="round"
+                            />
+                            {spec.geom.branchPath && (
+                              <>
+                                {spec.highlightStroke && (
+                                  <path
+                                    d={spec.geom.branchPath}
+                                    fill="none"
+                                    stroke="rgba(222, 210, 190, 0.34)"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    transform="translate(1, 0.6)"
+                                  />
+                                )}
+                                <path
+                                  d={spec.geom.branchPath}
+                                  fill="none"
+                                  stroke={spec.darkStroke}
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                />
+                              </>
+                            )}
+                          </svg>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </button>
           <div className="mt-1 flex items-center justify-center gap-1.5 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
@@ -2536,10 +2520,23 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 const dy = (e.clientY - drag.startY) / Math.max(0.25, stageScale);
                 if (Math.hypot(dx, dy) > 8) drag.moved = true;
                 setSugarSpoonOffset008({ x: dx, y: dy });
-                // Passing empty spoon over sugar bowl center (894, 589) loads sugar onto the spoon!
-                const spoonX = 960 + dx;
-                const spoonY = 584 + dy;
-                const distToSugarBowl = Math.hypot(spoonX - 894, spoonY - 589);
+                // V43 Item 12: Compute exact transformed stage coordinates of the visible silver bowl
+                // (`424×108`, bowl LEFT inside `left:924 top:618 w:72 h:44 rotate(-14deg)`)
+                const liveBowl = resolveSpoonBowlGeometry({
+                  boxLeft: 924,
+                  boxTop: 618,
+                  boxWidth: 72,
+                  boxHeight: 44,
+                  fit: 'contain',
+                  flipX: false,
+                  rotateDeg: -14,
+                  translateX: dx,
+                  translateY: dy,
+                });
+                const distToSugarBowl = Math.hypot(
+                  liveBowl.bowlCenterStage.x - 894,
+                  liveBowl.bowlCenterStage.y - 589
+                );
                 if (drag.moved && !spoonHasSugar && !drag.loadedDuringDrag && distToSugarBowl < 66) {
                   drag.loadedDuringDrag = true;
                   onLoadSugarOntoSpoon?.();
@@ -2554,9 +2551,21 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 } catch {
                   // Ignore
                 }
-                const dropX = 960 + sugarSpoonOffset008.x;
-                const dropY = 584 + sugarSpoonOffset008.y;
-                const distToCup = Math.hypot(dropX - cupStage008.x, dropY - cupStage008.y);
+                const dropBowl = resolveSpoonBowlGeometry({
+                  boxLeft: 924,
+                  boxTop: 618,
+                  boxWidth: 72,
+                  boxHeight: 44,
+                  fit: 'contain',
+                  flipX: false,
+                  rotateDeg: -14,
+                  translateX: sugarSpoonOffset008.x,
+                  translateY: sugarSpoonOffset008.y,
+                });
+                const distToCup = Math.hypot(
+                  dropBowl.bowlCenterStage.x - cupStage008.x,
+                  dropBowl.bowlCenterStage.y - cupStage008.y
+                );
                 setSugarSpoonOffset008({ x: 0, y: 0 });
                 if (paused) return;
                 if (drag?.moved) {
@@ -2611,18 +2620,48 @@ export const Portal1StageProps: React.FC<Portal1StagePropsProps> = ({
                 draggable={false}
                 className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
               />
-              {/* Visible white crystalline sugar mound in the spoon bowl whenever loaded */}
-              {spoonHasSugar && (
-                <svg
-                  data-testid="spoon-sugar-mound-008"
-                  viewBox="0 0 72 44"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 w-full h-full"
-                >
-                  <ellipse cx="22" cy="21" rx="9" ry="5.5" fill="#FBF6EC" opacity="0.95" />
-                  <ellipse cx="22" cy="19.5" rx="5.5" ry="3.2" fill="#FFFFFF" opacity="0.92" />
-                </svg>
-              )}
+              {/* V43 Item 11: Visible crystalline sugar mound masked strictly inside colher_concha_mask.webp */}
+              {spoonHasSugar && (() => {
+                const cup008Bowl = resolveSpoonBowlGeometry({
+                  boxLeft: 0,
+                  boxTop: 0,
+                  boxWidth: 72,
+                  boxHeight: 44,
+                  fit: 'contain',
+                  flipX: false,
+                });
+                return (
+                  <div
+                    data-testid="spoon-sugar-mound-008"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                    style={{
+                      WebkitMaskImage: `url(${ASSETS.colherConchaMask})`,
+                      maskImage: `url(${ASSETS.colherConchaMask})`,
+                      WebkitMaskSize: 'contain',
+                      maskSize: 'contain',
+                      WebkitMaskPosition: 'center',
+                      maskPosition: 'center',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                    }}
+                  >
+                    <span
+                      className="absolute rounded-full"
+                      style={{
+                        left: `${cup008Bowl.bowlCenterLocal.x}px`,
+                        top: `${cup008Bowl.bowlCenterLocal.y}px`,
+                        width: `${(cup008Bowl.bowlRectInBox.width * 0.94).toFixed(1)}px`,
+                        height: `${(cup008Bowl.bowlRectInBox.height * 0.9).toFixed(1)}px`,
+                        transform: 'translate(-50%, -50%)',
+                        background:
+                          'radial-gradient(ellipse at 46% 42%, #FFFFFF 0%, #FBF6EC 58%, #E6D9BF 92%, transparent 100%)',
+                        boxShadow: 'inset 0 -1px 2px rgba(140, 120, 92, 0.42)',
+                      }}
+                    />
+                  </div>
+                );
+              })()}
               <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 absolute -bottom-4 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#15171D]/92 text-[10.5px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
                 {spoonHasSugar ? 'Levar açúcar à xícara' : 'Colher açúcar ou mexer'}
               </span>

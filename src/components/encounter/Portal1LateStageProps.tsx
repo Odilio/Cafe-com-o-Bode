@@ -24,7 +24,12 @@ import {
   resolveCup013PostBellDropDecision,
   SALT_BOUNDARY_X_012,
   SHELF_ITEM_POSITIONS_016,
+  solveLanternPositionForFlameTarget016,
 } from '../../game/morningsPortal1Late';
+import {
+  computeLantern016RigGeometry,
+  LANTERN_016_MATERIAL_ANCHORS,
+} from '../../game/materialArtSpec';
 import { ProgressiveHintTarget } from '../../game/progressiveHints';
 import { applyGrabOffset, computeGrabOffset } from '../../game/progressiveHintsHelpers';
 import {
@@ -34,7 +39,7 @@ import {
   WorldState,
 } from '../../game/types';
 import { clientToCoverPercent, useCoverFrame } from '../../utils/coverFrame';
-import { PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
+import { HAND_SPRITE_LANDMARKS, PlayerHandAnchorPoint } from '../../game/playerHandsChoreography';
 
 interface Portal1LateStagePropsProps {
   world: WorldState;
@@ -2847,11 +2852,20 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                 : ''
             }`}
           >
-            <span className="pointer-events-none absolute inset-x-3 bottom-1 h-5 rounded-full bg-black/80 blur-[6px]" />
+            <span
+              className="pointer-events-none absolute h-5 w-[64px] -translate-x-1/2 rounded-full bg-black/80 blur-[6px]"
+              style={{
+                left: `${(LANTERN_016_MATERIAL_ANCHORS.baseCenter.normX * 100).toFixed(2)}%`,
+                bottom: '2px',
+              }}
+            />
             {enc.lanternLit && (
               <span
-                className="pointer-events-none absolute left-1/2 top-[48%] h-[180px] w-[180px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+                data-testid="cup016-table-flame-glow"
+                className="pointer-events-none absolute h-[180px] w-[180px] -translate-x-1/2 -translate-y-1/2 rounded-full"
                 style={{
+                  left: `${(LANTERN_016_MATERIAL_ANCHORS.flameCenter.normX * 100).toFixed(2)}%`,
+                  top: `${(LANTERN_016_MATERIAL_ANCHORS.flameCenter.normY * 100).toFixed(2)}%`,
                   background:
                     'radial-gradient(circle, rgba(235,176,88,0.34) 0%, rgba(210,138,54,0.12) 45%, transparent 72%)',
                 }}
@@ -2969,7 +2983,8 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   if (!inDeepCellar && enc.stepsIlluminated) {
                     onSetCellarDescentView016?.('cellar_steps');
                   } else {
-                    sweepLanternBeamTo016(stepTarget.x, stepTarget.y);
+                    const solvedStep = solveLanternPositionForFlameTarget016(stepTarget.x, stepTarget.y);
+                    sweepLanternBeamTo016(solvedStep.x, solvedStep.y);
                   }
                 }}
                 style={{
@@ -3016,17 +3031,17 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                     className="pointer-events-none absolute inset-0"
                   >
                     <div
-                      className="absolute left-[18%] top-[10%] h-[54%] w-[44%]"
+                      className="absolute inset-0"
                       style={{
-                        opacity: Number((archLight016.stoneWallLight * 0.42).toFixed(2)),
-                        background: `radial-gradient(ellipse 76% 70% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 18) / 44) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 10) / 54) * 100))}%, rgba(188,194,198,0.22) 0%, rgba(132,126,118,0.09) 48%, transparent 80%)`,
+                        opacity: Number((archLight016.stoneWallLight * 0.34).toFixed(2)),
+                        background: `radial-gradient(ellipse 26% 24% at ${unifiedFlame016.x.toFixed(1)}% ${unifiedFlame016.y.toFixed(1)}%, rgba(188,194,198,0.18) 0%, rgba(132,126,118,0.06) 52%, transparent 86%)`,
                       }}
                     />
                     <div
-                      className="absolute left-[14%] top-[56%] h-[38%] w-[44%]"
+                      className="absolute inset-0"
                       style={{
-                        opacity: Number((archLight016.stepsLight * 0.48).toFixed(2)),
-                        background: `radial-gradient(ellipse 72% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 14) / 44) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 56) / 38) * 100))}%, rgba(214,186,144,0.24) 0%, rgba(124,116,110,0.10) 52%, transparent 82%)`,
+                        opacity: Number((archLight016.stepsLight * 0.38).toFixed(2)),
+                        background: `radial-gradient(ellipse 24% 20% at ${Math.max(22, Math.min(58, unifiedFlame016.x - 6)).toFixed(1)}% ${Math.max(58, Math.min(86, unifiedFlame016.y + 12)).toFixed(1)}%, rgba(214,186,144,0.20) 0%, rgba(124,116,110,0.06) 54%, transparent 86%)`,
                       }}
                     />
                   </div>
@@ -3043,20 +3058,24 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                       data-lower-plank-light={archLight016.lowerPlankLight.toFixed(2)}
                       className="pointer-events-none absolute inset-0"
                     >
-                      {/* Warm matte oak shelf upright beam catchlight */}
+                      {/* Warm matte oak shelf upright beam catchlight (softly feathered vertically) */}
                       <div
                         className="absolute left-[54.2%] top-[15%] h-[50%] w-[2.4%] rounded-[1px]"
                         style={{
-                          opacity: Number((archLight016.shelfUprightLight * 0.65).toFixed(2)),
-                          background: `linear-gradient(to right, rgba(232,174,98,0.34), rgba(136,86,42,0.12) 60%, rgba(12,7,4,0.38))`,
+                          opacity: Number((archLight016.shelfUprightLight * 0.46).toFixed(2)),
+                          background: `linear-gradient(to right, rgba(232,174,98,0.28), rgba(136,86,42,0.10) 60%, transparent 100%)`,
+                          WebkitMaskImage:
+                            'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)',
+                          maskImage:
+                            'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)',
                         }}
                       />
                       {/* Upper wooden shelf plank warm catchlight & directional underside cast shadow */}
                       <div
                         className="absolute left-[54%] top-[24.2%] h-[2.2%] w-[32%] rounded-[1px]"
                         style={{
-                          opacity: Number((archLight016.upperPlankLight * 0.72).toFixed(2)),
-                          background: `radial-gradient(ellipse 72% 140% at ${Math.max(6, Math.min(94, ((unifiedFlame016.x - 54) / 32) * 100))}% 20%, rgba(244,192,114,0.44) 0%, rgba(176,116,54,0.18) 54%, transparent 88%)`,
+                          opacity: Number((archLight016.upperPlankLight * 0.62).toFixed(2)),
+                          background: `radial-gradient(ellipse 68% 120% at ${Math.max(12, Math.min(88, ((unifiedFlame016.x - 54) / 32) * 100))}% 35%, rgba(244,192,114,0.38) 0%, rgba(176,116,54,0.14) 54%, transparent 88%)`,
                         }}
                       />
                       <div
@@ -3069,15 +3088,15 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           opacity: archLight016.upperPlankUndersideShadow.opacity,
                           transform: `translateX(${archLight016.upperPlankUndersideShadow.offsetX}px)`,
                           background:
-                            'linear-gradient(to bottom, rgba(4,3,2,0.92) 0%, rgba(8,5,3,0.58) 46%, transparent 100%)',
+                            'linear-gradient(to bottom, rgba(4,3,2,0.88) 0%, rgba(8,5,3,0.48) 48%, transparent 100%)',
                         }}
                       />
                       {/* Lower wooden shelf plank warm catchlight & directional underside cast shadow */}
                       <div
                         className="absolute left-[54%] top-[51.5%] h-[2.4%] w-[32%] rounded-[1px]"
                         style={{
-                          opacity: Number((archLight016.lowerPlankLight * 0.72).toFixed(2)),
-                          background: `radial-gradient(ellipse 72% 140% at ${Math.max(6, Math.min(94, ((unifiedFlame016.x - 54) / 32) * 100))}% 20%, rgba(244,192,114,0.44) 0%, rgba(176,116,54,0.18) 54%, transparent 88%)`,
+                          opacity: Number((archLight016.lowerPlankLight * 0.62).toFixed(2)),
+                          background: `radial-gradient(ellipse 68% 120% at ${Math.max(12, Math.min(88, ((unifiedFlame016.x - 54) / 32) * 100))}% 35%, rgba(244,192,114,0.38) 0%, rgba(176,116,54,0.14) 54%, transparent 88%)`,
                         }}
                       />
                       <div
@@ -3090,32 +3109,34 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                           opacity: archLight016.lowerPlankUndersideShadow.opacity,
                           transform: `translateX(${archLight016.lowerPlankUndersideShadow.offsetX}px)`,
                           background:
-                            'linear-gradient(to bottom, rgba(4,3,2,0.92) 0%, rgba(8,5,3,0.58) 46%, transparent 100%)',
+                            'linear-gradient(to bottom, rgba(4,3,2,0.88) 0%, rgba(8,5,3,0.48) 48%, transparent 100%)',
                         }}
                       />
                     </div>
-                    {/* Localized warm lantern specular wash across the wooden shelf bay anchored strictly to unified flame origin */}
+                    {/* Full-bleed warm lantern specular wash across the wooden shelf bay anchored strictly to unified flame origin (zero rectangular box seams) */}
                     <div
                       aria-hidden="true"
-                      className={`pointer-events-none absolute left-[52%] top-[18%] h-[44%] w-[36%] transition-opacity duration-300 ${
-                        activeHintTarget === 'cellar_shelf_016'
-                          ? 'rounded-sm border border-[#D8B579]/34 shadow-[inset_0_0_28px_rgba(216,181,121,0.18)]'
-                          : ''
-                      }`}
+                      className="pointer-events-none absolute inset-0 transition-opacity duration-300"
                       style={{
                         opacity:
                           activeHintTarget === 'cellar_shelf_016'
-                            ? 0.72
+                            ? 0.68
                             : Math.min(
-                                0.56,
+                                0.52,
                                 Math.max(
                                   0.04,
-                                  Math.max(archLight016.upperPlankLight, archLight016.lowerPlankLight) * 0.62
+                                  Math.max(archLight016.upperPlankLight, archLight016.lowerPlankLight) * 0.58
                                 )
                               ),
-                        background: `radial-gradient(ellipse 74% 64% at ${Math.max(5, Math.min(95, ((unifiedFlame016.x - 52) / 36) * 100))}% ${Math.max(5, Math.min(95, ((unifiedFlame016.y - 18) / 44) * 100))}%, rgba(242,190,108,0.24) 0%, rgba(186,132,62,0.08) 54%, transparent 82%)`,
+                        background: `radial-gradient(ellipse 26% 24% at ${unifiedFlame016.x.toFixed(1)}% ${unifiedFlame016.y.toFixed(1)}%, rgba(242,190,108,0.22) 0%, rgba(186,132,62,0.07) 52%, transparent 86%)`,
                       }}
                     />
+                    {activeHintTarget === 'cellar_shelf_016' && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-[53%] top-[19%] h-[42%] w-[34%] rounded-sm border border-[#D8B579]/34 shadow-[inset_0_0_28px_rgba(216,181,121,0.18)]"
+                      />
+                    )}
                     {SHELF_016_META.map((item) => {
                       const pos = SHELF_ITEM_POSITIONS_016[item.id];
                       const reveal = evaluateCellarObjectReveal016(enc, item.id);
@@ -3374,84 +3395,119 @@ export const Portal1LateStageProps: React.FC<Portal1LateStagePropsProps> = ({
                   );
                 })()}
 
-                {/* Physically held painted oil lantern + protagonist's lantern-holding hand & wool sleeve continuously linked to the bail */}
-                <div
-                  data-testid="cup016-held-lantern-rig"
-                  className="pointer-events-none absolute"
-                  style={{
-                    left: `${enc.lanternX}%`,
-                    top: `${unifiedFlame016.lanternTopPct}%`,
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                >
-                  {/* Warm candlelight halo emanating right from the glass wick chamber */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-[48%] h-[164px] w-[164px] -translate-x-1/2 -translate-y-1/2 rounded-full"
-                    style={{
-                      transform: `translate(calc(-50% - ${(Math.sin(unifiedFlame016.swingRad) * 44).toFixed(1)}px), -50%)`,
-                      background:
-                        'radial-gradient(circle, rgba(246,192,102,0.36) 0%, rgba(214,140,56,0.14) 48%, transparent 74%)',
-                    }}
-                  />
-                  {/* Painted brass & iron lantern hanging naturally from the fingers */}
-                  <img
-                    src={ASSETS.lamparina016}
-                    alt="Lampião aceso sustentado pela mão na descida do porão"
-                    data-testid="cup016-lantern"
-                    style={{
-                      transformOrigin: '50% 8%',
-                      transform: `rotate(${(-unifiedFlame016.swingDeg * 0.55).toFixed(2)}deg)`,
-                    }}
-                    className="pointer-events-none relative z-[2] h-[142px] w-auto max-w-none object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.48)]"
-                    draggable={false}
-                  />
-                  {/* Pictorial dark wool coat sleeve extending seamlessly from the hand's wrist cuff into the cellar shadows */}
-                  <img
-                    src={ASSETS.mangaTecidoJogador}
-                    alt=""
-                    aria-hidden="true"
-                    data-testid="cup016-lantern-forearm"
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute z-[3] max-w-none object-fill"
-                    style={{
-                      left: 'calc(50% + 52px)',
-                      top: '48px',
-                      width: '440px',
-                      height: '104px',
-                      transformOrigin: '0% 50%',
-                      transform: `translate3d(0, -50%, 0) rotate(${(36 + unifiedFlame016.swingDeg * 0.25).toFixed(2)}deg)`,
-                      WebkitMaskImage:
-                        'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 10%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
-                      maskImage:
-                        'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 10%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
-                      filter: 'brightness(0.84) contrast(1.06) drop-shadow(0 12px 20px rgba(0,0,0,0.86))',
-                    }}
-                  />
-                  {/* Dedicated painted protagonist hand clasping the upper lantern bail (`mao_jogador_direita_lamparina.webp`) */}
-                  <img
-                    src={ASSETS.maoJogadorDireitaLamparina}
-                    alt=""
-                    aria-hidden="true"
-                    data-testid="cup016-lantern-hand"
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    style={{
-                      position: 'absolute',
-                      left: '50%',
-                      top: '-4px',
-                      width: '256px',
-                      height: '256px',
-                      transform: `translate(-34%, -42%) rotate(${(unifiedFlame016.swingDeg * 0.35).toFixed(2)}deg)`,
-                      WebkitMaskImage:
-                        'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 93%, rgba(0,0,0,0) 100%)',
-                      maskImage:
-                        'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 93%, rgba(0,0,0,0) 100%)',
-                    }}
-                    className="pointer-events-none z-[4] max-w-none object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.88)]"
-                  />
-                </div>
+                {/* V43 Part V (Items 23–27): Physically held painted oil lantern + bail-locked protagonist hand & wrist-linked wool sleeve */}
+                {(() => {
+                  const rig016 = computeLantern016RigGeometry(enc.lanternX, enc.lanternY, {
+                    handLandmarks: HAND_SPRITE_LANDMARKS.rightLantern,
+                  });
+                  const flameDxPx = Number(
+                    (rig016.points.flameStage.x - rig016.lanternBoxCenterStage.x).toFixed(2)
+                  );
+                  const flameDyPx = Number(
+                    (rig016.points.flameStage.y - rig016.lanternBoxCenterStage.y).toFixed(2)
+                  );
+                  const bailOriginPct = `${(LANTERN_016_MATERIAL_ANCHORS.bailContact.normX * 100).toFixed(2)}% ${(LANTERN_016_MATERIAL_ANCHORS.bailContact.normY * 100).toFixed(2)}%`;
+
+                  return (
+                    <div
+                      data-testid="cup016-held-lantern-rig"
+                      data-flame-stage-x={rig016.points.flameStage.x.toFixed(1)}
+                      data-flame-stage-y={rig016.points.flameStage.y.toFixed(1)}
+                      data-bail-stage-x={rig016.points.bailStage.x.toFixed(1)}
+                      data-bail-stage-y={rig016.points.bailStage.y.toFixed(1)}
+                      data-pinch-bail-gap-px={rig016.hand.pinchToBailGapPx.toFixed(2)}
+                      data-sleeve-wrist-gap-px={rig016.sleeve.sleeveToWristGapPx.toFixed(2)}
+                      className="pointer-events-none absolute"
+                      style={{
+                        left: `${rig016.lanternBoxCenterPct.x}%`,
+                        top: `${rig016.lanternBoxCenterPct.y}%`,
+                        width: `${rig016.lanternRenderWidthPx}px`,
+                        height: `${rig016.lanternRenderHeightPx}px`,
+                        transform: 'translate(-50%, -50%)',
+                      }}
+                    >
+                      {/* Warm candlelight halo anchored to the EXACT transformed painted flame inside the glass globe */}
+                      <span
+                        aria-hidden="true"
+                        data-testid="cup016-lantern-flame-halo"
+                        className="pointer-events-none absolute h-[164px] w-[164px] rounded-full"
+                        style={{
+                          left: `calc(50% + ${flameDxPx}px)`,
+                          top: `calc(50% + ${flameDyPx}px)`,
+                          transform: 'translate(-50%, -50%)',
+                          background:
+                            'radial-gradient(circle, rgba(246,192,102,0.36) 0%, rgba(214,140,56,0.14) 48%, transparent 74%)',
+                        }}
+                      />
+                      {/* Painted brass & iron lantern hanging naturally and pivoting strictly around its wire bail apex */}
+                      <img
+                        src={ASSETS.lamparina016}
+                        alt="Lampião aceso sustentado pela mão na descida do porão"
+                        data-testid="cup016-lantern"
+                        data-lantern-rotate-deg={rig016.lanternRotateDeg.toFixed(2)}
+                        style={{
+                          width: `${rig016.lanternRenderWidthPx}px`,
+                          height: `${rig016.lanternRenderHeightPx}px`,
+                          transformOrigin: bailOriginPct,
+                          transform: `rotate(${rig016.lanternRotateDeg.toFixed(2)}deg)`,
+                        }}
+                        className="pointer-events-none relative z-[2] max-w-none object-contain drop-shadow-[0_0_28px_rgba(232,168,78,0.48)]"
+                        draggable={false}
+                      />
+                      {/* Pictorial dark wool coat sleeve anchored continuously onto the hand's transformed wrist cuff */}
+                      <img
+                        src={ASSETS.mangaTecidoJogador}
+                        alt=""
+                        aria-hidden="true"
+                        data-testid="cup016-lantern-forearm"
+                        data-wrist-x={rig016.hand.wristStageX.toFixed(1)}
+                        data-wrist-y={rig016.hand.wristStageY.toFixed(1)}
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute z-[3] max-w-none object-fill"
+                        style={{
+                          left: `calc(50% + ${rig016.sleeve.localOffsetX}px)`,
+                          top: `calc(50% + ${rig016.sleeve.localOffsetY}px)`,
+                          width: `${rig016.sleeve.widthPx}px`,
+                          height: `${rig016.sleeve.heightPx}px`,
+                          transformOrigin: '0% 50%',
+                          transform: `translate3d(-30px, -50%, 0) rotate(${rig016.sleeve.rotateDeg.toFixed(2)}deg)`,
+                          WebkitMaskImage:
+                            'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 9%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
+                          maskImage:
+                            'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 9%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.85) 100%)',
+                          filter:
+                            'brightness(0.72) contrast(1.06) sepia(0.36) saturate(0.84) drop-shadow(0 12px 20px rgba(0,0,0,0.86))',
+                        }}
+                      />
+                      {/* Dedicated painted protagonist hand clasping the exact wire bail apex with 0.0px gap (never swings independently) */}
+                      <img
+                        src={ASSETS.maoJogadorDireitaLamparina}
+                        alt=""
+                        aria-hidden="true"
+                        data-testid="cup016-lantern-hand"
+                        data-hand-rotate-deg={rig016.hand.rotateDeg.toFixed(2)}
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        style={{
+                          position: 'absolute',
+                          left: `calc(50% + ${rig016.hand.localOffsetX}px)`,
+                          top: `calc(50% + ${rig016.hand.localOffsetY}px)`,
+                          width: `${rig016.hand.sizePx}px`,
+                          height: `${rig016.hand.sizePx}px`,
+                          transform: `translate(-50%, -50%) rotate(${rig016.hand.rotateDeg.toFixed(2)}deg)`,
+                          WebkitMaskImage:
+                            'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 92%, rgba(0,0,0,0) 100%), linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 84%, rgba(0,0,0,0.62) 93%, rgba(0,0,0,0) 100%)',
+                          WebkitMaskComposite: 'source-in',
+                          maskImage:
+                            'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 82%, rgba(0,0,0,0.68) 92%, rgba(0,0,0,0) 100%), linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 84%, rgba(0,0,0,0.62) 93%, rgba(0,0,0,0) 100%)',
+                          maskComposite: 'intersect',
+                        }}
+                        className="pointer-events-none z-[4] max-w-none object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.88)]"
+                      />
+                    </div>
+                  );
+                })()}
               </>
             );
           })()}

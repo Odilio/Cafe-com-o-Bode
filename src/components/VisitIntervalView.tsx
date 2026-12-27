@@ -6,6 +6,7 @@ import {
   collectNewlyTriggeredDepartureCues,
   createDeparture002Snapshot,
   createDeparture003Snapshot,
+  createDeparture006Snapshot,
   createDeparture015Snapshot,
   DepartureRouteStageBackdropKey,
   evaluateDeparture002Timeline,
@@ -19,7 +20,13 @@ import {
 import { getEpisodeImplementationStatus } from '../game/dramaturgia';
 import { experienceClock } from '../game/experienceClock';
 import {
+  BODE_ACTING_ANATOMY_SPEC,
   BodeActingHandPose,
+  computeBodeArticulatedElbow,
+  computeCup002ClothSolidComposite,
+  computeCup002ClothStainState,
+  computeCup006CrackLayers,
+  computeSolidPorcelainComposite,
   SPOON_002_MATERIAL_PLATE,
 } from '../game/materialArtSpec';
 import {
@@ -93,38 +100,34 @@ const BodeArticulatedReachArm: React.FC<{
   const dist = Math.max(44, Math.hypot(dx, dy));
   const ux = dx / dist;
   const uy = dy / dist;
-  // Natural anatomical outward elbow bend above the oak table / along standing torso
-  const px = -uy;
-  const py = ux;
-  const bend = Math.min(26, dist * 0.14);
-  const elbowX = shoulderX + dx * 0.46 + px * bend * 0.22;
-  const elbowY = shoulderY + dy * 0.46 + Math.abs(py) * bend * 0.30 + 6;
 
-  // Wrist sits cleanly behind the clawed fingertip contact point along the forearm direction
-  const fx = handX - elbowX;
-  const fy = handY - elbowY;
-  const fLen = Math.max(24, Math.hypot(fx, fy));
-  const fux = fx / fLen;
-  const fuy = fy / fLen;
-  const handLengthPx = handPose === 'grasp' ? 70 : 76;
+  const handLengthPx = handPose === 'grasp' ? 72 : 76;
   const handHeightPx = handPose === 'grasp' ? 38 : 34;
   const wristPullback = handLengthPx * 0.62;
-  const wristX = handX - fux * wristPullback;
-  const wristY = handY - fuy * wristPullback;
+  const wristX = handX - ux * wristPullback;
+  const wristY = handY - uy * wristPullback;
 
-  // Full sleeve segment from shoulder socket -> wrist cuff (with slight overlap into shoulder & wrist)
-  const sx = wristX - shoulderX;
-  const sy = wristY - shoulderY;
-  const sleeveDist = Math.max(54, Math.hypot(sx, sy));
-  const sleeveAngleDeg = (Math.atan2(sy, sx) * 180) / Math.PI;
-  const forearmAngleDeg = (Math.atan2(fuy, fux) * 180) / Math.PI + rotateDeg * 0.22;
+  // V43 Item 8: Two-segment anatomical elbow IK (upper arm + forearm/cuff) preventing excessive sleeve stretching
+  const elbowIK = computeBodeArticulatedElbow({
+    shoulder: { x: shoulderX, y: shoulderY },
+    wrist: { x: wristX, y: wristY },
+    upperArmPx: 136,
+    forearmPx: 126,
+  });
+
+  const upperAngleDeg = elbowIK.upperAngleDeg;
+  const forearmAngleDeg = elbowIK.forearmAngleDeg;
+  const handAngleDeg = forearmAngleDeg + rotateDeg * 0.22;
 
   // Keep candlelight highlights on TOP and thumb/palm oriented naturally when reaching viewer-LEFT
-  const sleeveFlipY = Math.abs(sleeveAngleDeg) > 90 ? -1 : 1;
-  const handFlipY = Math.abs(forearmAngleDeg) > 90 ? -1 : 1;
+  const upperFlipY = Math.abs(upperAngleDeg) > 90 ? -1 : 1;
+  const forearmFlipY = Math.abs(forearmAngleDeg) > 90 ? -1 : 1;
+  const handFlipY = Math.abs(handAngleDeg) > 90 ? -1 : 1;
 
-  const sleeveRenderWidth = Math.max(82, sleeveDist + 24);
-  const sleeveRenderHeight = Math.min(76, Math.max(52, sleeveRenderWidth * 0.34));
+  const upperWidth = Math.max(56, elbowIK.upperLengthPx + 24);
+  const upperHeight = Math.min(72, Math.max(54, upperWidth * 0.44));
+  const forearmWidth = Math.max(56, elbowIK.forearmLengthPx + 24);
+  const forearmHeight = Math.min(64, Math.max(46, forearmWidth * 0.42));
 
   const handSpriteSrc =
     handPose === 'approach'
@@ -143,8 +146,11 @@ const BodeArticulatedReachArm: React.FC<{
       data-hand-pose={handPose}
       data-shoulder-x={Math.round(shoulderX)}
       data-shoulder-y={Math.round(shoulderY)}
+      data-elbow-x={Math.round(elbowIK.elbowX)}
+      data-elbow-y={Math.round(elbowIK.elbowY)}
       data-hand-x={Math.round(handX)}
       data-hand-y={Math.round(handY)}
+      data-arm-stretch-ratio={elbowIK.stretchRatio}
       viewBox={`0 0 ${DESIGN_WIDTH} ${DESIGN_HEIGHT}`}
       className="pointer-events-none absolute inset-0 z-[20] h-full w-full overflow-visible"
       style={{
@@ -153,35 +159,77 @@ const BodeArticulatedReachArm: React.FC<{
       }}
     >
       <defs>
-        {/* Soft feathered shoulder blend mask so the oil-painted wool sleeve emerges organically from Bode's robe */}
-        <linearGradient id={`bodeSleeveFeather-${idSuffix}`} x1="0%" y1="50%" x2="100%" y2="50%">
+        {/* Soft feathered shoulder-to-elbow mask in objectBoundingBox space so negative-y image coords are never clipped */}
+        <linearGradient id={`bodeUpperFeather-${idSuffix}`} x1="0%" y1="50%" x2="100%" y2="50%">
+          <stop offset="0%" stopColor="black" />
+          <stop offset="14%" stopColor="white" />
+          <stop offset="84%" stopColor="white" />
+          <stop offset="100%" stopColor="black" />
+        </linearGradient>
+        <mask
+          id={`bodeUpperMask-${idSuffix}`}
+          maskUnits="objectBoundingBox"
+          maskContentUnits="objectBoundingBox"
+          x="0"
+          y="0"
+          width="1"
+          height="1"
+        >
+          <rect x="0" y="0" width="1" height="1" fill={`url(#bodeUpperFeather-${idSuffix})`} />
+        </mask>
+
+        {/* Soft feathered elbow-to-cuff mask preserving wrapped leather cuff at wrist end */}
+        <linearGradient id={`bodeForearmFeather-${idSuffix}`} x1="0%" y1="50%" x2="100%" y2="50%">
           <stop offset="0%" stopColor="black" />
           <stop offset="16%" stopColor="white" />
           <stop offset="100%" stopColor="white" />
         </linearGradient>
-        <mask id={`bodeSleeveMask-${idSuffix}`} maskUnits="objectBoundingBox" x="0" y="0" width="1" height="1">
-          <rect x="0" y="0" width="100%" height="100%" fill={`url(#bodeSleeveFeather-${idSuffix})`} />
+        <mask
+          id={`bodeForearmMask-${idSuffix}`}
+          maskUnits="objectBoundingBox"
+          maskContentUnits="objectBoundingBox"
+          x="0"
+          y="0"
+          width="1"
+          height="1"
+        >
+          <rect x="0" y="0" width="1" height="1" fill={`url(#bodeForearmFeather-${idSuffix})`} />
         </mask>
       </defs>
 
-      {/* Painted coarse dark wool sleeve tapering into wrapped ochre-brown linen cuff */}
+      {/* Segment 1: Painted coarse dark wool upper sleeve from shoulder socket to elbow joint */}
       <g
-        transform={`translate(${shoulderX.toFixed(1)}, ${shoulderY.toFixed(1)}) rotate(${sleeveAngleDeg.toFixed(1)}) scale(1, ${sleeveFlipY})`}
+        transform={`translate(${shoulderX.toFixed(1)}, ${shoulderY.toFixed(1)}) rotate(${upperAngleDeg.toFixed(1)}) scale(1, ${upperFlipY})`}
       >
         <image
           href={ASSETS.bodeMangaArticulada}
-          x={-14}
-          y={-sleeveRenderHeight / 2}
-          width={sleeveRenderWidth}
-          height={sleeveRenderHeight}
+          x={-16}
+          y={-upperHeight / 2}
+          width={upperWidth + 16}
+          height={upperHeight}
           preserveAspectRatio="none"
-          mask={`url(#bodeSleeveMask-${idSuffix})`}
+          mask={`url(#bodeUpperMask-${idSuffix})`}
         />
       </g>
 
-      {/* Painted black-furred clawed goat hand meeting continuously at wrist cuff */}
+      {/* Segment 2: Painted forearm sleeve & wrapped leather cuff from elbow joint to wrist */}
       <g
-        transform={`translate(${wristX.toFixed(1)}, ${wristY.toFixed(1)}) rotate(${forearmAngleDeg.toFixed(1)}) scale(1, ${handFlipY})`}
+        transform={`translate(${elbowIK.elbowX.toFixed(1)}, ${elbowIK.elbowY.toFixed(1)}) rotate(${forearmAngleDeg.toFixed(1)}) scale(1, ${forearmFlipY})`}
+      >
+        <image
+          href={ASSETS.bodeMangaArticulada}
+          x={-16}
+          y={-forearmHeight / 2}
+          width={forearmWidth + 12}
+          height={forearmHeight}
+          preserveAspectRatio="none"
+          mask={`url(#bodeForearmMask-${idSuffix})`}
+        />
+      </g>
+
+      {/* Segment 3: Painted black-furred clawed goat hand meeting continuously at wrist cuff */}
+      <g
+        transform={`translate(${wristX.toFixed(1)}, ${wristY.toFixed(1)}) rotate(${handAngleDeg.toFixed(1)}) scale(1, ${handFlipY})`}
       >
         <image
           href={handSpriteSrc}
@@ -261,6 +309,11 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
   );
   const snapshot003 = useMemo(
     () => createDeparture003Snapshot(world),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [departureSessionKey]
+  );
+  const snapshot006 = useMemo(
+    () => createDeparture006Snapshot(world),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [departureSessionKey]
   );
@@ -718,13 +771,65 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             className="absolute inset-0 h-full w-full object-cover object-center"
             style={{
               filter:
-                staging.episodeId === '006'
-                  ? 'brightness(0.84) saturate(0.86) contrast(1.04)'
-                  : staging.settingKind === 'cellar_threshold'
-                    ? 'brightness(0.88) contrast(1.06)'
-                    : 'brightness(0.86) saturate(0.95)',
+                staging.episodeId === '002'
+                  ? `sepia(${(0.08 + eval002.effectiveClothCoverage * 0.12).toFixed(2)}) brightness(${(0.86 + (1 - eval002.effectiveClothCoverage) * 0.08).toFixed(2)}) contrast(1.03) saturate(${(0.94 - eval002.effectiveClothCoverage * 0.06).toFixed(2)})`
+                  : staging.episodeId === '006'
+                    ? 'brightness(0.84) saturate(0.86) contrast(1.04)'
+                    : staging.settingKind === 'cellar_threshold'
+                      ? 'brightness(0.88) contrast(1.06)'
+                      : 'brightness(0.86) saturate(0.95)',
             }}
           />
+
+          {/* V43 Item 7: Progressive Farewell 002 overhead lamp lighting linked continuously to eval002.effectiveClothCoverage */}
+          {staging.episodeId === '002' && snapshot002.overheadLampOn && (
+            <div
+              data-testid="farewell-002-lamp-lighting"
+              data-effective-cloth-coverage={eval002.effectiveClothCoverage.toFixed(3)}
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none z-[13]"
+            >
+              {/* Overhead glare wash brightens progressively ONLY as Bode pulls the cloth down */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  opacity: Number(
+                    Math.max(
+                      0.06,
+                      (1 - eval002.effectiveClothCoverage) * (snapshot002.lampFlickered ? 0.38 : 0.56)
+                    ).toFixed(3)
+                  ),
+                  background: snapshot002.lampFlickered
+                    ? 'radial-gradient(ellipse 46% 54% at 51% 12%, rgba(244,234,212,0.34) 0%, rgba(214,194,162,0.14) 44%, transparent 74%)'
+                    : 'radial-gradient(ellipse 48% 58% at 51% 12%, rgba(240,247,255,0.42) 0%, rgba(220,234,250,0.16) 40%, transparent 72%)',
+                }}
+              />
+              {/* Soft feathered overhead ceiling bloom (no hard-edged floating orb over the stone vault) */}
+              <div
+                className="absolute left-[656px] top-[-18px] w-[312px] h-[168px] rounded-full blur-2xl"
+                style={{
+                  opacity: Number(Math.max(0.16, (1 - eval002.effectiveClothCoverage * 0.72) * 0.68).toFixed(3)),
+                  background:
+                    eval002.effectiveClothCoverage >= 0.35
+                      ? 'radial-gradient(ellipse 72% 68% at 50% 38%, rgba(224,186,128,0.52) 0%, rgba(177,125,67,0.16) 56%, transparent 100%)'
+                      : snapshot002.lampFlickered
+                        ? 'radial-gradient(ellipse 72% 68% at 50% 38%, rgba(246,236,216,0.58) 0%, rgba(216,192,158,0.20) 54%, transparent 100%)'
+                        : 'radial-gradient(ellipse 72% 68% at 50% 38%, rgba(248,252,255,0.68) 0%, rgba(220,236,252,0.24) 52%, transparent 100%)',
+                }}
+              />
+              {/* Warm amber backlit glow beneath shade while draped cloth still covers the lamp */}
+              {eval002.drapedLampWeight > 0.04 && (
+                <div
+                  className="absolute left-[742px] top-[46px] w-[156px] h-[76px] rounded-full blur-2xl"
+                  style={{
+                    opacity: Number((eval002.drapedLampWeight * 0.56).toFixed(3)),
+                    background:
+                      'radial-gradient(circle, rgba(196, 112, 56, 0.74) 0%, rgba(124, 38, 34, 0.28) 58%, transparent 100%)',
+                  }}
+                />
+              )}
+            </div>
+          )}
 
           {/* Single physical corked Medo jar on shelf for subsequent table mornings (004–017 except 014) */}
           {showStaticShelfMedoJar && (
@@ -834,27 +939,34 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </div>
           )}
 
-          {/* O Bode anchored at canonical café scale & horizon with subtle torso accompaniment (seated AND standing) */}
+          {/* O Bode anchored at canonical café scale & horizon with posture adapted to cloth elevation (V43 Item 6) */}
           {staging.bodeVisible && (() => {
+            const effectiveBodeVariant: 'seated' | 'standing' =
+              staging.episodeId === '002' ? eval002.bodePosture : staging.bodeVariant;
+            const isStandingLampReach002 =
+              staging.episodeId === '002' && effectiveBodeVariant === 'standing';
             const isPictorialArmActive =
               (hasMaterialElement('folded_stained_cloth_002') && eval002.handOpacity > 0.01) ||
               (staging.episodeId === '003' && eval003.handOpacity > 0.01) ||
               (hasMaterialElement('cord_free_cup_015') && eval015.handOpacity > 0.01);
             // Swap cleanly to prepared arm-socket base while articulated painted arm is active (zero duplicated limb!)
             const resolvedBodeFigureSrc = isPictorialArmActive
-              ? staging.bodeVariant === 'seated'
+              ? effectiveBodeVariant === 'seated'
                 ? ASSETS.bodeSentadoAtuacaoBase
                 : ASSETS.bodeEmPeAtuacaoBase
-              : bodeAssetSrc;
+              : isStandingLampReach002
+                ? ASSETS.bodeEmPeAtuacaoBase
+                : bodeAssetSrc;
+            const standingLampRect = BODE_ACTING_ANATOMY_SPEC.standing.lampReachStageRect;
             return (
               <div
                 data-testid="farewell-bode-figure"
                 data-bode-pose={staging.bodePose}
-                data-bode-variant={staging.bodeVariant}
+                data-bode-variant={effectiveBodeVariant}
                 data-acting-base={isPictorialArmActive ? 'true' : 'false'}
                 className="absolute pointer-events-none z-[12]"
                 style={
-                  staging.bodeVariant === 'seated'
+                  effectiveBodeVariant === 'seated'
                     ? {
                         left: `${SEATED_BODE_STAGE_RECT.left}px`,
                         bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
@@ -863,14 +975,23 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                         transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
                         transformOrigin: '50% 85%',
                       }
-                    : {
-                        left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
-                        bottom: '214px',
-                        width: '410px',
-                        height: '560px',
-                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
-                        transformOrigin: '50% 88%',
-                      }
+                    : isStandingLampReach002
+                      ? {
+                          left: `${standingLampRect.left}px`,
+                          bottom: `${standingLampRect.bottom}px`,
+                          width: `${standingLampRect.width}px`,
+                          height: `${standingLampRect.height}px`,
+                          transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                          transformOrigin: '50% 88%',
+                        }
+                      : {
+                          left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
+                          bottom: '214px',
+                          width: '410px',
+                          height: '560px',
+                          transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                          transformOrigin: '50% 88%',
+                        }
                 }
               >
                 <img
@@ -908,103 +1029,149 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </>
           )}
 
-          {/* CUP 002 MATERIALIZED DEPARTURE (Part III — Items 11, 13 & 14):
-              Continuous 4-state oil-painted burgundy linen (lamp-draped -> suspended -> resting -> neatly folded `pano_002_dobrado.webp`)
-              starting at Morning 002's EXACT dimensions and position — zero stretching, zero teleporting! */}
-          {hasMaterialElement('folded_stained_cloth_002') && (
-            <>
-              <div
-                data-testid="farewell-prop-folded-cloth-002"
-                data-departure-phase={eval002.phase}
-                data-fold-deg={Math.round(eval002.upperFlapFoldDeg)}
-                data-cloth-x={Math.round(eval002.clothX)}
-                data-cloth-y={Math.round(eval002.clothY)}
-                data-cloth-width={Math.round(eval002.clothWidthPx)}
-                data-cloth-height={Math.round(eval002.clothHeightPx)}
-                className="absolute pointer-events-none z-[17]"
-                style={{
-                  left: `${eval002.clothX}px`,
-                  top: `${eval002.clothY}px`,
-                  width: `${eval002.clothWidthPx}px`,
-                  height: `${eval002.clothHeightPx}px`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-              >
-                {/* Condition 1: Lamp-draped burgundy cloth plate (`pano_002_luminaria.webp`) */}
-                {eval002.drapedLampWeight > 0.005 && (
-                  <img
-                    src={ASSETS.pano002Luminaria}
-                    alt="Pano bordô acomodado sobre a luminária"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.72)]"
-                    style={{ opacity: eval002.drapedLampWeight }}
-                  />
-                )}
+          {/* CUP 002 MATERIALIZED DEPARTURE (V43 Part I & II — Items 1–8):
+              Solid isolated `plus-lighter` compositing across all 4 burgundy linen conditions,
+              unified alpha-masked coffee stain, and zero-gap contact before descent! */}
+          {hasMaterialElement('folded_stained_cloth_002') && (() => {
+            const clothComposite002 = computeCup002ClothSolidComposite({
+              restingWeight: eval002.restingWeight,
+              suspendedWeight: eval002.suspendedWeight,
+              drapedLampWeight: eval002.drapedLampWeight,
+              foldedWeight: eval002.foldedWeight,
+            });
+            const clothStain002 = computeCup002ClothStainState({
+              hasStain: snapshot002.hasStain,
+              restingWeight: eval002.restingWeight,
+              suspendedWeight: eval002.suspendedWeight,
+              drapedLampWeight: eval002.drapedLampWeight,
+              foldedWeight: eval002.foldedWeight,
+              foldOcclusionProgress: eval002.foldOcclusionProgress,
+            });
+            const clothSpriteMap = {
+              draped_lamp: {
+                src: ASSETS.pano002Luminaria,
+                alt: 'Pano bordô acomodado sobre a luminária',
+              },
+              suspended: {
+                src: ASSETS.pano002Suspenso,
+                alt: 'Pano bordô descendo da luminária',
+              },
+              resting: {
+                src: ASSETS.panoSprite,
+                alt: 'Pano bordô recolhido sobre a mesa de carvalho',
+              },
+              folded: {
+                src: ASSETS.pano002Dobrado,
+                alt: 'Pano bordô dobrado sobre a mesa de carvalho',
+              },
+            } as const;
+            const dominantCondition = clothComposite002.layers[0]?.condition ?? 'folded';
 
-                {/* Condition 2: Suspended burgundy cloth plate descending from lamp (`pano_002_suspenso.webp`) */}
-                {eval002.suspendedWeight > 0.005 && (
-                  <img
-                    src={ASSETS.pano002Suspenso}
-                    alt="Pano bordô descendo da luminária"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.74)]"
-                    style={{ opacity: eval002.suspendedWeight }}
-                  />
-                )}
-
-                {/* Condition 3: Open resting tabletop burgundy linen (`pano.webp`) yielding naturally into the fold */}
-                {eval002.restingWeight > 0.005 && (
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      opacity: eval002.restingWeight,
-                      filter: 'drop-shadow(0 12px 18px rgba(0,0,0,0.76))',
-                    }}
-                  >
-                    <img
-                      data-testid="farewell-002-cloth-base-sprite"
-                      src={ASSETS.panoSprite}
-                      alt="Pano bordô recolhido sobre a mesa de carvalho"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-contain"
-                    />
-                    <div
-                      data-testid="farewell-002-cloth-stain"
-                      className="absolute left-[49%] w-[30%] h-[24%] rounded-full -translate-x-1/2 -translate-y-1/2 mix-blend-multiply"
-                      style={{
-                        top: `${eval002.stainOffsetYPercent}%`,
-                        opacity: eval002.stainOpacity,
-                        background:
-                          'radial-gradient(ellipse at center, rgba(22, 10, 7, 0.88) 0%, rgba(44, 20, 12, 0.52) 54%, transparent 78%)',
-                      }}
-                    />
-                  </div>
-                )}
-
-                {/* Condition 4: Neatly folded burgundy linen pad (`pano_002_dobrado.webp`) with dark stain tucked in inner fold */}
-                {eval002.foldedWeight > 0.005 && (
-                  <img
-                    data-testid={eval002.restingWeight <= 0.005 ? 'farewell-002-cloth-base-sprite' : undefined}
-                    src={ASSETS.pano002Dobrado}
-                    alt="Pano bordô dobrado sobre a mesa de carvalho"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.8)]"
-                    style={{ opacity: eval002.foldedWeight }}
-                  />
-                )}
-              </div>
-              <BodeArticulatedReachArm
-                testId="farewell-002-bode-hand"
-                shoulderX={eval002.shoulderAnchor.x + eval002.bodeLeanX}
-                shoulderY={eval002.shoulderAnchor.y + eval002.bodeLeanY}
-                handX={eval002.handX}
-                handY={eval002.handY}
-                rotateDeg={eval002.handRotateDeg}
-                handPose={eval002.handPose}
-                opacity={eval002.handOpacity}
-              />
-            </>
-          )}
+            return (
+              <>
+                <div
+                  data-testid="farewell-prop-folded-cloth-002"
+                  data-departure-phase={eval002.phase}
+                  data-bode-posture={eval002.bodePosture}
+                  data-hand-gap-px={eval002.handToVisibleClothGapPx}
+                  data-cloth-compositing-mode={clothComposite002.compositingMode}
+                  data-fold-deg={Math.round(eval002.upperFlapFoldDeg)}
+                  data-cloth-x={Math.round(eval002.clothX)}
+                  data-cloth-y={Math.round(eval002.clothY)}
+                  data-cloth-width={Math.round(eval002.clothWidthPx)}
+                  data-cloth-height={Math.round(eval002.clothHeightPx)}
+                  className="absolute pointer-events-none z-[17]"
+                  style={{
+                    left: `${eval002.clothX}px`,
+                    top: `${eval002.clothY}px`,
+                    width: `${eval002.clothWidthPx}px`,
+                    height: `${eval002.clothHeightPx}px`,
+                    transform: 'translate(-50%, -50%)',
+                    isolation: 'isolate',
+                    filter: 'drop-shadow(0 14px 20px rgba(0,0,0,0.76))',
+                  }}
+                >
+                  {clothComposite002.layers.map((layer) => {
+                    const sprite = clothSpriteMap[layer.condition];
+                    const stainLayer = clothStain002.byCondition[layer.condition];
+                    return (
+                      <div
+                        key={layer.condition}
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          opacity: layer.opacity,
+                          mixBlendMode: layer.blendMode,
+                        }}
+                      >
+                        <img
+                          data-testid={
+                            layer.condition === dominantCondition
+                              ? 'farewell-002-cloth-base-sprite'
+                              : undefined
+                          }
+                          src={sprite.src}
+                          alt={sprite.alt}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
+                        {stainLayer.visible && (
+                          <div
+                            data-testid={
+                              layer.condition === dominantCondition
+                                ? 'farewell-002-cloth-stain'
+                                : undefined
+                            }
+                            data-stain-condition={layer.condition}
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              WebkitMaskImage: `url(${sprite.src})`,
+                              maskImage: `url(${sprite.src})`,
+                              WebkitMaskSize: 'contain',
+                              maskSize: 'contain',
+                              WebkitMaskPosition: 'center',
+                              maskPosition: 'center',
+                              WebkitMaskRepeat: 'no-repeat',
+                              maskRepeat: 'no-repeat',
+                            }}
+                          >
+                            <span
+                              className="absolute rounded-full mix-blend-multiply"
+                              style={{
+                                left: `${stainLayer.anchor.xPercent}%`,
+                                top: `${stainLayer.anchor.yPercent}%`,
+                                width: `${stainLayer.anchor.widthPercent}%`,
+                                height: `${stainLayer.anchor.heightPercent}%`,
+                                transform: `translate(-50%, -50%) rotate(${stainLayer.anchor.rotateDeg}deg)`,
+                                opacity: Math.max(
+                                  0.25,
+                                  stainLayer.anchor.baseOpacity *
+                                    (layer.condition === 'resting'
+                                      ? 1 - eval002.foldOcclusionProgress * 0.55
+                                      : 1)
+                                ),
+                                background:
+                                  'radial-gradient(ellipse at 48% 52%, rgba(24, 11, 7, 0.86) 0%, rgba(44, 20, 12, 0.58) 52%, transparent 82%)',
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <BodeArticulatedReachArm
+                  testId="farewell-002-bode-hand"
+                  shoulderX={eval002.shoulderAnchor.x + eval002.bodeLeanX}
+                  shoulderY={eval002.shoulderAnchor.y + eval002.bodeLeanY}
+                  handX={eval002.handX}
+                  handY={eval002.handY}
+                  rotateDeg={eval002.handRotateDeg}
+                  handPose={eval002.handPose}
+                  opacity={eval002.handOpacity}
+                />
+              </>
+            );
+          })()}
 
           {hasMaterialElement('resting_silver_spoon_002') && (
             <img
@@ -1092,52 +1259,147 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </div>
           )}
 
-          {hasMaterialElement('cracked_contrast_cup_006') && (
-            <div
-              data-testid="farewell-prop-cup-006"
-              aria-label="Xícara rachada de contraste em repouso"
-              className="absolute pointer-events-none z-[16] drop-shadow-[0_14px_20px_rgba(0,0,0,0.78)]"
-              style={{ left: '946px', top: '574px', width: '138px', height: '120px' }}
-            >
-              <img
-                src={ASSETS.pires006}
-                alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 h-full w-full object-contain"
-              />
-              <img
-                src={ASSETS.xicara006CopoBorda}
-                alt="Xícara rachada de contraste em repouso"
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 h-full w-full object-contain"
-              />
-              {world.encounter006.hairlineCrackHeard && (
-                <svg
-                  viewBox="0 0 512 512"
+          {hasMaterialElement('cracked_contrast_cup_006') && (() => {
+            const render006 = snapshot006.directRender;
+            const composite006 = computeSolidPorcelainComposite([
+              { id: 'exterior', weight: render006.wExterior, pixelAlpha: 1 },
+              { id: 'rim', weight: render006.wRim, pixelAlpha: 1 },
+              { id: 'interior', weight: render006.wInterior, pixelAlpha: 1 },
+            ]);
+            const crack006 = computeCup006CrackLayers({
+              hairlineCrackHeard: snapshot006.hairlineCrackHeard,
+              wExterior: render006.wExterior,
+              wRim: render006.wRim,
+              wInterior: render006.wInterior,
+              maxOpacities: {
+                exterior_white: CUP006_CRACK_GEOMETRY.exterior_white.maxOpacity,
+                rim_contrast: CUP006_CRACK_GEOMETRY.rim_contrast.maxOpacity,
+                interior_dark: CUP006_CRACK_GEOMETRY.interior_dark.maxOpacity,
+              },
+            });
+            const cupSprites006 = {
+              exterior: ASSETS.xicara006CopoExterior,
+              rim: ASSETS.xicara006CopoBorda,
+              interior: ASSETS.xicara006CopoInterior,
+            } as const;
+            const cupSpecs006 = {
+              exterior: {
+                geom: CUP006_CRACK_GEOMETRY.exterior_white,
+                opacity: crack006.exteriorOpacity,
+                stroke: 'rgba(138,128,116,0.72)',
+              },
+              rim: {
+                geom: CUP006_CRACK_GEOMETRY.rim_contrast,
+                opacity: crack006.rimOpacity,
+                stroke: 'rgba(224,214,200,0.78)',
+              },
+              interior: {
+                geom: CUP006_CRACK_GEOMETRY.interior_dark,
+                opacity: crack006.interiorOpacity,
+                stroke: 'rgba(224,214,200,0.82)',
+              },
+            } as const;
+
+            return (
+              <div
+                data-testid="farewell-prop-cup-006"
+                data-cup-perspective={render006.perspective}
+                data-cup-x={Math.round(snapshot006.cupStagePos.x)}
+                data-cup-y={Math.round(snapshot006.cupStagePos.y)}
+                data-hairline-crack={snapshot006.hairlineCrackHeard ? 'true' : 'false'}
+                aria-label="Xícara rachada de contraste em repouso"
+                className="absolute pointer-events-none z-[16] drop-shadow-[0_14px_20px_rgba(0,0,0,0.78)]"
+                style={{
+                  left: `${snapshot006.cupStagePos.x}px`,
+                  top: `${snapshot006.cupStagePos.y}px`,
+                  width: '138px',
+                  height: '138px',
+                  transform: 'translate(-50%, -50%)',
+                }}
+              >
+                {/* Grounded separated porcelain saucer */}
+                <img
+                  src={ASSETS.pires006}
+                  alt=""
                   aria-hidden="true"
-                  className="absolute inset-0 h-full w-full"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-contain"
+                />
+                {/* Isolated solid-opacity porcelain vessel matching player's last Morning 006 perspective */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    isolation: 'isolate',
+                    transform: `scaleY(${render006.tiltScaleY})`,
+                    transformOrigin: '50% 68%',
+                  }}
                 >
-                  <path
-                    d={CUP006_CRACK_GEOMETRY.rim_contrast.primaryPath}
-                    fill="none"
-                    stroke="rgba(220,210,196,0.72)"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                  />
-                  {CUP006_CRACK_GEOMETRY.rim_contrast.branchPath && (
-                    <path
-                      d={CUP006_CRACK_GEOMETRY.rim_contrast.branchPath}
-                      fill="none"
-                      stroke="rgba(220,210,196,0.52)"
-                      strokeWidth="1.9"
-                      strokeLinecap="round"
-                    />
-                  )}
-                </svg>
-              )}
-            </div>
-          )}
+                  {composite006.activeLayers.map((layer) => {
+                    const key = layer.id as 'exterior' | 'rim' | 'interior';
+                    const spriteSrc = cupSprites006[key];
+                    const crackSpec = cupSpecs006[key];
+                    return (
+                      <div
+                        key={key}
+                        className="absolute inset-0"
+                        style={{
+                          opacity: layer.opacity,
+                          mixBlendMode: layer.blendMode,
+                        }}
+                      >
+                        <img
+                          src={spriteSrc}
+                          alt="Xícara rachada de contraste em repouso"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
+                        {crackSpec.opacity > 0.01 && (
+                          <div
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              WebkitMaskImage: `url(${spriteSrc})`,
+                              maskImage: `url(${spriteSrc})`,
+                              WebkitMaskSize: 'contain',
+                              maskSize: 'contain',
+                              WebkitMaskPosition: 'center',
+                              maskPosition: 'center',
+                              WebkitMaskRepeat: 'no-repeat',
+                              maskRepeat: 'no-repeat',
+                            }}
+                          >
+                            <svg
+                              viewBox="0 0 512 512"
+                              aria-hidden="true"
+                              className="h-full w-full"
+                              style={{ opacity: crackSpec.geom.maxOpacity }}
+                            >
+                              <path
+                                d={crackSpec.geom.primaryPath}
+                                fill="none"
+                                stroke={crackSpec.stroke}
+                                strokeWidth="2.6"
+                                strokeLinecap="round"
+                              />
+                              {crackSpec.geom.branchPath && (
+                                <path
+                                  d={crackSpec.geom.branchPath}
+                                  fill="none"
+                                  stroke={crackSpec.stroke}
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  opacity="0.72"
+                                />
+                              )}
+                            </svg>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {hasMaterialElement('second_untouched_cup_009') && (
             <>
