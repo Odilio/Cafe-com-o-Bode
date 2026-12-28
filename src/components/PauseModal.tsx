@@ -15,6 +15,10 @@ export interface PauseModalProps {
   activeEpisodeLabel: string;
   activeSlotLabel: string;
   isSandbox: boolean;
+  isUnboundSession?: boolean;
+  storageAvailable?: boolean;
+  slotConflictMessage?: string | null;
+  canReloadConflictedSlot?: boolean;
   canSaveNow: boolean;
   hasUnsavedChanges: boolean;
   unsavedDraftNotice?: string | null;
@@ -25,6 +29,8 @@ export interface PauseModalProps {
   onResume: () => void;
   onQuickSave: () => void;
   onOpenSaveSlots: () => void;
+  onOpenJournalForExport?: () => void;
+  onReloadConflictedSlot?: () => void;
   onOpenOptions: () => void;
   onReturnToMainMenu: (saveFirst: boolean) => void;
   onExitGame: (saveFirst: boolean) => void;
@@ -41,6 +47,10 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   activeEpisodeLabel,
   activeSlotLabel,
   isSandbox,
+  isUnboundSession = false,
+  storageAvailable = true,
+  slotConflictMessage = null,
+  canReloadConflictedSlot = false,
   canSaveNow,
   hasUnsavedChanges,
   unsavedDraftNotice,
@@ -51,6 +61,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onQuickSave,
   onOpenSaveSlots,
+  onOpenJournalForExport,
+  onReloadConflictedSlot,
   onOpenOptions,
   onReturnToMainMenu,
   onExitGame,
@@ -76,9 +88,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   };
   const [extrasOpen, setExtrasOpen] = useState<boolean>(false);
 
+  const effectiveCanSaveNow =
+    canSaveNow && storageAvailable && !isUnboundSession && !slotConflictMessage;
+
   const handleRequestLeave = (target: 'main_menu' | 'exit_game') => {
     cafeAudio.playUiTick();
-    if (hasUnsavedChanges || target === 'exit_game') {
+    if (hasUnsavedChanges || target === 'exit_game' || Boolean(slotConflictMessage) || isUnboundSession) {
       setPendingLeaveAction(target);
       return;
     }
@@ -97,7 +112,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         {/* Header */}
         <div className="text-center pb-5 border-b border-[#B17D43]/22">
           <p className="text-[10.5px] tracking-[0.22em] uppercase text-[#B9A487]">
-            {isSandbox ? 'Revisita Isolada' : activeSlotLabel} · {activeEpisodeLabel}
+            {isSandbox
+              ? 'Revisita Isolada'
+              : isUnboundSession
+                ? 'Sessão em Memória'
+                : activeSlotLabel}{' '}
+            · {activeEpisodeLabel}
           </p>
           <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-semibold text-[#F2E5CE] tracking-[0.02em]">
             Pausa na Cafeteria
@@ -109,8 +129,71 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </p>
         </div>
 
+        {/* Cross-tab conflict banner (exact copy, zero private text exposure, explicit choices) */}
+        {slotConflictMessage && (
+          <div
+            role="alert"
+            data-testid="pause-slot-conflict"
+            className="mt-4 p-3.5 bg-[#2A181B] border border-[#D89468]/65 text-xs text-[#F5DDD0] rounded-sm space-y-2.5 leading-relaxed"
+          >
+            <p className="font-medium text-[#FAF0E6]">{slotConflictMessage}</p>
+            <p className="text-[11.5px] text-[#E6C7B5]">
+              O salvamento automático foi suspenso nesta aba e suas alterações em memória permanecem preservadas.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-0.5">
+              {onOpenJournalForExport && (
+                <button
+                  type="button"
+                  data-testid="pause-conflict-open-journal-btn"
+                  onClick={() => {
+                    cafeAudio.playUiTick();
+                    onOpenJournalForExport();
+                  }}
+                  className="px-2.5 py-1.5 text-[11px] font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                >
+                  Abrir Caderno
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="pause-conflict-save-other-btn"
+                onClick={() => {
+                  cafeAudio.playUiTick();
+                  onOpenSaveSlots();
+                }}
+                className="px-2.5 py-1.5 text-[11px] text-[#F2E5CE] bg-[#242730] hover:bg-[#313542] border border-[#B17D43]/40 rounded-sm cursor-pointer"
+              >
+                Salvar em outro caderno
+              </button>
+              {canReloadConflictedSlot && onReloadConflictedSlot && (
+                <button
+                  type="button"
+                  data-testid="pause-conflict-reload-btn"
+                  onClick={() => {
+                    cafeAudio.playUiTick();
+                    onReloadConflictedSlot();
+                  }}
+                  className="px-2.5 py-1.5 text-[11px] text-[#E4C9B8] hover:text-[#FAF0E6] bg-transparent border border-[#B17D43]/28 rounded-sm cursor-pointer"
+                >
+                  Recarregar versão salva
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!storageAvailable && (
+          <div
+            role="status"
+            data-testid="pause-storage-unavailable"
+            className="mt-4 px-3.5 py-2.5 bg-[#241E16] border border-[#D8B579]/45 text-xs text-[#EFE0C3] rounded-sm leading-relaxed"
+          >
+            Armazenamento local indisponível nesta sessão. O progresso segue apenas em memória.
+          </div>
+        )}
+
         {/* Save Feedback / Explicit Error Banner */}
-        {saveErrorMessage && (
+        {saveErrorMessage && saveErrorMessage !== slotConflictMessage && (
           <div
             role="alert"
             data-testid="pause-save-error"
@@ -120,7 +203,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </div>
         )}
 
-        {saveStatusMessage && !saveErrorMessage && (
+        {saveStatusMessage && !saveErrorMessage && !slotConflictMessage && (
           <div
             role="status"
             data-testid="pause-save-status"
@@ -151,12 +234,16 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 : 'Voltar ao menu principal?'}
             </h3>
             <p className="text-xs text-[#D6C7AF] leading-relaxed">
-              {hasUnsavedChanges
-                ? 'Há alterações ou escritos pessoais ainda não gravados no seu caderno. Deseja salvar antes de continuar?'
-                : 'Seu percurso, escritos pessoais, objetos persistentes e preferências serão preservados antes de encerrar.'}
+              {slotConflictMessage
+                ? 'Esta aba está em conflito com outra sessão. Salve em outro caderno ou exporte pelo Caderno antes de sair, se desejar conservar estas alterações.'
+                : !storageAvailable
+                  ? 'O armazenamento local não está disponível; sair encerrará os dados mantidos apenas em memória.'
+                  : hasUnsavedChanges || isUnboundSession
+                    ? 'Há alterações ou escritos pessoais ainda não gravados em um caderno salvo. Deseja salvar antes de continuar?'
+                    : 'Seu percurso, escritos pessoais, objetos persistentes e preferências serão preservados antes de encerrar.'}
             </p>
             <div className="flex flex-col gap-2 pt-1">
-              {canSaveNow && (
+              {effectiveCanSaveNow && (
                 <button
                   type="button"
                   data-testid="pause-confirm-save-and-leave-btn"
@@ -222,7 +309,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <button
               type="button"
               data-testid="pause-save-btn"
-              disabled={!canSaveNow}
+              disabled={!effectiveCanSaveNow}
               onClick={() => {
                 cafeAudio.playPaperFold();
                 onQuickSave();

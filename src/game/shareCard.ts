@@ -753,43 +753,78 @@ export async function exportShareCardBlob(payload: ShareCardPayload): Promise<Bl
   });
 }
 
+export type ShareCardActionResult = 'shared' | 'downloaded' | 'cancelled' | 'failed';
+
 /**
- * Shares the 1080×1350 PNG via Web Share API when supported, falling back smoothly
- * to a direct local PNG download.
+ * V44 Item 21: Distinguishes explicit user cancellation (`AbortError`) from
+ * genuine platform unavailability or unexpected sharing errors.
  */
-export async function shareOrDownloadClosingCard(
-  payload: ShareCardPayload,
-  preferNativeShare = true
-): Promise<'shared' | 'downloaded' | 'failed'> {
-  const blob = await exportShareCardBlob(payload);
-  if (!blob) return 'failed';
+export function isShareAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { name?: unknown; code?: unknown };
+  if (typeof err.name === 'string' && err.name === 'AbortError') return true;
+  if (err.code === 20) return true; // Legacy DOMException.ABORT_ERR
+  return false;
+}
 
-  const filename = `cafe-com-o-bode-${payload.episodeId}.png`;
+export interface NativeShareOrFallbackAdapter {
+  share?: (data: ShareData) => Promise<void>;
+  canShare?: (data: ShareData) => boolean;
+  createFile?: (blob: Blob, filename: string) => File | null;
+  triggerDownload: (blob: Blob, filename: string) => boolean;
+}
 
-  if (
-    preferNativeShare &&
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof File !== 'undefined'
-  ) {
-    try {
-      const file = new File([blob], filename, { type: 'image/png' });
-      const canShareFiles =
-        typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : false;
-      if (canShareFiles) {
-        await navigator.share({
-          title: `${payload.brandTitle} — ${payload.cupCode}`,
-          text: `“${payload.authorialPhrase}”`,
-          files: [file],
-        });
-        return 'shared';
+/**
+ * Pure, testable coordinator for Web Share with explicit local download fallback:
+ * - If user cancels Web Share (`AbortError`), stops immediately (`'cancelled'`) with
+ *   ZERO automatic download, ZERO clipboard copy, and ZERO secondary share.
+ * - Preserves local download fallback strictly when native sharing is unavailable,
+ *   not requested (`preferNativeShare === false`), or unsupported for files.
+ */
+export async function executeNativeShareOrFallback(
+  params: {
+    blob: Blob;
+    filename: string;
+    title: string;
+    text: string;
+    preferNativeShare: boolean;
+  },
+  adapter: NativeShareOrFallbackAdapter
+): Promise<ShareCardActionResult> {
+  if (params.preferNativeShare && typeof adapter.share === 'function') {
+    const file = adapter.createFile ? adapter.createFile(params.blob, params.filename) : null;
+    if (file) {
+      let canShareFiles = false;
+      try {
+        canShareFiles =
+          typeof adapter.canShare === 'function' ? adapter.canShare({ files: [file] }) : false;
+      } catch {
+        canShareFiles = false;
       }
-    } catch {
-      // User canceled or Web Share unsupported in embedded iframe — fall back to local download
+      if (canShareFiles) {
+        try {
+          await adapter.share({
+            title: params.title,
+            text: params.text,
+            files: [file],
+          });
+          return 'shared';
+        } catch (err) {
+          if (isShareAbortError(err)) {
+            // User explicitly canceled sharing — stop cleanly without downloading or copying
+            return 'cancelled';
+          }
+          // Non-abort platform failure (e.g. restricted iframe NotAllowedError): fall through to local download
+        }
+      }
     }
   }
 
-  if (typeof document === 'undefined' || typeof URL === 'undefined') return 'failed';
+  return adapter.triggerDownload(params.blob, params.filename) ? 'downloaded' : 'failed';
+}
+
+function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = objectUrl;
@@ -798,5 +833,46 @@ export async function shareOrDownloadClosingCard(
   link.click();
   document.body.removeChild(link);
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-  return 'downloaded';
+  return true;
+}
+
+/**
+ * Shares the 1080×1350 PNG via Web Share API when supported.
+ * Canceling the native share dialog (`AbortError`) ends the operation cleanly
+ * without triggering an automatic download or clipboard copy.
+ * Falls back to direct local PNG download only when Web Share is unavailable or bypassed.
+ */
+export async function shareOrDownloadClosingCard(
+  payload: ShareCardPayload,
+  preferNativeShare = true
+): Promise<ShareCardActionResult> {
+  const blob = await exportShareCardBlob(payload);
+  if (!blob) return 'failed';
+
+  const filename = `cafe-com-o-bode-${payload.episodeId}.png`;
+
+  return executeNativeShareOrFallback(
+    {
+      blob,
+      filename,
+      title: `${payload.brandTitle} — ${payload.cupCode}`,
+      text: `“${payload.authorialPhrase}”`,
+      preferNativeShare,
+    },
+    {
+      share:
+        typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+          ? (data) => navigator.share(data)
+          : undefined,
+      canShare:
+        typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
+          ? (data) => navigator.canShare(data)
+          : undefined,
+      createFile:
+        typeof File !== 'undefined'
+          ? (b, name) => new File([b], name, { type: 'image/png' })
+          : undefined,
+      triggerDownload: triggerBrowserBlobDownload,
+    }
+  );
 }

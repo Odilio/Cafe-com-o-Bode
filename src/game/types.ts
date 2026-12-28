@@ -1617,6 +1617,17 @@ export interface AnatomiaReadingAnchor {
   scrollRatio: number;
 }
 
+export interface CampaignSaveMetadata {
+  /** Persistent unique identifier for a single campaign across its lifecycle */
+  campaignId: string;
+  /** Strictly monotonic integer revision incremented on every verified save */
+  revision: number;
+  /** Slot ID ('slot_1'..'slot_6') where this campaign record was written */
+  slotId?: string;
+  /** ISO timestamp of the last verified write */
+  savedAt?: string;
+}
+
 export interface WorldState {
   perspective: PerspectiveId;
   nightStage: number;
@@ -1684,4 +1695,6 @@ export interface WorldState {
   bodeCoffeeService?: BodeCoffeeServiceState | null;
   /** Personal private notebook, paper compositions, silence cards & persistent creations */
   personalNotebook: PersonalNotebookState;
+  /** Persistent campaign identity & revision metadata protecting against stale cross-tab overwrites (V44) */
+  saveMeta?: CampaignSaveMetadata;
 }

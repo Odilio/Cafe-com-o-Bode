@@ -1442,6 +1442,19 @@ export function canOpenUltimoGoleForEpisode(
 }
 
 /**
+ * Determines which O Último Gole sheet should open automatically when the player
+ * closes the cup ("Encerrar xícara"). Covers Cups 001–010; returns null for
+ * later mornings (011–017 / Ruptura I) or when the visit has not departed.
+ */
+export function resolveAutomaticUltimoGoleOnCupClose(
+  world: WorldState
+): UltimoGoleEpisodeId | null {
+  if (world.visit.phase !== 'departed') return null;
+  if (!isUltimoGoleEpisodeId(world.visit.episodeId)) return null;
+  return world.visit.episodeId;
+}
+
+/**
  * Centralized Narrative Availability Gating (§13).
  * Guarantees that future mornings' O Último Gole activities and Gole de Silêncio cards
  * NEVER leak prematurely in the Caderno or shortcuts, while preserving revisiting of

@@ -3,6 +3,7 @@ import { mapCupToStageCoords, mapSpoon002ToStageCoords } from './livingWorld';
 import {
   BODE_ACTING_ANATOMY_SPEC,
   BodeActingHandPose,
+  computeBodeArticulatedElbow,
   computeCup002ClothGraspPoint,
   computeCup002ClothVisualState,
   CUP002_CLOTH_CONDITION_SIZES,
@@ -411,9 +412,16 @@ export interface EvaluatedDeparture002Gesture {
   totalProgress: number;
   totalMs: number;
   completed: boolean;
-  /** Active cloth elevation regime and Bode posture (V43 Item 6) */
+  /** Active cloth elevation regime and dynamic Bode posture (V44 Items 22–23) */
   heightRegime: Departure002HeightRegime;
   bodePosture: 'seated' | 'standing';
+  /** Smooth posture crossfade weights summing to 1.000 (standing -> seated when lowering from lamp) */
+  standingPostureWeight: number;
+  seatedPostureWeight: number;
+  /** 0 = fully standing beside lamp, 1 = fully seated at oak tabletop */
+  postureTransitionProgress: number;
+  /** Exact 2-segment anatomical arm stretch ratio (`dist / (upper + forearm)`) matching BodeArticulatedReachArm */
+  armStretchRatio: number;
   /** Live cloth coverage [0..1] driving progressive ceiling lamp lighting & glare (V43 Item 7) */
   effectiveClothCoverage: number;
   /** Live cloth center coordinates in 1600x900 stage space */
@@ -426,7 +434,7 @@ export interface EvaluatedDeparture002Gesture {
   visibleGraspPoint: { x: number; y: number };
   /** True once Bode's fingers have contacted the visible cloth hem (BEFORE any cloth descent!) */
   handContactEstablished: boolean;
-  /** Exact Euclidean distance (px) between hand contact point and visible cloth hem (0px during gather!) */
+  /** Exact Euclidean distance (px) between hand contact point and visible cloth hem (0px during gather & active fold!) */
   handToVisibleClothGapPx: number;
   /** Articulated upper-flap fold angle [0..180] deg */
   upperFlapFoldDeg: number;
@@ -461,6 +469,14 @@ export interface EvaluatedDeparture002Gesture {
 
 export const DEPARTURE_002_TOTAL_MS = 1560;
 
+/**
+ * V44 Item 24: Single unified material authority for Cup 002's coffee stain across
+ * Morning 002, Departure 002, and Mesa Viva. Never fabricates a stain from coverage alone.
+ */
+export function resolveCup002ClothStained(world: WorldState): boolean {
+  return Boolean(world.dramaturgia.sceneRuntime.clothStained);
+}
+
 export function createDeparture002Snapshot(world: WorldState): Departure002Snapshot {
   const spoonStagePos = mapSpoon002ToStageCoords(world.tableObjects.colher);
   const coverage = clamp01(
@@ -476,11 +492,7 @@ export function createDeparture002Snapshot(world: WorldState): Departure002Snaps
     heightRegime === 'elevated_lamp' ? 'standing' : 'seated';
   const initialClothVisual = computeCup002ClothVisualState(coverage, false);
   const clothStartPos = { x: initialClothVisual.centerX, y: initialClothVisual.centerY };
-  const hasStain = Boolean(
-    world.dramaturgia.sceneRuntime.clothStained ||
-      world.encounter002.hadFilteredLamp ||
-      coverage >= 0.5
-  );
+  const hasStain = resolveCup002ClothStained(world);
   return {
     spoonStagePos,
     spoonAngleDeg: world.tableObjects.colher.angle ?? 0,
@@ -570,12 +582,33 @@ export function evaluateDeparture002Timeline(
     ? Number(lerp(0.64, 0.44, eFold).toFixed(3))
     : 0;
 
-  // V43 Items 5, 6 & 8: Match Bode's posture & shoulder anchor strictly to cloth height regime
-  // so his arm legitimately reaches the visible opaque hem with ZERO gap and ZERO over-stretching!
-  const isStanding = snapshot.bodePosture === 'standing';
-  const shoulderAnchor = isStanding
-    ? { ...BODE_ACTING_ANATOMY_SPEC.standing.lampReachShoulderStage }
-    : { ...BODE_SEATED_LEFT_SHOULDER };
+  // V44 Items 22–23: Coherent 4-stage departure posture & anatomical reach:
+  // 1. Retirada (approach + early gather): standing beside lamp if cloth started high (`elevated_lamp`).
+  // 2. Aproximação da mesa & Mudança de postura (mid-to-late gather): Bode smoothly transitions from
+  //    standing -> seated as the cloth descends to tabletop height, moving the shoulder socket from
+  //    `standing.lampReachShoulderStage` to `BODE_SEATED_LEFT_SHOULDER` so arm stretch NEVER exceeds ~1.0.
+  // 3. Dobra (fold, pFold < 0.66): Bode is fully seated with hand locked at 0.0px on `liveGrasp`.
+  // 4. Liberação explícita (fold, pFold >= 0.66 -> settled): `handContactEstablished = false`,
+  //    `handPose = 'rest'`, smooth withdrawal to seated rest cuff.
+  const startedStanding = snapshot.bodePosture === 'standing';
+  const postureTransitionProgress = startedStanding
+    ? reducedMotion || phase === 'fold' || phase === 'settled'
+      ? 1
+      : phase === 'gather'
+        ? easeInOutSine(clamp01((pGather - 0.18) / 0.78))
+        : 0
+    : 1;
+  const seatedPostureWeight = Number(postureTransitionProgress.toFixed(3));
+  const standingPostureWeight = Number((1 - seatedPostureWeight).toFixed(3));
+  const bodePosture: 'seated' | 'standing' =
+    postureTransitionProgress >= 0.5 ? 'seated' : 'standing';
+
+  const standingShoulder = BODE_ACTING_ANATOMY_SPEC.standing.lampReachShoulderStage;
+  const seatedShoulder = BODE_SEATED_LEFT_SHOULDER;
+  const shoulderAnchor = {
+    x: Number(lerp(standingShoulder.x, seatedShoulder.x, postureTransitionProgress).toFixed(1)),
+    y: Number(lerp(standingShoulder.y, seatedShoulder.y, postureTransitionProgress).toFixed(1)),
+  };
 
   // Compute the exact visible opaque grasp point on the cloth at start & at current frame
   const startGrasp = computeCup002ClothGraspPoint({
@@ -599,62 +632,66 @@ export function evaluateDeparture002Timeline(
     foldedWeight,
   });
 
-  const tableFoldAnchor = computeCup002ClothGraspPoint({
-    centerX: snapshot.clothEndPos.x,
-    centerY: snapshot.clothEndPos.y,
-    widthPx: foldedSize.widthPx,
-    heightPx: foldedSize.heightPx,
-    restingWeight: 0,
-    suspendedWeight: 0,
-    drapedLampWeight: 0,
-    foldedWeight: 1,
-  });
+  const approachRestCuffX = startedStanding ? standingShoulder.x - 28 : seatedShoulder.x - 16;
+  const approachRestCuffY = startedStanding ? standingShoulder.y + 92 : seatedShoulder.y + 72;
+  const seatedRestCuffX = seatedShoulder.x - 16;
+  const seatedRestCuffY = seatedShoulder.y + 72;
 
-  const restCuffX = isStanding ? shoulderAnchor.x - 28 : shoulderAnchor.x - 16;
-  const restCuffY = isStanding ? shoulderAnchor.y + 92 : shoulderAnchor.y + 72;
+  const FOLD_RELEASE_START = 0.66;
+  const isActivelyFolding = phase === 'fold' && pFold < FOLD_RELEASE_START;
+  const releaseProgress =
+    phase === 'settled'
+      ? 1
+      : phase === 'fold' && pFold >= FOLD_RELEASE_START
+        ? easeInOutSine(clamp01((pFold - FOLD_RELEASE_START) / (1 - FOLD_RELEASE_START)))
+        : 0;
 
   const handX =
     phase === 'approach'
-      ? lerp(restCuffX, startGrasp.x, eApproach)
-      : phase === 'gather'
+      ? lerp(approachRestCuffX, startGrasp.x, eApproach)
+      : phase === 'gather' || isActivelyFolding
         ? liveGrasp.x
-        : lerp(liveGrasp.x, restCuffX - 16, Math.pow(eFold, 1.35));
+        : lerp(liveGrasp.x, seatedRestCuffX - 10, releaseProgress);
   const handY =
     phase === 'approach'
-      ? lerp(restCuffY, startGrasp.y, eApproach)
-      : phase === 'gather'
+      ? lerp(approachRestCuffY, startGrasp.y, eApproach)
+      : phase === 'gather' || isActivelyFolding
         ? liveGrasp.y
-        : lerp(tableFoldAnchor.y, restCuffY + 18, Math.pow(eFold, 1.35));
+        : lerp(liveGrasp.y, seatedRestCuffY + 10, releaseProgress);
 
-  const handContactEstablished = !reducedMotion && (phase === 'gather' || (phase === 'fold' && pFold < 0.62));
+  const handContactEstablished = !reducedMotion && (phase === 'gather' || isActivelyFolding);
   const handToVisibleClothGapPx = Number(
     Math.hypot(handX - liveGrasp.x, handY - liveGrasp.y).toFixed(1)
   );
 
   const handRotateDeg =
     phase === 'approach'
-      ? lerp(-14, isStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8, eApproach)
+      ? lerp(
+          -14,
+          startedStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8,
+          eApproach
+        )
       : phase === 'gather'
-        ? lerp(isStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8, 10, eGather)
-        : lerp(10, -10, eFold);
+        ? lerp(
+            startedStanding ? -36 : snapshot.heightRegime === 'partial_suspended' ? -24 : -8,
+            8,
+            eGather
+          )
+        : isActivelyFolding
+          ? lerp(8, 2, pFold / FOLD_RELEASE_START)
+          : lerp(2, -10, releaseProgress);
   const handOpacity =
     reducedMotion || phase === 'settled'
       ? 0
       : phase === 'approach'
         ? Number(lerp(0, 0.96, eApproach).toFixed(3))
-        : phase === 'fold'
-          ? Number(lerp(0.96, 0, Math.max(0, (pFold - 0.68) / 0.32)).toFixed(3))
+        : phase === 'fold' && pFold >= FOLD_RELEASE_START
+          ? Number(lerp(0.96, 0, releaseProgress).toFixed(3))
           : 0.96;
   const handPose: BodeActingHandPose =
-    phase === 'approach'
-      ? 'approach'
-      : phase === 'gather'
-        ? 'grasp'
-        : phase === 'fold' && pFold < 0.62
-          ? 'grasp'
-          : 'rest';
+    phase === 'approach' ? 'approach' : handContactEstablished ? 'grasp' : 'rest';
 
-  // Proportional torso lean accompanying the active posture & cloth elevation
+  // Proportional torso lean smoothly blending standing reach into seated tabletop posture
   const leanActivity =
     reducedMotion || phase === 'settled'
       ? 0
@@ -662,39 +699,54 @@ export function evaluateDeparture002Timeline(
         ? eApproach
         : phase === 'gather'
           ? 1
-          : 1 - eFold;
+          : isActivelyFolding
+            ? 1 - (pFold / FOLD_RELEASE_START) * 0.28
+            : (1 - releaseProgress) * 0.72;
   const highReachBoost =
     snapshot.heightRegime !== 'resting' ? clamp01(1 - eGather * 1.15) : 0;
+
+  const standingLeanX = -18 * highReachBoost - 8 * (1 - highReachBoost);
+  const seatedLeanX =
+    snapshot.heightRegime === 'partial_suspended'
+      ? -12 * highReachBoost + 4 * (1 - highReachBoost)
+      : 6;
+  const standingLeanY = -14 * highReachBoost + 10 * (1 - highReachBoost);
+  const seatedLeanY =
+    snapshot.heightRegime === 'partial_suspended'
+      ? -22 * highReachBoost + 8 * (1 - highReachBoost)
+      : 8;
+  const standingLeanRot = -2.2 * highReachBoost + 1.0 * (1 - highReachBoost);
+  const seatedLeanRot =
+    snapshot.heightRegime === 'partial_suspended'
+      ? -1.6 * highReachBoost + 1.1 * (1 - highReachBoost)
+      : 1.2;
+
   const bodeLeanX = Number(
-    (
-      leanActivity *
-      (isStanding
-        ? -18 * highReachBoost - 8 * (1 - highReachBoost)
-        : snapshot.heightRegime === 'partial_suspended'
-          ? -12 * highReachBoost + 4 * (1 - highReachBoost)
-          : 8)
-    ).toFixed(1)
+    (leanActivity * lerp(standingLeanX, seatedLeanX, postureTransitionProgress)).toFixed(1)
   );
   const bodeLeanY = Number(
-    (
-      leanActivity *
-      (isStanding
-        ? -14 * highReachBoost + 14 * (1 - highReachBoost)
-        : snapshot.heightRegime === 'partial_suspended'
-          ? -22 * highReachBoost + 8 * (1 - highReachBoost)
-          : 9)
-    ).toFixed(1)
+    (leanActivity * lerp(standingLeanY, seatedLeanY, postureTransitionProgress)).toFixed(1)
   );
   const bodeLeanRotateDeg = Number(
-    (
-      leanActivity *
-      (isStanding
-        ? -2.2 * highReachBoost + 1.4 * (1 - highReachBoost)
-        : snapshot.heightRegime === 'partial_suspended'
-          ? -1.6 * highReachBoost + 1.1 * (1 - highReachBoost)
-          : 1.4)
-    ).toFixed(2)
+    (leanActivity * lerp(standingLeanRot, seatedLeanRot, postureTransitionProgress)).toFixed(2)
   );
+
+  // Exact anatomical arm stretch ratio matching BodeArticulatedReachArm (`136 + 126` sleeve + hand pullback)
+  const effShoulderX = shoulderAnchor.x + bodeLeanX;
+  const effShoulderY = shoulderAnchor.y + bodeLeanY;
+  const armDx = handX - effShoulderX;
+  const armDy = handY - effShoulderY;
+  const armDist = Math.max(44, Math.hypot(armDx, armDy));
+  const handLengthPx = handPose === 'grasp' ? 72 : 76;
+  const wristPullback = handLengthPx * 0.62;
+  const wristX = handX - (armDx / armDist) * wristPullback;
+  const wristY = handY - (armDy / armDist) * wristPullback;
+  const armStretchRatio = computeBodeArticulatedElbow({
+    shoulder: { x: effShoulderX, y: effShoulderY },
+    wrist: { x: wristX, y: wristY },
+    upperArmPx: 136,
+    forearmPx: 126,
+  }).stretchRatio;
 
   const reachedCueIds: Array<'cloth_gather_002' | 'cloth_fold_rest_002'> = [];
   if (tMs >= 360) reachedCueIds.push('cloth_gather_002');
@@ -706,7 +758,11 @@ export function evaluateDeparture002Timeline(
     totalMs,
     completed: tMs >= totalMs,
     heightRegime: snapshot.heightRegime,
-    bodePosture: snapshot.bodePosture,
+    bodePosture,
+    standingPostureWeight,
+    seatedPostureWeight,
+    postureTransitionProgress: Number(postureTransitionProgress.toFixed(3)),
+    armStretchRatio,
     effectiveClothCoverage,
     clothX,
     clothY,

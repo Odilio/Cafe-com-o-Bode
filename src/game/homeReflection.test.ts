@@ -528,8 +528,8 @@ test('§3: Linear domestic night progression persists homeMoment without modulo 
   assert.equal(resolveHomeReflectionMoment(stillAtWindow.visit), 'janela_noite');
 
   // Save & reload preserves homeMoment === 'janela_noite'
-  saveWorldToSlot('slot_night', stillAtWindow, { label: 'Noite à janela', storage: mockStorage });
-  const reloaded = loadWorldFromSlot('slot_night', mockStorage);
+  saveWorldToSlot('slot_3', stillAtWindow, { label: 'Noite à janela', storage: mockStorage });
+  const reloaded = loadWorldFromSlot('slot_3', mockStorage);
   assert.equal(reloaded.ok, true);
   assert.equal(reloaded.state?.visit.homeMoment, 'janela_noite');
   assert.equal(resolveHomeReflectionMoment(reloaded.state!.visit), 'janela_noite');

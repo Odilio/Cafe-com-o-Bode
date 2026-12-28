@@ -11,7 +11,11 @@ import type { SharedMorningEpisodeId } from './components/encounter/MorningEncou
 import { TitleScreen } from './components/TitleScreen';
 import { TopNavigation } from './components/TopNavigation';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { ASSETS, preloadSceneAssets } from './game/assets';
+import {
+  ASSETS,
+  preloadSceneAssets,
+  resolveNextOpportunisticPreloadContexts,
+} from './game/assets';
 import { cafeAudio } from './game/audio';
 import {
   applyEpisodeAction,
@@ -318,18 +322,25 @@ import {
 } from './game/simulation';
 import {
   cloneWorldState,
+  createCampaignId,
   createInitialWorldState,
+  CROSS_TAB_CONFLICT_MESSAGE,
   deleteSaveSlot,
   formatDefaultSlotLabel,
   getActiveSlotId,
-  getLatestSaveSlot,
   getNextAvailableSlotId,
-  listSaveSlots,
+  inspectAllSaveSlots,
+  InspectedSlotEntry,
+  isValidSaveSlotId,
   loadWorldFromSlot,
-  loadWorldState,
+  resolveContinueLatestDecision,
+  restartCurrentScenePreservingPersonalHistory,
+  SaveSlotId,
   SaveSlotSummary,
   saveWorldToSlot,
+  SessionSlotBinding,
   setActiveSlotId,
+  subscribeToExternalSlotMutations,
 } from './game/storage';
 import {
   beginNextVisitFromInterval,
@@ -358,10 +369,10 @@ import {
   finalizeUltimoGoleWritingPage,
   getDraftMapFromWorld,
   getUnsavedDraftEpisodes,
-  isUltimoGoleEpisodeUnlocked,
   relocatePersonalVestige,
   reorderPersonalWritingPage,
   reopenSealedLetter007AtLimiar,
+  resolveAutomaticUltimoGoleOnCupClose,
   saveChairPlacement009,
   saveDoorPaper010,
   savePersonalJar003,
@@ -515,35 +526,70 @@ function playEncounterAudioCue(
 
 export default function App() {
   const bootstrap = useMemo(() => {
-    const slots = listSaveSlots();
+    const inspected = inspectAllSaveSlots();
+    const slots = inspected.slots;
     const latest = slots[0] ?? null;
     const savedActiveId = getActiveSlotId();
-    const chosenSlotId =
+    const chosenSlotId: SaveSlotId =
       slots.some((s) => s.slotId === savedActiveId)
         ? savedActiveId
         : latest?.slotId ?? savedActiveId;
     const slotLoaded = latest ? loadWorldFromSlot(chosenSlotId) : null;
-    const legacyLoad = slotLoaded?.ok && slotLoaded.state ? null : loadWorldState();
     const rawState =
-      slotLoaded?.ok && slotLoaded.state
-        ? slotLoaded.state
-        : legacyLoad
-          ? legacyLoad.state
-          : createInitialWorldState();
-    const hasSaved = Boolean(slots.length > 0 || legacyLoad?.hasSavedSession);
+      slotLoaded?.ok && slotLoaded.state ? slotLoaded.state : createInitialWorldState();
+    const initialBinding: SessionSlotBinding | null =
+      slotLoaded?.ok && slotLoaded.sessionBinding ? slotLoaded.sessionBinding : null;
+    const hasSaved = slots.length > 0;
     const loadedSettings = loadGlobalSettings(undefined, rawState);
     const worldWithSettings = applySettingsToWorld(rawState, loadedSettings);
+
+    let initialNotice: string | null = null;
+    if (!inspected.storageAvailable) {
+      initialNotice =
+        'O armazenamento local não está disponível nesta sessão. Você pode jogar normalmente, mas o progresso ficará apenas em memória.';
+    } else if (slotLoaded?.ok && slotLoaded.recoveredFromBackup) {
+      initialNotice =
+        'O último caderno utilizado foi recuperado pela cópia de segurança sem perda dos registros preservados.';
+    } else if (slots.length === 0 && inspected.entries.some((e) => e.status === 'corrupted')) {
+      initialNotice =
+        'Há registros locais que não puderam ser validados em Carregar partida. Os dados brutos foram preservados sem substituição.';
+    }
+
     return {
       slots,
+      entries: inspected.entries,
+      storageAvailable: inspected.storageAvailable,
       activeSlotId: chosenSlotId,
+      boundSession: initialBinding,
       hasSavedSession: hasSaved,
       settings: loadedSettings,
       world: worldWithSettings,
+      initialNotice,
     };
   }, []);
 
+  const tabSessionIdRef = useRef<string>(createCampaignId());
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(bootstrap.slots);
-  const [activeSlotId, setActiveSlotIdState] = useState<string>(bootstrap.activeSlotId);
+  const [slotEntries, setSlotEntries] = useState<InspectedSlotEntry[]>(bootstrap.entries);
+  const [storageAvailable, setStorageAvailable] = useState<boolean>(bootstrap.storageAvailable);
+  const [activeSlotId, setActiveSlotIdState] = useState<SaveSlotId>(bootstrap.activeSlotId);
+  const [boundSession, setBoundSession] = useState<SessionSlotBinding | null>(
+    bootstrap.boundSession
+  );
+  const boundSessionRef = useRef<SessionSlotBinding | null>(bootstrap.boundSession);
+  boundSessionRef.current = boundSession;
+  const [slotConflict, setSlotConflict] = useState<{
+    slotId: SaveSlotId;
+    reason: 'modified' | 'deleted_or_replaced';
+  } | null>(null);
+  const slotConflictRef = useRef<{
+    slotId: SaveSlotId;
+    reason: 'modified' | 'deleted_or_replaced';
+  } | null>(null);
+  slotConflictRef.current = slotConflict;
+  const [titleStorageNotice, setTitleStorageNotice] = useState<string | null>(
+    bootstrap.initialNotice
+  );
   const [hasSavedSession, setHasSavedSession] = useState<boolean>(bootstrap.hasSavedSession);
   const [settings, setSettings] = useState<GlobalUserSettings>(bootstrap.settings);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -563,9 +609,13 @@ export default function App() {
     }
     return 'arrival';
   });
+  const screenRef = useRef<Exclude<GameScreenState, 'paused'>>(screen);
+  screenRef.current = screen;
 
   // Global Pause & Desktop Modals (kept as overlays so pausing NEVER unmounts or resets the active scene!)
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const isPausedRef = useRef<boolean>(isPaused);
+  isPausedRef.current = isPaused;
   const [pauseLeaveTarget, setPauseLeaveTarget] = useState<'main_menu' | 'exit_game' | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const [saveLoadMode, setSaveLoadMode] = useState<'load' | 'save' | null>(null);
@@ -576,6 +626,7 @@ export default function App() {
   const [saveStatusMessage, setSaveStatusMessage] = useState<string | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
   const [hasUnsavedWorldChanges, setHasUnsavedWorldChanges] = useState<boolean>(false);
+  const autosaveTimerRef = useRef<number | null>(null);
 
   // Per-slot persisted personal drafts for O Último Gole (survives Esc, Pause, Save, Reload & isolated from sandbox §2)
   const ultimoGoleDrafts = useMemo(
@@ -635,6 +686,8 @@ export default function App() {
   // Sandbox isolation: jumping via PortalMapModal snapshots the saved campaign and never overwrites localStorage
   const [sandboxCampaignBackup, setSandboxCampaignBackup] = useState<WorldState | null>(null);
   const isSandbox = sandboxCampaignBackup !== null;
+  const isSandboxRef = useRef<boolean>(isSandbox);
+  isSandboxRef.current = isSandbox;
 
   // Scene entry snapshot: allows "Reiniciar Cena Atual" without touching prior completed episodes or saved campaign
   const sceneEntrySnapshotRef = useRef<WorldState>(cloneWorldState(world));
@@ -654,27 +707,156 @@ export default function App() {
     document.body.dataset.state = isPaused ? 'paused' : screen;
   }, [screen, isPaused]);
 
-  // Helper to persist world state into a slot with explicit error reporting (never silent failure)
+  const cancelPendingAutosave = useCallback(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshSlotInventory = useCallback(() => {
+    const inspected = inspectAllSaveSlots();
+    setStorageAvailable(inspected.storageAvailable);
+    setSlotEntries(inspected.entries);
+    setSaveSlots(inspected.slots);
+    setHasSavedSession(inspected.slots.length > 0);
+    return inspected;
+  }, []);
+
+  // Listen for cross-tab slot saves/deletes (Items 11, 13, 14)
+  useEffect(() => {
+    return subscribeToExternalSlotMutations(tabSessionIdRef.current, (evt) => {
+      refreshSlotInventory();
+      const activeBinding = boundSessionRef.current;
+      if (!activeBinding || evt.slotId !== activeBinding.slotId) {
+        return;
+      }
+      if (evt.type === 'deleted') {
+        cancelPendingAutosave();
+        const nextConflict = {
+          slotId: activeBinding.slotId,
+          reason: 'deleted_or_replaced' as const,
+        };
+        slotConflictRef.current = nextConflict;
+        setSlotConflict(nextConflict);
+        setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+        return;
+      }
+      if (evt.type === 'saved') {
+        const differentCampaign =
+          Boolean(evt.campaignId) && evt.campaignId !== activeBinding.campaignId;
+        const newerRevision =
+          typeof evt.revision === 'number' && evt.revision > activeBinding.revision;
+        if (differentCampaign || newerRevision) {
+          cancelPendingAutosave();
+          const nextConflict = {
+            slotId: activeBinding.slotId,
+            reason: differentCampaign ? ('deleted_or_replaced' as const) : ('modified' as const),
+          };
+          slotConflictRef.current = nextConflict;
+          setSlotConflict(nextConflict);
+          setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+        }
+      }
+    });
+  }, [cancelPendingAutosave, refreshSlotInventory]);
+
+  // Helper to persist world state into a validated slot with explicit conflict & error protection (Items 3, 4, 10, 11, 13, 14, 18)
   const persistWorldToSlot = useCallback(
-    (targetWorld: WorldState, slotId: string, customLabel?: string): boolean => {
-      const res = saveWorldToSlot(slotId, targetWorld, customLabel ? { label: customLabel } : undefined);
+    (
+      targetWorld: WorldState,
+      slotId: string | null | undefined,
+      options?: {
+        customLabel?: string;
+        allowOverwriteDifferentCampaign?: boolean;
+      }
+    ): boolean => {
+      if (!slotId || !isValidSaveSlotId(slotId)) {
+        setSaveErrorMessage('O identificador do caderno selecionado não é válido.');
+        return false;
+      }
+
+      if (
+        slotConflictRef.current &&
+        slotConflictRef.current.slotId === slotId &&
+        !options?.allowOverwriteDifferentCampaign
+      ) {
+        setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+        return false;
+      }
+
+      const activeBinding = boundSessionRef.current;
+      const bindingToEnforce: SessionSlotBinding | null = options?.allowOverwriteDifferentCampaign
+        ? null
+        : activeBinding && activeBinding.slotId === slotId
+          ? activeBinding
+          : targetWorld.saveMeta
+            ? {
+                slotId,
+                campaignId: targetWorld.saveMeta.campaignId,
+                revision: targetWorld.saveMeta.revision,
+              }
+            : null;
+
+      const res = saveWorldToSlot(slotId, targetWorld, {
+        label: options?.customLabel,
+        sessionBinding: bindingToEnforce,
+        allowOverwriteDifferentCampaign: options?.allowOverwriteDifferentCampaign,
+        senderId: tabSessionIdRef.current,
+      });
+
       if (!res.ok) {
+        if (res.status === 'storage_unavailable') {
+          setStorageAvailable(false);
+        }
+        if (res.conflict) {
+          cancelPendingAutosave();
+          const nextConflict = {
+            slotId,
+            reason:
+              res.code === 'CONFLICT_DELETED_OR_REPLACED'
+                ? ('deleted_or_replaced' as const)
+                : ('modified' as const),
+          };
+          slotConflictRef.current = nextConflict;
+          setSlotConflict(nextConflict);
+          setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+          refreshSlotInventory();
+          return false;
+        }
         setSaveErrorMessage(
           res.error ??
             'Não foi possível gravar sua partida no armazenamento local. Libere espaço ou tente outro caderno.'
         );
         return false;
       }
-      setActiveSlotId(slotId);
+
+      const nextBinding = res.sessionBinding ?? null;
+      boundSessionRef.current = nextBinding;
+      setBoundSession(nextBinding);
       setActiveSlotIdState(slotId);
-      setSaveSlots(listSaveSlots());
-      setHasSavedSession(true);
+      slotConflictRef.current = null;
+      setSlotConflict(null);
+      refreshSlotInventory();
       setSaveErrorMessage(null);
+      setTitleStorageNotice(null);
       setHasUnsavedWorldChanges(false);
       lastSavedWorldRef.current = targetWorld;
       return true;
     },
-    []
+    [cancelPendingAutosave, refreshSlotInventory]
+  );
+
+  // Persists to the currently bound campaign slot ONLY (never silently creates or hijacks another slot!)
+  const persistActiveBoundWorld = useCallback(
+    (targetWorld: WorldState): boolean => {
+      if (isSandboxRef.current) return false;
+      if (slotConflictRef.current) return false;
+      const binding = boundSessionRef.current;
+      if (!binding) return false;
+      return persistWorldToSlot(targetWorld, binding.slotId);
+    },
+    [persistWorldToSlot]
   );
 
   // Track unsaved changes whenever world updates during an active campaign visit
@@ -686,24 +868,104 @@ export default function App() {
     }
   }, [world, screen, isSandbox]);
 
-  // Persist world state automatically (debounced) — includes 'interval' so departed state survives reload;
-  // NEVER overwrites saved campaign during Revisit Sandbox, Title, Prologue, initial Arrival, or while Paused.
+  // Persist world state automatically (debounced 320ms) — includes 'interval' so departed state survives reload;
+  // NEVER overwrites saved campaign during Revisit Sandbox, Title, Prologue, initial Arrival, Pause, Unbound session, or Cross-Tab Conflict.
   useEffect(() => {
     if (
-      screen === 'title' ||
-      screen === 'prologue' ||
-      screen === 'arrival' ||
+      (screen !== 'playing' && screen !== 'interval') ||
       isSandbox ||
-      isPaused
+      isPaused ||
+      !boundSession ||
+      slotConflict !== null ||
+      !storageAvailable
     ) {
+      cancelPendingAutosave();
       return;
     }
     if (world === lastSavedWorldRef.current) return;
-    const handle = window.setTimeout(() => {
-      persistWorldToSlot(world, activeSlotId);
+    cancelPendingAutosave();
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      const binding = boundSessionRef.current;
+      if (!binding || slotConflictRef.current || isSandboxRef.current || isPausedRef.current) {
+        return;
+      }
+      if (screenRef.current !== 'playing' && screenRef.current !== 'interval') {
+        return;
+      }
+      const latestWorld = worldRef.current;
+      if (latestWorld === lastSavedWorldRef.current) return;
+      const cleanSnapshot = getBodeCoordinator().prepareCleanSnapshotForSave(latestWorld);
+      const ok = persistWorldToSlot(cleanSnapshot, binding.slotId);
+      if (ok) {
+        lastSavedWorldRef.current = latestWorld;
+      }
     }, 320);
-    return () => window.clearTimeout(handle);
-  }, [world, screen, isSandbox, isPaused, activeSlotId, persistWorldToSlot]);
+    return () => cancelPendingAutosave();
+  }, [
+    world,
+    screen,
+    isSandbox,
+    isPaused,
+    boundSession,
+    slotConflict,
+    storageAvailable,
+    cancelPendingAutosave,
+    persistWorldToSlot,
+    getBodeCoordinator,
+  ]);
+
+  // Item 19: Flush pending unsaved campaign changes safely when tab hides or closes (respecting conflict guards)
+  const flushPendingSaveForPageExit = useCallback(() => {
+    cancelPendingAutosave();
+    const binding = boundSessionRef.current;
+    if (!binding || slotConflictRef.current || isSandboxRef.current) return;
+    if (screenRef.current !== 'playing' && screenRef.current !== 'interval') return;
+    const currentWorld = worldRef.current;
+    if (currentWorld === lastSavedWorldRef.current) return;
+    const cleanSnapshot = getBodeCoordinator().prepareCleanSnapshotForSave(currentWorld);
+    const res = saveWorldToSlot(binding.slotId, cleanSnapshot, {
+      sessionBinding: binding,
+      senderId: tabSessionIdRef.current,
+    });
+    if (res.ok && res.sessionBinding) {
+      boundSessionRef.current = res.sessionBinding;
+      lastSavedWorldRef.current = currentWorld;
+    } else if (res.conflict) {
+      const nextConflict = {
+        slotId: binding.slotId,
+        reason:
+          res.code === 'CONFLICT_DELETED_OR_REPLACED'
+            ? ('deleted_or_replaced' as const)
+            : ('modified' as const),
+      };
+      slotConflictRef.current = nextConflict;
+      setSlotConflict(nextConflict);
+      setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+    }
+  }, [cancelPendingAutosave, getBodeCoordinator]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSaveForPageExit();
+      }
+    };
+    const onPageHide = () => {
+      flushPendingSaveForPageExit();
+    };
+    const onBeforeUnload = () => {
+      flushPendingSaveForPageExit();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flushPendingSaveForPageExit]);
 
   // Update independent global user preferences (audio & presentation) immediately without restarting
   const handleUpdateSettings = useCallback((patch: Partial<GlobalUserSettings>) => {
@@ -747,29 +1009,22 @@ export default function App() {
     activeMorningId === '014';
   const isSeatedMorningId = activeMorningId === '001' || isSharedMorningId;
 
-  // Stage-aware scene asset & recorded audio preloading (Etapa 8.2)
+  // Stage-aware opportunistic scene asset & recoverable audio preloading (Etapa 8.2 / V44 Items 26–27)
+  const pendingNextEpisodeId = world.visit?.pendingNextEpisodeId ?? null;
   useEffect(() => {
-    if (screen === 'title') {
-      preloadSceneAssets('title');
-      return;
+    const contexts = resolveNextOpportunisticPreloadContexts({
+      screen,
+      perspective: world.perspective,
+      activeEpisodeId: activeMorningId,
+      pendingNextEpisodeId,
+    });
+    for (const ctx of contexts) {
+      preloadSceneAssets(ctx);
     }
-    if (screen === 'prologue' || screen === 'arrival') {
-      preloadSceneAssets('encounter');
-      return;
+    if (screen !== 'title') {
+      void cafeAudio.preloadPortal1Audio();
     }
-    if (screen === 'interval') {
-      preloadSceneAssets('home');
-      return;
-    }
-    if (world.perspective === 'limiar') {
-      preloadSceneAssets('limiar');
-    } else if (world.perspective === 'mesa' || world.perspective === 'bancada') {
-      preloadSceneAssets('table');
-    } else {
-      preloadSceneAssets('encounter');
-    }
-    cafeAudio.preloadPortal1Audio();
-  }, [screen, world.perspective, activeMorningId]);
+  }, [screen, world.perspective, activeMorningId, pendingNextEpisodeId]);
 
   const isLegacyContemplativeOverlayActive =
     world.dramaturgia.sceneRuntime.contemplativeActive &&
@@ -1120,7 +1375,8 @@ export default function App() {
   ]);
 
   const enterLoadedWorld = useCallback(
-    (loaded: WorldState, slotId: string) => {
+    (loaded: WorldState, slotId: SaveSlotId | null, binding?: SessionSlotBinding | null) => {
+      cancelPendingAutosave();
       cancelActiveBodeCoffeeService(true);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -1130,8 +1386,24 @@ export default function App() {
       lastSavedWorldRef.current = synced;
       sceneEntrySnapshotRef.current = cloneWorldState(synced);
       lastTrackedEpisodeRef.current = synced.dramaturgia.activeEpisodeId;
-      setActiveSlotId(slotId);
-      setActiveSlotIdState(slotId);
+
+      if (slotId && isValidSaveSlotId(slotId)) {
+        const resolvedBinding: SessionSlotBinding = binding ?? {
+          slotId,
+          campaignId: synced.saveMeta?.campaignId || createCampaignId(),
+          revision: synced.saveMeta?.revision ?? 0,
+        };
+        setActiveSlotId(slotId);
+        setActiveSlotIdState(slotId);
+        boundSessionRef.current = resolvedBinding;
+        setBoundSession(resolvedBinding);
+      } else {
+        boundSessionRef.current = null;
+        setBoundSession(null);
+      }
+
+      slotConflictRef.current = null;
+      setSlotConflict(null);
       setHasUnsavedWorldChanges(false);
       setJournalOpen(false);
       setPersonalStorageOpen(false);
@@ -1149,6 +1421,7 @@ export default function App() {
       setCreditsOpen(false);
       setNewGameConfirmOpen(false);
       setExitFarewellOpen(false);
+      setTitleStorageNotice(null);
 
       if (synced.visit.phase === 'departed') {
         const intervalStage = resolveVisitIntervalStage(synced.visit);
@@ -1171,33 +1444,112 @@ export default function App() {
       cafeAudio.startAmbience('table');
       setScreen('playing');
     },
-    [settings, cancelActiveBodeCoffeeService]
+    [settings, cancelPendingAutosave, cancelActiveBodeCoffeeService]
   );
 
-  // Continue the most recent saved slot (or current loaded session)
+  // Item 17: Continue the most recent saved slot with honest handling of backup recovery,
+  // other available slots, explicit in-memory session, or unrecoverable corruption.
   const handleContinueLatest = useCallback(() => {
-    const latest = getLatestSaveSlot();
-    if (latest) {
-      const loaded = loadWorldFromSlot(latest.slotId);
-      if (loaded.ok && loaded.state) {
-        enterLoadedWorld(loaded.state, latest.slotId);
-        return;
-      }
-    }
-    enterLoadedWorld(world, activeSlotId);
-  }, [enterLoadedWorld, world, activeSlotId]);
+    const current = worldRef.current;
+    const hasExplicitInMemorySession =
+      !boundSessionRef.current &&
+      (current.dramaturgia.sceneRuntime.arrivedFromRain ||
+        current.dramaturgia.completedEpisodes.length > 0 ||
+        current.personalNotebook.writings.length > 0 ||
+        current.personalNotebook.vestiges.length > 0);
 
-  // Starts a fresh journey in a verified target slot (strictly obeying MAX_SAVE_SLOTS §2)
+    const decision = resolveContinueLatestDecision({
+      preferredSlotId: boundSessionRef.current?.slotId ?? activeSlotId,
+      inMemoryWorld: current,
+      hasInMemorySession: hasExplicitInMemorySession,
+    });
+    refreshSlotInventory();
+
+    switch (decision.kind) {
+      case 'loaded_latest':
+        if (decision.state && decision.slotId) {
+          setSaveErrorMessage(null);
+          enterLoadedWorld(decision.state, decision.slotId, decision.sessionBinding ?? null);
+        }
+        return;
+      case 'recovered_from_backup':
+        if (decision.state && decision.slotId) {
+          setSaveErrorMessage(null);
+          enterLoadedWorld(decision.state, decision.slotId, decision.sessionBinding ?? null);
+          setSaveStatusMessage(
+            decision.notice ?? 'Partida recuperada pela cópia de segurança.'
+          );
+          window.setTimeout(() => setSaveStatusMessage(null), 5000);
+        }
+        return;
+      case 'other_slots_available':
+        setSaveErrorMessage(decision.notice ?? null);
+        setTitleStorageNotice(decision.notice ?? null);
+        setSaveLoadMode('load');
+        return;
+      case 'in_memory_only':
+        if (decision.state) {
+          enterLoadedWorld(decision.state, null, null);
+          setSaveErrorMessage(decision.notice ?? null);
+        }
+        return;
+      case 'none_recoverable':
+      default:
+        setSaveErrorMessage(decision.notice ?? null);
+        setTitleStorageNotice(decision.notice ?? null);
+        setSaveLoadMode('load');
+        return;
+    }
+  }, [enterLoadedWorld, activeSlotId, refreshSlotInventory]);
+
+  // Starts a fresh journey in a verified target slot (strictly obeying MAX_SAVE_SLOTS & Item 10)
   const startFreshGameInSlot = useCallback(
-    (targetSlotId: string) => {
+    (targetSlotId: string | null, options?: { overwriteExisting?: boolean }) => {
+      cancelPendingAutosave();
       clearAssistedHintSequence();
       cancelActiveBodeCoffeeService(true);
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
       const fresh = applySettingsToWorld(createInitialWorldState(), settings);
-      setActiveSlotId(targetSlotId);
-      setActiveSlotIdState(targetSlotId);
+      const validSlotId: SaveSlotId | null =
+        targetSlotId && isValidSaveSlotId(targetSlotId) ? targetSlotId : null;
+
+      slotConflictRef.current = null;
+      setSlotConflict(null);
+
+      if (validSlotId && options?.overwriteExisting) {
+        // Explicit user-confirmed overwrite of an occupied/corrupted slot: immediately claim slot with new campaignId
+        const res = saveWorldToSlot(validSlotId, fresh, {
+          allowOverwriteDifferentCampaign: true,
+          senderId: tabSessionIdRef.current,
+        });
+        if (!res.ok) {
+          setSaveErrorMessage(
+            res.error ?? 'Não foi possível preparar o caderno escolhido para a nova partida.'
+          );
+          refreshSlotInventory();
+          return;
+        }
+        setActiveSlotIdState(validSlotId);
+        boundSessionRef.current = res.sessionBinding ?? null;
+        setBoundSession(res.sessionBinding ?? null);
+        refreshSlotInventory();
+      } else if (validSlotId) {
+        setActiveSlotId(validSlotId);
+        setActiveSlotIdState(validSlotId);
+        const freshBinding: SessionSlotBinding = {
+          slotId: validSlotId,
+          campaignId: fresh.saveMeta?.campaignId || createCampaignId(),
+          revision: 0,
+        };
+        boundSessionRef.current = freshBinding;
+        setBoundSession(freshBinding);
+      } else {
+        boundSessionRef.current = null;
+        setBoundSession(null);
+      }
+
       setWorld(fresh);
       lastSavedWorldRef.current = fresh;
       sceneEntrySnapshotRef.current = cloneWorldState(fresh);
@@ -1219,113 +1571,228 @@ export default function App() {
       setExitFarewellOpen(false);
       setSaveStatusMessage(null);
       setSaveErrorMessage(null);
+      setTitleStorageNotice(null);
       cafeAudio.startAmbience('desert');
       setScreen('prologue');
     },
-    [settings, cancelActiveBodeCoffeeService]
+    [
+      settings,
+      cancelPendingAutosave,
+      cancelActiveBodeCoffeeService,
+      clearAssistedHintSequence,
+      refreshSlotInventory,
+    ]
   );
 
-  // Non-destructive New Game: allocates an empty slot up to MAX_SAVE_SLOTS; if all 6 slots are full, asks player to pick a slot explicitly!
+  // Non-destructive New Game: allocates a truly empty slot (never a corrupted slot with raw data!);
+  // if all 6 slots are occupied, asks player to pick a slot explicitly.
   const handleConfirmNewGame = useCallback(() => {
-    const existingSlots = listSaveSlots();
-    const nextSlotId = getNextAvailableSlotId(existingSlots);
+    const inspected = refreshSlotInventory();
+    if (!inspected.storageAvailable) {
+      startFreshGameInSlot(null);
+      return;
+    }
+    const nextSlotId = getNextAvailableSlotId(inspected.entries);
     if (!nextSlotId) {
       setNewGameConfirmOpen(false);
-      setSaveSlots(existingSlots);
       setFullSlotsForNewGame(true);
       setSaveErrorMessage(null);
       setSaveLoadMode('save');
       return;
     }
     startFreshGameInSlot(nextSlotId);
-  }, [startFreshGameInSlot]);
+  }, [refreshSlotInventory, startFreshGameInSlot]);
 
   const handleRequestNewGame = useCallback(() => {
-    if (saveSlots.length > 0 || hasSavedSession) {
+    const hasStoredRecords =
+      saveSlots.length > 0 ||
+      slotEntries.some((entry) => entry.hasRawData) ||
+      hasSavedSession;
+    if (hasStoredRecords) {
       setNewGameConfirmOpen(true);
     } else {
       handleConfirmNewGame();
     }
-  }, [saveSlots.length, hasSavedSession, handleConfirmNewGame]);
+  }, [saveSlots.length, slotEntries, hasSavedSession, handleConfirmNewGame]);
 
   const handleLoadSlot = useCallback(
     (slotId: string) => {
+      if (!isValidSaveSlotId(slotId)) {
+        setSaveErrorMessage('O caderno selecionado não possui um identificador válido.');
+        return;
+      }
       clearAssistedHintSequence();
       const res = loadWorldFromSlot(slotId);
       if (!res.ok || !res.state) {
         setSaveErrorMessage(res.error ?? 'Não foi possível carregar o caderno selecionado.');
+        refreshSlotInventory();
         return;
       }
       setSaveErrorMessage(null);
-      enterLoadedWorld(res.state, slotId);
+      enterLoadedWorld(res.state, slotId, res.sessionBinding ?? null);
+      if (res.recoveredFromBackup) {
+        setSaveStatusMessage(
+          `A partida em “${res.summary?.label ?? formatDefaultSlotLabel(slotId)}” foi recuperada pela cópia de segurança.`
+        );
+        window.setTimeout(() => setSaveStatusMessage(null), 5000);
+      }
     },
-    [enterLoadedWorld, clearAssistedHintSequence]
+    [enterLoadedWorld, clearAssistedHintSequence, refreshSlotInventory]
   );
+
+  const handleReloadConflictedSlot = useCallback(() => {
+    const conflict = slotConflictRef.current;
+    if (!conflict) return;
+    handleLoadSlot(conflict.slotId);
+  }, [handleLoadSlot]);
 
   const handleQuickSave = useCallback(() => {
     if (isSandbox) return;
     if (screen !== 'playing' && screen !== 'interval') return;
-    const ok = persistWorldToSlot(world, activeSlotId);
+    const binding = boundSessionRef.current;
+    if (!binding) {
+      setSaveErrorMessage(
+        'Esta sessão não está vinculada a um caderno salvo. Use “Gerenciar partidas” para escolher onde guardar.'
+      );
+      return;
+    }
+    if (slotConflictRef.current) {
+      setSaveErrorMessage(CROSS_TAB_CONFLICT_MESSAGE);
+      return;
+    }
+    const cleanSnapshot = getBodeCoordinator().prepareCleanSnapshotForSave(world);
+    const ok = persistWorldToSlot(cleanSnapshot, binding.slotId);
     if (ok) {
+      lastSavedWorldRef.current = world;
       setSaveStatusMessage(
-        `Partida salva em “${formatDefaultSlotLabel(activeSlotId)}” · ${getEpisode(world.dramaturgia.activeEpisodeId).codeLabel}.`
+        `Partida salva em “${formatDefaultSlotLabel(binding.slotId)}” · ${getEpisode(world.dramaturgia.activeEpisodeId).codeLabel}.`
       );
       window.setTimeout(() => setSaveStatusMessage(null), 3200);
     }
-  }, [isSandbox, screen, persistWorldToSlot, world, activeSlotId]);
+  }, [isSandbox, screen, persistWorldToSlot, world, getBodeCoordinator]);
 
   const handleSaveToSlot = useCallback(
-    (slotId: string, customLabel?: string) => {
+    (
+      slotId: string,
+      customLabel?: string,
+      options?: { allowOverwriteDifferentCampaign?: boolean }
+    ) => {
       if (isSandbox) return;
-      const ok = persistWorldToSlot(world, slotId, customLabel);
+      const cleanSnapshot = getBodeCoordinator().prepareCleanSnapshotForSave(world);
+      const ok = persistWorldToSlot(cleanSnapshot, slotId, {
+        customLabel,
+        allowOverwriteDifferentCampaign: options?.allowOverwriteDifferentCampaign,
+      });
       if (ok) {
+        lastSavedWorldRef.current = world;
         setSaveStatusMessage(
           `Partida salva em “${customLabel?.trim() || formatDefaultSlotLabel(slotId)}”.`
         );
         window.setTimeout(() => setSaveStatusMessage(null), 3200);
       }
     },
-    [isSandbox, persistWorldToSlot, world]
+    [isSandbox, persistWorldToSlot, world, getBodeCoordinator]
   );
 
   const handleCreateNewSlotSave = useCallback(
     (customLabel?: string) => {
       if (isSandbox) return;
-      const nextId = getNextAvailableSlotId(saveSlots);
+      const inspected = refreshSlotInventory();
+      if (!inspected.storageAvailable) {
+        setSaveErrorMessage(
+          'O armazenamento local não está disponível para criar um novo caderno.'
+        );
+        return;
+      }
+      const nextId = getNextAvailableSlotId(inspected.entries);
       if (!nextId) {
         setSaveErrorMessage(
           'Todos os 6 cadernos estão ocupados. Escolha um caderno existente para substituir ou apague um antes de criar outro.'
         );
         return;
       }
-      const ok = persistWorldToSlot(world, nextId, customLabel);
+      const cleanSnapshot = getBodeCoordinator().prepareCleanSnapshotForSave(world);
+      const ok = persistWorldToSlot(cleanSnapshot, nextId, {
+        customLabel,
+        allowOverwriteDifferentCampaign: true,
+      });
       if (ok) {
+        lastSavedWorldRef.current = world;
         setSaveStatusMessage(
           `Novo caderno salvo: “${customLabel?.trim() || formatDefaultSlotLabel(nextId)}”.`
         );
         window.setTimeout(() => setSaveStatusMessage(null), 3200);
       }
     },
-    [isSandbox, saveSlots, persistWorldToSlot, world]
+    [isSandbox, refreshSlotInventory, persistWorldToSlot, world, getBodeCoordinator]
   );
 
+  // Item 6: Deleting the active bound slot cancels pending autosave, severs storage binding,
+  // returns cleanly to the title screen, and NEVER re-binds the in-memory campaign to another slot!
   const handleDeleteSlot = useCallback(
     (slotId: string) => {
-      const res = deleteSaveSlot(slotId);
-      if (!res.ok) {
-        setSaveErrorMessage(res.error ?? 'Não foi possível apagar este caderno.');
+      if (!isValidSaveSlotId(slotId)) {
+        setSaveErrorMessage('Não é possível remover um caderno com identificador inválido.');
         return;
       }
-      const remaining = listSaveSlots();
-      setSaveSlots(remaining);
-      setHasSavedSession(remaining.length > 0);
-      if (slotId === activeSlotId && remaining[0]) {
-        setActiveSlotId(remaining[0].slotId);
-        setActiveSlotIdState(remaining[0].slotId);
+      const wasActiveBoundSlot = boundSessionRef.current?.slotId === slotId;
+      if (wasActiveBoundSlot) {
+        cancelPendingAutosave();
+        boundSessionRef.current = null;
+        setBoundSession(null);
+        slotConflictRef.current = null;
+        setSlotConflict(null);
       }
-      setSaveErrorMessage(null);
+
+      const res = deleteSaveSlot(slotId, undefined, { senderId: tabSessionIdRef.current });
+      const inspected = refreshSlotInventory();
+
+      if (!res.payloadRemoved) {
+        setSaveErrorMessage(res.error ?? 'Não foi possível apagar completamente este caderno.');
+        return;
+      }
+
+      if (wasActiveBoundSlot) {
+        if (screenRef.current !== 'title') {
+          cancelActiveBodeCoffeeService(true);
+          const fresh = applySettingsToWorld(createInitialWorldState(), settings);
+          setWorld(fresh);
+          lastSavedWorldRef.current = fresh;
+          sceneEntrySnapshotRef.current = cloneWorldState(fresh);
+          lastTrackedEpisodeRef.current = fresh.dramaturgia.activeEpisodeId;
+          setHasUnsavedWorldChanges(false);
+          setSandboxCampaignBackup(null);
+          setJournalOpen(false);
+          setPersonalStorageOpen(false);
+          setActiveAnatomiaId(null);
+          setPortalMapOpen(false);
+          setUltimoGoleEpisode(null);
+          setIsPaused(false);
+          setPauseLeaveTarget(null);
+          setSaveLoadMode(null);
+          setFullSlotsForNewGame(false);
+          setScreen('title');
+          setTitleStorageNotice(
+            res.outcome === 'deleted_index_stale'
+              ? res.error ??
+                  'O caderno em uso foi removido. Os demais cadernos permaneceram intactos.'
+              : 'O caderno em uso foi removido. Os demais cadernos permaneceram intactos.'
+          );
+        } else {
+          if (inspected.slots[0]) {
+            setActiveSlotIdState(inspected.slots[0].slotId);
+          }
+          setSaveStatusMessage('Caderno removido com segurança.');
+          window.setTimeout(() => setSaveStatusMessage(null), 3200);
+        }
+        setSaveErrorMessage(res.outcome === 'deleted_index_stale' ? res.error ?? null : null);
+        return;
+      }
+
+      // Deleting a DIFFERENT slot leaves boundSession and active campaign completely untouched!
+      setSaveErrorMessage(res.outcome === 'deleted_index_stale' ? res.error ?? null : null);
     },
-    [activeSlotId]
+    [cancelPendingAutosave, cancelActiveBodeCoffeeService, refreshSlotInventory, settings]
   );
 
   const handleCompletePrologue = useCallback(() => {
@@ -1388,11 +1855,11 @@ export default function App() {
       const res = enterCafeIntoEncounter001(prev);
       sceneEntrySnapshotRef.current = cloneWorldState(res.world);
       lastTrackedEpisodeRef.current = res.world.dramaturgia.activeEpisodeId;
-      persistWorldToSlot(res.world, activeSlotId);
+      persistActiveBoundWorld(res.world);
       return res.world;
     });
     setScreen('playing');
-  }, [activeSlotId, persistWorldToSlot]);
+  }, [persistActiveBoundWorld]);
 
   // Voluntary departure from the café after a completed morning (enters Farewell -> Temporal Interval)
   const handleDepartVisit = useCallback(() => {
@@ -1408,7 +1875,7 @@ export default function App() {
       if (!canDepartCurrentVisit(prev)) return prev;
       const normalized = coordinator.cancelAndNormalizeWorld(prev, true);
       const departed = departCurrentVisit(normalized);
-      persistWorldToSlot(departed, activeSlotId);
+      persistActiveBoundWorld(departed);
       return departed;
     });
     const departingEpisodeId = world.dramaturgia.activeEpisodeId;
@@ -1420,31 +1887,31 @@ export default function App() {
     cafeAudio.playWoodCreak();
     cafeAudio.setAcousticEnvironment('interior');
     setScreen('interval');
-  }, [isSandbox, world, activeSlotId, persistWorldToSlot, getBodeCoordinator]);
+  }, [isSandbox, world, persistActiveBoundWorld, getBodeCoordinator]);
 
   const handleCompleteFarewell = useCallback(() => {
     cafeAudio.playDepartureSequence();
     setWorld((prev) => {
       const next = completeFarewellToInterval(prev);
       if (!isSandbox) {
-        persistWorldToSlot(next, activeSlotId);
+        persistActiveBoundWorld(next);
       }
       return next;
     });
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, persistActiveBoundWorld]);
 
   const handleStayFromInterval = useCallback(() => {
     cafeAudio.playMaterialTouch('ceramic');
     setWorld((prev) => {
       const stayed = returnToSameVisitFromFarewell(prev);
       if (!isSandbox) {
-        persistWorldToSlot(stayed, activeSlotId);
+        persistActiveBoundWorld(stayed);
       }
       return stayed;
     });
     cafeAudio.setAcousticEnvironment('table');
     setScreen('playing');
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, persistActiveBoundWorld]);
 
   const handleReturnNextMorningFromInterval = useCallback(() => {
     const stage = resolveVisitIntervalStage(world.visit);
@@ -1459,15 +1926,16 @@ export default function App() {
     cancelActiveBodeCoffeeService(true);
     setFreeCafeExplore(false);
     setJournalOpen(false);
+    setUltimoGoleEpisode(null);
     sceneEntrySnapshotRef.current = cloneWorldState(next);
     lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
     setWorld(next);
     if (!isSandbox) {
-      persistWorldToSlot(next, activeSlotId);
+      persistActiveBoundWorld(next);
     }
     cafeAudio.playThresholdEntry();
     setScreen('playing');
-  }, [world, isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+  }, [world, isSandbox, persistActiveBoundWorld, cancelActiveBodeCoffeeService]);
 
   const handleBriefPassageFromInterval = useCallback(() => {
     const next = briefPassageToNextMorning(world);
@@ -1478,40 +1946,40 @@ export default function App() {
     cancelActiveBodeCoffeeService(true);
     setFreeCafeExplore(false);
     setJournalOpen(false);
+    setUltimoGoleEpisode(null);
     sceneEntrySnapshotRef.current = cloneWorldState(next);
     lastTrackedEpisodeRef.current = next.dramaturgia.activeEpisodeId;
     setWorld(next);
     if (!isSandbox) {
-      persistWorldToSlot(next, activeSlotId);
+      persistActiveBoundWorld(next);
     }
     cafeAudio.playThresholdEntry();
     setScreen('playing');
-  }, [world, isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+  }, [world, isSandbox, persistActiveBoundWorld, cancelActiveBodeCoffeeService]);
 
   const handleEnterHomeReflection = useCallback(() => {
     cancelActiveBodeCoffeeService(true);
     cafeAudio.playHomeArrival();
     setJournalOpen(false);
     setPortalMapOpen(false);
-    setWorld((prev) => {
-      const atHome = enterHomeReflection(prev);
-      if (!isSandbox) {
-        persistWorldToSlot(atHome, activeSlotId);
-      }
-      return atHome;
-    });
+    const atHome = enterHomeReflection(worldRef.current);
+    setWorld(atHome);
+    if (!isSandbox) {
+      persistActiveBoundWorld(atHome);
+    }
+    setUltimoGoleEpisode(resolveAutomaticUltimoGoleOnCupClose(atHome));
     setScreen('interval');
-  }, [isSandbox, activeSlotId, persistWorldToSlot, cancelActiveBodeCoffeeService]);
+  }, [isSandbox, persistActiveBoundWorld, cancelActiveBodeCoffeeService]);
 
   const handleLingerInHomeReflection = useCallback(() => {
     setWorld((prev) => {
       const next = lingerInHomeReflection(prev);
       if (next !== prev && !isSandbox) {
-        persistWorldToSlot(next, activeSlotId);
+        persistActiveBoundWorld(next);
       }
       return next;
     });
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, persistActiveBoundWorld]);
 
   const handleOpenDomesticNotebook = useCallback(() => {
     setPortalMapOpen(false);
@@ -3376,11 +3844,15 @@ export default function App() {
     setScreen('playing');
   }, [sandboxCampaignBackup, world, settings, cancelActiveBodeCoffeeService]);
 
+  // Item 15: Restart material scene experience while preserving ALL personal writings, drafts, drawings, letters, seals & deletions!
   const handleRestartCurrentScene = useCallback(() => {
     clearAssistedHintSequence();
     cancelActiveBodeCoffeeService(true);
     cafeAudio.playMaterialTouch('paper');
-    const snapshot = applySettingsToWorld(cloneWorldState(sceneEntrySnapshotRef.current), settings);
+    const snapshot = applySettingsToWorld(
+      restartCurrentScenePreservingPersonalHistory(sceneEntrySnapshotRef.current, worldRef.current),
+      settings
+    );
     setWorld(snapshot);
     setFreeCafeExplore(false);
     setIsPaused(false);
@@ -3390,11 +3862,20 @@ export default function App() {
 
   const handleReturnToMainMenu = useCallback(
     (saveFirst: boolean) => {
+      cancelPendingAutosave();
       clearAssistedHintSequence();
       const coordinator = getBodeCoordinator();
-      if (saveFirst && !isSandbox && (screen === 'playing' || screen === 'interval')) {
+      const binding = boundSessionRef.current;
+      if (
+        saveFirst &&
+        !isSandbox &&
+        binding &&
+        !slotConflictRef.current &&
+        storageAvailable &&
+        (screen === 'playing' || screen === 'interval')
+      ) {
         const snapshotToSave = coordinator.prepareCleanSnapshotForSave(world);
-        const ok = persistWorldToSlot(snapshotToSave, activeSlotId);
+        const ok = persistWorldToSlot(snapshotToSave, binding.slotId);
         if (!ok) {
           setPauseLeaveTarget(null);
           return;
@@ -3422,26 +3903,39 @@ export default function App() {
       setOptionsOpen(false);
       setFullSlotsForNewGame(false);
       setSaveLoadMode(null);
+      refreshSlotInventory();
       setScreen('title');
     },
     [
+      cancelPendingAutosave,
+      clearAssistedHintSequence,
       isSandbox,
+      storageAvailable,
       screen,
       persistWorldToSlot,
       world,
-      activeSlotId,
       sandboxCampaignBackup,
       settings,
       getBodeCoordinator,
+      refreshSlotInventory,
     ]
   );
 
   const handleExitGame = useCallback(
     (saveFirst: boolean) => {
+      cancelPendingAutosave();
       const coordinator = getBodeCoordinator();
-      if (saveFirst && !isSandbox && (screen === 'playing' || screen === 'interval')) {
+      const binding = boundSessionRef.current;
+      if (
+        saveFirst &&
+        !isSandbox &&
+        binding &&
+        !slotConflictRef.current &&
+        storageAvailable &&
+        (screen === 'playing' || screen === 'interval')
+      ) {
         const snapshotToSave = coordinator.prepareCleanSnapshotForSave(world);
-        const ok = persistWorldToSlot(snapshotToSave, activeSlotId);
+        const ok = persistWorldToSlot(snapshotToSave, binding.slotId);
         if (!ok) {
           setPauseLeaveTarget(null);
           return;
@@ -3471,19 +3965,22 @@ export default function App() {
         setOptionsOpen(false);
         setFullSlotsForNewGame(false);
         setSaveLoadMode(null);
+        refreshSlotInventory();
         setScreen('title');
         setExitFarewellOpen(true);
       }
     },
     [
+      cancelPendingAutosave,
       isSandbox,
+      storageAvailable,
       screen,
       persistWorldToSlot,
       world,
-      activeSlotId,
       sandboxCampaignBackup,
       settings,
       getBodeCoordinator,
+      refreshSlotInventory,
     ]
   );
 
@@ -3669,19 +4166,6 @@ export default function App() {
   );
 
   // O Último Gole & Transformed Caderno do Porão local personal memory handlers (§2–§8)
-  const handleOpenUltimoGole = useCallback(
-    (episodeId: UltimoGoleEpisodeId) => {
-      if (!isUltimoGoleEpisodeUnlocked(worldRef.current, episodeId, { isSandbox })) {
-        return;
-      }
-      cafeAudio.playPaperRustle();
-      setJournalOpen(false);
-      setPortalMapOpen(false);
-      setUltimoGoleEpisode(episodeId);
-    },
-    [isSandbox]
-  );
-
   const handleUpsertWritingPage = useCallback(
     (page: {
       id?: string;
@@ -3964,23 +4448,23 @@ export default function App() {
     setWorld((prev) => {
       const next = markAnatomiaUnveilingRead(prev, unveilingId);
       if (!isSandbox && next !== prev) {
-        persistWorldToSlot(next, activeSlotId);
+        persistActiveBoundWorld(next);
       }
       return next;
     });
-  }, [isSandbox, activeSlotId, persistWorldToSlot]);
+  }, [isSandbox, persistActiveBoundWorld]);
 
   const handleSaveAnatomiaScrollRatio = useCallback(
     (unveilingId: string, ratio: number) => {
       setWorld((prev) => {
         const next = saveAnatomiaReadingProgress(prev, unveilingId, ratio);
         if (!isSandbox && next !== prev) {
-          persistWorldToSlot(next, activeSlotId);
+          persistActiveBoundWorld(next);
         }
         return next;
       });
     },
-    [isSandbox, activeSlotId, persistWorldToSlot]
+    [isSandbox, persistActiveBoundWorld]
   );
 
   const handleSaveAnatomiaReadingAnchor = useCallback(
@@ -3991,12 +4475,12 @@ export default function App() {
       setWorld((prev) => {
         const next = saveAnatomiaReadingAnchor(prev, unveilingId, anchor);
         if (!isSandbox && next !== prev) {
-          persistWorldToSlot(next, activeSlotId);
+          persistActiveBoundWorld(next);
         }
         return next;
       });
     },
-    [isSandbox, activeSlotId, persistWorldToSlot]
+    [isSandbox, persistActiveBoundWorld]
   );
 
   const handleChangeAnatomiaReaderPrefs = useCallback(
@@ -4007,12 +4491,12 @@ export default function App() {
       setWorld((prev) => {
         const next = updateAnatomiaReaderPrefs(prev, prefs);
         if (!isSandbox && next !== prev) {
-          persistWorldToSlot(next, activeSlotId);
+          persistActiveBoundWorld(next);
         }
         return next;
       });
     },
-    [isSandbox, activeSlotId, persistWorldToSlot]
+    [isSandbox, persistActiveBoundWorld]
   );
 
   const registeredIds = useMemo(
@@ -4023,9 +4507,20 @@ export default function App() {
   const rt = world.dramaturgia.sceneRuntime;
   const activeEpisode = getEpisode(world.dramaturgia.activeEpisodeId);
   const activeEpisodeLabel = `${activeEpisode.codeLabel} — ${activeEpisode.title}`;
-  const activeSlotLabel =
-    saveSlots.find((s) => s.slotId === activeSlotId)?.label ?? formatDefaultSlotLabel(activeSlotId);
+  const effectiveBoundSlotId = boundSession?.slotId ?? null;
+  const activeSlotLabel = effectiveBoundSlotId
+    ? saveSlots.find((s) => s.slotId === effectiveBoundSlotId)?.label ??
+      formatDefaultSlotLabel(effectiveBoundSlotId)
+    : 'Sessão em Memória';
   const latestSaveSummary = saveSlots[0] ?? null;
+  const canReloadConflictedSlot = Boolean(
+    slotConflict &&
+      slotEntries.some(
+        (entry) =>
+          entry.slotId === slotConflict.slotId &&
+          (entry.status === 'intact' || entry.status === 'recoverable_from_backup')
+      )
+  );
   const contemplativeBeats =
     rt.contemplativeActive && rt.contemplativeEpisodeId
       ? getContemplativeBeats(rt.contemplativeEpisodeId)
@@ -4104,7 +4599,7 @@ export default function App() {
           onOpenLoadGame={() => {
             setSaveErrorMessage(null);
             setSaveStatusMessage(null);
-            setSaveSlots(listSaveSlots());
+            refreshSlotInventory();
             setSaveLoadMode('load');
           }}
           onOpenOptions={() => setOptionsOpen(true)}
@@ -4112,6 +4607,7 @@ export default function App() {
           onRequestExitGame={() => handleExitGame(false)}
           onDismissExitFarewell={() => setExitFarewellOpen(false)}
           onReplayPrologue={() => handleReplayPrologue('title')}
+          storageNotice={titleStorageNotice}
         />
       )}
 
@@ -4376,7 +4872,6 @@ export default function App() {
                   setUltimoGoleEpisode(null);
                   setPersonalStorageOpen(true);
                 }}
-                onOpenUltimoGole={handleOpenUltimoGole}
                 onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
                 onOpenPause={openPauseMenu}
                 onExploreCafe={() => {
@@ -4489,7 +4984,6 @@ export default function App() {
                   setUltimoGoleEpisode(null);
                   setPersonalStorageOpen(true);
                 }}
-                onOpenUltimoGole={handleOpenUltimoGole}
                 onToggleMute={() => handleUpdateSettings({ muted: !settings.muted })}
                 onOpenPause={openPauseMenu}
                 onExploreCafe={() => {
@@ -4836,7 +5330,6 @@ export default function App() {
                 screen === 'playing' ? handleReopenSealedLetter007 : undefined
               }
               onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
-              onOpenUltimoGole={screen === 'playing' ? handleOpenUltimoGole : undefined}
               onOpenPersonalStorage={
                 screen === 'playing'
                   ? () => {
@@ -4915,7 +5408,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'playing' && ultimoGoleEpisode && (
+        {(screen === 'playing' || screen === 'interval') && ultimoGoleEpisode && (
           <UltimoGoleModal
             world={world}
             episodeId={ultimoGoleEpisode}
@@ -4929,7 +5422,7 @@ export default function App() {
             onSavePersonalJar003={handleSavePersonalJar003}
             onSaveSealedLetter007={handleSaveSealedLetter007}
             onConserveWorkshopRecipe={handleConserveWorkshopRecipe}
-            onOpenCoffeeWorkshop={handleOpenCoffeeWorkshop}
+            onOpenCoffeeWorkshop={screen === 'playing' ? handleOpenCoffeeWorkshop : undefined}
             onSaveChairPlacement009={handleSaveChairPlacement009}
             onSaveDoorPaper010={handleSaveDoorPaper010}
             onToggleSavedSilenceCard={handleToggleSavedSilenceCard}
@@ -4939,6 +5432,65 @@ export default function App() {
             }}
           />
         )}
+
+        {/* Item 14: Live non-blocking Cross-Tab Conflict Banner (exact copy, zero private text exposure, explicit choices) */}
+        {slotConflict !== null &&
+          !isPaused &&
+          saveLoadMode === null &&
+          !journalOpen &&
+          (screen === 'playing' || screen === 'interval') && (
+            <div
+              role="alert"
+              data-testid="cross-tab-conflict-banner"
+              className="fixed top-14 left-1/2 -translate-x-1/2 z-[48] w-[min(92vw,38rem)] px-4 py-3 bg-[#241619]/96 border border-[#D89468]/70 rounded-[3px] shadow-[0_18px_48px_rgba(0,0,0,0.88)] text-[#F6E2D5] space-y-2"
+            >
+              <p className="text-xs sm:text-sm font-medium text-[#FAF0E6]">
+                {CROSS_TAB_CONFLICT_MESSAGE}
+              </p>
+              <p className="text-[11.5px] text-[#E6C7B5] leading-relaxed">
+                O salvamento automático foi suspenso nesta aba para preservar suas alterações em memória.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="conflict-banner-open-journal-btn"
+                  onClick={() => {
+                    cafeAudio.playPaperRustle();
+                    setJournalOpen(true);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                >
+                  Abrir Caderno
+                </button>
+                <button
+                  type="button"
+                  data-testid="conflict-banner-save-other-btn"
+                  onClick={() => {
+                    cafeAudio.playUiTick();
+                    refreshSlotInventory();
+                    setFullSlotsForNewGame(false);
+                    setSaveLoadMode('save');
+                  }}
+                  className="px-3 py-1.5 text-xs text-[#F2E5CE] bg-[#242730] hover:bg-[#313542] border border-[#B17D43]/40 rounded-sm cursor-pointer"
+                >
+                  Salvar em outro caderno
+                </button>
+                {canReloadConflictedSlot && (
+                  <button
+                    type="button"
+                    data-testid="conflict-banner-reload-btn"
+                    onClick={() => {
+                      cafeAudio.playUiTick();
+                      handleReloadConflictedSlot();
+                    }}
+                    className="px-3 py-1.5 text-xs text-[#E4C9B8] hover:text-[#FAF0E6] border border-[#B17D43]/30 rounded-sm cursor-pointer"
+                  >
+                    Recarregar versão salva
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
         {isPaused && screen !== 'title' && (
           <PauseModal
@@ -4951,6 +5503,10 @@ export default function App() {
             }
             activeSlotLabel={activeSlotLabel}
             isSandbox={isSandbox}
+            isUnboundSession={!boundSession}
+            storageAvailable={storageAvailable}
+            slotConflictMessage={slotConflict ? CROSS_TAB_CONFLICT_MESSAGE : null}
+            canReloadConflictedSlot={canReloadConflictedSlot}
             canSaveNow={!isSandbox && (screen === 'playing' || screen === 'interval')}
             hasUnsavedChanges={hasAnyUnsavedWork}
             unsavedDraftNotice={unsavedDraftNotice}
@@ -4968,9 +5524,15 @@ export default function App() {
             onOpenSaveSlots={() => {
               setSaveErrorMessage(null);
               setFullSlotsForNewGame(false);
-              setSaveSlots(listSaveSlots());
+              refreshSlotInventory();
               setSaveLoadMode('save');
             }}
+            onOpenJournalForExport={() => {
+              setIsPaused(false);
+              setPauseLeaveTarget(null);
+              setJournalOpen(true);
+            }}
+            onReloadConflictedSlot={handleReloadConflictedSlot}
             onOpenOptions={() => setOptionsOpen(true)}
             onReturnToMainMenu={handleReturnToMainMenu}
             onExitGame={handleExitGame}
@@ -4996,7 +5558,11 @@ export default function App() {
           <SaveLoadModal
             mode={saveLoadMode}
             slots={saveSlots}
+            slotEntries={slotEntries}
             activeSlotId={activeSlotId}
+            boundSlotId={effectiveBoundSlotId}
+            storageAvailable={storageAvailable}
+            slotConflictMessage={slotConflict ? CROSS_TAB_CONFLICT_MESSAGE : null}
             currentEpisodeLabel={activeEpisodeLabel}
             isSandbox={isSandbox}
             fullSlotsForNewGame={fullSlotsForNewGame}

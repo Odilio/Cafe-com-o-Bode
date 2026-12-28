@@ -1153,7 +1153,10 @@ test('Consolidation Bloco G #27–#30: O Exílio verbatim prose & scroll persist
   // Verbatim final sentence of Desvelamento I — O Exílio
   const lastBlock = DESVELAMENTO_I_EXILIO_BLOCKS[DESVELAMENTO_I_EXILIO_BLOCKS.length - 1];
   assert.equal(lastBlock.kind, 'italic');
-  assert.equal(lastBlock.text, 'Uma prisão também pode ser muito bem arrumada.');
+  assert.equal(
+    lastBlock.text,
+    'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.'
+  );
 
   // Reading scroll & typography preferences persist cleanly across hydrateWorldState
   let w = createInitialWorldState();

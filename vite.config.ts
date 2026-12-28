@@ -1,11 +1,30 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, Plugin } from 'vite';
+
+/**
+ * V44 Item 29: Keeps dev workspace files in `public/assets/aistudio/` untouched while
+ * excluding non-runtime reference/paste artifacts from the playable `dist/` bundle.
+ */
+function excludeNonRuntimeDistArtifacts(): Plugin {
+  return {
+    name: 'exclude-non-runtime-dist-artifacts',
+    apply: 'build',
+    closeBundle() {
+      const strayDir = path.resolve(__dirname, 'dist', 'assets', 'aistudio');
+      if (fs.existsSync(strayDir)) {
+        fs.rmSync(strayDir, { recursive: true, force: true });
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    base: './',
+    plugins: [react(), tailwindcss(), excludeNonRuntimeDistArtifacts()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

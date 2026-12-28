@@ -1288,7 +1288,7 @@ test('v46 BLOCO VI Item 30: literary reader persists block anchors across save/l
   assert.equal(queue[queue.length - 1].text, nonSepBlocks[nonSepBlocks.length - 1].text);
   assert.equal(
     queue[queue.length - 1].text,
-    'Uma prisão também pode ser muito bem arrumada.'
+    'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.'
   );
 
   // 2. Saving a block anchor persists both blockIndex/offsetRatio and legacy scrollRatio across save/load

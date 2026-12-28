@@ -1,3 +1,4 @@
+import { resolveRuntimeAssetUrl } from './assets';
 import { experienceClock } from './experienceClock';
 import {
   AudioChannelKey,
@@ -307,41 +308,106 @@ export interface ProvisionalAudioAssetEntry {
   currentImplementation: string;
 }
 
+export type RecordedAudioLoadState =
+  | 'idle'
+  | 'loading'
+  | 'loaded'
+  | 'temporary_failure'
+  | 'permanently_unavailable';
+
+export type AudioFetchFailureKind =
+  | 'network'
+  | 'http_transient'
+  | 'http_permanent'
+  | 'invalid_media'
+  | 'decode_error';
+
+export interface RecordedAudioLoadRecord {
+  state: RecordedAudioLoadState;
+  attempts: number;
+  lastFailureKind: AudioFetchFailureKind | null;
+  nextRetryAtMs: number;
+}
+
+export const MAX_AUDIO_LOAD_RETRIES = 3;
+export const AUDIO_RETRY_BASE_COOLDOWN_MS = 1200;
+
+/**
+ * V44 Item 27: Pure classifier distinguishing recoverable temporary failures
+ * (network interruption, timeout, 5xx/408/429) from permanently unavailable assets
+ * (404/410, invalid non-audio payload, decode error).
+ */
+export function classifyAudioFetchFailure(params: {
+  status?: number;
+  contentType?: string;
+  byteLength?: number;
+  decodeFailed?: boolean;
+  error?: unknown;
+}): {
+  state: 'temporary_failure' | 'permanently_unavailable';
+  failureKind: AudioFetchFailureKind;
+} {
+  if (params.decodeFailed) {
+    return { state: 'permanently_unavailable', failureKind: 'decode_error' };
+  }
+  if (typeof params.status === 'number') {
+    if (params.status === 404 || params.status === 410 || params.status === 403) {
+      return { state: 'permanently_unavailable', failureKind: 'http_permanent' };
+    }
+    if (params.status >= 500 || params.status === 408 || params.status === 429) {
+      return { state: 'temporary_failure', failureKind: 'http_transient' };
+    }
+    if (params.status >= 400) {
+      return { state: 'permanently_unavailable', failureKind: 'http_permanent' };
+    }
+  }
+  if (typeof params.contentType === 'string') {
+    const ct = params.contentType.toLowerCase();
+    if (!ct.includes('audio') && !ct.includes('octet-stream')) {
+      return { state: 'permanently_unavailable', failureKind: 'invalid_media' };
+    }
+  }
+  if (typeof params.byteLength === 'number' && params.byteLength === 0) {
+    return { state: 'permanently_unavailable', failureKind: 'invalid_media' };
+  }
+  return { state: 'temporary_failure', failureKind: 'network' };
+}
+
 export const AUDIO_ASSET_SLOTS: Record<DoorVoiceLine010, string> = {
-  nao: '/assets/runtime/audio/voice_010_nao.mp3',
-  chega: '/assets/runtime/audio/voice_010_chega.mp3',
-  eu_avisei: '/assets/runtime/audio/voice_010_eu_avisei.mp3',
+  nao: resolveRuntimeAssetUrl('/assets/runtime/audio/voice_010_nao.mp3'),
+  chega: resolveRuntimeAssetUrl('/assets/runtime/audio/voice_010_chega.mp3'),
+  eu_avisei: resolveRuntimeAssetUrl('/assets/runtime/audio/voice_010_eu_avisei.mp3'),
 };
 
 export const RECORDED_AUDIO_ASSETS: Record<RecordedAudioAssetKey, string> = {
-  ambience_rain_street: '/assets/runtime/audio/ambience_rain_street.mp3',
-  ambience_rain_window: '/assets/runtime/audio/ambience_rain_window.mp3',
-  music_portal1_contemplative: '/assets/runtime/audio/music_portal1_contemplative.mp3',
-  music_portal1_cellar: '/assets/runtime/audio/music_portal1_cellar.mp3',
-  sfx_coffee_pour: '/assets/runtime/audio/sfx_coffee_pour.mp3',
-  sfx_hand_grinder: '/assets/runtime/audio/sfx_hand_grinder.mp3',
-  sfx_porcelain_contact: '/assets/runtime/audio/sfx_porcelain_contact.mp3',
-  sfx_wood_creak: '/assets/runtime/audio/sfx_wood_creak.mp3',
-  sfx_page_turn: '/assets/runtime/audio/sfx_page_turn.mp3',
-  sfx_silver_touch: '/assets/runtime/audio/sfx_silver_touch.mp3',
-  sfx_cloth_gather: '/assets/runtime/audio/sfx_cloth_gather.mp3',
-  sfx_cloth_fold: '/assets/runtime/audio/sfx_cloth_fold.mp3',
-  sfx_sugar_stir: '/assets/runtime/audio/sfx_sugar_stir.mp3',
-  sfx_porcelain_crack_006: '/assets/runtime/audio/sfx_porcelain_crack_006.mp3',
-  sfx_cork_pop: '/assets/runtime/audio/sfx_cork_pop.mp3',
-  sfx_cork_seat: '/assets/runtime/audio/sfx_cork_seat.mp3',
-  sfx_glass_wood: '/assets/runtime/audio/sfx_glass_wood.mp3',
-  sfx_knife_lift: '/assets/runtime/audio/sfx_knife_lift.mp3',
-  sfx_knife_store: '/assets/runtime/audio/sfx_knife_store.mp3',
-  sfx_knife_sharpen: '/assets/runtime/audio/sfx_knife_sharpen.mp3',
-  sfx_footstep_wood: '/assets/runtime/audio/sfx_footstep_wood.mp3',
-  sfx_footstep_stone: '/assets/runtime/audio/sfx_footstep_stone.mp3',
-  sfx_footstep_wet: '/assets/runtime/audio/sfx_footstep_wet.mp3',
-  sfx_footstep_sand: '/assets/runtime/audio/sfx_footstep_sand.mp3',
-  sfx_cellar_drop: '/assets/runtime/audio/sfx_cellar_drop.mp3',
-  sfx_vinyl_needle_lift: '/assets/runtime/audio/sfx_vinyl_needle_lift.mp3',
-  sfx_chalk_write: '/assets/runtime/audio/sfx_chalk_write.mp3',
-  sfx_lantern_soft: '/assets/runtime/audio/sfx_lantern_soft.mp3',
+  ambience_rain_street: resolveRuntimeAssetUrl('/assets/runtime/audio/ambience_rain_street.mp3'),
+  ambience_rain_window: resolveRuntimeAssetUrl('/assets/runtime/audio/ambience_rain_window.mp3'),
+  music_portal1_contemplative: resolveRuntimeAssetUrl('/assets/runtime/audio/music_portal1_contemplative.mp3'),
+  music_portal1_cellar: resolveRuntimeAssetUrl('/assets/runtime/audio/music_portal1_cellar.mp3'),
+  sfx_coffee_pour: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_coffee_pour.mp3'),
+  sfx_hand_grinder: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_hand_grinder.mp3'),
+  sfx_porcelain_contact: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_porcelain_contact.mp3'),
+  sfx_wood_creak: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_wood_creak.mp3'),
+  sfx_page_turn: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_page_turn.mp3'),
+  sfx_silver_touch: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_silver_touch.mp3'),
+  sfx_cloth_gather: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_cloth_gather.mp3'),
+  sfx_cloth_fold: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_cloth_fold.mp3'),
+  sfx_sugar_stir: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_sugar_stir.mp3'),
+  sfx_porcelain_crack_006: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_porcelain_crack_006.mp3'),
+  sfx_cork_pop: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_cork_pop.mp3'),
+  sfx_cork_seat: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_cork_seat.mp3'),
+  sfx_glass_wood: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_glass_wood.mp3'),
+  sfx_knife_lift: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_knife_lift.mp3'),
+  sfx_knife_store: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_knife_store.mp3'),
+  sfx_knife_sharpen: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_knife_sharpen.mp3'),
+  sfx_footstep_wood: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_footstep_wood.mp3'),
+  sfx_footstep_stone: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_footstep_stone.mp3'),
+  sfx_footstep_wet: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_footstep_wet.mp3'),
+  sfx_footstep_sand: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_footstep_sand.mp3'),
+  sfx_cellar_drop: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_cellar_drop.mp3'),
+  sfx_vinyl_needle_lift: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_vinyl_needle_lift.mp3'),
+  sfx_chalk_write: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_chalk_write.mp3'),
+  sfx_lantern_soft: resolveRuntimeAssetUrl('/assets/runtime/audio/sfx_lantern_soft.mp3'),
 };
 
 /**
@@ -471,7 +537,7 @@ const DOOR_VOICE_010_TEXT: Record<DoorVoiceLine010, string> = {
   eu_avisei: 'Eu avisei.',
 };
 
-class CafeAudioEngine {
+export class CafeAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
@@ -517,10 +583,11 @@ class CafeAudioEngine {
   private studioVoiceChecked = new Set<DoorVoiceLine010>();
   private studioVoiceInFlight = new Map<DoorVoiceLine010, Promise<AudioBuffer | null>>();
 
-  // Etapa 6: Recorded audio buffers & dedicated non-doubling buses
+  // Etapa 6 / V44 Item 27: Recorded audio buffers & recoverable load-state tracker
   private recordedBuffers = new Map<RecordedAudioAssetKey, AudioBuffer | null>();
   private recordedRawBytes = new Map<RecordedAudioAssetKey, ArrayBuffer | null>();
   private recordedChecked = new Set<RecordedAudioAssetKey>();
+  private recordedLoadRecords = new Map<RecordedAudioAssetKey, RecordedAudioLoadRecord>();
   private recordedInFlight = new Map<RecordedAudioAssetKey, Promise<AudioBuffer | null>>();
 
   private recordedRainStreetGain: GainNode | null = null;
@@ -799,56 +866,164 @@ class CafeAudioEngine {
   }
 
   /**
-   * Etapa 6: Non-blocking recorded buffer loader (safe headlessly in Node tests).
-   * Fetched raw bytes remain cached until AudioContext unlocks.
+   * Etapa 6 / V44 Item 27: Non-blocking recorded buffer loader with explicit load state machine.
+   * - Distinguishes `loaded`, `loading`, `temporary_failure`, and `permanently_unavailable`.
+   * - Temporary network/5xx failures are NOT permanently cached for the entire session:
+   *   bounded retries (`MAX_AUDIO_LOAD_RETRIES`) with cooldown allow clean recovery on
+   *   subsequent preload/transition calls while preserving procedural fallbacks during outages.
+   * - Once recovered, subsequent events use the loaded buffer without interrupting active audio.
    */
-  private async tryLoadRecordedAsset(key: RecordedAudioAssetKey): Promise<AudioBuffer | null> {
-    if (this.recordedBuffers.has(key)) {
-      return this.recordedBuffers.get(key) ?? null;
+  private async tryLoadRecordedAsset(
+    key: RecordedAudioAssetKey,
+    options?: { nowMs?: number; ignoreCooldown?: boolean }
+  ): Promise<AudioBuffer | null> {
+    const cachedBuffer = this.recordedBuffers.get(key);
+    if (cachedBuffer) {
+      return cachedBuffer;
     }
+
     const existing = this.recordedInFlight.get(key);
     if (existing) return existing;
-    if (typeof fetch === 'undefined') return null;
+
+    const record = this.recordedLoadRecords.get(key) ?? {
+      state: 'idle' as RecordedAudioLoadState,
+      attempts: 0,
+      lastFailureKind: null,
+      nextRetryAtMs: 0,
+    };
+
+    if (record.state === 'permanently_unavailable') {
+      return null;
+    }
+
+    const nowMs = options?.nowMs ?? Date.now();
+    const hasRawBytes = Boolean(this.recordedRawBytes.get(key));
+    if (!hasRawBytes && record.state === 'temporary_failure') {
+      if (record.attempts >= MAX_AUDIO_LOAD_RETRIES) {
+        return null;
+      }
+      if (!options?.ignoreCooldown && nowMs < record.nextRetryAtMs) {
+        return null;
+      }
+    }
+
+    if (!hasRawBytes && typeof fetch === 'undefined') return null;
+
+    this.recordedLoadRecords.set(key, {
+      ...record,
+      state: 'loading',
+    });
 
     const work = (async (): Promise<AudioBuffer | null> => {
       try {
-        let rawBytes = this.recordedRawBytes.get(key);
-        if (!this.recordedChecked.has(key)) {
+        let rawBytes = this.recordedRawBytes.get(key) ?? null;
+        if (!rawBytes) {
           this.recordedChecked.add(key);
-          const res = await fetch(RECORDED_AUDIO_ASSETS[key]);
+          const attemptNumber = record.attempts + 1;
+          let res: Response;
+          try {
+            res = await fetch(RECORDED_AUDIO_ASSETS[key]);
+          } catch (err) {
+            const cls = classifyAudioFetchFailure({ error: err });
+            this.recordedLoadRecords.set(key, {
+              state: cls.state,
+              attempts: attemptNumber,
+              lastFailureKind: cls.failureKind,
+              nextRetryAtMs: nowMs + AUDIO_RETRY_BASE_COOLDOWN_MS * attemptNumber,
+            });
+            return null;
+          }
+
           if (!res.ok) {
-            this.recordedRawBytes.set(key, null);
-            this.recordedBuffers.set(key, null);
+            const cls = classifyAudioFetchFailure({ status: res.status });
+            this.recordedLoadRecords.set(key, {
+              state: cls.state,
+              attempts: attemptNumber,
+              lastFailureKind: cls.failureKind,
+              nextRetryAtMs:
+                cls.state === 'temporary_failure'
+                  ? nowMs + AUDIO_RETRY_BASE_COOLDOWN_MS * attemptNumber
+                  : Number.POSITIVE_INFINITY,
+            });
+            if (cls.state === 'permanently_unavailable') {
+              this.recordedRawBytes.set(key, null);
+              this.recordedBuffers.set(key, null);
+            }
             return null;
           }
+
           const contentType = res.headers.get('content-type') ?? '';
-          if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
+          const typeCheck = classifyAudioFetchFailure({ contentType });
+          if (typeCheck.failureKind === 'invalid_media') {
+            this.recordedLoadRecords.set(key, {
+              state: 'permanently_unavailable',
+              attempts: attemptNumber,
+              lastFailureKind: 'invalid_media',
+              nextRetryAtMs: Number.POSITIVE_INFINITY,
+            });
             this.recordedRawBytes.set(key, null);
             this.recordedBuffers.set(key, null);
             return null;
           }
-          rawBytes = await res.arrayBuffer();
+
+          try {
+            rawBytes = await res.arrayBuffer();
+          } catch (err) {
+            const cls = classifyAudioFetchFailure({ error: err });
+            this.recordedLoadRecords.set(key, {
+              state: cls.state,
+              attempts: attemptNumber,
+              lastFailureKind: cls.failureKind,
+              nextRetryAtMs: nowMs + AUDIO_RETRY_BASE_COOLDOWN_MS * attemptNumber,
+            });
+            return null;
+          }
+
           if (!rawBytes || rawBytes.byteLength === 0) {
+            this.recordedLoadRecords.set(key, {
+              state: 'permanently_unavailable',
+              attempts: attemptNumber,
+              lastFailureKind: 'invalid_media',
+              nextRetryAtMs: Number.POSITIVE_INFINITY,
+            });
             this.recordedRawBytes.set(key, null);
             this.recordedBuffers.set(key, null);
             return null;
           }
+
           this.recordedRawBytes.set(key, rawBytes);
+          this.recordedLoadRecords.set(key, {
+            state: 'loaded',
+            attempts: attemptNumber,
+            lastFailureKind: null,
+            nextRetryAtMs: 0,
+          });
         }
-        if (!rawBytes || rawBytes.byteLength === 0) {
+
+        const ctx = this.ctx;
+        if (!ctx) return null;
+
+        try {
+          const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
+          this.recordedBuffers.set(key, decoded);
+          this.recordedLoadRecords.set(key, {
+            state: 'loaded',
+            attempts: Math.max(1, record.attempts),
+            lastFailureKind: null,
+            nextRetryAtMs: 0,
+          });
+          return decoded;
+        } catch {
+          this.recordedLoadRecords.set(key, {
+            state: 'permanently_unavailable',
+            attempts: Math.max(1, record.attempts),
+            lastFailureKind: 'decode_error',
+            nextRetryAtMs: Number.POSITIVE_INFINITY,
+          });
           this.recordedRawBytes.set(key, null);
           this.recordedBuffers.set(key, null);
           return null;
         }
-        const ctx = this.ctx;
-        if (!ctx) return null;
-        const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
-        this.recordedBuffers.set(key, decoded);
-        return decoded;
-      } catch {
-        this.recordedRawBytes.set(key, null);
-        this.recordedBuffers.set(key, null);
-        return null;
       } finally {
         this.recordedInFlight.delete(key);
       }
@@ -858,12 +1033,24 @@ class CafeAudioEngine {
     return work;
   }
 
-  public async preloadPortal1Audio(): Promise<Record<RecordedAudioAssetKey, boolean>> {
-    const keys = Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[];
-    const results = await Promise.all(keys.map((k) => this.tryLoadRecordedAsset(k)));
+  public async preloadPortal1Audio(options?: {
+    keys?: readonly RecordedAudioAssetKey[];
+    nowMs?: number;
+    ignoreCooldown?: boolean;
+  }): Promise<Record<RecordedAudioAssetKey, boolean>> {
+    const allKeys = Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[];
+    const targetKeys = options?.keys ?? allKeys;
+    await Promise.all(
+      targetKeys.map((k) =>
+        this.tryLoadRecordedAsset(k, {
+          nowMs: options?.nowMs,
+          ignoreCooldown: options?.ignoreCooldown,
+        })
+      )
+    );
     const status = {} as Record<RecordedAudioAssetKey, boolean>;
-    keys.forEach((k, idx) => {
-      status[k] = Boolean(results[idx] || this.recordedRawBytes.get(k));
+    allKeys.forEach((k) => {
+      status[k] = Boolean(this.recordedBuffers.get(k) || this.recordedRawBytes.get(k));
     });
     return status;
   }
@@ -909,14 +1096,22 @@ class CafeAudioEngine {
     };
     activeFallback: ReturnType<typeof resolveAudioFallbackMix>;
     assets: Record<RecordedAudioAssetKey, 'decoded' | 'fetched' | 'fallback' | 'unchecked'>;
+    loadStates: Record<RecordedAudioAssetKey, RecordedAudioLoadState>;
   } {
     const keys = Object.keys(RECORDED_AUDIO_ASSETS) as RecordedAudioAssetKey[];
     const assets = {} as Record<RecordedAudioAssetKey, 'decoded' | 'fetched' | 'fallback' | 'unchecked'>;
+    const loadStates = {} as Record<RecordedAudioAssetKey, RecordedAudioLoadState>;
     for (const k of keys) {
       if (this.recordedBuffers.get(k)) assets[k] = 'decoded';
       else if (this.recordedRawBytes.get(k)) assets[k] = 'fetched';
       else if (this.recordedChecked.has(k)) assets[k] = 'fallback';
       else assets[k] = 'unchecked';
+
+      const rec = this.recordedLoadRecords.get(k);
+      loadStates[k] =
+        this.recordedBuffers.get(k) || this.recordedRawBytes.get(k)
+          ? 'loaded'
+          : rec?.state ?? 'idle';
     }
     const activeFallback = this.getActiveFallbackMix();
     return {
@@ -930,6 +1125,7 @@ class CafeAudioEngine {
       },
       activeFallback,
       assets,
+      loadStates,
     };
   }
 

@@ -11,7 +11,33 @@ import { BodePose, EpisodeId } from './types';
  * are explicitly tracked in PROVISIONAL_ART_ASSETS below so replacements require
  * changing only a single path here without altering component or narrative logic.
  */
-export const ASSETS = {
+/**
+ * V44 Item 30: Resolves runtime asset URLs coherently for domain-root hosting (`/`),
+ * relative distribution builds (`./`), and explicit subdirectory hosting (`/cafe-com-o-bode/`).
+ * Keeps `/assets/...` intact in Node tests and Vite dev while emitting `./assets/...`
+ * in relative production builds (`base: './'`).
+ */
+export function resolveRuntimeAssetUrl(assetPath: string, explicitBaseUrl?: string): string {
+  if (!assetPath || !assetPath.startsWith('/assets/')) return assetPath;
+  const envBase =
+    explicitBaseUrl ??
+    ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
+  const trimmed = envBase.trim();
+  if (!trimmed || trimmed === '/') {
+    return assetPath;
+  }
+  if (trimmed === './' || trimmed === '.') {
+    return `./${assetPath.slice(1)}`;
+  }
+  const normalizedBase = trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  return `${normalizedBase}${assetPath.slice(1)}`;
+}
+
+function runtimeAsset(path: string): string {
+  return resolveRuntimeAssetUrl(path);
+}
+
+const RAW_ASSETS = {
   // Allegorical lantern Bode (reserved for symbolic prologue / archival emblem)
   bodeAlegorico: '/assets/runtime/bode/bode_alegorico.webp',
   // Canonical Title Screen key-art painting matching the in-game Nigredo Bode identity
@@ -214,6 +240,13 @@ export const ASSETS = {
   pano002Dobrado: '/assets/runtime/objetos/pano_002_dobrado.webp',
   guardanapo005Integro: '/assets/runtime/objetos/guardanapo_005_integro.webp',
 } as const;
+
+export const ASSETS = Object.fromEntries(
+  Object.entries(RAW_ASSETS).map(([key, value]) => [
+    key,
+    typeof value === 'string' ? runtimeAsset(value) : value,
+  ])
+) as { readonly [K in keyof typeof RAW_ASSETS]: (typeof RAW_ASSETS)[K] };
 
 export type ArtAssetKey = keyof typeof ASSETS;
 export type ArtDirectionCategory = 'bode' | 'prologo' | 'reflexos' | 'objetos' | 'espacos';
@@ -716,32 +749,53 @@ export const PROVISIONAL_ART_ASSETS: readonly ProvisionalArtAssetEntry[] = [
 
 const preloadedImageUrls = new Set<string>();
 
+export type PreloadSceneContext =
+  | 'title'
+  | 'table'
+  | 'encounter'
+  | 'home'
+  | 'sala'
+  | 'limiar'
+  | EpisodeId;
+
+const PORTAL1_PRELOAD_SEQUENCE: readonly EpisodeId[] = [
+  '001',
+  '002',
+  '003',
+  '004',
+  '005',
+  '006',
+  '007',
+  '008',
+  '009',
+  '010',
+  '011',
+  '012',
+  '013',
+  '014',
+  '015',
+  '016',
+  '017',
+  'ruptura_1',
+];
+
 /**
- * Etapa 8.2: Non-blocking background image preloader invoked during scene transitions
- * so the next morning's artwork or domestic reflection plate warms cleanly without blocking first paint.
+ * V44 Item 26: Pure resolver listing only the specific visual assets required for a given
+ * Portal I scene or episode — avoiding loading all of Nigredo at once.
  */
-export function preloadSceneAssets(
-  context: 'title' | 'table' | 'encounter' | 'home' | 'sala' | 'limiar' | EpisodeId
-): void {
-  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+export function resolveSceneAssetUrls(context: PreloadSceneContext): string[] {
   const urls: Array<string | null> = [];
   if (context === 'title') {
     urls.push(
       ASSETS.bodeTituloCanonico,
+      ASSETS.ruaChuvosa,
       ASSETS.cafeteriaHabitada,
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
-      ASSETS.bodeSentadoRepousoFrente,
-      ASSETS.maoJogadorEsquerdaXicara,
-      ASSETS.maoJogadorDireitaXicara,
-      ASSETS.maoJogadorDireitaToque,
-      ASSETS.maoJogadorDireitaPinca,
-      ASSETS.maoJogadorDireitaTecido,
-      ASSETS.maoJogadorDireitaFaca,
-      ASSETS.maoJogadorDireitaLamparina
+      ASSETS.bodeSentadoRepousoFrente
     );
   } else if (context === 'table') {
-    urls.push(ASSETS.mesa, ASSETS.xicara);
+    urls.push(ASSETS.mesa, ASSETS.xicara, ASSETS.colherSprite);
   } else if (context === 'home') {
     urls.push(ASSETS.casaMesaLuminaria, ASSETS.casaJanelaNoite, ASSETS.casaMadrugadaMesa);
   } else if (context === 'sala') {
@@ -752,6 +806,7 @@ export function preloadSceneAssets(
       ASSETS.espelhoPoraoR1,
       ASSETS.espelhoPanoR1,
       ASSETS.bodePorta,
+      ASSETS.lamparina016,
       ASSETS.memoria015CordaMesa,
       ASSETS.memoria015FundoLimpo,
       ASSETS.memoria003FrascoLousa,
@@ -776,57 +831,24 @@ export function preloadSceneAssets(
       ASSETS.xicara014Intacta,
       ASSETS.xicara006Exterior
     );
-  } else if (context === '011') {
+  } else if (context === '001') {
     urls.push(
       ASSETS.cafeteriaHabitada,
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
       ASSETS.bodeSentadoRepousoFrente,
-      ASSETS.portaBaixaAnimal011,
-      ASSETS.animal011Sombra,
-      ASSETS.animal011Defesa,
-      ASSETS.animal011Observando,
-      ASSETS.animal011Aproximando,
-      ASSETS.animal011Bebendo,
-      ASSETS.tigelaAgua011,
-      ASSETS.panoSprite
-    );
-  } else if (context === '015') {
-    urls.push(
-      ASSETS.cafeteriaHabitada,
-      ASSETS.mesaFrontal,
-      ASSETS.bodeSentadoRepouso,
-      ASSETS.bodeSentadoRepousoFrente,
-      ASSETS.bodeSentadoAtuacaoBase,
-      ASSETS.bodeMangaArticulada,
-      ASSETS.bodeMaoAproximacao,
-      ASSETS.bodeMaoPreensao,
-      ASSETS.facaLimpa015,
-      ASSETS.cadeiraAdulta004,
-      ASSETS.xicara
-    );
-  } else if (context === '016') {
-    urls.push(
-      ASSETS.cafeteriaHabitada,
-      ASSETS.mesaFrontal,
-      ASSETS.bodeSentadoPorta,
-      ASSETS.bodeSentadoPortaFrente,
-      ASSETS.porao,
-      ASSETS.poraoDegraus016,
-      ASSETS.lamparina016
-    );
-  } else if (context === '017') {
-    urls.push(
-      ASSETS.cafeteriaHabitada,
-      ASSETS.mesaFrontal,
-      ASSETS.bodeSentadoRepouso,
-      ASSETS.bodeSentadoRepousoFrente,
-      ASSETS.xicara014Marcada,
-      ASSETS.facaLimpa015,
-      ASSETS.tigelaAgua011,
-      ASSETS.lamparina016,
-      ASSETS.cadeira,
-      ASSETS.cadeiraAdulta004
+      ASSETS.bodeSentadoServindo,
+      ASSETS.bodeSentadoServindoFrente,
+      ASSETS.bodeSentadoSorriso,
+      ASSETS.bodeSentadoSorrisoFrente,
+      ASSETS.bodeSentadoBeber,
+      ASSETS.bodeSentadoBeberFrente,
+      ASSETS.bodeSentadoOlharXicara,
+      ASSETS.bodeSentadoOlharXicaraFrente,
+      ASSETS.bodeSentadoEscuta,
+      ASSETS.bodeSentadoEscutaFrente,
+      ASSETS.xicara,
+      ASSETS.colherSprite
     );
   } else if (context === '002') {
     urls.push(
@@ -839,6 +861,7 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoServindo,
       ASSETS.bodeSentadoServindoFrente,
       ASSETS.bodeSentadoAtuacaoBase,
+      ASSETS.bodeEmPeAtuacaoBase,
       ASSETS.bodeMangaArticulada,
       ASSETS.bodeMaoAproximacao,
       ASSETS.bodeMaoPreensao,
@@ -867,7 +890,8 @@ export function preloadSceneAssets(
       ASSETS.bodeMangaArticulada,
       ASSETS.bodeMaoAproximacao,
       ASSETS.bodeMaoPreensao,
-      ASSETS.frascoEscuroAberto003
+      ASSETS.frascoEscuroAberto003,
+      ASSETS.rolhaFrasco003
     );
   } else if (context === '004') {
     urls.push(
@@ -878,7 +902,22 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoJanela,
       ASSETS.bodeSentadoJanelaFrente,
       ASSETS.cadeiraAdulta004,
-      ASSETS.gatoPreto004
+      ASSETS.gatoPreto004,
+      ASSETS.gatoPretoAndando004,
+      ASSETS.gatoPretoRepousando004,
+      ASSETS.reflexo004Rosto1,
+      ASSETS.reflexo004Rosto2
+    );
+  } else if (context === '005') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoManipulandoLivre,
+      ASSETS.bodeSentadoManipulandoLivreFrente,
+      ASSETS.guardanapo005Integro,
+      ASSETS.xicara
     );
   } else if (context === '006') {
     urls.push(
@@ -897,16 +936,29 @@ export function preloadSceneAssets(
       ASSETS.reflexo006MandibulaTensa,
       ASSETS.vitrola006
     );
-  } else if (context === '014') {
+  } else if (context === '007') {
     urls.push(
       ASSETS.cafeteriaHabitada,
       ASSETS.mesaFrontal,
       ASSETS.bodeSentadoRepouso,
       ASSETS.bodeSentadoRepousoFrente,
-      ASSETS.xicara014Marcada,
-      ASSETS.xicara014Obliqua,
-      ASSETS.xicara014Intacta,
-      ASSETS.xicara014VersoParcial
+      ASSETS.bodeSentadoPorta,
+      ASSETS.bodeSentadoPortaFrente,
+      ASSETS.porao,
+      ASSETS.ferroForjado007,
+      ASSETS.lataoEnvelhecido007
+    );
+  } else if (context === '008') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoBeber,
+      ASSETS.bodeSentadoBeberFrente,
+      ASSETS.xicara,
+      ASSETS.colherSprite,
+      ASSETS.colherConchaMask
     );
   } else if (context === '009') {
     urls.push(
@@ -923,6 +975,92 @@ export function preloadSceneAssets(
       ASSETS.xicara,
       ASSETS.xicaraVazia
     );
+  } else if (context === '010') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoEscuta,
+      ASSETS.bodeSentadoEscutaFrente,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.xicara
+    );
+  } else if (context === '011') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.portaBaixaAnimal011,
+      ASSETS.animal011Sombra,
+      ASSETS.animal011Defesa,
+      ASSETS.animal011Observando,
+      ASSETS.animal011Aproximando,
+      ASSETS.animal011Bebendo,
+      ASSETS.tigelaAgua011,
+      ASSETS.panoSprite
+    );
+  } else if (context === '012' || context === '013') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoEscuta,
+      ASSETS.bodeSentadoEscutaFrente,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.xicara
+    );
+  } else if (context === '014') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.xicara014Marcada,
+      ASSETS.xicara014Obliqua,
+      ASSETS.xicara014Intacta,
+      ASSETS.xicara014VersoParcial
+    );
+  } else if (context === '015') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.bodeSentadoAtuacaoBase,
+      ASSETS.bodeMangaArticulada,
+      ASSETS.bodeMaoAproximacao,
+      ASSETS.bodeMaoPreensao,
+      ASSETS.facaLimpa015,
+      ASSETS.cadeiraAdulta004,
+      ASSETS.xicara
+    );
+  } else if (context === '016') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoPorta,
+      ASSETS.bodeSentadoPortaFrente,
+      ASSETS.porao,
+      ASSETS.poraoDegraus016,
+      ASSETS.lamparina016,
+      ASSETS.lamparina016Apagada
+    );
+  } else if (context === '017') {
+    urls.push(
+      ASSETS.cafeteriaHabitada,
+      ASSETS.mesaFrontal,
+      ASSETS.bodeSentadoRepouso,
+      ASSETS.bodeSentadoRepousoFrente,
+      ASSETS.xicara014Marcada,
+      ASSETS.facaLimpa015,
+      ASSETS.tigelaAgua011,
+      ASSETS.lamparina016,
+      ASSETS.cadeira,
+      ASSETS.cadeiraAdulta004
+    );
   } else {
     urls.push(
       ASSETS.cafeteriaHabitada,
@@ -935,31 +1073,12 @@ export function preloadSceneAssets(
       ASSETS.bodeSentadoServindoFrente,
       ASSETS.bodeSentadoBeber,
       ASSETS.bodeSentadoBeberFrente,
-      ASSETS.bodeSentadoJanela,
-      ASSETS.bodeSentadoJanelaFrente,
-      ASSETS.bodeSentadoPorta,
-      ASSETS.bodeSentadoPortaFrente,
-      ASSETS.bodeSentadoManipulandoLivre,
-      ASSETS.bodeSentadoManipulandoLivreFrente,
-      ASSETS.bodeSentadoOlhosFechados,
-      ASSETS.bodeSentadoOlhosFechadosFrente,
-      ASSETS.bodeSentadoOlhosPiscando,
-      ASSETS.bodeSentadoOlharXicara,
-      ASSETS.bodeSentadoOlharXicaraFrente,
-      ASSETS.bodeSentadoEscuta,
-      ASSETS.bodeSentadoEscutaFrente,
-      ASSETS.bodeSentadoMaosJuntas,
-      ASSETS.bodeSentadoMaosJuntasFrente,
-      ASSETS.xicara,
-      ASSETS.maoJogadorEsquerdaXicara,
-      ASSETS.maoJogadorDireitaXicara,
-      ASSETS.maoJogadorDireitaToque,
-      ASSETS.maoJogadorDireitaPinca
+      ASSETS.xicara
     );
   }
 
-  // Always keep first-person player hand sprites warm across every café encounter
-  if (context !== 'home') {
+  // Keep lightweight first-person player hand sprites warm for café encounters (never on home screen)
+  if (context !== 'home' && context !== 'sala') {
     urls.push(
       ASSETS.maoJogadorEsquerdaXicara,
       ASSETS.maoJogadorDireitaXicara,
@@ -971,6 +1090,77 @@ export function preloadSceneAssets(
     );
   }
 
+  return Array.from(new Set(urls.filter((u): u is string => typeof u === 'string' && u.length > 0)));
+}
+
+/**
+ * V44 Item 26: Pure planner returning strictly the current/next scene preload contexts
+ * during quiet transitions (arrival, farewell/street/home interval, loading a save)
+ * without ever preloading the entire Nigredo campaign at once.
+ */
+export function resolveNextOpportunisticPreloadContexts(params: {
+  screen: 'title' | 'prologue' | 'arrival' | 'game' | 'playing' | 'interval' | 'desvelamento' | 'portal1_close';
+  perspective?: 'sala' | 'bancada' | 'mesa' | 'limiar';
+  activeEpisodeId: EpisodeId;
+  pendingNextEpisodeId?: EpisodeId | null;
+}): PreloadSceneContext[] {
+  const contexts: PreloadSceneContext[] = [];
+  const pushUnique = (ctx: PreloadSceneContext | null | undefined) => {
+    if (ctx && !contexts.includes(ctx)) contexts.push(ctx);
+  };
+
+  if (params.screen === 'title') {
+    pushUnique('title');
+    return contexts;
+  }
+
+  if (params.screen === 'prologue' || params.screen === 'arrival') {
+    pushUnique(params.activeEpisodeId);
+    return contexts;
+  }
+
+  if (params.screen === 'interval') {
+    pushUnique('home');
+    const explicitNext = params.pendingNextEpisodeId;
+    if (explicitNext && PORTAL1_PRELOAD_SEQUENCE.includes(explicitNext)) {
+      pushUnique(explicitNext);
+    } else {
+      const idx = PORTAL1_PRELOAD_SEQUENCE.indexOf(params.activeEpisodeId);
+      if (idx >= 0 && idx + 1 < PORTAL1_PRELOAD_SEQUENCE.length) {
+        pushUnique(PORTAL1_PRELOAD_SEQUENCE[idx + 1]);
+      }
+    }
+    return contexts;
+  }
+
+  if (params.screen === 'desvelamento' || params.screen === 'portal1_close') {
+    pushUnique('limiar');
+    return contexts;
+  }
+
+  // Active 'game' screen: warm only the active episode / perspective
+  if (params.perspective === 'limiar') {
+    pushUnique('limiar');
+  } else if (params.perspective === 'mesa' || params.perspective === 'bancada') {
+    pushUnique('table');
+    pushUnique(params.activeEpisodeId);
+  } else {
+    pushUnique(params.activeEpisodeId);
+    if (params.activeEpisodeId === '017') {
+      pushUnique('limiar');
+    }
+  }
+  return contexts;
+}
+
+/**
+ * Etapa 8.2 / V44 Item 26: Non-blocking background image preloader invoked during quiet scene
+ * intervals and transitions so the active or immediately upcoming morning warms without blocking
+ * first paint or adding loading screens.
+ */
+export function preloadSceneAssets(context: PreloadSceneContext): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  const urls = resolveSceneAssetUrls(context);
   for (const url of urls) {
     if (!url || preloadedImageUrls.has(url)) continue;
     preloadedImageUrls.add(url);

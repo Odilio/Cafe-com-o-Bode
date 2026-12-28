@@ -118,6 +118,8 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
     } else if (result === 'downloaded') {
       cafeAudio.playPaperFold();
       setStatusMessage('Cartão baixado em PNG (1080×1350).');
+    } else if (result === 'cancelled') {
+      setStatusMessage(null);
     } else {
       setStatusMessage('Não foi possível gerar a imagem neste navegador.');
     }

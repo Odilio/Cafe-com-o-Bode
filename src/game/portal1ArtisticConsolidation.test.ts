@@ -76,6 +76,7 @@ test('Item 2: Cup 002 morning & departure cloth share exact coordinate authority
   const wHigh = createInitialWorldState();
   wHigh.encounter002.clothCoverage = 1;
   wHigh.encounter002.clothOnLamp = true;
+  wHigh.dramaturgia.sceneRuntime.clothStained = true;
   const snapHigh = createDeparture002Snapshot(wHigh);
   assert.deepEqual(snapHigh.clothStartPos, { x: 821, y: 91 });
   assert.equal(snapHigh.startedHighOnLamp, true);

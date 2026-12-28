@@ -181,10 +181,10 @@ test('§2 Save integrity enforces MAX_SAVE_SLOTS, uses compact pointer, and reco
   assert.equal(slots.length, MAX_SAVE_SLOTS);
   assert.equal(getNextAvailableSlotId(slots), null);
 
-  // Attempting to create a 7th slot must fail cleanly without overwriting
+  // Attempting to create a 7th slot must fail cleanly without overwriting (V44 Item 10 strict canonical 6-slot contract)
   const seventh = saveWorldToSlot('slot_7', base, { label: 'Excedente', storage });
   assert.equal(seventh.ok, false);
-  assert.equal(seventh.code, 'SLOTS_FULL');
+  assert.equal(seventh.code, 'INVALID_SLOT');
 
   // Legacy STORAGE_KEY should hold a compact pointer rather than a full world copy
   const pointerRaw = storage.getItem(STORAGE_KEY) ?? '';
@@ -581,24 +581,28 @@ test('§14 A Anatomia do Invisível preserves 22-unveiling scope, stays strictly
   assert.ok(exilio?.manuscriptParagraphs && exilio.manuscriptParagraphs.length > 100);
   assert.ok(
     exilio.manuscriptParagraphs[0].startsWith(
-      'Você passou dezessete manhãs olhando para aquilo que tinha deixado no escuro.'
+      'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras.'
     )
   );
   assert.equal(
     exilio.manuscriptParagraphs[exilio.manuscriptParagraphs.length - 1],
-    'Uma prisão também pode ser muito bem arrumada.'
+    'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.'
   );
   assert.equal(
-    exilio.manuscriptParagraphs.some((p) => p.includes('Depois do espelho')),
-    false
+    exilio.manuscriptParagraphs.some((p) => p.includes('Antes da sorte, havia dois bodes.')),
+    true
   );
   assert.equal(
-    exilio.manuscriptParagraphs.some((p) => p.includes('Dobrei as folhas')),
-    false
+    exilio.manuscriptParagraphs.some((p) =>
+      p.includes('Dobrei as folhas e guardei-as no bolso do casaco.')
+    ),
+    true
   );
   assert.equal(
-    exilio.manuscriptParagraphs.some((p) => p.includes('Na manhã seguinte')),
-    false
+    exilio.manuscriptParagraphs.some((p) =>
+      p.includes('Uma prisão também pode ser muito bem arrumada.')
+    ),
+    true
   );
   assert.equal(getAnatomiaUnveiling('nigredo_2_matriz')?.manuscriptParagraphs, null);
 

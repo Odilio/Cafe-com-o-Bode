@@ -55,10 +55,16 @@ export const TOTAL_ANATOMIA_UNVEILINGS = 22;
 
 /**
  * Official verbatim manuscript of Desvelamento I — O Exílio ("Aquilo que a sombra aprisiona"),
- * incorporated word-for-word from the author's definitive manuscript (v3, 13 pages).
+ * incorporated word-for-word from the author's latest definitive manuscript.
  */
 export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = [
-  // Page 1
+  // Opening narrative frame
+  {
+    kind: 'italic',
+    text: 'Depois do espelho, o Bode cobriu o vidro com o pano e foi lavar as xícaras. Não serviu café. Quando voltei à mesa, havia folhas dobradas sob o pires da xícara marcada. A letra era inclinada, firme, sem pressa. Não estava escrito que eram para mim. Também não estava escrito que não eram.',
+  },
+  { kind: 'separator' },
+  // Section 1
   {
     kind: 'paragraph',
     text: 'Você passou dezessete manhãs olhando para aquilo que tinha deixado no escuro. Diante do espelho, disse: eu vi. Ver é o começo. Agora falta compreender o que ficou preso junto com aquilo que você viu.',
@@ -79,10 +85,13 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Quando você expulsa uma força, expulsa também tudo aquilo que só por meio dela poderia chegar à sua vida.',
   },
-  // Page 2
   {
     kind: 'paragraph',
     text: 'A raiva guarda fronteiras. O medo reconhece perigos. O desejo põe a mão a trabalhar. A tristeza abre espaço para aquilo que foi perdido. Uma faca pode ferir uma mão. Mas quem condena a lâmina inteira por causa do ferimento deixa a mão sem uma de suas possibilidades.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você quis proteger a mão daquilo que a lâmina poderia fazer. Esqueceu de perguntar o que a mão deixaria de fazer sem ela.',
   },
   {
     kind: 'paragraph',
@@ -108,8 +117,12 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Ainda não perguntou como ele era antes dela.',
   },
+  {
+    kind: 'paragraph',
+    text: 'Nem o que ele poderia tornar-se numa casa em que nem toda mão trouxesse uma tranca.',
+  },
   { kind: 'separator' },
-  // Page 3
+  // Section 2
   {
     kind: 'paragraph',
     text: 'Há um exílio que todos reconhecem: a raiva trancada, o desejo escondido, o medo varrido para debaixo do tapete.',
@@ -146,10 +159,17 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Até a luz se torna carcereira quando só deixa existir aquilo que consegue iluminar sem se contrariar.',
   },
-  // Page 4
   {
     kind: 'paragraph',
-    text: 'Houve um tempo em que se colocavam dois bodes diante de um altar. Um era oferecido em sacrifício. O outro recebia sobre si as faltas do povo e era enviado ao deserto. Um pertencia ao que deveria ser consagrado; o outro carregava aquilo de que todos desejavam livrar-se. Por caminhos diferentes, ambos deixavam de andar entre os seus.',
+    text: 'Houve um tempo em que se apresentavam dois bodes diante do Senhor. Lançavam-se sortes sobre os dois. Um era oferecido em sacrifício. O outro recebia sobre si as faltas do povo e era enviado ao deserto. Por caminhos diferentes, ambos deixavam de andar entre os seus.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Antes da sorte, havia dois bodes.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Nenhum deles carregava, na própria pele, o nome do lugar para onde seria levado.',
   },
   {
     kind: 'paragraph',
@@ -180,11 +200,11 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     text: 'O resto dessa história pede duas xícaras na mesma mesa. Ainda não é a manhã delas.',
   },
   { kind: 'separator' },
+  // Section 3
   {
     kind: 'paragraph',
     text: 'Aprende-se a expulsar cedo. Às vezes, numa casa em que uma criança só recebe colo quando fica quieta. Ela precisa daquele colo, e uma criança não discute com aquilo de que precisa para viver.',
   },
-  // Page 5
   {
     kind: 'paragraph',
     text: 'Descobre, aos poucos, que uma palavra de desagrado fecha os braços de quem a acolhe. Que certas perguntas mudam o rosto de quem deveria protegê-la. Que algumas vontades tornam sua presença inconveniente. Aprende a calar antes mesmo de saber dar nome ao que está fazendo.',
@@ -203,7 +223,7 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   },
   {
     kind: 'paragraph',
-    text: 'Essa é a perda maior. A criança poderia conhecer o afeto e a vontade na mesma tarde, no mesmo corpo, diante da mesma pessoa. Aprendeu, em vez disso, a viver um à custa do outro.',
+    text: 'Essa é a perda maior. A criança poderia conhecer o afeto e a vontade na mesma tarde, no mesmo corpo, diante da mesma pessoa. Aprendeu, em vez disso, a viver um à custa do outro. O que aquela casa não soube acolher, a criança aprendeu a condenar em si.',
   },
   {
     kind: 'paragraph',
@@ -218,7 +238,7 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     text: 'Nem tudo que você encontrou no porão chegou lá pelas suas mãos. Algumas portas já estavam trancadas quando você aprendeu a andar. Há casas que ensinam o medo sem jamais pronunciar o nome dele. E há crianças que crescem acreditando que o tamanho da casa é o tamanho do mundo.',
   },
   { kind: 'separator' },
-  // Page 6
+  // Section 4
   {
     kind: 'paragraph',
     text: 'O exílio não destrói aquilo que foi expulso.',
@@ -253,9 +273,8 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   },
   {
     kind: 'paragraph',
-    text: 'O mundo apenas respondeu ao que ouviu.',
+    text: 'Parte daquele mundo havia aprendido a responder ao que ouviu.',
   },
-  // Page 7
   {
     kind: 'paragraph',
     text: 'Observe o caminho, porque é por ele que o invisível ganha corpo. O que não teve passagem na palavra modificou o que foi dito. O que foi dito modificou a ação. A ação encontrou a resposta de outra pessoa. A resposta, repetida, organizou uma relação. E a relação passou a devolver, todos os dias, uma realidade em que aquela vontade tinha pouco lugar.',
@@ -296,12 +315,12 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'O mundo tem outras mãos além das suas. Algumas oferecem ajuda; outras apertam nós que você não fez. Há nós que pedem duas mãos.',
   },
-  // Page 8
   {
     kind: 'paragraph',
     text: 'Sua participação na realidade é verdadeira. E justamente por isso aquilo que você recupera dentro de si ganha expressão para além de você.',
   },
   { kind: 'separator' },
+  // Section 5
   {
     kind: 'paragraph',
     text: 'Volte à xícara amarrada. Cortar a corda devolveu o que já estava sobre a mesa: um café que só esperava.',
@@ -346,7 +365,6 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Há começos.',
   },
-  // Page 9
   {
     kind: 'paragraph',
     text: 'Não há ali uma obra pronta esperando resgate. Há forças que ainda não tomaram matéria, relações que ainda não acharam caminho, criações que ainda não ganharam forma na vida que você está vivendo.',
@@ -369,9 +387,30 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   },
   {
     kind: 'paragraph',
-    text: 'Você acreditava que descer ao porão era procurar aquilo que havia perdido. Agora começa a compreender que também está procurando aquilo que, por causa dessa perda, nunca pôde receber.',
+    text: 'Você acreditava ter guardado ali aquilo que ameaçava sua bondade.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Olhe novamente.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Havia uma mão que poderia proteger, uma palavra que poderia libertar, uma imaginação que ainda precisava aprender a construir.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Nem tudo que ficou no porão era um mal que você precisava impedir.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Havia ali um bem que você ainda não sabia fazer.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Você acreditava que descer ao porão era procurar aquilo que havia perdido. Agora começa a compreender que também está procurando aquilo que, por causa dessa perda, nunca pôde receber. E o que a vida, por sua vez, não pôde receber de você.',
   },
   { kind: 'separator' },
+  // Section 6
   {
     kind: 'paragraph',
     text: 'Por isso, não confunda integração com a simples abertura de todas as portas. Não tire a faca do porão para colocá-la no trono.',
@@ -380,7 +419,10 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'A mão que aprende a cortar aprende também a pousar a lâmina.',
   },
-  // Page 10
+  {
+    kind: 'paragraph',
+    text: 'Não devolva ao animal a ferida como se ela fosse seu nome.',
+  },
   {
     kind: 'paragraph',
     text: 'A raiva guarda o limite sem governar a casa. O medo avisa sem escolher todos os caminhos. O desejo cria sem transformar tudo em propriedade. O afeto permanece sem exigir que a vontade se ajoelhe.',
@@ -392,6 +434,10 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   {
     kind: 'paragraph',
     text: 'Você não precisa escolher entre a mão que acaricia e a mão que estabelece um limite. Precisa descobrir como ambas pertencem à mesma pessoa.',
+  },
+  {
+    kind: 'paragraph',
+    text: 'Quem ficou no porão precisa aprender a viver na casa. E a casa, que se acostumou à sua ausência, também precisa aprender a recebê-lo.',
   },
   {
     kind: 'paragraph',
@@ -413,12 +459,12 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Você passou tempo demais imaginando que tornar-se inteiro seria voltar a ser o que era antes da ferida.',
   },
-  // Page 11
   {
     kind: 'paragraph',
     text: 'A inteireza que você procura é maior do que aquela que conheceu: uma forma de existir que agora acolhe aquilo cuja presença antes parecia impossível.',
   },
   { kind: 'separator' },
+  // Section 7
   {
     kind: 'paragraph',
     text: 'Quando desceu os degraus do porão, a pequena luz da lamparina não iluminou tudo. Revelou o bastante para que você reconhecesse algumas coisas.',
@@ -471,7 +517,6 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'O animal que conserva a ferida.',
   },
-  // Page 12
   {
     kind: 'paragraph',
     text: 'A corda que prende uma xícara pronta para ser bebida.',
@@ -505,6 +550,7 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     text: 'É por isso que eu não lhe pedi que destruísse o porão. Uma casa se torna maior quando aprende a habitar os espaços que antes precisava manter fechados.',
   },
   { kind: 'separator' },
+  // Section 8
   {
     kind: 'paragraph',
     text: 'Mas há algo que acontece com frequência a quem acaba de reconhecer a própria sombra.',
@@ -521,7 +567,6 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
     kind: 'paragraph',
     text: 'Acaba construindo, à luz do que aprendeu, outra forma de confinamento.',
   },
-  // Page 13
   {
     kind: 'paragraph',
     text: 'O carcereiro aprendeu novas palavras.',
@@ -549,6 +594,16 @@ export const DESVELAMENTO_I_EXILIO_BLOCKS: readonly AnatomiaManuscriptBlock[] = 
   {
     kind: 'italic',
     text: 'Uma prisão também pode ser muito bem arrumada.',
+  },
+  { kind: 'separator' },
+  // Closing narrative frame
+  {
+    kind: 'italic',
+    text: 'Dobrei as folhas e guardei-as no bolso do casaco. O Bode continuava lavando as xícaras, de costas para mim. Na saída, percebi que tinha alinhado a cadeira à mesa antes de ir embora.',
+  },
+  {
+    kind: 'italic',
+    text: 'Na manhã seguinte, tentei colocar cada coisa no lugar. Foi assim que descobri o tamanho do meu medo.',
   },
 ] as const;
 

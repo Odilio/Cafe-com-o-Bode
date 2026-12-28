@@ -939,25 +939,88 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </div>
           )}
 
-          {/* O Bode anchored at canonical café scale & horizon with posture adapted to cloth elevation (V43 Item 6) */}
+          {/* O Bode anchored at canonical café scale & horizon with smooth standing-to-seated posture transition (V44 Items 22–23) */}
           {staging.bodeVisible && (() => {
             const effectiveBodeVariant: 'seated' | 'standing' =
               staging.episodeId === '002' ? eval002.bodePosture : staging.bodeVariant;
-            const isStandingLampReach002 =
-              staging.episodeId === '002' && effectiveBodeVariant === 'standing';
             const isPictorialArmActive =
               (hasMaterialElement('folded_stained_cloth_002') && eval002.handOpacity > 0.01) ||
               (staging.episodeId === '003' && eval003.handOpacity > 0.01) ||
               (hasMaterialElement('cord_free_cup_015') && eval015.handOpacity > 0.01);
+            const standingLampRect = BODE_ACTING_ANATOMY_SPEC.standing.lampReachStageRect;
+
+            if (staging.episodeId === '002') {
+              const standingW = eval002.standingPostureWeight;
+              const seatedW = eval002.seatedPostureWeight;
+              const seatedSrc = isPictorialArmActive
+                ? ASSETS.bodeSentadoAtuacaoBase
+                : bodeAssetSrc;
+              const standingSrc = ASSETS.bodeEmPeAtuacaoBase;
+              return (
+                <div
+                  data-testid="farewell-bode-figure"
+                  data-bode-pose={staging.bodePose}
+                  data-bode-variant={effectiveBodeVariant}
+                  data-acting-base={isPictorialArmActive ? 'true' : 'false'}
+                  data-posture-transition={eval002.postureTransitionProgress.toFixed(3)}
+                  className="pointer-events-none absolute inset-0 z-[12]"
+                >
+                  {standingW > 0.005 && (
+                    <div
+                      data-testid="farewell-bode-standing-layer"
+                      className="absolute pointer-events-none"
+                      style={{
+                        left: `${standingLampRect.left}px`,
+                        bottom: `${standingLampRect.bottom}px`,
+                        width: `${standingLampRect.width}px`,
+                        height: `${standingLampRect.height}px`,
+                        opacity: standingW,
+                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                        transformOrigin: '50% 88%',
+                      }}
+                    >
+                      <img
+                        src={standingSrc}
+                        alt={standingW >= seatedW ? staging.bodeGestureLabel : ''}
+                        aria-hidden={standingW < seatedW ? true : undefined}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-contain object-bottom drop-shadow-[0_22px_38px_rgba(0,0,0,0.84)]"
+                      />
+                    </div>
+                  )}
+                  {seatedW > 0.005 && (
+                    <div
+                      data-testid="farewell-bode-seated-layer"
+                      className="absolute pointer-events-none"
+                      style={{
+                        left: `${SEATED_BODE_STAGE_RECT.left}px`,
+                        bottom: `${SEATED_BODE_STAGE_RECT.bottom}px`,
+                        width: `${SEATED_BODE_STAGE_RECT.width}px`,
+                        height: `${SEATED_BODE_STAGE_RECT.height}px`,
+                        opacity: seatedW,
+                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                        transformOrigin: '50% 85%',
+                      }}
+                    >
+                      <img
+                        src={seatedSrc}
+                        alt={seatedW > standingW ? staging.bodeGestureLabel : ''}
+                        aria-hidden={seatedW <= standingW ? true : undefined}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-contain object-bottom drop-shadow-[0_22px_38px_rgba(0,0,0,0.84)]"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             // Swap cleanly to prepared arm-socket base while articulated painted arm is active (zero duplicated limb!)
             const resolvedBodeFigureSrc = isPictorialArmActive
               ? effectiveBodeVariant === 'seated'
                 ? ASSETS.bodeSentadoAtuacaoBase
                 : ASSETS.bodeEmPeAtuacaoBase
-              : isStandingLampReach002
-                ? ASSETS.bodeEmPeAtuacaoBase
-                : bodeAssetSrc;
-            const standingLampRect = BODE_ACTING_ANATOMY_SPEC.standing.lampReachStageRect;
+              : bodeAssetSrc;
             return (
               <div
                 data-testid="farewell-bode-figure"
@@ -975,23 +1038,14 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                         transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
                         transformOrigin: '50% 85%',
                       }
-                    : isStandingLampReach002
-                      ? {
-                          left: `${standingLampRect.left}px`,
-                          bottom: `${standingLampRect.bottom}px`,
-                          width: `${standingLampRect.width}px`,
-                          height: `${standingLampRect.height}px`,
-                          transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
-                          transformOrigin: '50% 88%',
-                        }
-                      : {
-                          left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
-                          bottom: '214px',
-                          width: '410px',
-                          height: '560px',
-                          transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
-                          transformOrigin: '50% 88%',
-                        }
+                    : {
+                        left: staging.settingKind === 'cellar_surface' ? '920px' : '900px',
+                        bottom: '214px',
+                        width: '410px',
+                        height: '560px',
+                        transform: `translate3d(${activeBodeLean.x}px, ${activeBodeLean.y}px, 0) rotate(${activeBodeLean.rot}deg)`,
+                        transformOrigin: '50% 88%',
+                      }
                 }
               >
                 <img
@@ -1029,9 +1083,9 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
             </>
           )}
 
-          {/* CUP 002 MATERIALIZED DEPARTURE (V43 Part I & II — Items 1–8):
+          {/* CUP 002 MATERIALIZED DEPARTURE (V43 Part I & II / V44 Part VI):
               Solid isolated `plus-lighter` compositing across all 4 burgundy linen conditions,
-              unified alpha-masked coffee stain, and zero-gap contact before descent! */}
+              unified alpha-masked coffee stain, and zero-gap contact before descent and during fold! */}
           {hasMaterialElement('folded_stained_cloth_002') && (() => {
             const clothComposite002 = computeCup002ClothSolidComposite({
               restingWeight: eval002.restingWeight,
@@ -1073,6 +1127,9 @@ export const VisitIntervalView: React.FC<VisitIntervalViewProps> = ({
                   data-testid="farewell-prop-folded-cloth-002"
                   data-departure-phase={eval002.phase}
                   data-bode-posture={eval002.bodePosture}
+                  data-posture-transition={eval002.postureTransitionProgress.toFixed(3)}
+                  data-arm-stretch-ratio={eval002.armStretchRatio.toFixed(3)}
+                  data-hand-contact={eval002.handContactEstablished ? 'true' : 'false'}
                   data-hand-gap-px={eval002.handToVisibleClothGapPx}
                   data-cloth-compositing-mode={clothComposite002.compositingMode}
                   data-fold-deg={Math.round(eval002.upperFlapFoldDeg)}

@@ -1,21 +1,31 @@
 import React, { useState } from 'react';
-import { BookMarked, Check, FolderPlus, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BookMarked, Check, FolderPlus, Save, ShieldAlert, Trash2, X } from 'lucide-react';
 import { cafeAudio } from '../game/audio';
-import { MAX_SAVE_SLOTS, SaveSlotSummary } from '../game/storage';
+import {
+  formatDefaultSlotLabel,
+  InspectedSlotEntry,
+  MAX_SAVE_SLOTS,
+  SaveSlotId,
+  SaveSlotSummary,
+} from '../game/storage';
 
 export interface SaveLoadModalProps {
   mode: 'load' | 'save';
   slots: SaveSlotSummary[];
+  slotEntries?: InspectedSlotEntry[];
   activeSlotId: string;
+  boundSlotId?: SaveSlotId | null;
+  storageAvailable?: boolean;
+  slotConflictMessage?: string | null;
   currentEpisodeLabel?: string;
   isSandbox?: boolean;
   fullSlotsForNewGame?: boolean;
   errorMessage?: string | null;
   statusMessage?: string | null;
   onLoadSlot?: (slotId: string) => void;
-  onSaveToSlot?: (slotId: string, customLabel?: string) => void;
+  onSaveToSlot?: (slotId: string, customLabel?: string, options?: { allowOverwriteDifferentCampaign?: boolean }) => void;
   onCreateNewSlotSave?: (customLabel?: string) => void;
-  onStartNewGameInSlot?: (slotId: string) => void;
+  onStartNewGameInSlot?: (slotId: string, options?: { overwriteExisting?: boolean }) => void;
   onDeleteSlot?: (slotId: string) => void;
   onClose: () => void;
 }
@@ -38,7 +48,11 @@ function formatSavedTimestamp(iso: string): string {
 export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   mode,
   slots,
+  slotEntries,
   activeSlotId,
+  boundSlotId,
+  storageAvailable = true,
+  slotConflictMessage = null,
   currentEpisodeLabel,
   isSandbox = false,
   fullSlotsForNewGame = false,
@@ -56,8 +70,28 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [newLabel, setNewLabel] = useState<string>('');
 
   const isSaveMode = mode === 'save';
-  const slotsAreFull = slots.length >= MAX_SAVE_SLOTS;
-  const canCreateNewSlot = isSaveMode && !slotsAreFull && Boolean(onCreateNewSlotSave);
+  const effectiveBoundSlotId: string | null =
+    boundSlotId !== undefined ? boundSlotId : activeSlotId || null;
+
+  const corruptedEntries: InspectedSlotEntry[] = slotEntries
+    ? slotEntries.filter((e) => e.status === 'corrupted')
+    : [];
+  const backupRecoverableIds = new Set(
+    (slotEntries ?? [])
+      .filter((e) => e.status === 'recoverable_from_backup')
+      .map((e) => e.slotId)
+  );
+  const hasEmptySlot = slotEntries
+    ? slotEntries.some((e) => e.status === 'empty' && !e.hasRawData)
+    : slots.length < MAX_SAVE_SLOTS;
+  const slotsAreFull = storageAvailable && !hasEmptySlot;
+  const canCreateNewSlot =
+    storageAvailable && isSaveMode && !slotsAreFull && Boolean(onCreateNewSlotSave);
+  const canQuickSaveCurrent =
+    storageAvailable &&
+    Boolean(effectiveBoundSlotId) &&
+    !slotConflictMessage &&
+    Boolean(onSaveToSlot);
 
   return (
     <div
@@ -102,13 +136,39 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="min-h-0 flex-1 overflow-y-auto nigredo-scroll px-6 py-5 space-y-4">
-          {isSandbox && isSaveMode && (
-            <div className="px-4 py-2.5 bg-[#241E16] border border-[#B17D43]/40 text-xs text-[#E8D5B3] rounded-sm">
-              Você está em modo de revisita isolada. Salvar aqui grava sua campanha principal preservada sem misturar o ensaio.
+          {!storageAvailable && (
+            <div
+              role="alert"
+              data-testid="save-load-storage-unavailable"
+              className="flex items-start gap-2.5 px-4 py-3 bg-[#241E16] border border-[#D8B579]/50 text-xs sm:text-sm text-[#EFE0C3] rounded-sm leading-relaxed"
+            >
+              <AlertTriangle className="w-4 h-4 text-[#D8B579] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                O armazenamento local não está disponível nesta sessão. Você pode continuar jogando normalmente, mas o progresso permanecerá apenas em memória até que o armazenamento esteja acessível.
+              </span>
             </div>
           )}
 
-          {errorMessage && (
+          {slotConflictMessage && (
+            <div
+              role="alert"
+              data-testid="save-load-conflict-alert"
+              className="flex items-start gap-2.5 px-4 py-3 bg-[#2B171B] border border-[#D89468]/65 text-xs sm:text-sm text-[#F6DFD2] rounded-sm leading-relaxed"
+            >
+              <ShieldAlert className="w-4 h-4 text-[#E6A77A] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                {slotConflictMessage} Escolha guardar em um novo caderno abaixo ou sobrescrever um caderno explicitamente.
+              </span>
+            </div>
+          )}
+
+          {isSandbox && isSaveMode && (
+            <div className="px-4 py-2.5 bg-[#241E16] border border-[#B17D43]/40 text-xs text-[#E8D5B3] rounded-sm">
+              Você está em modo de revisita isolada. Salvar aqui não grava o ensaio sobre sua campanha principal.
+            </div>
+          )}
+
+          {errorMessage && errorMessage !== slotConflictMessage && (
             <div
               role="alert"
               data-testid="save-load-error"
@@ -134,15 +194,15 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
               data-testid="save-slots-full-notice"
               className="px-4 py-3 bg-[#241C16] border border-[#D8B579]/45 text-xs sm:text-sm text-[#EFE0C3] rounded-sm leading-relaxed"
             >
-              Todos os {MAX_SAVE_SLOTS} cadernos salvos estão ocupados.{' '}
+              Todos os {MAX_SAVE_SLOTS} cadernos estão ocupados (incluindo registros preservados).{' '}
               {fullSlotsForNewGame
                 ? 'Para iniciar uma nova partida sem perder dados por engano, remova um caderno ou escolha explicitamente qual caderno deseja sobrescrever.'
-                : 'Escolha um caderno existente abaixo para sobrescrever ou remova um caderno antes de criar outro.'}
+                : 'Escolha um caderno existente abaixo para sobrescrever explicitamente ou remova um caderno antes de criar outro.'}
             </div>
           )}
 
           {/* Save Mode Quick-Create New Slot Row */}
-          {isSaveMode && onSaveToSlot && !fullSlotsForNewGame && (
+          {storageAvailable && isSaveMode && onSaveToSlot && !fullSlotsForNewGame && !isSandbox && (
             <div className="p-4 bg-[#1B1A19] border border-[#B17D43]/34 rounded-sm space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -150,21 +210,27 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                     Manhã atual{currentEpisodeLabel ? ` · ${currentEpisodeLabel}` : ''}
                   </p>
                   <p className="text-xs text-[#A99B88]">
-                    Conserva a manhã em curso, manifestações, objetos persistentes, rascunhos e escritos do caderno.
+                    {!effectiveBoundSlotId
+                      ? 'Esta sessão não está vinculada a um caderno salvo. Guarde em um novo caderno ou escolha um destino abaixo.'
+                      : slotConflictMessage
+                        ? 'O salvamento rápido no caderno original foi suspenso para proteger as duas sessões.'
+                        : 'Conserva a manhã em curso, manifestações, objetos persistentes, rascunhos e escritos do caderno.'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  data-testid="save-current-slot-btn"
-                  onClick={() => {
-                    cafeAudio.playPaperFold();
-                    onSaveToSlot(activeSlotId);
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer shrink-0"
-                >
-                  <Save className="w-4 h-4" aria-hidden="true" />
-                  Salvar no caderno atual
-                </button>
+                {canQuickSaveCurrent && effectiveBoundSlotId && (
+                  <button
+                    type="button"
+                    data-testid="save-current-slot-btn"
+                    onClick={() => {
+                      cafeAudio.playPaperFold();
+                      onSaveToSlot(effectiveBoundSlotId);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm transition-colors cursor-pointer shrink-0"
+                  >
+                    <Save className="w-4 h-4" aria-hidden="true" />
+                    Salvar no caderno atual
+                  </button>
+                )}
               </div>
 
               {canCreateNewSlot && (
@@ -198,7 +264,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
           )}
 
           {/* Slot List */}
-          {slots.length === 0 ? (
+          {slots.length === 0 && corruptedEntries.length === 0 ? (
             <div
               data-testid="save-load-empty"
               className="py-10 px-6 text-center bg-[#181A20] border border-[#B17D43]/20 rounded-sm space-y-2"
@@ -214,7 +280,9 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
           ) : (
             <div className="space-y-2.5" data-testid="save-slots-list">
               {slots.map((slot) => {
-                const isActive = slot.slotId === activeSlotId;
+                const isActive = effectiveBoundSlotId === slot.slotId;
+                const isRecoverableFromBackup = backupRecoverableIds.has(slot.slotId);
+                const isConflictedSlot = Boolean(slotConflictMessage && isActive);
                 const confirmingDelete = confirmDeleteId === slot.slotId;
                 const confirmingOverwrite = confirmOverwriteId === slot.slotId;
 
@@ -236,7 +304,15 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                           </h3>
                           {isActive && (
                             <span className="text-[10px] tracking-[0.16em] uppercase text-[#D8B579] border-l border-[#B17D43]/45 pl-2">
-                              Em uso
+                              {isConflictedSlot ? 'Alterado em outra sessão' : 'Em uso'}
+                            </span>
+                          )}
+                          {isRecoverableFromBackup && (
+                            <span
+                              data-testid={`slot-backup-badge-${slot.slotId}`}
+                              className="text-[10px] tracking-[0.14em] uppercase text-[#E2BC7D] border-l border-[#B17D43]/45 pl-2"
+                            >
+                              Cópia de segurança
                             </span>
                           )}
                         </div>
@@ -263,7 +339,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {fullSlotsForNewGame && onStartNewGameInSlot ? (
+                        {storageAvailable && fullSlotsForNewGame && onStartNewGameInSlot ? (
                           confirmingOverwrite ? (
                             <div className="flex items-center gap-1.5">
                               <button
@@ -272,7 +348,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                                 onClick={() => {
                                   cafeAudio.playPaperFold();
                                   setConfirmOverwriteId(null);
-                                  onStartNewGameInSlot(slot.slotId);
+                                  onStartNewGameInSlot(slot.slotId, { overwriteExisting: true });
                                 }}
                                 className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
                               >
@@ -300,6 +376,8 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                             </button>
                           )
                         ) : isSaveMode ? (
+                          storageAvailable &&
+                          !isSandbox &&
                           onSaveToSlot &&
                           (confirmingOverwrite ? (
                             <div className="flex items-center gap-1.5">
@@ -309,7 +387,9 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                                 onClick={() => {
                                   cafeAudio.playPaperFold();
                                   setConfirmOverwriteId(null);
-                                  onSaveToSlot(slot.slotId, slot.label);
+                                  onSaveToSlot(slot.slotId, slot.label, {
+                                    allowOverwriteDifferentCampaign: !isActive || isConflictedSlot,
+                                  });
                                 }}
                                 className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
                               >
@@ -328,7 +408,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                               type="button"
                               data-testid={`save-into-${slot.slotId}`}
                               onClick={() => {
-                                if (isActive) {
+                                if (isActive && !isConflictedSlot) {
                                   cafeAudio.playPaperFold();
                                   onSaveToSlot(slot.slotId, slot.label);
                                 } else {
@@ -338,10 +418,11 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                               }}
                               className="px-3.5 py-1.5 text-xs font-medium text-[#E8DAC1] bg-[#242730] hover:bg-[#2F3340] border border-[#B17D43]/35 rounded-sm transition-colors cursor-pointer"
                             >
-                              {isActive ? 'Atualizar' : 'Sobrescrever'}
+                              {isActive && !isConflictedSlot ? 'Atualizar' : 'Sobrescrever'}
                             </button>
                           ))
                         ) : (
+                          storageAvailable &&
                           onLoadSlot && (
                             <button
                               type="button"
@@ -357,7 +438,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                           )
                         )}
 
-                        {onDeleteSlot && !confirmingDelete && (
+                        {storageAvailable && onDeleteSlot && !confirmingDelete && (
                           <button
                             type="button"
                             data-testid={`delete-slot-${slot.slotId}`}
@@ -392,6 +473,160 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                             className="px-3 py-1 text-xs font-medium text-[#F5E7E7] bg-[#693238] hover:bg-[#7E3D44] rounded-sm cursor-pointer"
                           >
                             Remover caderno
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2.5 py-1 text-xs text-[#C7B69B] hover:text-[#F4E7CF] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Corrupted Slots with Raw Data Preserved (NEVER treated as empty or silently overwritten!) */}
+              {corruptedEntries.map((entry) => {
+                const slotLabel = formatDefaultSlotLabel(entry.slotId);
+                const confirmingDelete = confirmDeleteId === entry.slotId;
+                const confirmingOverwrite = confirmOverwriteId === entry.slotId;
+
+                return (
+                  <div
+                    key={entry.slotId}
+                    data-testid={`save-slot-corrupted-${entry.slotId}`}
+                    className="p-4 rounded-sm border bg-[#21171A] border-[#B15B5B]/45 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display text-xl font-semibold text-[#F4D9D9]">
+                            {slotLabel}
+                          </h3>
+                          <span className="text-[10px] tracking-[0.14em] uppercase text-[#E7A3A3] border-l border-[#B15B5B]/55 pl-2">
+                            Dados corrompidos · preservados
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#DFC4C4] leading-relaxed">
+                          Este caderno contém dados locais que não puderam ser validados. Nenhum registro foi apagado automaticamente e este espaço não será usado como caderno vazio.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {storageAvailable && fullSlotsForNewGame && onStartNewGameInSlot ? (
+                          confirmingOverwrite ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`confirm-new-game-overwrite-${entry.slotId}`}
+                                onClick={() => {
+                                  cafeAudio.playPaperFold();
+                                  setConfirmOverwriteId(null);
+                                  onStartNewGameInSlot(entry.slotId, { overwriteExisting: true });
+                                }}
+                                className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                              >
+                                Confirmar substituição
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmOverwriteId(null)}
+                                className="px-2.5 py-1.5 text-xs text-[#C7B69B] hover:text-[#F4E7CF] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`new-game-overwrite-${entry.slotId}`}
+                              onClick={() => {
+                                cafeAudio.playUiTick();
+                                setConfirmOverwriteId(entry.slotId);
+                              }}
+                              className="px-3 py-1.5 text-xs font-medium text-[#EFE0C3] bg-[#2C2024] hover:bg-[#3A292E] border border-[#B15B5B]/50 rounded-sm cursor-pointer"
+                            >
+                              Substituir este caderno
+                            </button>
+                          )
+                        ) : storageAvailable && isSaveMode && !isSandbox && onSaveToSlot ? (
+                          confirmingOverwrite ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`confirm-overwrite-${entry.slotId}`}
+                                onClick={() => {
+                                  cafeAudio.playPaperFold();
+                                  setConfirmOverwriteId(null);
+                                  onSaveToSlot(entry.slotId, slotLabel, {
+                                    allowOverwriteDifferentCampaign: true,
+                                  });
+                                }}
+                                className="px-3 py-1.5 text-xs font-medium text-[#15171C] bg-[#D8B579] hover:bg-[#E7C992] rounded-sm cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmOverwriteId(null)}
+                                className="px-2.5 py-1.5 text-xs text-[#C7B69B] hover:text-[#F4E7CF] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`save-into-${entry.slotId}`}
+                              onClick={() => {
+                                cafeAudio.playUiTick();
+                                setConfirmOverwriteId(entry.slotId);
+                              }}
+                              className="px-3 py-1.5 text-xs font-medium text-[#EFE0C3] bg-[#2C2024] hover:bg-[#3A292E] border border-[#B15B5B]/50 rounded-sm cursor-pointer"
+                            >
+                              Sobrescrever
+                            </button>
+                          )
+                        ) : null}
+
+                        {storageAvailable && onDeleteSlot && !confirmingDelete && (
+                          <button
+                            type="button"
+                            data-testid={`delete-slot-${entry.slotId}`}
+                            onClick={() => {
+                              cafeAudio.playUiTick();
+                              setConfirmDeleteId(entry.slotId);
+                            }}
+                            aria-label={`Remover dados corrompidos de ${slotLabel}`}
+                            title="Remover dados corrompidos"
+                            className="w-8 h-8 flex items-center justify-center text-[#C29B9B] hover:text-[#F5D3D3] hover:bg-[#361E22] rounded-sm transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {confirmingDelete && onDeleteSlot && (
+                      <div className="pt-2.5 border-t border-[#B15B5B]/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-[#F0CBCB]">
+                          Remover permanentemente os dados corrompidos de “{slotLabel}”?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid={`confirm-delete-${entry.slotId}`}
+                            onClick={() => {
+                              cafeAudio.playPaperRustle();
+                              setConfirmDeleteId(null);
+                              onDeleteSlot(entry.slotId);
+                            }}
+                            className="px-3 py-1 text-xs font-medium text-[#F5E7E7] bg-[#693238] hover:bg-[#7E3D44] rounded-sm cursor-pointer"
+                          >
+                            Remover dados
                           </button>
                           <button
                             type="button"

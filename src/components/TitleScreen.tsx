@@ -22,6 +22,7 @@ interface TitleScreenProps {
   onRequestExitGame: () => void;
   onDismissExitFarewell: () => void;
   onReplayPrologue?: () => void;
+  storageNotice?: string | null;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -43,6 +44,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onRequestExitGame,
   onDismissExitFarewell,
   onReplayPrologue,
+  storageNotice = null,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -392,6 +394,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             >
               Rever o Prólogo
             </button>
+          )}
+
+          {storageNotice && (
+            <div
+              role="status"
+              data-testid="title-storage-notice"
+              className="mt-4 max-w-md px-3.5 py-2.5 bg-[#18130f]/92 border-l-2 border-[#D8B579]/70 border-y border-r border-[#B17D43]/28 text-xs text-[#E8D8BC] leading-relaxed rounded-sm"
+            >
+              {storageNotice}
+            </div>
           )}
         </div>
 

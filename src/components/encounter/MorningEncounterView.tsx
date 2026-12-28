@@ -21,6 +21,7 @@ import {
   resolveReflection002Asset,
 } from '../../game/assets';
 import { cafeAudio } from '../../game/audio';
+import { resolveCup002ClothStained } from '../../game/departureStaging';
 import { experienceClock } from '../../game/experienceClock';
 import {
   computeCup002ClothSolidComposite,
@@ -131,7 +132,6 @@ import { PlayerHandsOverlay } from './PlayerHandsOverlay';
 import { Cup004SharedEyebrowTrace } from './Cup004SharedEyebrowTrace';
 import {
   getCafeAuthorialTraces,
-  getDiegeticUltimoGolePropForEpisode,
   getPersistentObjectsAtLocation,
   isDoorPaper010VisibleAtDoor,
 } from '../../game/materialObjects';
@@ -147,7 +147,6 @@ import {
   resolvePersistentCafePOIs,
   resolveRecurringAdultChairStageLayout,
 } from '../../game/progressiveHintsHelpers';
-import { canOpenUltimoGoleForEpisode, isUltimoGoleEpisodeId } from '../../game/ultimoGole';
 import {
   BodePose,
   EpisodeId,
@@ -3912,7 +3911,7 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
                     drapedLampWeight: clothVisual002.drapedLampWeight,
                   });
                   const clothStain = computeCup002ClothStainState({
-                    hasStain: Boolean(world.dramaturgia.sceneRuntime.clothStained),
+                    hasStain: resolveCup002ClothStained(world),
                     restingWeight: clothVisual002.restingWeight,
                     suspendedWeight: clothVisual002.suspendedWeight,
                     drapedLampWeight: clothVisual002.drapedLampWeight,
@@ -6009,60 +6008,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
               </button>
             )}
 
-          {/* Diegetic tabletop prop for O Último Gole when available on the current morning (§5) */}
-          {!isHallContemplation &&
-            !isAwayFromTable007 &&
-            onOpenUltimoGole &&
-            isUltimoGoleEpisodeId(episodeId) &&
-            canOpenUltimoGoleForEpisode(world, episodeId) &&
-            (() => {
-              const propSpec = getDiegeticUltimoGolePropForEpisode(world, episodeId);
-              if (!propSpec || !propSpec.available) return null;
-              return (
-                <button
-                  type="button"
-                  data-testid={`diegetic-ultimo-gole-prop-${episodeId}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenUltimoGole(episodeId);
-                  }}
-                  aria-label={`${propSpec.label} — ${propSpec.subtleHint}`}
-                  title={`${propSpec.label} — ${propSpec.subtleHint}`}
-                  style={{ left: '256px', top: '574px', width: '92px', height: '72px' }}
-                  className="group absolute z-[21] flex flex-col items-center justify-end cursor-pointer focus-visible:outline-2 rounded-sm"
-                >
-                  {propSpec.propKind === 'frasco_rotulo' ? (
-                    <LabeledJarPropArt
-                      label={world.personalNotebook?.personalJar003?.label}
-                      className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1"
-                    />
-                  ) : propSpec.propKind === 'envelope_cera' ? (
-                    <EnvelopePropArt
-                      state={
-                        world.personalNotebook?.sealedLetter007?.paper?.sealBroken
-                          ? 'broken_seal'
-                          : world.personalNotebook?.sealedLetter007?.paper?.sealed
-                            ? 'sealed'
-                            : 'open'
-                      }
-                      waxColor={world.personalNotebook?.sealedLetter007?.paper?.waxColor ?? 'bordo'}
-                      className="w-16 h-12 transition-transform duration-300 group-hover:-translate-y-1"
-                    />
-                  ) : propSpec.propKind === 'caderno_aberto' ? (
-                    <NotebookPropArt className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1" />
-                  ) : (
-                    <LoosePaperPropArt
-                      foldLevel={0}
-                      className="w-12 h-14 transition-transform duration-300 group-hover:-translate-y-1"
-                    />
-                  )}
-                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 mt-0.5 px-2 py-0.5 bg-[#15171D]/92 text-[10px] text-[#E6D6BC] whitespace-nowrap rounded-sm pointer-events-none">
-                    {propSpec.label}
-                  </span>
-                </button>
-              );
-            })()}
-
           {episodeId === '010' &&
             !isHallContemplation &&
             isDoorPaper010VisibleAtDoor(world) && (
@@ -6526,12 +6471,6 @@ export const MorningEncounterView: React.FC<MorningEncounterViewProps> = ({
         onExitSilence={onExitSilence}
         onChangeFraming={onChangeFraming}
         onOpenCaderno={onOpenCaderno}
-        canOpenUltimoGole={canOpenUltimoGoleForEpisode(world, episodeId)}
-        onOpenUltimoGole={
-          onOpenUltimoGole && isUltimoGoleEpisodeId(episodeId)
-            ? () => onOpenUltimoGole(episodeId)
-            : undefined
-        }
         onExploreCafe={onExploreCafe}
         onDepartVisit={onDepartVisit ?? onStartNextMorning}
         canSipNow={sipEligibility.canSip}

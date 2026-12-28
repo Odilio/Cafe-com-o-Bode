@@ -1127,7 +1127,7 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
                   <p className="text-xs italic text-[#634c33] leading-relaxed">
                     {episodeFilterMode === 'episode' && initialEpisodeFilter
                       ? `Nenhuma anotação salva para a Xícara ${initialEpisodeFilter}. O caderno pode permanecer em silêncio — ou você pode abrir o caderno completo ou começar uma folha livre.`
-                      : 'Nenhuma página pessoal iniciada ainda. Crie uma folha livre ou abra O Último Gole ao final de uma xícara.'}
+                      : 'Nenhuma página pessoal iniciada ainda. Crie uma folha livre ou aguarde O Último Gole ao encerrar uma xícara.'}
                   </p>
                   {episodeFilterMode === 'episode' && initialEpisodeFilter && sortedWritings.length > 0 && (
                     <button
@@ -1648,8 +1648,8 @@ export const CadernoModal: React.FC<CadernoModalProps> = ({
 
               {filteredVestiges.length === 0 ? (
                 <p className="text-sm italic text-[#5c4832] py-4 leading-relaxed">
-                  Nenhum vestígio guardado neste espaço ainda. Ao concluir uma manhã, você pode abrir
-                  O Último Gole para compor ou guardar um objeto pessoal — ou seguir em silêncio.
+                  Nenhum vestígio guardado neste espaço ainda. Ao encerrar uma xícara, O Último Gole
+                  se abre automaticamente para compor ou guardar um objeto pessoal — ou seguir em silêncio.
                 </p>
               ) : (
                 <ul className="space-y-4" data-testid="caderno-vestiges-list">

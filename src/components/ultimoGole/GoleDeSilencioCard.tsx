@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { Bookmark, Check, Copy, Download } from 'lucide-react';
 import { cafeAudio } from '../../game/audio';
 import {
+  executeNativeShareOrFallback,
+  ShareCardActionResult,
+} from '../../game/shareCard';
+import {
   formatSilenceCardPlainText,
   GOLE_DE_SILENCIO_CARDS,
 } from '../../game/ultimoGole';
@@ -39,14 +43,16 @@ function wrapCanvasText(
  * Generates a high-resolution 1080×1350 artistic parchment PNG of the Gole de Silêncio card
  * strictly locally in the browser via `canvas.toBlob` — zero network upload, zero private text.
  */
-async function exportSilenceCardAsPng(episodeId: UltimoGoleEpisodeId): Promise<boolean> {
-  if (typeof document === 'undefined') return false;
+async function exportSilenceCardAsPng(
+  episodeId: UltimoGoleEpisodeId
+): Promise<ShareCardActionResult> {
+  if (typeof document === 'undefined') return 'failed';
   const spec = GOLE_DE_SILENCIO_CARDS[episodeId];
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1350;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return 'failed';
 
   // Aged cotton parchment radial base
   const bg = ctx.createRadialGradient(540, 590, 120, 540, 675, 880);
@@ -146,38 +152,44 @@ async function exportSilenceCardAsPng(episodeId: UltimoGoleEpisodeId): Promise<b
       resolve(null);
     }
   });
-  if (!blob) return false;
+  if (!blob) return 'failed';
 
   const filename = `gole-de-silencio-${episodeId}.png`;
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof File !== 'undefined'
-  ) {
-    try {
-      const file = new File([blob], filename, { type: 'image/png' });
-      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `Café com o Bode — ${spec.cupLabel}`,
-          text: `“${spec.epigraph}”`,
-          files: [file],
-        });
+  return executeNativeShareOrFallback(
+    {
+      blob,
+      filename,
+      title: `Café com o Bode — ${spec.cupLabel}`,
+      text: `“${spec.epigraph}”`,
+      preferNativeShare: true,
+    },
+    {
+      share:
+        typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+          ? (data) => navigator.share(data)
+          : undefined,
+      canShare:
+        typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
+          ? (data) => navigator.canShare(data)
+          : undefined,
+      createFile:
+        typeof File !== 'undefined'
+          ? (b, name) => new File([b], name, { type: 'image/png' })
+          : undefined,
+      triggerDownload: (b, name) => {
+        if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+        const url = URL.createObjectURL(b);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
         return true;
-      }
-    } catch {
-      // Fall back smoothly to local PNG download
+      },
     }
-  }
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-  return true;
+  );
 }
 
 export const GoleDeSilencioCard: React.FC<GoleDeSilencioCardProps> = ({
@@ -215,8 +227,8 @@ export const GoleDeSilencioCard: React.FC<GoleDeSilencioCardProps> = ({
   };
 
   const handleExportPng = async () => {
-    const ok = await exportSilenceCardAsPng(episodeId);
-    if (ok) {
+    const result = await exportSilenceCardAsPng(episodeId);
+    if (result === 'shared' || result === 'downloaded') {
       cafeAudio.playPaperFold();
       setExported(true);
       window.setTimeout(() => setExported(false), 1800);

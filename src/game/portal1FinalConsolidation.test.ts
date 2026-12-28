@@ -854,7 +854,11 @@ test('Part VII (Items 26–30 & 32): Materialized departures for 002, 003, and 0
   const customSpoon = { ...base002.tableObjects.colher, x: 520, y: 310, angle: 37 };
   const w002: WorldState = {
     ...base002,
-    dramaturgia: { ...base002.dramaturgia, activeEpisodeId: '002' },
+    dramaturgia: {
+      ...base002.dramaturgia,
+      activeEpisodeId: '002',
+      sceneRuntime: { ...base002.dramaturgia.sceneRuntime, clothStained: true },
+    },
     tableObjects: { ...base002.tableObjects, colher: customSpoon },
     encounter002: { ...base002.encounter002, clothCoverage: 0.72 },
   };
